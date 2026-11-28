@@ -70,10 +70,10 @@
 
 (defun workbench-cc--infra-status ()
   "Check infrastructure health."
-  (list :colima (not (null (workbench-shell nil "colima" "status")))
-        :containers (or (workbench-shell-lines
-                         nil "docker" "ps" "--format" "{{.Names}}")
-                        '())
+  (list :colima (and (executable-find "colima")
+                     (not (null (workbench-shell nil "colima" "status"))))
+        :containers (when (executable-find "docker")
+                      (workbench-shell-lines nil "docker" "ps" "--format" "{{.Names}}"))
         :spark (condition-case nil
                    (eq 0 (call-process "curl" nil nil nil
                                        "-s" "-o" "/dev/null"

@@ -43,7 +43,14 @@ re-collection."
   (make-sparse-keymap)
   "Keymap for the project dashboard buffer.")
 
+(define-derived-mode workbench-project-dashboard-mode special-mode "Project Dashboard"
+  "Major mode for the workbench project dashboard.")
+
+(with-eval-after-load 'evil-snipe
+  (add-to-list 'evil-snipe-disabled-modes 'workbench-project-dashboard-mode))
+
 (after! evil
+  (evil-set-initial-state 'workbench-project-dashboard-mode 'normal)
   (evil-define-key 'normal workbench-project-dashboard-mode-map
     "f" #'project-find-file
     "s" #'project-find-regexp
@@ -107,12 +114,8 @@ re-collection."
       (workbench--dashboard-render-section #'workbench--dashboard-render-actions project-directory overview)
       (workbench--dashboard-render-section #'workbench--dashboard-render-readme project-directory))
     (goto-char (point-min))
-    (special-mode)
-    (use-local-map (make-composed-keymap workbench-project-dashboard-mode-map
-                                         special-mode-map))
+    (workbench-project-dashboard-mode)
     (setq-local default-directory project-directory)
-    (setq-local workbench--dashboard-directory project-directory)
-    (when (fboundp 'evil-normal-state)
-      (evil-normal-state))))
+    (setq-local workbench--dashboard-directory project-directory)))
 
 (provide 'workbench-project-dashboard)

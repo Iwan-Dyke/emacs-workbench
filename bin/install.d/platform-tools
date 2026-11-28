@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -u
 
+# shellcheck source=bin/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 platform="${WORKBENCH_PLATFORM_OVERRIDE:-$(uname -s)}"
@@ -46,6 +47,8 @@ install_macos_platform_tools() {
     if ! have_command brew; then
         fail "Homebrew not found"
         printf "Install Homebrew first:\n"
+        # Display the command for the user to run.
+        # shellcheck disable=SC2016
         printf '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"\n'
         return
     fi

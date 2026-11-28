@@ -129,15 +129,17 @@ From the Treemacs tree, return to the editing window."
     (define-key map "j" #'workbench/resize-down)
     (define-key map "k" #'workbench/resize-up)
     (define-key map "=" (lambda () (interactive) (balance-windows) (workbench--resize-message)))
+    (define-key map (kbd "C-g") #'workbench--resize-exit)
+    (define-key map [escape] #'workbench--resize-exit)
     map)
   "Transient keymap for repeatable window resizing.
-Any key not bound here (including C-g/Escape) exits resize mode automatically
-via `set-transient-map' deactivation and is re-dispatched normally.")
+Any key not bound here exits resize mode and is re-dispatched normally.")
 
-(defun workbench--resize-keep-p ()
-  "Return non-nil if the last key should keep resize mode active."
-  (let ((key (this-single-command-keys)))
-    (and key (lookup-key workbench-resize-map key))))
+(defun workbench--resize-exit ()
+  "Exit resize mode on the selected terminal."
+  (interactive)
+  (when-let* ((cancel (terminal-parameter nil 'workbench-resize-cancel)))
+    (funcall cancel)))
 
 (defun workbench/resize-mode ()
   "Enter a transient window-resize state.
@@ -145,9 +147,15 @@ Tap h/l to adjust width and j/k to adjust height, repeatedly; = balances
 all windows; any other key exits and is dispatched normally.
 Uses `set-transient-map' so the exit key is not swallowed."
   (interactive)
+  (workbench--resize-exit)
   (workbench--resize-message)
-  (set-transient-map workbench-resize-map #'workbench--resize-keep-p
-                     (lambda () (message "Resize done"))))
+  (let ((terminal (frame-terminal)))
+    (set-terminal-parameter
+     terminal 'workbench-resize-cancel
+     (set-transient-map workbench-resize-map t
+                        (lambda ()
+                          (set-terminal-parameter terminal 'workbench-resize-cancel nil)
+                          (message "Resize done"))))))
 
 ;; Apply the profile default theme after all modules have loaded.
 (add-hook 'doom-init-ui-hook #'workbench--apply-default-theme)

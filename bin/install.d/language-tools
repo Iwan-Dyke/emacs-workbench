@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -u
 
+# shellcheck source=bin/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 platform="${WORKBENCH_PLATFORM_OVERRIDE:-$(uname -s)}"

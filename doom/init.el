@@ -14,7 +14,7 @@
        workspaces
 
        :editor
-       evil
+       (evil +everywhere)
        format
        snippets
 

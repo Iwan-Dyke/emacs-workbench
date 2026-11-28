@@ -19,6 +19,15 @@
   (expand-file-name "doom/" workbench-test-root)
   "Points to the repo's doom/ directory (stub for Doom's variable).")
 
+(defvar workbench-test--emacs-directory
+  (file-name-as-directory (make-temp-file "workbench-unit-" t))
+  "Temporary Emacs state directory for the batch tests.")
+
+;; Modules can write to user-emacs-directory while they load.
+(setq user-emacs-directory workbench-test--emacs-directory)
+(add-hook 'kill-emacs-hook
+          (lambda () (delete-directory workbench-test--emacs-directory t)))
+
 ;;; ── Doom Macros (stubs) ────────────────────────────────────────────────────
 
 (defmacro load! (file &optional dir _noerror)

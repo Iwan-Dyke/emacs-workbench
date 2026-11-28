@@ -1,3 +1,5 @@
+shell-scripts := "./install.sh ./bin/install ./bin/install.d/platform-tools ./bin/install.d/language-tools ./bin/sync ./bin/doctor ./bin/workbench ./test/run-behaviour-tests.sh"
+
 default:
     just --list
 
@@ -11,8 +13,8 @@ doctor:
     ./bin/doctor
 
 check:
-    bash -n ./install.sh ./bin/install ./bin/install.d/platform-tools ./bin/install.d/language-tools ./bin/sync ./bin/doctor ./bin/workbench
-    if command -v shellcheck >/dev/null 2>&1; then shellcheck ./install.sh ./bin/install ./bin/install.d/platform-tools ./bin/install.d/language-tools ./bin/sync ./bin/doctor ./bin/workbench; fi
+    for script in {{shell-scripts}} ./bin/lib.sh; do bash -n "$script" || exit; done
+    if command -v shellcheck >/dev/null 2>&1; then shellcheck -x {{shell-scripts}}; fi
     ./bin/doctor
 
 test:
@@ -45,6 +47,7 @@ test-behaviour profile="work":
 test-all:
     just test
     just test-behaviour work
+    just test-behaviour personal
 
 workbench profile="personal":
     ./bin/workbench {{profile}}
