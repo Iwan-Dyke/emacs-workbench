@@ -106,5 +106,34 @@ warning to stdout, which the old point-min `read' mistook for the result."
     (should done)
     (should (null received))))
 
+(ert-deftest async-eval/extract/marker-in-result-string ()
+  (let* ((result (concat "A result containing\n" workbench-async--result-end "\nand more text"))
+         (output (concat "\n" workbench-async--result-begin "\n"
+                         (prin1-to-string result) "\n"
+                         workbench-async--result-end "\n")))
+    (should (equal (workbench-async--extract-result output) result))))
+
+(ert-deftest async-eval/extract/rejects-missing-end-marker ()
+  (should-not (workbench-async--extract-result
+               (concat "\n" workbench-async--result-begin "\n(:incomplete t)"))))
+
+(ert-deftest async-eval/replacement-suppresses-old-callback ()
+  (let (results)
+    (workbench-async-eval 'test-replacement '(sleep-for 10)
+                          (lambda (value) (push value results)) 3)
+    (workbench-async-eval 'test-replacement ''(:new t)
+                          (lambda (value) (push value results)) 3)
+    (should (async-eval/wait-for (lambda () results) 5))
+    (should (equal results '((:new t))))))
+
+(ert-deftest async-eval/callback-nil-when-process-cannot-start ()
+  (let ((received 'unset))
+    (cl-letf (((symbol-function 'make-process)
+               (lambda (&rest _) (signal 'file-error '("test spawn failure")))))
+      (workbench-async-eval 'test-spawn-failure t
+                           (lambda (value) (setq received value))))
+    (should (null received))
+    (should-not (gethash 'test-spawn-failure workbench-async--processes))))
+
 (provide 'test-async-eval)
 ;;; test/unit/test-async-eval.el ends here

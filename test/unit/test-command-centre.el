@@ -8,6 +8,12 @@
 (workbench-test-load-module "modules/workflows/command-centre-data.el")
 (workbench-test-load-module "modules/workflows/command-centre-svg.el")
 
+(ert-deftest cc-data/infra-status-allows-missing-tools ()
+  "Collect infrastructure status even when optional commands are absent."
+  (let ((exec-path nil))
+    (should (equal (workbench-cc--infra-status)
+                   '(:colima nil :containers nil :spark nil)))))
+
 ;;; ── Colour math ────────────────────────────────────────────────────────────
 
 (ert-deftest cc-svg/darken-black-stays-black ()

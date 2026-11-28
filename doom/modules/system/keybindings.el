@@ -86,6 +86,23 @@
 (define-key evil-emacs-state-map (kbd "C-k") #'evil-window-up)
 (define-key evil-emacs-state-map (kbd "C-l") #'workbench/window-right)
 
+(defun workbench--bind-vterm-evil-keys (mode &rest _)
+  "Preserve workbench navigation and paste bindings in vterm Evil state maps."
+  (when (eq mode 'vterm)
+    (evil-define-key 'normal vterm-mode-map
+      "p" #'vterm-yank
+      "P" #'vterm-yank)
+    (evil-define-key 'insert vterm-mode-map
+      (kbd "C-h") #'workbench/window-left
+      (kbd "C-j") #'evil-window-down
+      (kbd "C-k") #'evil-window-up
+      (kbd "C-l") #'workbench/window-right
+      (kbd "C-t") #'workbench/toggle-popup-terminal
+      (kbd "C-y") #'vterm-yank)))
+
+;; Evil Collection assigns its own insert bindings when vterm loads.
+(add-hook 'evil-collection-setup-hook #'workbench--bind-vterm-evil-keys)
+
 (after! vterm
   (setq vterm-keymap-exceptions
         (delete-dups (append '("C-t" "C-h" "C-j" "C-k" "C-l") vterm-keymap-exceptions)))
@@ -100,11 +117,7 @@
   ;; Paste into vterm — evil-paste-after fails because vterm buffers are
   ;; read-only. Override p/P/C-y/Cmd+v to use vterm-yank which sends the
   ;; kill-ring content through the pty to the running process.
-  (evil-define-key 'normal vterm-mode-map
-    "p" #'vterm-yank
-    "P" #'vterm-yank)
-  (evil-define-key 'insert vterm-mode-map
-    (kbd "C-y") #'vterm-yank)
+  (workbench--bind-vterm-evil-keys 'vterm)
   (map! :map vterm-mode-map
         "s-v" #'vterm-yank)
 

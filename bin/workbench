@@ -6,9 +6,10 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Optional machine-local environment (e.g. HiDPI display scaling). Untracked;
 # see bin/workbench.local.example. Sourced before Emacs starts so GTK reads it.
 if [ -f "$repo_root/bin/workbench.local" ]; then
-    local_perms=$(stat -f '%A' "$repo_root/bin/workbench.local" 2>/dev/null \
-                  || stat -c '%a' "$repo_root/bin/workbench.local" 2>/dev/null)
+    local_perms=$(stat -c '%a' "$repo_root/bin/workbench.local" 2>/dev/null \
+                  || stat -f '%Lp' "$repo_root/bin/workbench.local" 2>/dev/null)
     if [ "$local_perms" = "600" ] || [ "$local_perms" = "700" ]; then
+        # shellcheck source=/dev/null
         . "$repo_root/bin/workbench.local"
     elif [ -z "$local_perms" ]; then
         printf "error: cannot determine permissions for workbench.local; refusing to source\n" >&2

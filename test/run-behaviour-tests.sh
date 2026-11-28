@@ -2,25 +2,25 @@
 set -uo pipefail
 
 # Behaviour test harness for emacs-workbench.
-# Starts a workbench daemon, triggers startup hooks, runs ERT assertions
-# inside the live daemon, then tears it down.
+# Starts an isolated Doom daemon and checks it via emacsclient.
 #
 # Usage: test/run-behaviour-tests.sh [work|personal]
 # Default profile: work (has the most to test — command centre, team-lead view)
+# Requires a synced Doom installation and a graphical display.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export WORKBENCH_TEST_ROOT="$REPO_ROOT"
 PROFILE="${1:-work}"
-DAEMON_NAME="workbench-${PROFILE}"
 TIMEOUT=5
-STARTUP_WAIT=8
 PASSED=0
 FAILED=0
 ERRORS=()
+RUN_DIR=""
+DAEMON_PID=""
+CLIENT_PID=""
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
-die()  { printf '\033[0;31mFATAL:\033[0m %s\n' "$1" >&2; cleanup; exit 1; }
+die()  { printf '\033[0;31mFATAL:\033[0m %s\n' "$1" >&2; exit 1; }
 info() { printf '\033[0;36m•\033[0m %s\n' "$1"; }
 pass() { printf '\033[0;32m✓\033[0m %s\n' "$1"; PASSED=$((PASSED + 1)); }
 fail() { printf '\033[0;31m✗\033[0m %s\n' "$1"; FAILED=$((FAILED + 1)); ERRORS+=("$1"); }
@@ -28,14 +28,16 @@ fail() { printf '\033[0;31m✗\033[0m %s\n' "$1"; FAILED=$((FAILED + 1)); ERRORS
 eval_or_fail() {
     local desc="$1"
     local expr="$2"
-    local result
+    local response
 
-    result=$(timeout "$TIMEOUT" emacsclient --socket-name "$DAEMON_NAME" --eval "$expr" 2>&1) || {
-        fail "$desc (timeout or connection error)"
+    response=$(timeout "$TIMEOUT" emacsclient --socket-name "$SOCKET" --eval "$expr" 2>&1) || {
+        fail "$desc (evaluation failed: ${response:-timed out})"
         return 1
     }
 
-    echo "$result"
+    if [[ $# -eq 3 ]]; then
+        printf -v "$3" '%s' "$response"
+    fi
 }
 
 assert_equal() {
@@ -44,7 +46,7 @@ assert_equal() {
     local expected="$3"
     local result
 
-    result=$(eval_or_fail "$desc" "$expr") || return
+    eval_or_fail "$desc" "$expr" result || return
     if [[ "$result" == "$expected" ]]; then
         pass "$desc"
     else
@@ -57,8 +59,8 @@ assert_not_nil() {
     local expr="$2"
     local result
 
-    result=$(eval_or_fail "$desc" "$expr") || return
-    if [[ "$result" != "nil" ]]; then
+    eval_or_fail "$desc" "$expr" result || return
+    if [[ -n "$result" && "$result" != "nil" ]]; then
         pass "$desc"
     else
         fail "$desc (got nil)"
@@ -70,7 +72,7 @@ assert_true() {
     local expr="$2"
     local result
 
-    result=$(eval_or_fail "$desc" "$expr") || return
+    eval_or_fail "$desc" "$expr" result || return
     if [[ "$result" == "t" ]]; then
         pass "$desc"
     else
@@ -81,30 +83,99 @@ assert_true() {
 # ── Lifecycle ────────────────────────────────────────────────────────────────
 
 cleanup() {
-    if timeout 2 emacsclient --socket-name "$DAEMON_NAME" --eval 't' >/dev/null 2>&1; then
-        timeout 3 emacsclient --socket-name "$DAEMON_NAME" --eval '(kill-emacs)' >/dev/null 2>&1 || true
-        sleep 1
+    if [[ -n "$CLIENT_PID" ]]; then
+        kill "$CLIENT_PID" 2>/dev/null || true
+        wait "$CLIENT_PID" 2>/dev/null || true
     fi
-    # Force kill if still alive
-    pkill -f "daemon=$DAEMON_NAME" 2>/dev/null || true
+    if [[ -n "$DAEMON_PID" ]]; then
+        kill "$DAEMON_PID" 2>/dev/null || true
+        wait "$DAEMON_PID" 2>/dev/null || true
+    fi
+    if [[ -n "$RUN_DIR" ]]; then
+        rm -rf -- "$RUN_DIR"
+    fi
+}
+
+prepare_environment() {
+    local dependency
+    for dependency in emacs emacsclient git rsync timeout; do
+        command -v "$dependency" >/dev/null || die "$dependency not found"
+    done
+
+    local doom_source="${EMACSDIR:-${XDG_CONFIG_HOME:-$HOME/.config}/emacs}"
+    if [[ ! -x "$doom_source/bin/doom" && -z "${EMACSDIR:-}" ]]; then
+        doom_source="$HOME/.emacs.d"
+    fi
+    [[ -x "$doom_source/bin/doom" ]] || die "Doom not found at $doom_source"
+    local straight_source="${DOOMLOCALDIR:-$doom_source/.local}/straight"
+
+    RUN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/wb-test.XXXXXXXX") || die "Cannot create test home"
+    # Preserve the display connection after switching the XDG runtime dir.
+    if [[ -n ${WAYLAND_DISPLAY:-} && $WAYLAND_DISPLAY != /* && -n ${XDG_RUNTIME_DIR:-} ]]; then
+        export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+    fi
+    export HOME="$RUN_DIR/home"
+    export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
+    export XDG_CACHE_HOME="$HOME/.cache" XDG_STATE_HOME="$HOME/.local/state"
+    export XDG_RUNTIME_DIR="$RUN_DIR" WORKBENCH_PROFILE="$PROFILE"
+    export EMACSDIR="$HOME/.emacs.d" DOOMDIR="$HOME/.config/doom"
+    export GIT_ALLOW_PROTOCOL=file
+    unset DOOMLOCALDIR DOOMPROFILE DOOMPROFILELOADFILE DOOMPROFILELOADPATH
+    SOCKET="$RUN_DIR/socket"
+
+    export WORKBENCH_TEST_ROOT="$HOME/code/emacs-workbench"
+    mkdir -p "$DOOMDIR/profiles" "$EMACSDIR/.local/straight" "$HOME/bin" "$HOME/org" "$HOME/code" ||
+        die "Cannot create test directories"
+    cp -R "$REPO_ROOT/doom/"{init.el,config.el,packages.el,modules,themes} "$DOOMDIR/" ||
+        die "Cannot copy workbench configuration"
+    cp "$REPO_ROOT/doom/profiles/"{personal.el,work.el} "$DOOMDIR/profiles/" ||
+        die "Cannot copy workbench profiles"
+    rsync -a --exclude=/.local/ --exclude=/eln-cache/ --exclude=/server/ "$doom_source/" "$EMACSDIR/" ||
+        die "Cannot copy Doom"
+    rsync -a "$straight_source/" "$EMACSDIR/.local/straight/" ||
+        die "Cannot copy installed packages"
+
+    # Repo operations stay local and UI startup can exercise vterm without accounts.
+    git clone --quiet --no-hardlinks "$REPO_ROOT" "$WORKBENCH_TEST_ROOT" ||
+        die "Cannot create git fixture"
+    cat > "$HOME/org/workbench-test.org" <<'ORG'
+:PROPERTIES:
+:ID: workbench-behaviour-test
+:END:
+#+title: Workbench behaviour test
+ORG
+    printf '(setq workbench-jira-project "WB" workbench-jira-user "test@example.invalid" workbench-jira-team-id "test-team")\n' > "$DOOMDIR/profiles/local.el"
+    local command
+    for command in codex claude kiro-cli jira colima docker curl; do
+        printf '#!/bin/sh\nexit 0\n' > "$HOME/bin/$command"
+        chmod +x "$HOME/bin/$command" || die "Cannot create $command fixture"
+    done
+    export PATH="$HOME/bin:$PATH"
+    cd "$HOME" || die "Cannot enter test home"
+
+    info "Syncing the copied Doom installation"
+    if ! EMACS="$(command -v emacs)" "$EMACSDIR/bin/doom" --no-color --force sync -U --no-env > "$RUN_DIR/sync.log" 2>&1; then
+        tail -n 25 "$RUN_DIR/sync.log" >&2
+        die "Doom sync failed"
+    fi
 }
 
 start_daemon() {
-    info "Starting daemon: $DAEMON_NAME (profile: $PROFILE)"
+    info "Starting test daemon (profile: $PROFILE)"
+    emacs --fg-daemon="$SOCKET" > "$RUN_DIR/daemon.log" 2>&1 &
+    DAEMON_PID=$!
 
-    # Abort if a real workbench daemon with this name is already running
-    if timeout 2 emacsclient --socket-name "$DAEMON_NAME" --eval 't' >/dev/null 2>&1; then
-        die "Daemon $DAEMON_NAME is already running. Stop it first: workbench stop $PROFILE"
-    fi
-
-    export WORKBENCH_PROFILE="$PROFILE"
-    emacs --daemon="$DAEMON_NAME" 2>&1 | grep -v "^$" || die "Daemon failed to start"
-
-    # Verify it's responsive
-    timeout "$TIMEOUT" emacsclient --socket-name "$DAEMON_NAME" --eval 't' >/dev/null 2>&1 \
-        || die "Daemon not responsive after start"
-
-    info "Daemon started"
+    local deadline=$((SECONDS + 20))
+    while (( SECONDS < deadline )); do
+        if timeout 1 emacsclient --socket-name "$SOCKET" --eval 't' >/dev/null 2>&1; then
+            info "Daemon started"
+            return
+        fi
+        kill -0 "$DAEMON_PID" 2>/dev/null || break
+        sleep 0.2
+    done
+    tail -n 25 "$RUN_DIR/daemon.log" >&2
+    die "Daemon did not start"
 }
 
 trigger_startup() {
@@ -112,22 +183,21 @@ trigger_startup() {
 
     # Open a frame — this triggers server-after-make-frame-hook which
     # creates startup workspaces and shows the command centre.
-    emacsclient --socket-name "$DAEMON_NAME" -c &
-    local client_pid=$!
+    emacsclient --socket-name "$SOCKET" -c > "$RUN_DIR/frame.log" 2>&1 &
+    CLIENT_PID=$!
 
-    # Wait for startup to complete
-    sleep "$STARTUP_WAIT"
-
-    # Verify frame exists and startup ran
-    local opened
-    opened=$(timeout "$TIMEOUT" emacsclient --socket-name "$DAEMON_NAME" --eval \
-        '(bound-and-true-p workbench--startup-workspaces-opened)' 2>&1)
-
-    if [[ "$opened" == "t" ]]; then
-        info "Startup workspaces opened"
-    else
-        info "Startup workspaces not confirmed (got: $opened) — tests may fail"
-    fi
+    local deadline=$((SECONDS + 20))
+    while (( SECONDS < deadline )); do
+        if [[ $(timeout "$TIMEOUT" emacsclient --socket-name "$SOCKET" --eval \
+            '(bound-and-true-p workbench--startup-workspaces-opened)' 2>/dev/null) == t ]]; then
+            info "Startup workspaces opened"
+            return
+        fi
+        kill -0 "$CLIENT_PID" 2>/dev/null || break
+        sleep 0.25
+    done
+    tail -n 25 "$RUN_DIR/daemon.log" "$RUN_DIR/frame.log" >&2
+    die "Graphical startup did not complete"
 }
 
 # ── Test Suites ──────────────────────────────────────────────────────────────
@@ -249,9 +319,11 @@ test_evil_states() {
             "normal"
     fi
 
-    # C-t should be bound in normal state
-    assert_equal "C-t bound in normal state" \
-        '(lookup-key evil-normal-state-map (kbd "C-t"))' \
+    assert_equal "C-t toggles the popup in normal state" \
+        '(with-temp-buffer
+           (evil-local-mode 1)
+           (evil-normal-state)
+           (key-binding (kbd "C-t")))' \
         "workbench/toggle-popup-terminal"
 }
 
@@ -279,10 +351,13 @@ test_vterm_bindings() {
         '(lookup-key vterm-mode-map (kbd "C-c C-c"))' \
         "vterm-send-C-c"
 
-    # Window navigation still works from inside vterm
-    assert_equal "C-l → window-right in vterm" \
-        '(lookup-key vterm-mode-map (kbd "C-l"))' \
-        "workbench/window-right"
+    assert_true "vterm insert keys resolve to workbench navigation and paste" \
+        '(with-current-buffer (format "*%s*" workbench/default-ai-tool)
+           (and (eq evil-state (quote insert))
+                (equal (mapcar (lambda (key) (key-binding (kbd key)))
+                               (list "C-h" "C-j" "C-k" "C-l" "C-t" "C-y"))
+                       (quote (workbench/window-left evil-window-down evil-window-up
+                               workbench/window-right workbench/toggle-popup-terminal vterm-yank)))))'
 }
 
 test_jira_config() {
@@ -301,7 +376,7 @@ test_jira_config() {
 
     # CC fetch has been triggered (data will arrive async)
     assert_not_nil "command centre fetch was triggered" \
-        '(or workbench-cc--timer workbench-cc--async-process workbench-cc--data)'
+        '(or (gethash (quote cc) workbench-async--processes) workbench-cc--data)'
 }
 
 test_treemacs_config() {
@@ -338,7 +413,7 @@ test_full_layout() {
 
     # Open a project workspace with full layout from a dired buffer
     local result
-    result=$(eval_or_fail "full layout opens" '
+    eval_or_fail "full layout opens" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "files" t)
         (dired (expand-file-name "doom" (getenv "WORKBENCH_TEST_ROOT")))
@@ -347,7 +422,7 @@ test_full_layout() {
           (progn
             (workbench/open-project-workspace-full-layout)
             "ok")
-          (error (format "ERROR: %S" err))))') || return
+          (error (format "ERROR: %S" err))))' result || return
 
     if [[ "$result" == '"ok"' ]]; then
         pass "full layout opens without error"
@@ -390,15 +465,15 @@ test_popup_terminal() {
     eval_or_fail "setup workspace" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "main" t)
-        t)' >/dev/null
+        t)'
 
     # Toggle popup terminal ON
     local result
-    result=$(eval_or_fail "toggle terminal on" '
+    eval_or_fail "toggle terminal on" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (condition-case err
           (progn (workbench/toggle-popup-terminal) "ok")
-          (error (format "ERROR: %S" err))))') || return
+          (error (format "ERROR: %S" err))))' result || return
 
     if [[ "$result" == '"ok"' ]]; then
         pass "popup terminal toggle on succeeds"
@@ -416,11 +491,11 @@ test_popup_terminal() {
              (and buf (with-current-buffer buf (derived-mode-p (quote vterm-mode))))))'
 
     # Toggle OFF — should restore layout
-    result=$(eval_or_fail "toggle terminal off" '
+    eval_or_fail "toggle terminal off" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (condition-case err
           (progn (workbench/toggle-popup-terminal) "ok")
-          (error (format "ERROR: %S" err))))') || return
+          (error (format "ERROR: %S" err))))' result || return
 
     if [[ "$result" == '"ok"' ]]; then
         pass "popup terminal toggle off succeeds"
@@ -443,7 +518,7 @@ test_files_workspace() {
     eval_or_fail "switch to files" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "files" t)
-        t)' >/dev/null
+        t)'
 
     sleep 1
 
@@ -458,14 +533,14 @@ test_files_workspace() {
     eval_or_fail "switch away" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "main" t)
-        t)' >/dev/null
+        t)'
 
     sleep 1
 
     eval_or_fail "switch back to files" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "files")
-        t)' >/dev/null
+        t)'
 
     sleep 2  # Let rebuild fire (run-at-time 0)
 
@@ -501,19 +576,19 @@ test_ai_workspace() {
     eval_or_fail "setup project workspace for AI pane test" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "ai-test" t)
-        (setq default-directory "/Users/iwandyke/code/emacs-workbench/")
-        t)' >/dev/null
+        (setq default-directory (file-name-as-directory (getenv "WORKBENCH_TEST_ROOT")))
+        t)'
 
     sleep 1
 
     # Toggle AI pane on
     local ai_result
-    ai_result=$(eval_or_fail "toggle AI pane on" '
+    eval_or_fail "toggle AI pane on" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "ai-test")
         (condition-case err
           (progn (workbench/toggle-project-ai) "ok")
-          (error (format "ERROR: %S" err))))') || return
+          (error (format "ERROR: %S" err))))' ai_result || return
 
     if [[ "$ai_result" == '"ok"' ]]; then
         pass "AI pane toggle on succeeds"
@@ -529,17 +604,17 @@ test_ai_workspace() {
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "ai-test")
         (workbench/toggle-project-ai)
-        t)' >/dev/null
+        t)'
 
     sleep 1
 
     # Toggle back on — this is the re-open path that triggers deferred resize
-    ai_result=$(eval_or_fail "toggle AI pane back on (re-open)" '
+    eval_or_fail "toggle AI pane back on (re-open)" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "ai-test")
         (condition-case err
           (progn (workbench/toggle-project-ai) "ok")
-          (error (format "ERROR: %S" err))))') || return
+          (error (format "ERROR: %S" err))))' ai_result || return
 
     if [[ "$ai_result" == '"ok"' ]]; then
         pass "AI pane re-open succeeds"
@@ -556,11 +631,13 @@ test_org_integration() {
         'org-directory' \
         '"~/org/"'
 
-    # org-roam is deferred — check that it's configured to load into org-directory
-    assert_not_nil "org-roam configured (will use org-directory)" \
-        '(or (bound-and-true-p org-roam-directory)
-             (featurep (quote org-roam))
-             t)'
+    assert_equal "Org-roam indexes and finds the fixture note" \
+        '(progn
+           (require (quote org-roam))
+           (org-roam-db-sync)
+           (let ((node (org-roam-node-from-id "workbench-behaviour-test")))
+             (when node (org-roam-node-title node))))' \
+        '"Workbench behaviour test"'
 
     # Custom agenda commands should be registered
     assert_not_nil "custom agenda commands exist" \
@@ -611,20 +688,21 @@ test_window_navigation() {
 test_popup_magit() {
     info "── Popup Magit ──"
 
-    # Switch to a workspace with a git project
-    eval_or_fail "setup for magit" '
-      (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
-        (+workspace-switch "main" t)
-        (setq default-directory (getenv "WORKBENCH_TEST_ROOT"))
-        t)' >/dev/null
+    # The first call loads Magit and its dependencies in the fresh daemon.
+    local TIMEOUT=15
 
-    # Toggle magit ON
+    # Set up the project and toggle Magit in the same eval. Each client eval
+    # starts with the client cwd, so the project context must be set here.
     local result
-    result=$(eval_or_fail "toggle magit on" '
+    eval_or_fail "toggle magit on" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
+        (+workspace-switch "magit-test" t)
+        (dired (getenv "WORKBENCH_TEST_ROOT"))
         (condition-case err
-          (progn (workbench/toggle-popup-magit) "ok")
-          (error (format "ERROR: %S" err))))') || return
+          (let ((default-directory (file-name-as-directory (getenv "WORKBENCH_TEST_ROOT"))))
+            (workbench/toggle-popup-magit)
+            "ok")
+          (error (format "ERROR: %S" err))))' result || return
 
     if [[ "$result" == '"ok"' ]]; then
         pass "popup magit toggle on succeeds"
@@ -641,11 +719,11 @@ test_popup_magit() {
            (workbench--popup-magit-showing-p))'
 
     # Toggle OFF
-    result=$(eval_or_fail "toggle magit off" '
+    eval_or_fail "toggle magit off" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (condition-case err
           (progn (workbench/toggle-popup-magit) "ok")
-          (error (format "ERROR: %S" err))))') || return
+          (error (format "ERROR: %S" err))))' result || return
 
     if [[ "$result" == '"ok"' ]]; then
         pass "popup magit toggle off succeeds"
@@ -665,14 +743,14 @@ test_project_dashboard() {
 
     # Open a project dashboard directly
     local result
-    result=$(eval_or_fail "open project dashboard" '
+    eval_or_fail "open project dashboard" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
-        (+workspace-switch "main" t)
+        (+workspace-switch "dashboard-test" t)
         (condition-case err
           (progn
             (workbench/open-project-dashboard (getenv "WORKBENCH_TEST_ROOT"))
             "ok")
-          (error (format "ERROR: %S" err))))') || return
+          (error (format "ERROR: %S" err))))' result || return
 
     if [[ "$result" == '"ok"' ]]; then
         pass "project dashboard opens"
@@ -683,22 +761,26 @@ test_project_dashboard() {
 
     # Dashboard buffer should exist with expected name
     assert_true "dashboard buffer exists" \
-        '(buffer-live-p (get-buffer "*workbench:emacs-workbench*"))'
+        '(buffer-live-p (get-buffer "*workbench:dashboard-test*"))'
 
-    # Dashboard is in special-mode with evil normal state
+    # Dashboard starts in Evil normal state
     assert_equal "dashboard evil state is normal" \
-        '(with-current-buffer "*workbench:emacs-workbench*" evil-state)' \
+        '(with-current-buffer "*workbench:dashboard-test*" evil-state)' \
         "normal"
 
     # Dashboard has content (overview, git, languages etc)
     assert_true "dashboard has substantial content" \
-        '(> (with-current-buffer "*workbench:emacs-workbench*" (buffer-size)) 200)'
+        '(> (with-current-buffer "*workbench:dashboard-test*" (buffer-size)) 200)'
 
     # Dashboard keybindings via composed keymap or evil
     assert_not_nil "dashboard has key R bound" \
-        '(with-current-buffer "*workbench:emacs-workbench*"
+        '(with-current-buffer "*workbench:dashboard-test*"
            (where-is-internal #'"'"'workbench/refresh-project-dashboard
              (list (current-local-map) workbench-project-dashboard-mode-map)))'
+
+    assert_equal "dashboard s searches project files" \
+        '(with-current-buffer "*workbench:dashboard-test*" (key-binding "s"))' \
+        "project-find-regexp"
 }
 
 test_persp_config() {
@@ -731,9 +813,11 @@ test_lsp_config() {
 test_formatting() {
     info "── Formatting ──"
 
-    # Ruff should be available as a command
-    assert_not_nil "ruff executable found" \
-        '(executable-find "ruff")'
+    assert_true "Ruff is registered for Python buffers" \
+        '(progn
+           (require (quote apheleia))
+           (and (eq (alist-get (quote python-mode) apheleia-mode-alist) (quote ruff))
+                (equal (alist-get (quote ruff) apheleia-formatters) (list "ruff" "format" "-"))))'
 }
 
 test_resize_mode() {
@@ -772,6 +856,12 @@ test_resize_mode() {
            (workbench--resize-exit)
            overriding-terminal-local-map)' \
         "nil"
+
+    assert_true "escape exits resize mode through the command loop" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (workbench/resize-mode)
+           (execute-kbd-macro [escape])
+           (not (terminal-parameter nil (quote workbench-resize-cancel))))'
 }
 
 test_cc_refresh() {
@@ -784,7 +874,7 @@ test_cc_refresh() {
 
     # CC fetch was triggered (data may still be loading)
     assert_not_nil "CC fetch was triggered or has data" \
-        '(or workbench-cc--data workbench-cc--async-process)'
+        '(or workbench-cc--data (gethash (quote cc) workbench-async--processes))'
 
     # R key in CC is bound to refresh
     assert_equal "R in CC buffer → refresh" \
@@ -804,11 +894,11 @@ test_org_agenda_live() {
 
     # SPC n a opens agenda
     local agenda_result
-    agenda_result=$(eval_or_fail "open org agenda" '
+    eval_or_fail "open org agenda" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (condition-case err
           (progn (workbench-org/open-agenda) "ok")
-          (error (format "ERROR: %S" err))))') || return
+          (error (format "ERROR: %S" err))))' agenda_result || return
 
     if [[ "$agenda_result" == '"ok"' ]]; then
         pass "org agenda opens"
@@ -907,11 +997,11 @@ test_repos_workspace() {
     local result
     local saved_timeout="$TIMEOUT"
     TIMEOUT=15
-    result=$(eval_or_fail "open repos workspace" '
+    eval_or_fail "open repos workspace" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (condition-case err
           (progn (workbench/open-repos) "ok")
-          (error (format "ERROR: %S" err))))') || { TIMEOUT="$saved_timeout"; return; }
+          (error (format "ERROR: %S" err))))' result || { TIMEOUT="$saved_timeout"; return; }
     TIMEOUT="$saved_timeout"
 
     if [[ "$result" == '"ok"' ]]; then
@@ -979,6 +1069,8 @@ test_repos_workspace() {
     # path-at-point returns a path on data row
     assert_not_nil "path-at-point works on data row" \
         '(with-current-buffer "*repos*"
+           (setq workbench-repos--current-filter '"'"'all)
+           (workbench-repos--redraw)
            (goto-char (point-min))
            (let ((found nil))
              (while (and (not found) (not (eobp)))
@@ -990,11 +1082,11 @@ test_repos_workspace() {
     # Fetch all runs without error
     local fetch_result
     TIMEOUT=30
-    fetch_result=$(eval_or_fail "fetch all runs" '
+    eval_or_fail "fetch all runs" '
       (with-current-buffer "*repos*"
         (condition-case err
           (progn (workbench-repos-fetch-all) "ok")
-          (error (format "ERROR: %S" err))))') || { TIMEOUT=5; return; }
+          (error (format "ERROR: %S" err))))' fetch_result || { TIMEOUT=5; return; }
     TIMEOUT=5
 
     if [[ "$fetch_result" == '"ok"' ]]; then
@@ -1014,15 +1106,37 @@ test_repos_workspace() {
            (condition-case err
              (progn (workbench-repos-pull-selected) "ok-or-message")
              (user-error (error-message-string err))))'
+
+    assert_true "empty scan clears cached repos and renders the empty state" \
+        '(let ((root (make-temp-file "workbench-empty-repos-" t)))
+           (unwind-protect
+               (progn
+                 (let ((workbench-repos-roots (list root)))
+                   (workbench-repos-refresh))
+                 (let ((deadline (+ (float-time) 3)))
+                   (while (and (gethash (quote repos) workbench-async--processes)
+                               (< (float-time) deadline))
+                     (accept-process-output nil 0.05)))
+                 (and (null workbench-repos--statuses)
+                      (with-current-buffer "*repos*"
+                        (not (null (string-match-p "No repos found" (buffer-string)))))))
+             (delete-directory root)))'
 }
 
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+case "$PROFILE" in
+    work|personal) ;;
+    *) die "Expected work or personal profile, got $PROFILE" ;;
+esac
 
 printf '\n\033[1mEmacs Workbench — Behaviour Tests (%s profile)\033[0m\n\n' "$PROFILE"
 
-cleanup 2>/dev/null  # Clean any leftover from previous run
+prepare_environment
 start_daemon
 trigger_startup
 
@@ -1039,6 +1153,7 @@ test_treemacs_config
 test_theme
 test_persp_config
 test_lsp_config
+test_formatting
 test_resize_mode
 test_cc_refresh
 test_org_agenda_live

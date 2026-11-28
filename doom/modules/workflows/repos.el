@@ -276,15 +276,9 @@
     "j" #'next-line
     "k" #'previous-line))
 
-;; Disable evil-snipe in repos-mode — snipe intercepts s/f/S/F which we
-;; use for sort/filter. Without this, pressing s runs evil-snipe-s instead
-;; of workbench-repos-cycle-sort.
-(add-hook 'workbench-repos-mode-hook
-          (lambda ()
-            (when (bound-and-true-p evil-snipe-local-mode)
-              (evil-snipe-local-mode -1))
-            (when (bound-and-true-p evil-snipe-override-local-mode)
-              (evil-snipe-override-local-mode -1))))
+;; Evil Snipe's global modes can turn back on after the major-mode hook.
+(with-eval-after-load 'evil-snipe
+  (add-to-list 'evil-snipe-disabled-modes 'workbench-repos-mode))
 
 ;;; ── Commands ───────────────────────────────────────────────────────────────
 
@@ -303,8 +297,7 @@
 
 (defun workbench-repos--redraw ()
   "Redraw the repos buffer from cached data."
-  (when workbench-repos--statuses
-    (workbench-repos--render (workbench-repos--filtered-view))))
+  (workbench-repos--render (workbench-repos--filtered-view)))
 
 (defun workbench-repos-refresh ()
   "Rescan and refresh all repo statuses asynchronously.
@@ -320,17 +313,17 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
                   (load ,shell-file nil t)
                   (setq workbench-repos-roots ',roots)
                   (load ,data-file nil t)
-                  (let* ((paths (workbench-repos--scan-roots ',roots))
-                         (statuses (workbench-repos--get-all-statuses paths)))
-                    statuses))))
+                  (let ((paths (workbench-repos--scan-roots ',roots)))
+                    ;; A successful scan may return an empty list.
+                    (cons t (workbench-repos--get-all-statuses paths))))))
     (workbench-async-eval
      'repos form
      (lambda (result)
        (if result
            (progn
-             (setq workbench-repos--statuses result)
+             (setq workbench-repos--statuses (cdr result))
              (workbench-repos--redraw)
-             (message "Repos: %d repos found" (length result)))
+             (message "Repos: %d repos found" (length workbench-repos--statuses)))
          (message "Repos: scan failed")))
      30 "Repos scan")))
 

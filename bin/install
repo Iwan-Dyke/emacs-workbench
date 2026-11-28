@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
+# Installer steps are dispatched indirectly by run_if_ok.
+# shellcheck disable=SC2317
 set -u
 umask 077
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=bin/lib.sh
 . "$repo_root/bin/lib.sh"
 doom_source="$repo_root/doom"
 doom_target="$HOME/.config/doom"

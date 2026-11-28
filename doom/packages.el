@@ -3,7 +3,6 @@
 ;; All packages pinned to known-good commits for supply chain security.
 ;; To update: change the :pin hash, then run `doom sync'.
 
-(package! treemacs-evil :pin "2ab5a3c89fa0")
 (package! org-roam :pin "903bd4ec56d2")
 (package! ob-mermaid :pin "30c2da02e3d2")
 (package! mermaid-mode :pin "804dbcb1452e")

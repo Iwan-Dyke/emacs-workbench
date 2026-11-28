@@ -48,14 +48,24 @@ Reads the single sexp between the start and end sentinels, ignoring any
 leading noise. Returns the parsed value, or nil if the sentinels are
 absent or the delimited region cannot be read as a sexp."
   (when (stringp text)
-    (let ((start (string-search workbench-async--result-begin text)))
+    (let* ((begin (concat "\n" workbench-async--result-begin "\n"))
+           (start (string-search begin text)))
       (when start
-        (let* ((from (+ start (length workbench-async--result-begin)))
-               (end (string-search workbench-async--result-end text from))
-               (body (substring text from (or end (length text)))))
-          (condition-case nil
-              (car (read-from-string body))
-            (error nil)))))))
+        (condition-case nil
+            (let* ((from (+ start (length begin)))
+                   (result (read-from-string text from)))
+              ;; Check the end marker after reading so markers in a value are data.
+              (when (string-search (concat "\n" workbench-async--result-end "\n")
+                                   text (cdr result))
+                (car result)))
+          (error nil))))))
+
+(defun workbench-async--deliver (callback result label)
+  "Call CALLBACK with RESULT, logging any error using LABEL."
+  (condition-case err
+      (funcall callback result)
+    (error
+     (message "%s: callback error: %s" label (error-message-string err)))))
 
 ;;; ── Public API ─────────────────────────────────────────────────────────────
 
@@ -66,7 +76,7 @@ KEY is a symbol identifying this async operation (e.g. \\='jira or \\='cc).
 If an operation with the same KEY is already in flight, it is killed first.
 
 FORM is an unquoted Emacs Lisp expression. It will be serialized via
-`prin1-to-string' and passed to `emacs --batch --eval'. FORM is
+`prin1-to-string' and passed to `emacs --batch --no-site-file --eval'. FORM is
 evaluated for its VALUE: its final expression must produce the result
 to return (do NOT call `prin1' yourself — the wrapper prints the value
 between unique sentinels so the parent can parse it despite stray
@@ -82,13 +92,14 @@ NAME is a human-readable label for log messages (default: KEY symbol name)."
          (existing (gethash key workbench-async--processes)))
     ;; Kill any in-flight process for this key
     (when existing
+      ;; Deleting a running process can call its sentinel immediately.
+      (remhash key workbench-async--processes)
       (let ((proc (car existing))
             (timer (cdr existing)))
-        (when (and proc (process-live-p proc))
-          (delete-process proc))
         (when (timerp timer)
-          (cancel-timer timer)))
-      (remhash key workbench-async--processes))
+          (cancel-timer timer))
+        (when (and proc (process-live-p proc))
+          (delete-process proc))))
     ;; Spawn child Emacs
     (let* ((emacs-bin (expand-file-name invocation-name invocation-directory))
            (output-buf (generate-new-buffer (format " *%s-async*" label)))
@@ -98,7 +109,7 @@ NAME is a human-readable label for log messages (default: KEY symbol name)."
           (setq proc (make-process
                       :name (format "%s-async" label)
                       :buffer output-buf
-                      :command (list emacs-bin "--batch" "--eval"
+                      :command (list emacs-bin "--batch" "--no-site-file" "--eval"
                                     (prin1-to-string
                                      (workbench-async--wrap-form form)))
                       :noquery t
@@ -130,18 +141,15 @@ NAME is a human-readable label for log messages (default: KEY symbol name)."
                                   (message "%s: process exited %d"
                                            label (process-exit-status process)))
                                 (remhash key workbench-async--processes)
-                                (condition-case err
-                                    (funcall callback result)
-                                  (error
-                                   (message "%s: callback error: %s"
-                                            label (error-message-string err)))))
+                                (workbench-async--deliver callback result label))
                             ;; Always kill the output buffer
                             (when (buffer-live-p (process-buffer process))
                               (kill-buffer (process-buffer process))))))))))
         (error
          (when (buffer-live-p output-buf)
            (kill-buffer output-buf))
-         (message "%s: failed to start process: %s" label (error-message-string err))))
+         (message "%s: failed to start process: %s" label (error-message-string err))
+         (workbench-async--deliver callback nil label)))
       ;; Timeout timer and state tracking (only when process started)
       (when proc
         (setq timer (run-at-time
