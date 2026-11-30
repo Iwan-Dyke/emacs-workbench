@@ -13,6 +13,8 @@
 (declare-function workbench/open-project-workspace "modules/workflows/coding")
 (declare-function workbench/toggle-popup-magit "modules/tools/git")
 
+(defvar workbench-repos-ignore) ; Defined by repos-data.el, loaded above.
+
 ;;; ── State ──────────────────────────────────────────────────────────────────
 
 (defvar workbench-repos--buffer-name "*repos*"
