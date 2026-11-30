@@ -94,7 +94,7 @@ weighs user value, evidence, effort, regression risk, and reversibility.
 | Priority | Opportunity | Rationale / validation |
 | --- | --- | --- |
 | Done (1) | Consistent Jira cache merge | Empty CC tickets retain old agenda items; async total failures mark data fresh; IC error fields can enter cache. Small shared merge, real-path ERT. |
-| 2 | Command-centre refresh ownership | Startup bypasses timer setup; killing CC does not restore Jira timer; hidden CC cannot refresh shared data. Test startup/open/kill/late callbacks. |
+| Done (2) | Command-centre refresh ownership | Startup bypasses timer setup; killing CC does not restore Jira timer; hidden CC cannot refresh shared data. Test startup/open/kill/late callbacks. |
 | Done (3) | Discover linked worktrees | Scanner accepts only `.git` directories. Git also uses gitfiles. Test real temporary worktrees and preserve scan boundaries. |
 | 4 | Repos fetch lifecycle | Inspect launch-error, nonterminal sentinel, and hung-process paths; reproduce before changing concurrency policy. |
 | 5 | Child configuration fidelity | CC omits custom stale threshold; repo child scan omits custom ignore list. Test nondefault policies. |
@@ -160,6 +160,34 @@ limitations, and deferred alternatives. Update them with each substantive cycle.
 - Limits/next: freshness remains whole-cache on partial success. Real Jira/Org
   integration and graphical rendering were not exercised. Restore refresh
   ownership and startup timer setup next; that is a separate lifecycle issue.
+
+### Cycle 2 — Command-centre refresh lifecycle
+
+- Investigation: startup and manual entry paths, refresh ownership, hidden views,
+  cleanup, and callbacks arriving after buffer deletion. Architecture agent found
+  the startup gap; independent reviewer challenged hidden ownership and late
+  callbacks before the implementation agent changed code. Principal validated
+  the integrated result.
+- Observed: startup fetched only once despite stopping Jira's timer. Manual open
+  alone installed CC's timer/cleanup. A hidden CC stopped refreshing shared data;
+  killing it left ownership suppressed. Late callbacks could stop Jira fallback.
+- Implemented: canonical CC mode setup installs one timer at the configured Jira
+  interval and takes ownership only then. Reentry preserves active fallback.
+  Refresh continues while hidden. Kill cancels periodic/resize timers, releases
+  ownership, and restarts Jira only when configured. Callback ownership/render
+  changes require the original live buffer generation and active CC timer.
+- Trade-off: collecting repos/infrastructure while hidden costs background work,
+  but avoids another ownership state machine and honours the shared-cache role.
+  Late successful results can still merge personal cache data; they cannot
+  reclaim the deleted view's timer ownership.
+- Validation: eight added lifecycle tests, five failures before implementation;
+  all 65 targeted Jira/CC tests pass afterward. Complete suite including cycle 3:
+  413 results as expected, zero unexpected, one existing expected failure.
+  Independent review approved; diff/shell syntax checks pass. A real child Emacs
+  smoke check also verified stdout framing and in-flight state cleanup.
+- Limits/next: graphical Doom startup and real network collection remain
+  unverified. Fallback detects whole-child failures, not nonempty responses whose
+  Jira fields all failed; retain this as an explicit future policy question.
 
 ### Cycle 3 — Repository discovery fidelity
 

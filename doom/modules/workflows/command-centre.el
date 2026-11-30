@@ -12,6 +12,7 @@
 
 (defvar workbench-cc--buffer-name "*command-centre*")
 (defvar workbench-cc--timer nil "Auto-refresh timer.")
+(defvar workbench-cc--resize-timer nil "Debounce timer for resize re-render.")
 (defvar workbench-cc--data nil "Cached dashboard data.")
 (defvar workbench-cc--async-process nil "Current async fetch process, or nil.")
 (defvar workbench-cc--async-timeout nil "Timeout timer for the current async fetch.")
@@ -61,42 +62,49 @@ plist on success, or nil on failure."
 (defvar workbench-cc--fetch-failure-count 0
   "Count of consecutive CC fetch failures. Used to re-enable Jira timer fallback.")
 
+(defun workbench-cc--owner-p (buffer)
+  "Return non-nil if BUFFER is the current command centre refresh owner."
+  (and (buffer-live-p buffer)
+       (eq buffer (get-buffer workbench-cc--buffer-name))
+       (timerp workbench-cc--timer)
+       (with-current-buffer buffer (derived-mode-p 'workbench-cc-mode))))
+
 (defun workbench-cc-refresh ()
   "Refetch data asynchronously and refresh the command centre dashboard."
   (interactive)
   (message "Command centre: fetching...")
-  (let ((view workbench/command-centre-view))
+  (let ((view workbench/command-centre-view)
+        (owner (get-buffer workbench-cc--buffer-name)))
     (workbench-cc--async-collect
      (lambda (data)
        (if data
            (progn
-             (setq workbench-cc--fetch-failure-count 0)
-             ;; If the jira timer was started as a fallback, stop it — CC is healthy again.
-             (when workbench-jira--timer
-               (setq workbench-jira-external-refresh-p t)
-               (workbench-jira-stop-timer))
-             (setq workbench-cc--data data)
-             ;; Team :done/:next are board-scoped; only personal :tickets may
-             ;; enter the shared cache.  Use the view captured before collection.
+             ;; A late result may still update the personal cache, but only its
+             ;; original live owner may change refresh ownership or render.
+             ;; Team :done/:next are board-scoped; use the captured view.
              (workbench-jira-merge-cache
               (if (eq view 'team-lead)
                   (when (plist-member data :tickets)
                     (list :tickets (plist-get data :tickets)))
                 data))
-             (when (buffer-live-p (get-buffer workbench-cc--buffer-name))
+             (when (workbench-cc--owner-p owner)
+               (setq workbench-cc--fetch-failure-count 0)
+               ;; A successful owner refresh ends the independent Jira fallback.
+               (setq workbench-jira-external-refresh-p t)
+               (workbench-jira-stop-timer)
+               (setq workbench-cc--data data)
                (workbench-cc--render-current))
              (message "Command centre: refreshed"))
-         ;; Fetch failed (nil result)
-         (cl-incf workbench-cc--fetch-failure-count)
-         (message "Command centre: fetch failed (%d consecutive)"
-                  workbench-cc--fetch-failure-count)
-         ;; After 3 consecutive failures, re-enable the Jira timer as a fallback
-         ;; so the shared cache doesn't go permanently stale.
-         (when (and (>= workbench-cc--fetch-failure-count 3)
-                    (not workbench-jira--timer))
-           (message "Command centre: enabling Jira timer fallback")
-           (setq workbench-jira-external-refresh-p nil)
-           (workbench-jira-start-timer)))))))
+         (when (workbench-cc--owner-p owner)
+           (cl-incf workbench-cc--fetch-failure-count)
+           (message "Command centre: fetch failed (%d consecutive)"
+                    workbench-cc--fetch-failure-count)
+           ;; Keep retrying CC, with independent Jira refresh after three failures.
+           (when (and (>= workbench-cc--fetch-failure-count 3)
+                      (not workbench-jira--timer))
+             (message "Command centre: enabling Jira timer fallback")
+             (setq workbench-jira-external-refresh-p nil)
+             (workbench-jira--maybe-start-timer))))))))
 
 (defun workbench-cc-refresh-sync ()
   "Refetch data synchronously (blocking). Use for startup or debugging."
@@ -117,8 +125,9 @@ plist on success, or nil on failure."
     (workbench-cc-refresh)))
 
 (defun workbench-cc--maybe-refresh (&rest _)
-  "Refresh if the command centre buffer is visible."
-  (when (get-buffer-window workbench-cc--buffer-name)
+  "Refresh while the command centre owns the shared Jira data service.
+Continue when hidden so Org consumers receive current personal tickets."
+  (when (workbench-cc--owner-p (get-buffer workbench-cc--buffer-name))
     (workbench-cc-refresh)))
 
 (defvar workbench-cc-mode-map
@@ -133,7 +142,19 @@ plist on success, or nil on failure."
   "Mode for the workbench command centre."
   (setq-local cursor-type nil)
   (setq-local truncate-lines t)
-  (setq-local buffer-read-only t))
+  (setq-local buffer-read-only t)
+  (when (eq (current-buffer) (get-buffer workbench-cc--buffer-name))
+    ;; Both startup and manual opening initialize through this mode.  Reentry
+    ;; preserves an active Jira fallback until a collection actually succeeds.
+    (unless (timerp workbench-cc--timer)
+      (setq workbench-cc--timer
+            (run-at-time workbench-jira-refresh-interval
+                         workbench-jira-refresh-interval
+                         #'workbench-cc--maybe-refresh))
+      (setq workbench-cc--fetch-failure-count 0
+            workbench-jira-external-refresh-p t)
+      (workbench-jira-stop-timer))
+    (add-hook 'kill-buffer-hook #'workbench-cc--cancel-timer-on-kill nil t)))
 
 (after! evil
   (evil-set-initial-state 'workbench-cc-mode 'normal))
@@ -160,18 +181,18 @@ plist on success, or nil on failure."
       (let ((inhibit-read-only t))
         (erase-buffer)
         (insert "Command centre loading..."))
-      (workbench-cc-refresh)))
-  (unless workbench-cc--timer
-    (setq workbench-cc--timer
-          (run-at-time 300 300 #'workbench-cc--maybe-refresh)))
-  ;; Cancel the refresh timer if the buffer is killed to avoid leaked timers.
-  (add-hook 'kill-buffer-hook #'workbench-cc--cancel-timer-on-kill nil t))
+      (workbench-cc-refresh))))
 
 (defun workbench-cc--cancel-timer-on-kill ()
-  "Cancel the command centre refresh timer when its buffer is killed."
+  "Clean up command centre timers and return refresh ownership to Jira."
   (when (timerp workbench-cc--timer)
-    (cancel-timer workbench-cc--timer)
-    (setq workbench-cc--timer nil)))
+    (cancel-timer workbench-cc--timer))
+  (when (timerp workbench-cc--resize-timer)
+    (cancel-timer workbench-cc--resize-timer))
+  (setq workbench-cc--timer nil
+        workbench-cc--resize-timer nil
+        workbench-jira-external-refresh-p nil)
+  (workbench-jira--maybe-start-timer))
 
 (defun workbench-cc--startup ()
   "Show command centre on startup (work profile only).
@@ -179,10 +200,7 @@ Suppresses Doom's dashboard immediately but defers SVG rendering until after
 startup workspaces have been created. This avoids a race where session.el
 switches back to the dashboard workspace and buries the command centre buffer."
   (when (string= workbench/profile "work")
-    ;; Prevent the Jira module's own timer from starting — the CC timer handles
-    ;; all Jira fetching and populates the shared cache.
-    (setq workbench-jira-external-refresh-p t)
-    (workbench-jira-stop-timer)
+    ;; Jira keeps its own timer until a live command centre takes ownership.
     (setq +dashboard-functions nil
           initial-buffer-choice nil)
     ;; Prevent Doom from reopening the dashboard buffer on workspace switch
@@ -231,9 +249,6 @@ happens to be current."
 (add-hook 'doom-init-ui-hook #'workbench-cc--startup -90)
 
 ;; Redraw on window resize (debounced)
-(defvar workbench-cc--resize-timer nil
-  "Debounce timer for command centre resize re-render.")
-
 (defun workbench-cc--on-resize (&optional _frame)
   "Schedule a debounced redraw if command centre is visible."
   (when (and workbench-cc--data

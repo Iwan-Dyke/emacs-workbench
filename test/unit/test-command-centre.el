@@ -94,6 +94,157 @@
     (should (equal workbench-jira--cache-time '(1 0 0 0)))
     (should (zerop hook-calls))))
 
+;;; ── Refresh ownership lifecycle ──────────────────────────────────────────
+
+(defmacro workbench-test-with-command-centre (&rest body)
+  "Run BODY with isolated command-centre buffers, timers, and Jira state."
+  (declare (indent 0))
+  `(let ((workbench-cc--buffer-name (generate-new-buffer-name " *test-cc*"))
+         (workbench-cc--timer nil)
+         (workbench-cc--resize-timer nil)
+         (workbench-cc--data nil)
+         (workbench-cc--fetch-failure-count 0)
+         (workbench-jira--timer nil)
+         (workbench-jira-external-refresh-p nil)
+         (workbench-jira-project "TEST")
+         (workbench-jira-user "tester")
+         (workbench-jira--cache nil)
+         (workbench-jira--cache-time nil)
+         (workbench-jira-after-refresh-hook nil))
+     (unwind-protect
+         (save-window-excursion ,@body)
+       (when-let* ((buffer (get-buffer workbench-cc--buffer-name)))
+         (kill-buffer buffer))
+       (dolist (timer (list workbench-cc--timer workbench-cc--resize-timer
+                            workbench-jira--timer))
+         (when (timerp timer) (cancel-timer timer))))))
+
+(ert-deftest cc-lifecycle/startup-frame-starts-periodic-refresh ()
+  "The startup path installs the same refresh lifecycle as manual opening."
+  (workbench-test-with-command-centre
+   (let ((refreshes 0)
+         (workbench-jira-refresh-interval 123))
+     (workbench-jira-start-timer)
+     (cl-letf (((symbol-function 'workbench-cc-refresh)
+                (lambda () (cl-incf refreshes))))
+       (workbench-cc--show-on-frame))
+     (should (= refreshes 1))
+     (should (timerp workbench-cc--timer))
+     (should (= (timer--repeat-delay workbench-cc--timer) 123))
+     (should workbench-jira-external-refresh-p)
+     (should-not workbench-jira--timer)
+     (with-current-buffer workbench-cc--buffer-name
+       (should (memq #'workbench-cc--cancel-timer-on-kill kill-buffer-hook))))))
+
+(ert-deftest cc-lifecycle/reopening-preserves-active-fallback ()
+  "Mode reentry neither duplicates the CC timer nor interrupts Jira fallback."
+  (workbench-test-with-command-centre
+   (cl-letf (((symbol-function 'workbench-cc-refresh) #'ignore))
+     (workbench-cc-open)
+     (let ((timer workbench-cc--timer))
+       (setq workbench-jira-external-refresh-p nil)
+       (workbench-jira-start-timer)
+       (let ((fallback workbench-jira--timer))
+         (workbench-cc-open)
+         (should (eq timer workbench-cc--timer))
+         (should (eq fallback workbench-jira--timer))
+         (should-not workbench-jira-external-refresh-p))))))
+
+(ert-deftest cc-lifecycle/hidden-owner-keeps-shared-data-current ()
+  "A hidden command centre still refreshes the Jira cache used by Org."
+  (workbench-test-with-command-centre
+   (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+     (workbench-cc-mode))
+   (should-not (get-buffer-window workbench-cc--buffer-name))
+   (let ((refreshes 0))
+     (cl-letf (((symbol-function 'workbench-cc-refresh)
+                (lambda () (cl-incf refreshes))))
+       (workbench-cc--maybe-refresh))
+     (should (= refreshes 1)))))
+
+(ert-deftest cc-lifecycle/killing-owner-cleans-timers-and-restores-jira ()
+  "Killing the canonical CC buffer cancels its timers and returns Jira ownership."
+  (workbench-test-with-command-centre
+   (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+     (workbench-cc-mode))
+   (setq workbench-cc--resize-timer (run-at-time 300 nil #'ignore))
+   (let ((refresh-timer workbench-cc--timer)
+         (resize-timer workbench-cc--resize-timer))
+     (kill-buffer workbench-cc--buffer-name)
+     (should-not workbench-cc--timer)
+     (should-not workbench-cc--resize-timer)
+     (should-not (memq refresh-timer timer-list))
+     (should-not (memq resize-timer timer-list))
+     (should-not workbench-jira-external-refresh-p)
+     (should (timerp workbench-jira--timer)))))
+
+(ert-deftest cc-lifecycle/killing-unconfigured-owner-does-not-start-jira ()
+  "Returning ownership does not start an unconfigured Jira service."
+  (workbench-test-with-command-centre
+   (let ((workbench-jira-project nil)
+         (workbench-jira-user nil))
+     (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+       (workbench-cc-mode))
+     (kill-buffer workbench-cc--buffer-name)
+     (should-not workbench-jira-external-refresh-p)
+     (should-not workbench-jira--timer))))
+
+(ert-deftest cc-lifecycle/live-failures-enable-fallback-and-success-reclaims-it ()
+  "Repeated owner failures hand off to Jira until an owner refresh succeeds."
+  (workbench-test-with-command-centre
+   (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+     (workbench-cc-mode))
+   (cl-letf (((symbol-function 'workbench-cc--async-collect)
+              (lambda (callback) (funcall callback nil))))
+     (dotimes (_ 3) (workbench-cc-refresh)))
+   (should (timerp workbench-jira--timer))
+   (should-not workbench-jira-external-refresh-p)
+   (cl-letf (((symbol-function 'workbench-cc--async-collect)
+              (lambda (callback) (funcall callback '(:tickets nil))))
+             ((symbol-function 'workbench-cc--render-current) #'ignore))
+     (workbench-cc-refresh))
+   (should-not workbench-jira--timer)
+   (should workbench-jira-external-refresh-p)
+   (should (zerop workbench-cc--fetch-failure-count))))
+
+(ert-deftest cc-lifecycle/old-callback-cannot-reclaim-reopened-owner ()
+  "A callback from a killed CC generation cannot stop the new owner's fallback."
+  (workbench-test-with-command-centre
+   (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+     (workbench-cc-mode))
+   (let (callback)
+     (cl-letf (((symbol-function 'workbench-cc--async-collect)
+                (lambda (fn) (setq callback fn))))
+       (workbench-cc-refresh))
+     (kill-buffer workbench-cc--buffer-name)
+     (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+       (workbench-cc-mode))
+     (setq workbench-jira-external-refresh-p nil
+           workbench-cc--fetch-failure-count 2)
+     (workbench-jira-start-timer)
+     (let ((fallback workbench-jira--timer))
+       (funcall callback '(:tickets nil))
+       (should (eq fallback workbench-jira--timer))
+       (should-not workbench-jira-external-refresh-p)
+       (should (= workbench-cc--fetch-failure-count 2))
+       (funcall callback nil)
+       (should (eq fallback workbench-jira--timer))
+       (should (= workbench-cc--fetch-failure-count 2))))))
+
+(ert-deftest cc-lifecycle/startup-waits-for-a-live-owner-before-handoff ()
+  "A daemon without a frame keeps Jira's own refresh service available."
+  (workbench-test-with-command-centre
+   (let ((workbench/profile "work")
+         (initial-buffer-choice nil)
+         (+dashboard-functions nil))
+     (workbench-jira-start-timer)
+     (let ((jira-timer workbench-jira--timer))
+       (cl-letf (((symbol-function 'daemonp) (lambda () "workbench-work"))
+                 ((symbol-function 'advice-add) #'ignore))
+         (workbench-cc--startup))
+       (should (eq jira-timer workbench-jira--timer))
+       (should-not workbench-jira-external-refresh-p)))))
+
 (ert-deftest cc-data/infra-status-allows-missing-tools ()
   "Collect infrastructure status even when optional commands are absent."
   (let ((exec-path nil))
