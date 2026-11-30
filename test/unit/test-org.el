@@ -1,6 +1,7 @@
 ;;; test/unit/test-org.el --- Unit tests for workflows/org.el -*- lexical-binding: t; -*-
 
 (require 'test-helper)
+(require 'org)
 
 ;; Stub org-roam so after! block doesn't fail
 (provide 'org-roam)
@@ -170,14 +171,21 @@
     (goto-char (point-min))
     (should-not (workbench-org--stale-skip))))
 
-(ert-deftest org/weeknote-path-format ()
-  "Weeknote path uses weeknotes/YYYY-WNN.org format."
-  (let ((week (format-time-string "%Y-W%V")))
-    (cl-letf (((symbol-function 'find-file)
-               (lambda (path) path)))
-      (let ((result (workbench-org/open-weeknote)))
-        (should (string-match-p (regexp-quote week) result))
-        (should (string-match-p "weeknotes/" result))
-        (should (string-suffix-p ".org" result))))))
+(ert-deftest org/weeknote-uses-iso-week-year ()
+  "Days in the same ISO week share a note across either year boundary."
+  (let ((org-directory (expand-file-name "workbench-org/" temporary-file-directory))
+        (process-environment (cons "TZ=UTC0" process-environment)))
+    (dolist (date '((28 12 2026 "2026-W53.org")
+                    (1 1 2027 "2026-W53.org")
+                    (4 1 2027 "2027-W01.org")
+                    (31 12 2018 "2019-W01.org")
+                    (1 1 2019 "2019-W01.org")))
+      (let ((time (encode-time 0 0 12 (nth 0 date) (nth 1 date) (nth 2 date))))
+        (cl-letf (((symbol-function 'current-time) (lambda () time))
+                  ((symbol-function 'find-file) (lambda (path) path)))
+          (ert-info ((format "Weeknote for %S" date))
+            (should (equal (workbench-org/open-weeknote)
+                           (expand-file-name (concat "weeknotes/" (nth 3 date))
+                                             org-directory)))))))))
 
 ;;; test-org.el ends here

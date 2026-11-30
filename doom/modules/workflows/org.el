@@ -139,9 +139,9 @@ skipped — they appear in the stale view so the user can investigate."
                       (org-agenda-files (list (expand-file-name "inbox.org" org-directory))))))))))
 
 (defun workbench-org/open-weeknote ()
-  "Open the current week's weeknote file."
+  "Open the current ISO week's weeknote file."
   (interactive)
-  (let* ((week (format-time-string "%Y-W%V"))
+  (let* ((week (format-time-string "%G-W%V" (current-time)))
          (file (expand-file-name (format "weeknotes/%s.org" week) org-directory)))
     (find-file file)))
 
