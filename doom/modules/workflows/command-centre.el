@@ -65,46 +65,38 @@ plist on success, or nil on failure."
   "Refetch data asynchronously and refresh the command centre dashboard."
   (interactive)
   (message "Command centre: fetching...")
-  (workbench-cc--async-collect
-   (lambda (data)
-     (if data
-         (progn
-           (setq workbench-cc--fetch-failure-count 0)
-           ;; If the jira timer was started as a fallback, stop it — CC is healthy again.
-           (when workbench-jira--timer
-             (setq workbench-jira-external-refresh-p t)
-             (workbench-jira-stop-timer))
-           (setq workbench-cc--data data)
-           ;; Populate the shared Jira cache from CC data so org module stays in sync.
-           ;; IC view returns :tickets (personal), team-lead returns :wip (team).
-           ;; For the shared cache (used by org agenda), we need personal tickets.
-           ;; Only populate if the data contains :tickets (IC view); team-lead view
-           ;; fetches personal tickets but its :done/:next are team-scoped, so
-           ;; preserve the existing personal done/next in that case.
-           (let ((tickets (plist-get data :tickets)))
-             (when (and tickets (not (workbench-jira-error-p tickets)))
-               (if (eq workbench/command-centre-view 'ic)
-                   (workbench-jira-set-cache tickets
-                                             (plist-get data :done)
-                                             (plist-get data :next))
-                 ;; Team-lead: only update :tickets, preserve personal done/next
-                 (workbench-jira-set-cache tickets
-                                           (plist-get (workbench-jira-cache) :done)
-                                           (plist-get (workbench-jira-cache) :next)))))
-           (when (buffer-live-p (get-buffer workbench-cc--buffer-name))
-             (workbench-cc--render-current))
-           (message "Command centre: refreshed"))
-       ;; Fetch failed (nil result)
-       (cl-incf workbench-cc--fetch-failure-count)
-       (message "Command centre: fetch failed (%d consecutive)"
-                workbench-cc--fetch-failure-count)
-       ;; After 3 consecutive failures, re-enable the Jira timer as a fallback
-       ;; so the shared cache doesn't go permanently stale.
-       (when (and (>= workbench-cc--fetch-failure-count 3)
-                  (not workbench-jira--timer))
-         (message "Command centre: enabling Jira timer fallback")
-         (setq workbench-jira-external-refresh-p nil)
-         (workbench-jira-start-timer))))))
+  (let ((view workbench/command-centre-view))
+    (workbench-cc--async-collect
+     (lambda (data)
+       (if data
+           (progn
+             (setq workbench-cc--fetch-failure-count 0)
+             ;; If the jira timer was started as a fallback, stop it — CC is healthy again.
+             (when workbench-jira--timer
+               (setq workbench-jira-external-refresh-p t)
+               (workbench-jira-stop-timer))
+             (setq workbench-cc--data data)
+             ;; Team :done/:next are board-scoped; only personal :tickets may
+             ;; enter the shared cache.  Use the view captured before collection.
+             (workbench-jira-merge-cache
+              (if (eq view 'team-lead)
+                  (when (plist-member data :tickets)
+                    (list :tickets (plist-get data :tickets)))
+                data))
+             (when (buffer-live-p (get-buffer workbench-cc--buffer-name))
+               (workbench-cc--render-current))
+             (message "Command centre: refreshed"))
+         ;; Fetch failed (nil result)
+         (cl-incf workbench-cc--fetch-failure-count)
+         (message "Command centre: fetch failed (%d consecutive)"
+                  workbench-cc--fetch-failure-count)
+         ;; After 3 consecutive failures, re-enable the Jira timer as a fallback
+         ;; so the shared cache doesn't go permanently stale.
+         (when (and (>= workbench-cc--fetch-failure-count 3)
+                    (not workbench-jira--timer))
+           (message "Command centre: enabling Jira timer fallback")
+           (setq workbench-jira-external-refresh-p nil)
+           (workbench-jira-start-timer)))))))
 
 (defun workbench-cc-refresh-sync ()
   "Refetch data synchronously (blocking). Use for startup or debugging."

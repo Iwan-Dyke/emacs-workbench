@@ -245,4 +245,60 @@ Tests the shared async-eval infrastructure's unwind-protect guarantee."
     ;; Buffer must be dead — unwind-protect guarantees cleanup
     (should-not (get-buffer buf-name))))
 
+;;; ── Cache refresh semantics ───────────────────────────────────────────────
+
+(ert-deftest jira/async-all-failed-keeps-cache-stale ()
+  "A failed async refresh neither publishes old data nor marks it fresh."
+  (let* ((original '(:tickets ((:key "OLD-1")) :done nil :next nil))
+         (workbench-jira--cache original)
+         (workbench-jira--cache-time '(1 0 0 0))
+         (hook-calls 0)
+         (workbench-jira-after-refresh-hook
+          (list (lambda () (cl-incf hook-calls)))))
+    (cl-letf (((symbol-function 'workbench-async-eval)
+               (lambda (_key _form callback &rest _)
+                 (funcall callback '(:tickets (:error "offline")
+                                     :done (:error "offline")
+                                     :next (:error "offline"))))))
+      (workbench-jira-refresh))
+    (should (eq workbench-jira--cache original))
+    (should (equal workbench-jira--cache-time '(1 0 0 0)))
+    (should (zerop hook-calls))))
+
+(ert-deftest jira/sync-partial-refresh-clears-empty-and-preserves-failed-fields ()
+  "An empty successful response clears tickets while failed fields survive."
+  (let* ((original '(:tickets ((:key "OLD-1")) :done ((:key "DONE-1"))
+                    :next ((:key "NEXT-1"))))
+         (workbench-jira--cache original)
+         (workbench-jira--cache-time nil)
+         (hook-calls 0)
+         (workbench-jira-after-refresh-hook
+          (list (lambda () (cl-incf hook-calls)))))
+    (cl-letf (((symbol-function 'workbench-jira--fetch-tickets) (lambda () nil))
+              ((symbol-function 'workbench-jira--fetch-done)
+               (lambda () '(:error "offline")))
+              ((symbol-function 'workbench-jira--fetch-next)
+               (lambda () '(:error "offline"))))
+      (workbench-jira-refresh-sync))
+    (should-not (workbench-jira-cache-tickets))
+    (should (equal (plist-get workbench-jira--cache :done) '((:key "DONE-1"))))
+    (should (equal (plist-get workbench-jira--cache :next) '((:key "NEXT-1"))))
+    (should workbench-jira--cache-time)
+    (should (= hook-calls 1))
+    (should (equal (plist-get original :tickets) '((:key "OLD-1"))))))
+
+(ert-deftest jira/async-missing-fields-do-not-clear-cache ()
+  "Partial async result plists preserve fields that were not fetched."
+  (let ((workbench-jira--cache '(:tickets ((:key "OLD-1"))
+                               :done ((:key "DONE-1")) :next nil))
+        (workbench-jira-after-refresh-hook nil)
+        (workbench-jira--cache-time nil))
+    (cl-letf (((symbol-function 'workbench-async-eval)
+               (lambda (_key _form callback &rest _)
+                 (funcall callback '(:tickets nil)))))
+      (workbench-jira-refresh))
+    (should-not (workbench-jira-cache-tickets))
+    (should (equal (plist-get workbench-jira--cache :done) '((:key "DONE-1"))))
+    (should workbench-jira--cache-time)))
+
 ;;; test-jira.el ends here

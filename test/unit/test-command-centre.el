@@ -8,6 +8,92 @@
 (workbench-test-load-module "modules/workflows/command-centre-data.el")
 (workbench-test-load-module "modules/workflows/command-centre-svg.el")
 
+;; The test load! macro resolves relative to doom-user-dir; use the workflows
+;; directory here to load the real controller and its sibling modules.
+(let ((doom-user-dir (expand-file-name "modules/workflows/" doom-user-dir)))
+  (load (expand-file-name "command-centre.el" doom-user-dir) nil t))
+
+;;; ── Shared personal Jira cache ────────────────────────────────────────────
+
+(ert-deftest cc-refresh/empty-tickets-clear-shared-cache ()
+  "Completing the last ticket removes it from the shared Org data."
+  (let* ((workbench/command-centre-view 'ic)
+         (workbench-cc--data nil)
+         (workbench-cc--fetch-failure-count 0)
+         (workbench-jira--timer nil)
+         (workbench-jira--cache '(:tickets ((:key "OLD-1")) :done nil :next nil))
+         (workbench-jira--cache-time nil)
+         (hook-calls 0)
+         (workbench-jira-after-refresh-hook
+          (list (lambda () (cl-incf hook-calls)))))
+    (cl-letf (((symbol-function 'workbench-cc--async-collect)
+               (lambda (callback) (funcall callback '(:tickets nil :done nil :next nil))))
+              ((symbol-function 'workbench-cc--render-current) #'ignore))
+      (workbench-cc-refresh))
+    (should-not (workbench-jira-cache-tickets))
+    (should workbench-jira--cache-time)
+    (should (= hook-calls 1))))
+
+(ert-deftest cc-refresh/failed-and-absent-fields-preserve-shared-cache ()
+  "An IC refresh never stores an error plist or erases an absent field."
+  (let* ((workbench/command-centre-view 'ic)
+         (workbench-cc--data nil)
+         (workbench-cc--fetch-failure-count 0)
+         (workbench-jira--timer nil)
+         (workbench-jira--cache '(:tickets ((:key "OLD-1"))
+                                           :done ((:key "DONE-1")) :next ((:key "NEXT-1"))))
+         (workbench-jira--cache-time nil)
+         (workbench-jira-after-refresh-hook nil))
+    (cl-letf (((symbol-function 'workbench-cc--async-collect)
+               (lambda (callback)
+                 (funcall callback '(:tickets ((:key "NEW-1")) :done (:error "offline")))))
+              ((symbol-function 'workbench-cc--render-current) #'ignore))
+      (workbench-cc-refresh))
+    (should (equal (workbench-jira-cache-tickets) '((:key "NEW-1"))))
+    (should (equal (plist-get workbench-jira--cache :done) '((:key "DONE-1"))))
+    (should (equal (plist-get workbench-jira--cache :next) '((:key "NEXT-1"))))))
+
+(ert-deftest cc-refresh/team-results-keep-personal-scope-after-view-switch ()
+  "In-flight team results cannot replace personal done/next after a view change."
+  (let ((workbench/command-centre-view 'team-lead)
+        (workbench-cc--data nil)
+        (workbench-cc--fetch-failure-count 0)
+        (workbench-jira--timer nil)
+        (workbench-jira--cache '(:tickets ((:key "OLD-1"))
+                                          :done ((:key "PERSONAL-1")) :next nil))
+        (workbench-jira--cache-time nil)
+        (workbench-jira-after-refresh-hook nil)
+        callback)
+    (cl-letf (((symbol-function 'workbench-cc--async-collect)
+               (lambda (fn) (setq callback fn)))
+              ((symbol-function 'workbench-cc--render-current) #'ignore))
+      (workbench-cc-refresh)
+      (setq workbench/command-centre-view 'ic)
+      (funcall callback '(:tickets nil :done ((:key "TEAM-1")) :next ((:key "TEAM-2")))))
+    (should-not (workbench-jira-cache-tickets))
+    (should (equal (plist-get workbench-jira--cache :done) '((:key "PERSONAL-1"))))
+    (should-not (plist-get workbench-jira--cache :next))))
+
+(ert-deftest cc-refresh/missing-personal-tickets-do-not-publish-team-cache ()
+  "A team-only result without :tickets leaves the shared cache untouched."
+  (let* ((workbench/command-centre-view 'team-lead)
+         (workbench-cc--data nil)
+         (workbench-cc--fetch-failure-count 0)
+         (workbench-jira--timer nil)
+         (original '(:tickets ((:key "OLD-1")) :done nil :next nil))
+         (workbench-jira--cache original)
+         (workbench-jira--cache-time '(1 0 0 0))
+         (hook-calls 0)
+         (workbench-jira-after-refresh-hook
+          (list (lambda () (cl-incf hook-calls)))))
+    (cl-letf (((symbol-function 'workbench-cc--async-collect)
+               (lambda (callback) (funcall callback '(:done ((:key "TEAM-1"))))))
+              ((symbol-function 'workbench-cc--render-current) #'ignore))
+      (workbench-cc-refresh))
+    (should (eq workbench-jira--cache original))
+    (should (equal workbench-jira--cache-time '(1 0 0 0)))
+    (should (zerop hook-calls))))
+
 (ert-deftest cc-data/infra-status-allows-missing-tools ()
   "Collect infrastructure status even when optional commands are absent."
   (let ((exec-path nil))
