@@ -358,3 +358,43 @@ three fail against the old source. All 61 repository tests pass after the fix.
 Full suite: 423 expected results, zero unexpected, including the existing expected
 cross-frame failure. Independent review approved the exact diff. Final native
 profile results are recorded below after rerunning this corrected source.
+
+### Final native results
+
+Production source tested: `e481983`, confirmed in the desktop checkout. These
+results supersede the earlier session's lack of a provisioned Doom/GUI runtime.
+
+| Validation | Result |
+| --- | --- |
+| Emacs 30.1 Lucid, work profile | 123 passed, zero failed, harness exit 0 |
+| Emacs 30.1 Lucid, personal profile | 110 passed, zero failed, harness exit 0 |
+| Actual overlapping fetch/new-empty-scan requests | Three repetitions per profile passed; linked worktree found; process/busy state cleared |
+| Actual command-centre lifecycle | Startup ownership, hidden publication, repeated open, kill cleanup, late child result, reopen all passed in both profiles |
+| GTK work comparison | Baseline `fdd033d` and corrected source each passed 122 ordinary assertions and exited 0 after a files action |
+| Unit recipe | 423 expected results, zero unexpected; one pre-existing expected cross-frame failure remains |
+| Static checks | Shellcheck and all shell syntax checks passed; compilation has zero errors and the same 31 warning messages as baseline |
+
+The existing behaviour runner was used with temporary supplementary lifecycle
+assertions and a pause for native inspection. Real Doom packages, buffers, timers,
+Git repositories, subprocesses, and graphical frames were exercised. External
+Jira/AI/infrastructure commands were local fixtures; no authenticated service
+sessions were tested.
+
+Native keyboard/visual inspection verified command-centre rendering, repo rows
+for main and linked checkouts, opening the linked project dashboard, weeknote
+opening, files navigation, the personal AI workspace, and terminal popup/layout
+restoration. Both Lucid test daemons and their graphical frames exited normally.
+
+One earlier extended GTK/manual run stalled in teardown and needed test-process
+cleanup. Minimal GTK with/without a frame, minimal headless Doom, the ordinary
+baseline GTK work run, and its corrected-source counterpart did not reproduce it.
+Its cause remains unknown; the generic GTK X-loss warning is not evidence of X
+loss or a diagnosis. Preserve this observation if intermittent shutdown problems
+are investigated later rather than treating it as a proven source regression or
+proven toolkit fault.
+
+Independent review checked Knot compliance, the race correction, and the native
+evidence. The authorised publication target is the local feature branch
+`engineering/reliability-programme`; there is no release or remote merge in scope.
+Local validation artifacts remain outside the repository under
+`/workspace/workbench-ux-runtime/` (Lucid results in `lucid/`).
