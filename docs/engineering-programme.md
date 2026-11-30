@@ -96,7 +96,7 @@ weighs user value, evidence, effort, regression risk, and reversibility.
 | Done (1) | Consistent Jira cache merge | Empty CC tickets retain old agenda items; async total failures mark data fresh; IC error fields can enter cache. Small shared merge, real-path ERT. |
 | Done (2) | Command-centre refresh ownership | Startup bypasses timer setup; killing CC does not restore Jira timer; hidden CC cannot refresh shared data. Test startup/open/kill/late callbacks. |
 | Done (3) | Discover linked worktrees | Scanner accepts only `.git` directories. Git also uses gitfiles. Test real temporary worktrees and preserve scan boundaries. |
-| 4 | Repos fetch lifecycle | Inspect launch-error, nonterminal sentinel, and hung-process paths; reproduce before changing concurrency policy. |
+| Done (4), timeout deferred | Repos fetch lifecycle | Handle launch errors/nonterminal sentinels. Hung-process cancellation still needs a separate policy. |
 | 5 | Child configuration fidelity | CC omits custom stale threshold; repo child scan omits custom ignore list. Test nondefault policies. |
 | Done (5) | ISO weeknote year | `%Y-W%V` splits one ISO week across calendar years. Validate actual New Year dates; use matching ISO year if confirmed. |
 | 7 | Shell error contracts | Signal statuses and missing commands may escape nil/error return contract. Establish intended callers before changing. |
@@ -215,6 +215,27 @@ implemented it, and the independent reviewer challenged and approved the diff.
   separate recent-repository selector still checks `.git` directories; broader
   scanner consolidation needs a separate justification. Reproduce fetch-all
   launch failure and nonterminal process events next.
+
+### Cycle 4 — Fetch-all failure recovery
+
+- Architecture agent reproduced and implemented the fix after independent
+  review challenged the proposal. Principal reviewed the diff and ran the full
+  suite; reviewer independently reran repository/render tests.
+- Observed: process launch failures stranded the global fetch-in-progress flag.
+  Stop/continue notifications and duplicate sentinel calls could count a repo
+  multiple times and begin status refresh early. Refresh launch failure also
+  left the guard set; cached paths could change during the operation.
+- Implemented: one operation-local completion function, one completion flag per
+  repo, terminal-status/exit-code checks, and launch failures counted as failed
+  completions. Capture original paths. Release the guard after final status
+  delivery, including launch and redraw errors. Keep existing async collection.
+- Validation: four of five new regression cases fail before the fix, all five
+  pass after. Implementation and independent review each ran 81 repository/render
+  tests successfully. Integrated suite through cycles 1–5: 418 results as expected,
+  zero unexpected, including the existing expected cross-frame failure.
+- Rejected/deferred: no generic job scheduler or concurrency redesign. A hung
+  Git fetch can still hold the guard; timeout/cancellation policy needs its own
+  lifecycle work. No network fetches were used in these deterministic tests.
 
 ### Cycle 5 — Weeknotes at year boundaries
 
