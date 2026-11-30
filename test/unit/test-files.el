@@ -1,6 +1,7 @@
 ;;; test/unit/test-files.el --- Unit tests for tools/files.el -*- lexical-binding: t; -*-
 
 (require 'test-helper)
+(require 'ls-lisp)
 
 ;; Load the modules under test
 (workbench-test-load-module "modules/tools/files")
@@ -129,6 +130,35 @@
       (should (equal result (file-truename result))))))
 
 ;;; ── Regression tests ────────────────────────────────────────────────────────
+
+(ert-deftest files/dired-retries-readable-directory-after-ls-error ()
+  (skip-unless (boundp 'dired--ls-error-buffer))
+  (workbench-test-with-temp-dir root
+    (let* ((directory (file-name-as-directory root))
+           (child (expand-file-name "child" directory))
+           (insert-listing (symbol-function 'insert-directory))
+           (ls-lisp-use-insert-directory-program t)
+           (dired--ls-error-buffer nil)
+           (error-buffer (get-buffer-create "*ls error*"))
+           buffer)
+      (make-directory child)
+      (unwind-protect
+          (cl-letf (((symbol-function 'insert-directory)
+                     (lambda (file &rest args)
+                       (apply insert-listing file args)
+                       ;; Emulate GNU ls reporting an inaccessible entry.
+                       (when (and ls-lisp-use-insert-directory-program
+                                  (equal file directory))
+                         (setq dired--ls-error-buffer error-buffer)))))
+            (setq buffer (dired-noselect directory))
+            (should (buffer-live-p buffer))
+            (with-current-buffer buffer
+              (should (equal (dired-current-directory) directory))
+              (should (dired-goto-file child)))
+            (should-not dired--ls-error-buffer)
+            (should (buffer-live-p error-buffer)))
+        (when (buffer-live-p buffer) (kill-buffer buffer))
+        (kill-buffer error-buffer)))))
 
 (ert-deftest files/regression-project-root-normalizes-default-directory ()
   "project-root should return an absolute path with trailing slash."
