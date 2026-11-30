@@ -19,6 +19,9 @@ notes, AI tools, and compatibility workflows.
 - `design_decisions/` contains ADRs explaining project decisions.
 - `test/` contains unit and behaviour tests.
 
+See [the engineering programme](docs/engineering-programme.md) for the current
+architecture, validation limits, completed improvements, and prioritised backlog.
+
 ## Current Status
 
 Working:
@@ -122,8 +125,8 @@ just check
 Run tests:
 
 ```bash
-just test           # 307 unit tests (fast, batch Emacs)
-just test-behaviour # 97 daemon behaviour tests (starts real workbench)
+just test           # unit tests (batch Emacs)
+just test-behaviour # daemon behaviour tests (requires synced Doom + display)
 just test-all       # both
 ```
 

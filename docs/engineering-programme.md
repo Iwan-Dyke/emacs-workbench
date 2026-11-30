@@ -100,7 +100,7 @@ weighs user value, evidence, effort, regression risk, and reversibility.
 | Done (3, 6) | Child configuration fidelity | Forward custom stale threshold and repo ignore settings. Validate in fresh child contexts. |
 | Done (5) | ISO weeknote year | `%Y-W%V` splits one ISO week across calendar years. Validate actual New Year dates; use matching ISO year if confirmed. |
 | 7 | Shell error contracts | Signal statuses and missing commands may escape nil/error return contract. Establish intended callers before changing. |
-| 8 | Validation documentation | Testing strategy still contains proposed migration steps for implemented infrastructure. Update to current commands and limitations. |
+| Done (handoff) | Validation documentation | Replaced obsolete migration instructions with current commands, isolation rules, and validation boundaries. |
 
 ## Decisions and open questions
 
@@ -271,3 +271,49 @@ implemented it, and the independent reviewer challenged and approved the diff.
   approved the exact diff.
 - Limit: the existing label "two-week rule" remains even for custom thresholds;
   this cycle fixes classification without changing presentation vocabulary.
+
+## Session handoff
+
+Work is on local branch `engineering/reliability-programme`. Each improvement has
+a focused local commit; nothing was pushed, merged remotely, or released. No new
+mandatory dependencies or personal configuration changes were introduced.
+
+Testing documentation now describes the actual runner and its prerequisites,
+rather than a proposed migration. README links this record and avoids fixed test
+counts. Independent review checked both documents. Final compilation also exposed
+a new cross-module variable warning from forwarding the scanner ignore list;
+an uninitialised `defvar` declaration documents that binding without changing its
+value. Reviewer approved this declaration.
+
+Final checks on Emacs 30.1:
+
+- Complete justfile-equivalent unit recipe: 419 results as expected, zero
+  unexpected. That includes one existing expected failure,
+  `session/regression-files-tracking-is-global-not-frame-local`; it is unresolved.
+- Temporary-copy byte-compilation of all five changed production modules:
+  zero errors, 31 warnings both before and after, no new warning messages. These
+  are style/cross-module/package warnings in the stubbed compile context, not a
+  warning-free real Doom build.
+- All nine shell files pass `bash -n`; `git diff --check` passes. Shellcheck was
+  unavailable. Doctor/install and Doom behaviour tests were not run: this is an
+  unprovisioned environment without a synced Doom installation.
+- Real child Emacs execution validates framing/cleanup and custom-threshold
+  collection. Real local Git fixtures validate gitfiles. These checks use no
+  external service credentials or network requests.
+
+Pause further workflow changes at this integration boundary: six reviewed cycles
+have accumulated without real Doom/GUI validation. Additional lifecycle changes
+would add disproportionate unverified integration risk. Recommended continuation:
+
+1. Run both profile behaviour suites on a synced graphical Doom setup; exercise
+   startup, hidden/visible command centre, close/reopen, agenda, and repos fetch.
+   Measure hidden collection cost before introducing more refresh policy.
+2. Reproduce the known cross-frame files-tracking failure with multiple real
+   frames, preserving the intended cursor-memory workflow.
+3. Define and test fetch timeout/cancellation and field-level Jira fallback
+   policies before altering them. Inspect shell signal/missing-command contracts
+   with focused reproductions. Keep these separate from cosmetic/config changes.
+
+No architectural rewrite demonstrated sufficient benefit. The strongest recurring
+lesson was to test lifecycle boundaries and carry explicit configuration/results
+across process boundaries, while retaining the existing small-module architecture.
