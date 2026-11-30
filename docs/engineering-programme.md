@@ -1,0 +1,137 @@
+# Engineering programme
+
+## Scope and working rules
+
+This is a personal Doom application layer, not an editor distribution. Preserve
+integrated workflows, profile isolation, and external terminal tools (ADR 0002).
+Prefer small reversible fixes backed by reproductions; new abstractions must
+remove a demonstrated source of complexity or inconsistency. Keep private
+configuration out of tracked files. Local commits are authorised; remote writes,
+breaking changes, major removals, and new mandatory dependencies need approval.
+
+## Baseline assessment — 2026-11-30
+
+Repository: `Iwan-Dyke/emacs-workbench`, starting commit `fdd033d`. Fresh clone,
+clean working tree, no `AGENTS.md` found. Assessment used source, tests, README,
+workflow/profile documentation, ADRs, and recent history. Independent architecture,
+research, implementation, and review agents contribute; the principal agent
+checks their findings against source and retains final responsibility.
+
+### Architecture map
+
+```text
+Host: install → platform/language tools → Doom sync → doctor
+      workbench launcher → separate personal/work daemons
+
+Doom init.el (capabilities) + packages.el (pinned additions)
+  config.el (ordered composition)
+    system/core → profile defaults → local.el → secrets.el
+    system/interface, visual
+    tools/shell, async-eval, popup, files, git, terminals, Jira
+    workflows/coding, AI, session, Org
+    views: command centre, project dashboard, repos
+    system/keybindings
+
+Jira CLI → tools/jira cache + refresh hook → Org jira.org → agenda
+                     ↑
+             command-centre collection
+```
+
+The principal navigation path is command centre → files → project workspace
+(tree, project dashboard, AI pane). Agenda, AI, files, and repos are prepared
+on the first frame. Space-leader commands compose Doom workspaces and existing
+packages. Terminal/Magit popups save workspace-specific layouts. Full session
+restoration is deliberately deferred (ADR 0013).
+
+Composition is explicit rather than a module registry. Shared hooks and ordinary
+functions are the extension mechanisms. Configuration uses `defvar` defaults
+and profile overrides; the shell launcher also accepts a permission-checked local
+environment file. Runtime state lives in module caches, workspace-keyed hash
+tables, buffer-local variables, processes, and timers.
+
+### Strengths and trade-offs
+
+- System/tools/workflows boundaries and data/render splits are useful, modest
+  abstractions. Doom owns editor infrastructure; workbench owns integration.
+- `call-process` argument lists avoid shell interpolation. Shared async evaluation
+  centralises timeout, replacement, output framing, and cleanup. Shared popup
+  functions reduce duplicated lifecycle logic.
+- The eight pinned additions cover Org knowledge/diagrams and visual behaviour.
+  Doom supplies Magit, vterm, Dirvish, Treemacs, LSP, completion, and workspace
+  infrastructure; native vtable supplies the repos table. No new dependency is
+  justified by the current findings.
+- Recent history addresses real failures: async stdout noise (`7ddddcc`), shell
+  duplication (`4c27527`), isolated test state (`6ab2a10`), unsafe local-file
+  sourcing (`1bf90ed`), write failures (`8666216`), upgrade compatibility (`fdd033d`).
+  Preserve those protections.
+- Global caches and refresh ownership cross view/tool boundaries. Existing
+  inconsistencies can leave data stale even when rendering succeeds.
+- Some collection is synchronous. ADR 0066 reports approximately five seconds
+  for 18 repos, but that is historical evidence, not a measurement here. Repos
+  now use async collection. Project dashboard data is cached until explicit
+  refresh. Startup and interactive latency remain unmeasured on a real setup.
+
+### Validation baseline and limits
+
+ERT loads real modules with Doom stubs. The stubs execute deferred bodies eagerly
+and suppress many `require` errors: useful for logic, insufficient to prove real
+package loading. The behaviour script creates an isolated Doom daemon and needs
+a synced Doom installation, emacsclient, rsync, and a graphical display. Shell
+checks use `bash -n`, optional shellcheck, and doctor. `just check` includes local
+installation diagnostics, so a clean development container need not pass it.
+
+This environment initially lacked Emacs, just, shellcheck, and Doom. Debian Emacs
+30.1 and its runtime libraries were extracted under `/tmp` for batch validation,
+without running the workbench installer or modifying personal configuration.
+The wrapper is `/tmp/workbench-tools/bin/emacs`; it is session tooling, not a
+project dependency. Full Doom/GUI behaviour remains unverified here.
+
+## Prioritised backlog
+
+Facts below are source-observed unless a cycle records a reproduction. Ordering
+weighs user value, evidence, effort, regression risk, and reversibility.
+
+| Priority | Opportunity | Rationale / validation |
+| --- | --- | --- |
+| 1 | Consistent Jira cache merge | Empty CC tickets retain old agenda items; async total failures mark data fresh; IC error fields can enter cache. Small shared merge, real-path ERT. |
+| 2 | Command-centre refresh ownership | Startup bypasses timer setup; killing CC does not restore Jira timer; hidden CC cannot refresh shared data. Test startup/open/kill/late callbacks. |
+| 3 | Discover linked worktrees | Scanner accepts only `.git` directories. Git also uses gitfiles. Test real temporary worktrees and preserve scan boundaries. |
+| 4 | Repos fetch lifecycle | Inspect launch-error, nonterminal sentinel, and hung-process paths; reproduce before changing concurrency policy. |
+| 5 | Child configuration fidelity | CC omits custom stale threshold; repo child scan omits custom ignore list. Test nondefault policies. |
+| 6 | ISO weeknote year | `%Y-W%V` splits one ISO week across calendar years. Validate actual New Year dates; use matching ISO year if confirmed. |
+| 7 | Shell error contracts | Signal statuses and missing commands may escape nil/error return contract. Establish intended callers before changing. |
+| 8 | Validation documentation | Testing strategy still contains proposed migration steps for implemented infrastructure. Update to current commands and limitations. |
+
+## Decisions and open questions
+
+- Reject a component framework, event bus, dependency injection layer, blanket
+  `defcustom` conversion, or broad lazy-loading rewrite for now: no measured
+  benefit offsets migration and maintenance costs.
+- Preserve intentional no-nested-repository discovery and clean startup.
+- Do not prioritise the unused quiet-fetch helper over active workflow failures.
+- Does background dashboard collection have acceptable cost on the real work
+  setup? Measure before adding concurrency, caching policies, or more timers.
+- Should cache freshness eventually be tracked per field? Current timestamp is
+  intentionally whole-cache and partial success already advances it. Preserve
+  that contract in the initial correctness fix.
+- `config.el` says AI must precede coding, but loads coding first. Calls appear
+  deferred; establish actual constraints before changing load order.
+
+## Cycle records
+
+Records below distinguish observed failures, implemented changes, validation,
+limitations, and deferred alternatives. Update them with each substantive cycle.
+
+### Baseline validation repair
+
+- Investigation: ran the justfile's complete unit load order on Emacs 30.1.
+  Of 396 tests, 394 passed, one was an existing expected failure (cross-frame
+  files tracking), and one failed unexpectedly.
+- Evidence: `bug/jira-refresh-calls-fetches-synchronously` invoked Org's real
+  refresh hook and attempted to create `~/org`. The sandbox blocked that write.
+  This test is about fetch ordering, not Org persistence.
+- Change: bind its cache, timestamp, and refresh hook locally. Preserve all fetch
+  assertions. Independent reviewer approved the isolation change; principal
+  implemented it. The focused test passes.
+- Limit: this does not resolve the existing expected cross-frame failure. Keep it
+  visible in subsequent suite results rather than weakening the test.

@@ -249,6 +249,10 @@ resizes — not just when the CC window's size changes. This wastes SVG redraws.
   "workbench-jira-refresh-sync calls all three fetch functions synchronously."
   (let ((workbench-jira-project "DPT")
         (workbench-jira-user "test@example.com")
+        (workbench-jira--cache nil)
+        (workbench-jira--cache-time nil)
+        ;; This test checks fetch calls, not the Org file-writing consumer.
+        (workbench-jira-after-refresh-hook nil)
         (calls nil))
     (cl-letf (((symbol-function 'workbench-jira--fetch-tickets)
                (lambda () (push 'tickets calls) '()))
