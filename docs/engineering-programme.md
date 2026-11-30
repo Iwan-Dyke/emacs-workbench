@@ -98,7 +98,7 @@ weighs user value, evidence, effort, regression risk, and reversibility.
 | Done (3) | Discover linked worktrees | Scanner accepts only `.git` directories. Git also uses gitfiles. Test real temporary worktrees and preserve scan boundaries. |
 | 4 | Repos fetch lifecycle | Inspect launch-error, nonterminal sentinel, and hung-process paths; reproduce before changing concurrency policy. |
 | 5 | Child configuration fidelity | CC omits custom stale threshold; repo child scan omits custom ignore list. Test nondefault policies. |
-| 6 | ISO weeknote year | `%Y-W%V` splits one ISO week across calendar years. Validate actual New Year dates; use matching ISO year if confirmed. |
+| Done (5) | ISO weeknote year | `%Y-W%V` splits one ISO week across calendar years. Validate actual New Year dates; use matching ISO year if confirmed. |
 | 7 | Shell error contracts | Signal statuses and missing commands may escape nil/error return contract. Establish intended callers before changing. |
 | 8 | Validation documentation | Testing strategy still contains proposed migration steps for implemented infrastructure. Update to current commands and limitations. |
 
@@ -215,3 +215,19 @@ implemented it, and the independent reviewer challenged and approved the diff.
   separate recent-repository selector still checks `.git` directories; broader
   scanner consolidation needs a separate justification. Reproduce fetch-all
   launch failure and nonterminal process events next.
+
+### Cycle 5 — Weeknotes at year boundaries
+
+- Research agent identified and implemented this narrow correction; independent
+  reviewer approved the hypothesis and exact diff. Principal checked the diff.
+- Reproduced: 2027-01-01 opened `2027-W53.org`, while 2026-12-28 in the same ISO
+  week opened `2026-W53.org`. The old test repeated the implementation's format
+  expression and could not catch this.
+- Implemented: pair ISO week number `%V` with ISO week year `%G`. The regression
+  asserts exact command-selected paths for five dates, covering both directions
+  of year rollover and the following Monday. Existing files are not renamed.
+- Validation: new boundary assertion fails before the correction and passes
+  after; all 15 Org tests pass with the real Jira prerequisite loaded. Emacs
+  30.1 documents and supports `%G`. No filesystem writes or network required.
+- Limit/next: a historical note created under the old wrong year is left intact;
+  automatic renaming could collide with existing notes and is not justified.
