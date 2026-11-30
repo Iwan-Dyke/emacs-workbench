@@ -93,7 +93,7 @@ weighs user value, evidence, effort, regression risk, and reversibility.
 
 | Priority | Opportunity | Rationale / validation |
 | --- | --- | --- |
-| 1 | Consistent Jira cache merge | Empty CC tickets retain old agenda items; async total failures mark data fresh; IC error fields can enter cache. Small shared merge, real-path ERT. |
+| Done (1) | Consistent Jira cache merge | Empty CC tickets retain old agenda items; async total failures mark data fresh; IC error fields can enter cache. Small shared merge, real-path ERT. |
 | 2 | Command-centre refresh ownership | Startup bypasses timer setup; killing CC does not restore Jira timer; hidden CC cannot refresh shared data. Test startup/open/kill/late callbacks. |
 | 3 | Discover linked worktrees | Scanner accepts only `.git` directories. Git also uses gitfiles. Test real temporary worktrees and preserve scan boundaries. |
 | 4 | Repos fetch lifecycle | Inspect launch-error, nonterminal sentinel, and hung-process paths; reproduce before changing concurrency policy. |
@@ -135,3 +135,28 @@ limitations, and deferred alternatives. Update them with each substantive cycle.
   implemented it. The focused test passes.
 - Limit: this does not resolve the existing expected cross-frame failure. Keep it
   visible in subsequent suite results rather than weakening the test.
+
+### Cycle 1 — Shared Jira cache correctness
+
+- Investigated: sync/async Jira refresh, IC/team command-centre collection, and
+  the Org refresh hook. Architecture and research agents identified cache and
+  lifecycle inconsistencies; independent reviewer challenged the proposal and
+  reviewed the implementation agent's final diff. Principal checked the source
+  evidence and ran the complete suite.
+- Observed: CC ignored successful empty tickets and could cache failed done/next
+  results. Async Jira treated total fetch failure as fresh. Team result scope
+  depended on the view at callback time rather than request time.
+- Implemented: one Jira-owned merge function preserves missing/error fields,
+  accepts empty successes, and publishes once after any successful field. Sync,
+  async, and CC use it. Team collection contributes personal tickets only; request
+  view is captured. Public `workbench-jira-set-cache` stays compatible.
+- Rejected: three independent inline fixes would preserve semantic drift; a
+  general cache framework would add unnecessary policy and indirection.
+- Evidence/validation: seven added real-path tests; five failed against the old
+  source. All 57 targeted tests pass after the fix. Complete suite: 403 results
+  as expected, zero unexpected, including one existing expected failure.
+  Byte-compilation of changed modules completed with existing style/cross-module
+  warnings (Doom stubs supplied); `git diff --check` passed.
+- Limits/next: freshness remains whole-cache on partial success. Real Jira/Org
+  integration and graphical rendering were not exercised. Restore refresh
+  ownership and startup timer setup next; that is a separate lifecycle issue.

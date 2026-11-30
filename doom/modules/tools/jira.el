@@ -227,30 +227,33 @@ Sets the cache timestamp and runs `workbench-jira-after-refresh-hook'."
   (setq workbench-jira--cache-time (current-time))
   (run-hooks 'workbench-jira-after-refresh-hook))
 
+(defun workbench-jira-merge-cache (result)
+  "Merge successful personal Jira fields from RESULT into the shared cache.
+Only present :tickets, :done, and :next fields are considered.  A nil value
+is a successful empty result; absent fields and error plists preserve the
+previous value.  Publish once if any field succeeded, leaving freshness and
+refresh hooks untouched when every field is absent or failed."
+  (let ((merged (copy-sequence workbench-jira--cache))
+        (succeeded nil))
+    (dolist (key '(:tickets :done :next))
+      (when (and (plist-member result key)
+                 (not (workbench-jira-error-p (plist-get result key))))
+        (setq merged (plist-put merged key (plist-get result key))
+              succeeded t)))
+    (when succeeded
+      (workbench-jira-set-cache (plist-get merged :tickets)
+                                (plist-get merged :done)
+                                (plist-get merged :next)))))
+
 (defun workbench-jira-refresh-sync ()
   "Refresh the Jira cache synchronously and run hooks.
 Use this for callers that need blocking behaviour (e.g. first-call cache population).
 Accepts partial results — only stores keys that succeeded."
   (interactive)
-  (let* ((tickets (workbench-jira--fetch-tickets))
-         (done (workbench-jira--fetch-done))
-         (next (workbench-jira--fetch-next))
-         (result (list :tickets (if (workbench-jira-error-p tickets)
-                                    (plist-get workbench-jira--cache :tickets)
-                                  tickets)
-                       :done (if (workbench-jira-error-p done)
-                                 (plist-get workbench-jira--cache :done)
-                               done)
-                       :next (if (workbench-jira-error-p next)
-                                 (plist-get workbench-jira--cache :next)
-                               next))))
-    ;; Update cache if at least one fetch succeeded
-    (when (or (not (workbench-jira-error-p tickets))
-              (not (workbench-jira-error-p done))
-              (not (workbench-jira-error-p next)))
-      (setq workbench-jira--cache result)
-      (setq workbench-jira--cache-time (current-time))
-      (run-hooks 'workbench-jira-after-refresh-hook))))
+  (workbench-jira-merge-cache
+   (list :tickets (workbench-jira--fetch-tickets)
+         :done (workbench-jira--fetch-done)
+         :next (workbench-jira--fetch-next))))
 
 (defun workbench-jira--config-form ()
   "Return a form that sets all Jira config variables in a child Emacs."
@@ -284,18 +287,7 @@ three fetch calls and returns the result as a plist."
                     result))))
     (workbench-async-eval
      'jira form
-     (lambda (result)
-       (when result
-         (let ((merged-tickets (if (workbench-jira-error-p (plist-get result :tickets))
-                                   (plist-get workbench-jira--cache :tickets)
-                                 (plist-get result :tickets)))
-               (merged-done (if (workbench-jira-error-p (plist-get result :done))
-                                (plist-get workbench-jira--cache :done)
-                              (plist-get result :done)))
-               (merged-next (if (workbench-jira-error-p (plist-get result :next))
-                                (plist-get workbench-jira--cache :next)
-                              (plist-get result :next))))
-           (workbench-jira-set-cache merged-tickets merged-done merged-next))))
+     #'workbench-jira-merge-cache
      60 "Jira refresh")))
 
 (defun workbench-jira-ensure-cache ()
