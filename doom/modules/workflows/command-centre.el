@@ -38,18 +38,7 @@ plist on success, or nil on failure."
          (form `(progn
                   (require 'seq)
                   (load ,shell-file nil t)
-                  (setq workbench-jira-project ,workbench-jira-project
-                        workbench-jira-user ,workbench-jira-user
-                        workbench-jira-git-author ,workbench-jira-git-author
-                        workbench-jira-code-root ,workbench-jira-code-root
-                        workbench-jira-spark-url ,workbench-jira-spark-url
-                        workbench-jira-team-name ,workbench-jira-team-name
-                        workbench-jira-team-id ,workbench-jira-team-id
-                        workbench-jira-team-wip-limit ,workbench-jira-team-wip-limit
-                        workbench-jira-team-members ',workbench-jira-team-members
-                        workbench-jira-status-next ,workbench-jira-status-next
-                        workbench-jira-status-wip ,workbench-jira-status-wip
-                        workbench-jira-status-done ,workbench-jira-status-done)
+                  ,(workbench-jira--config-form)
                   (load ,jira-file nil t)
                   (load ,repos-data-file nil t)
                   (load ,data-file nil t)

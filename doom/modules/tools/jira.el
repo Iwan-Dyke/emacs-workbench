@@ -256,7 +256,7 @@ Accepts partial results — only stores keys that succeeded."
          :next (workbench-jira--fetch-next))))
 
 (defun workbench-jira--config-form ()
-  "Return a form that sets all Jira config variables in a child Emacs."
+  "Return a form that sets Jira collection configuration in a child Emacs."
   `(setq workbench-jira-project ,workbench-jira-project
          workbench-jira-user ,workbench-jira-user
          workbench-jira-git-author ,workbench-jira-git-author
@@ -266,6 +266,7 @@ Accepts partial results — only stores keys that succeeded."
          workbench-jira-team-id ,workbench-jira-team-id
          workbench-jira-team-wip-limit ,workbench-jira-team-wip-limit
          workbench-jira-team-members ',workbench-jira-team-members
+         workbench-jira-stale-days ,workbench-jira-stale-days
          workbench-jira-status-next ,workbench-jira-status-next
          workbench-jira-status-wip ,workbench-jira-status-wip
          workbench-jira-status-done ,workbench-jira-status-done))

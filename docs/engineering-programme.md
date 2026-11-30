@@ -97,7 +97,7 @@ weighs user value, evidence, effort, regression risk, and reversibility.
 | Done (2) | Command-centre refresh ownership | Startup bypasses timer setup; killing CC does not restore Jira timer; hidden CC cannot refresh shared data. Test startup/open/kill/late callbacks. |
 | Done (3) | Discover linked worktrees | Scanner accepts only `.git` directories. Git also uses gitfiles. Test real temporary worktrees and preserve scan boundaries. |
 | Done (4), timeout deferred | Repos fetch lifecycle | Handle launch errors/nonterminal sentinels. Hung-process cancellation still needs a separate policy. |
-| 5 | Child configuration fidelity | CC omits custom stale threshold; repo child scan omits custom ignore list. Test nondefault policies. |
+| Done (3, 6) | Child configuration fidelity | Forward custom stale threshold and repo ignore settings. Validate in fresh child contexts. |
 | Done (5) | ISO weeknote year | `%Y-W%V` splits one ISO week across calendar years. Validate actual New Year dates; use matching ISO year if confirmed. |
 | 7 | Shell error contracts | Signal statuses and missing commands may escape nil/error return contract. Establish intended callers before changing. |
 | 8 | Validation documentation | Testing strategy still contains proposed migration steps for implemented infrastructure. Update to current commands and limitations. |
@@ -252,3 +252,22 @@ implemented it, and the independent reviewer challenged and approved the diff.
   30.1 documents and supports `%G`. No filesystem writes or network required.
 - Limit/next: a historical note created under the old wrong year is left intact;
   automatic renaming could collide with existing notes and is not justified.
+
+### Cycle 6 — Child collection configuration
+
+- Research identified policy divergence; independent reviewer challenged and
+  approved reuse of the existing Jira configuration function. Implementation
+  agent made the change and regression; principal inspected the resulting form.
+- Reproduced: a configured seven-day stale threshold reverted to fourteen days
+  inside CC's child collector, changing actual team attention classification.
+- Implemented: CC reuses `workbench-jira--config-form` instead of duplicating its
+  variable list; that helper now forwards stale days. Runtime ownership and
+  timer state stay in the parent.
+- Validation: a real fresh child loads production modules and invokes the real
+  team collector with only external data providers stubbed. Its classification
+  assertion fails before the change and passes after it. All 66 targeted Jira/CC
+  tests pass; complete suite: 419 results as expected, zero unexpected, including
+  one existing expected failure. Reviewer inspected the red/green results and
+  approved the exact diff.
+- Limit: the existing label "two-week rule" remains even for custom thresholds;
+  this cycle fixes classification without changing presentation vocabulary.
