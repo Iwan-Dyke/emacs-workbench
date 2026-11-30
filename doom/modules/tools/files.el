@@ -140,6 +140,29 @@ current project (or `default-directory') and focuses it."
         (delete-window window)
       (workbench--treemacs-display (workbench--project-root)))))
 
+(defvar dired--ls-error-buffer)
+(defvar ls-lisp-use-insert-directory-program)
+
+(defun workbench--dired-retry-listing (open directory &rest args)
+  "Retry OPEN for a readable local DIRECTORY when external ls fails."
+  (or (apply open directory args)
+      (when (and (buffer-live-p (bound-and-true-p dired--ls-error-buffer))
+                 (stringp directory)
+                 (not (file-remote-p directory))
+                 (file-accessible-directory-p directory))
+        ;; Emacs 31 discards the listing even if ls only failed to stat an
+        ;; entry, as on Windows drives. Dirvish expects a Dired buffer.
+        (require 'ls-lisp)
+        (when-let* ((buffer (let ((ls-lisp-use-insert-directory-program nil)
+                                 (dired--ls-error-buffer nil))
+                             (apply open directory args))))
+          (setq dired--ls-error-buffer nil)
+          (message "Dired used a Lisp listing for %s (see *ls error*)" directory)
+          buffer))))
+
+(after! dired
+  (advice-add 'dired-internal-noselect :around #'workbench--dired-retry-listing))
+
 (after! (dired evil)
   (evil-define-key 'normal dired-mode-map
     "r" #'revert-buffer))
