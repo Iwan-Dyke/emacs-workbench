@@ -95,7 +95,7 @@ weighs user value, evidence, effort, regression risk, and reversibility.
 | --- | --- | --- |
 | Done (1) | Consistent Jira cache merge | Empty CC tickets retain old agenda items; async total failures mark data fresh; IC error fields can enter cache. Small shared merge, real-path ERT. |
 | 2 | Command-centre refresh ownership | Startup bypasses timer setup; killing CC does not restore Jira timer; hidden CC cannot refresh shared data. Test startup/open/kill/late callbacks. |
-| 3 | Discover linked worktrees | Scanner accepts only `.git` directories. Git also uses gitfiles. Test real temporary worktrees and preserve scan boundaries. |
+| Done (3) | Discover linked worktrees | Scanner accepts only `.git` directories. Git also uses gitfiles. Test real temporary worktrees and preserve scan boundaries. |
 | 4 | Repos fetch lifecycle | Inspect launch-error, nonterminal sentinel, and hung-process paths; reproduce before changing concurrency policy. |
 | 5 | Child configuration fidelity | CC omits custom stale threshold; repo child scan omits custom ignore list. Test nondefault policies. |
 | 6 | ISO weeknote year | `%Y-W%V` splits one ISO week across calendar years. Validate actual New Year dates; use matching ISO year if confirmed. |
@@ -160,3 +160,30 @@ limitations, and deferred alternatives. Update them with each substantive cycle.
 - Limits/next: freshness remains whole-cache on partial success. Real Jira/Org
   integration and graphical rendering were not exercised. Restore refresh
   ownership and startup timer setup next; that is a separate lifecycle issue.
+
+### Cycle 3 — Repository discovery fidelity
+
+This cycle ran in separate files while cycle 2's lifecycle implementation was
+underway. Architecture/research agents identified the omission, the principal
+implemented it, and the independent reviewer challenged and approved the diff.
+
+- Observed: the repos scanner ignored `.git` files used by linked worktrees and
+  separate-metadata checkouts. It could even descend into their nested projects
+  instead. Async scans also lost the parent's custom ignore list.
+- Implemented: recognise directory or regular-file Git markers and forward ignore
+  configuration, including explicit nil, into the child scan. Existing hidden
+  directory, symlink, deduplication, and no-nested-discovery policies remain.
+- Alternatives rejected: spawning Git for every scanned directory adds cost;
+  custom gitfile parsing adds an inconsistent validation requirement when `.git`
+  directories are already trusted as markers.
+- Evidence: [Git repository layout](https://git-scm.com/docs/gitrepository-layout)
+  describes gitfiles. A real temporary linked worktree and separate-git-dir
+  checkout reproduce the omission. A generated-child-form test evaluates under
+  different ignore defaults, so it cannot pass by inheriting parent bindings.
+- Validation: both new regressions fail before the fix; all 52 repos tests pass
+  after it, including traversal boundaries and custom/nil ignore overrides.
+  Shell syntax checks and `git diff --check` pass. No new dependencies.
+- Limits/next: intentionally no nested submodule discovery. Command centre's
+  separate recent-repository selector still checks `.git` directories; broader
+  scanner consolidation needs a separate justification. Reproduce fetch-all
+  launch failure and nonterminal process events next.

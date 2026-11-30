@@ -10,6 +10,55 @@
 
 ;;; ── Scanner ────────────────────────────────────────────────────────────────
 
+(ert-deftest repos/scan-finds-real-gitfile-checkouts ()
+  "Linked worktrees and separate-git-dir checkouts remain visible once each."
+  (skip-unless (executable-find "git"))
+  (workbench-test-with-temp-dir root
+    (let* ((main (expand-file-name "main" root))
+           (linked (expand-file-name "linked" root))
+           (separate (expand-file-name "separate" root))
+           (process-environment (copy-sequence process-environment)))
+      (setenv "GIT_CONFIG_GLOBAL" "/dev/null")
+      (setenv "GIT_CONFIG_SYSTEM" "/dev/null")
+      (should (eq 0 (call-process "git" nil nil nil "init" "--quiet" main)))
+      (should (eq 0 (call-process "git" nil nil nil "-C" main
+                                 "-c" "user.name=Workbench Test"
+                                 "-c" "user.email=test@example.invalid"
+                                 "commit" "--quiet" "--allow-empty" "-m" "fixture")))
+      (should (eq 0 (call-process "git" nil nil nil "-C" main "worktree"
+                                 "add" "--quiet" "--detach" linked)))
+      (should (eq 0 (call-process "git" nil nil nil "init" "--quiet"
+                                 "--separate-git-dir" (expand-file-name ".metadata" root)
+                                 separate)))
+      (should (file-regular-p (expand-file-name ".git" linked)))
+      (should (file-regular-p (expand-file-name ".git" separate)))
+      ;; A gitfile is a traversal boundary, just like a .git directory.
+      (make-directory (expand-file-name "vendor/nested/.git" linked) t)
+      (let ((found (workbench-repos--scan-roots (list root linked root))))
+        (should (equal (sort found #'string<)
+                       (sort (mapcar #'file-truename (list main linked separate))
+                             #'string<)))))))
+
+(ert-deftest repos/async-scan-preserves-ignore-policy ()
+  "The generated child scan respects custom and explicitly empty ignores."
+  (workbench-test-with-temp-dir root
+    (make-directory (expand-file-name "generated/repo/.git" root) t)
+    (make-directory (expand-file-name "node_modules/repo/.git" root) t)
+    (dolist (policy '(("generated") nil))
+      (let ((workbench-repos-roots (list root))
+            (workbench-repos-ignore policy)
+            form)
+        (cl-letf (((symbol-function 'workbench-async-eval)
+                   (lambda (_key child-form &rest _) (setq form child-form))))
+          (workbench-repos-refresh))
+        ;; Model a fresh child, where the parent override is not inherited.
+        (let* ((workbench-repos-ignore '("node_modules"))
+               (result (eval form t))
+               (paths (mapcar (lambda (repo) (plist-get repo :path)) (cdr result))))
+          (should (car result))
+          (should (member (file-truename (expand-file-name "node_modules/repo" root)) paths))
+          (should (= (length paths) (if policy 1 2))))))))
+
 (ert-deftest repos/scan-finds-git-dirs ()
   "Scanner finds directories containing .git."
   (workbench-test-with-temp-dir root
