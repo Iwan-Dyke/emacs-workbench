@@ -317,3 +317,44 @@ would add disproportionate unverified integration risk. Recommended continuation
 No architectural rewrite demonstrated sufficient benefit. The strongest recurring
 lesson was to test lifecycle boundaries and carry explicit configuration/results
 across process boundaries, while retaining the existing small-module architecture.
+
+## Follow-up — Knot standards and native validation
+
+The user subsequently authorised commit/push after automated and UX validation,
+using their Knot coding standards. Read-only retrieval from `Iwan-Dyke/knot-data`
+at `1e4a63b` established the applicable shared rules:
+
+- [General standard](https://github.com/Iwan-Dyke/knot-data/blob/1e4a63bbf3222e000582993bd374f014105a2a9f/sources/revisions/945bc38e1270ff6f9c57c8eb20575179855d900d05f96502c3af83bf8a91aeef/note.txt): minimal implementation and existing repository conventions.
+- [Testing standard](https://github.com/Iwan-Dyke/knot-data/blob/1e4a63bbf3222e000582993bd374f014105a2a9f/sources/revisions/ca14c926eec7b611e404a65535932c6ab3d99706ef9372fbe7e9a1d017ac37b6/note.txt): focused deterministic units, integration at risky contracts, and observable critical user flows. Add tests to existing module files.
+- [Git standard](https://github.com/Iwan-Dyke/knot-data/blob/1e4a63bbf3222e000582993bd374f014105a2a9f/sources/revisions/c41ee88de4b1211203bcc2fed9cfa6a9d439bfe25ffd580b84a61597dc6bdb20/note.txt): 5–9-word rationale-oriented subjects, no fix/bug prefixes, no force push to main.
+
+Principal and independent reviewer read the exact notes, including the guide and
+ADR clarification. Existing commits conform; no history rewrite or architecture
+migration is justified. The unresolved ADR granularity question stays unresolved.
+
+### Native validation finding — superseded repository results
+
+Provisioned an isolated Doom `6d98984` with GUI Emacs 30.1 and a compiled vterm
+module. The desktop and command executor have separate temporary mounts; test
+runtime copies under `/workspace/workbench-ux-runtime` bridge them. No personal
+configuration was used. Jira, AI, and infrastructure commands are local fixtures.
+
+The first native work run had 123 passing assertions. A subsequent clean-runtime
+run exposed an intermittent empty-scan failure: an older fetch-status callback
+could restore its original repositories after a newer scan had cleared them.
+The behaviour harness had also called fetch complete immediately after launch.
+Temporary Emacs relocation warnings were separately removed from worker startup;
+this required no production-source workaround.
+
+Independent review rejected a harness-only wait because users can refresh during
+fetches. The implementation agent added a shared publication generation to scan
+and nonempty fetch requests. Both callbacks ignore superseded view data; Git
+operations still finish and the busy guard always clears. Empty fetches do not
+invalidate pending scans. The behaviour harness now waits for actual completion
+inside its existing transport timeout; the empty-scan assertion is unchanged.
+
+Four deterministic regressions cover both completion orders and a no-op fetch;
+three fail against the old source. All 61 repository tests pass after the fix.
+Full suite: 423 expected results, zero unexpected, including the existing expected
+cross-frame failure. Independent review approved the exact diff. Final native
+profile results are recorded below after rerunning this corrected source.

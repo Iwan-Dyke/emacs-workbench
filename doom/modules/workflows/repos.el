@@ -23,6 +23,9 @@
 (defvar workbench-repos--statuses nil
   "Cached list of repo status plists.")
 
+(defvar workbench-repos--refresh-generation 0
+  "Generation of the latest scan or nonempty fetch allowed to publish statuses.")
+
 (defvar workbench-repos--current-filter 'all
   "Current filter applied to the repos view.")
 
@@ -306,7 +309,8 @@
 Spawns a child Emacs to do the scanning so the UI is not blocked."
   (interactive)
   (message "Repos: scanning...")
-  (let* ((shell-file (expand-file-name "modules/tools/shell.el" doom-user-dir))
+  (let* ((generation (cl-incf workbench-repos--refresh-generation))
+         (shell-file (expand-file-name "modules/tools/shell.el" doom-user-dir))
          (data-file (expand-file-name "modules/workflows/repos-data.el" doom-user-dir))
          (roots (workbench-repos--roots))
          (form `(progn
@@ -322,12 +326,13 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
     (workbench-async-eval
      'repos form
      (lambda (result)
-       (if result
-           (progn
-             (setq workbench-repos--statuses (cdr result))
-             (workbench-repos--redraw)
-             (message "Repos: %d repos found" (length workbench-repos--statuses)))
-         (message "Repos: scan failed")))
+       (when (= generation workbench-repos--refresh-generation)
+         (if result
+             (progn
+               (setq workbench-repos--statuses (cdr result))
+               (workbench-repos--redraw)
+               (message "Repos: %d repos found" (length workbench-repos--statuses)))
+           (message "Repos: scan failed"))))
      30 "Repos scan")))
 
 (defun workbench-repos-cycle-filter ()
@@ -396,25 +401,28 @@ once the async status refresh finishes, preventing concurrent operations."
          (total (length repos))
          (finished 0)
          (succeeded 0)
-         (failed 0))
+         (failed 0)
+         (generation nil))
     (if (zerop total)
         (message "Repos: nothing to fetch")
-      (setq workbench-repos--fetch-in-progress t)
+      (setq workbench-repos--fetch-in-progress t
+            generation (cl-incf workbench-repos--refresh-generation))
       (message "Repos: fetching %d remotes..." total)
       (let ((complete
              (lambda (ok)
                (if ok (cl-incf succeeded) (cl-incf failed))
                (cl-incf finished)
                (when (= finished total)
-                 ;; Refresh the original operation's paths even if another scan
-                 ;; has replaced the dashboard's cached statuses in the meantime.
+                 ;; Complete the original operation without replacing a newer
+                 ;; scan or fetch publication with its older set of paths.
                  (condition-case err
                      (workbench-repos--async-status-refresh
                       paths
                       (lambda (result)
                         (unwind-protect
                             (progn
-                              (when result
+                              (when (and result
+                                         (= generation workbench-repos--refresh-generation))
                                 (setq workbench-repos--statuses result)
                                 (workbench-repos--redraw))
                               (message "Repos: fetched %d%s"
