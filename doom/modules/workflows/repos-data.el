@@ -21,7 +21,8 @@ Falls back to `workbench-jira-code-root' if nil.")
 ;;; ── Scanner ────────────────────────────────────────────────────────────────
 
 (defun workbench-repos--scan-roots (roots)
-  "Scan ROOTS for directories containing .git. Returns list of paths.
+  "Scan ROOTS for checkouts with a .git directory or gitfile.
+Returns a list of paths, including linked worktrees.
 Stops descending once a .git is found (no nested repo discovery).
 Skips directories listed in `workbench-repos-ignore'."
   (let ((found '())
@@ -33,13 +34,14 @@ Skips directories listed in `workbench-repos-ignore'."
     (nreverse found)))
 
 (defun workbench-repos--walk (directory found seen)
-  "Recursively walk DIRECTORY looking for .git dirs.
+  "Recursively walk DIRECTORY looking for .git directories or gitfiles.
 Returns FOUND with any new repos prepended. SEEN prevents cycles."
   (let ((resolved (file-truename directory)))
     (if (gethash resolved seen)
         found  ; already visited
       (puthash resolved t seen)
-      (if (file-directory-p (expand-file-name ".git" directory))
+      (if (let ((marker (expand-file-name ".git" directory)))
+            (or (file-directory-p marker) (file-regular-p marker)))
           ;; Found a repo — add it and stop descending
           (cons resolved found)
         ;; Not a repo — scan children

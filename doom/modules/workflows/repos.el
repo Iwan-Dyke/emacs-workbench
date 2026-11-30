@@ -311,7 +311,8 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
                   (require 'seq)
                   (require 'cl-lib)
                   (load ,shell-file nil t)
-                  (setq workbench-repos-roots ',roots)
+                  (setq workbench-repos-roots ',roots
+                        workbench-repos-ignore ',workbench-repos-ignore)
                   (load ,data-file nil t)
                   (let ((paths (workbench-repos--scan-roots ',roots)))
                     ;; A successful scan may return an empty list.
