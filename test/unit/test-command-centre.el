@@ -13,6 +13,43 @@
 (let ((doom-user-dir (expand-file-name "modules/workflows/" doom-user-dir)))
   (load (expand-file-name "command-centre.el" doom-user-dir) nil t))
 
+(ert-deftest cc-data/async-collection-respects-custom-stale-threshold ()
+  "The serialized child uses profile thresholds when classifying team tickets."
+  (let ((workbench/command-centre-view 'team-lead)
+        (workbench-jira-stale-days 7)
+        form)
+    (cl-letf (((symbol-function 'workbench-async-eval)
+               (lambda (_key child-form _callback &rest _)
+                 (setq form (copy-tree child-form)))))
+      (workbench-cc--async-collect #'ignore))
+    ;; Keep production module loading, configuration, and collector selection.
+    ;; Replace network inputs only around the final collection expression.
+    (let ((collection (car (last form)))
+          (updated (format-time-string "%Y-%m-%dT%H:%M:%S%z"
+                     (time-subtract (current-time) (days-to-time 10)))))
+      (setcar
+       (last form)
+       `(progn
+          (require 'cl-lib)
+          (cl-letf (((symbol-function 'workbench-cc--team-tickets-by-status)
+                     (lambda (status)
+                       (when (equal status workbench-jira-status-wip)
+                         (list (list :key "TEST-1" :assignee "Tester"
+                                     :updated ,updated)))))
+                    ((symbol-function 'workbench-cc--team-ticket-last-comment) #'ignore)
+                    ((symbol-function 'workbench-cc--jira-tickets) #'ignore)
+                    ((symbol-function 'workbench-cc--infra-status) #'ignore))
+            ,collection))))
+    (with-temp-buffer
+      (should
+       (eq 0 (call-process (expand-file-name invocation-name invocation-directory)
+                           nil t nil "--batch" "--no-site-file" "--eval"
+                           (prin1-to-string (workbench-async--wrap-form form)))))
+      (let* ((data (workbench-async--extract-result (buffer-string)))
+             (attention (plist-get data :attention)))
+        (should (= (length attention) 1))
+        (should (equal (plist-get (car attention) :reason) "two-week rule"))))))
+
 ;;; ── Shared personal Jira cache ────────────────────────────────────────────
 
 (ert-deftest cc-refresh/empty-tickets-clear-shared-cache ()
