@@ -6,6 +6,22 @@
 ;;   handle meaningfully (Henney).
 ;; - `condition-case' only where recovery is possible (e.g. windmove fallback).
 
+;; ── Environment ──────────────────────────────────────────────────────────────
+;;
+;; Import the login shell's PATH into the Emacs process. The workbench runs as a
+;; macOS daemon (see profile detection below), which inherits only a minimal
+;; PATH (/usr/bin:/bin:...) that omits Homebrew (/opt/homebrew/bin). The shell
+;; helpers in tools/shell.el call git/just by bare name via `call-process', so
+;; without this the project dashboard, repos, and jira modules silently return
+;; nil for every git/just-backed section.
+;;
+;; Must run before any module uses a shell helper. core.el is the first module
+;; loaded (see config.el load order), so this is the correct home.
+(use-package! exec-path-from-shell
+  :when (or (daemonp) (memq window-system '(mac ns)))
+  :config
+  (exec-path-from-shell-initialize))
+
 (global-auto-revert-mode +1)
 
 ;; UK Mac keyboard: right Option passes through for # £ € etc.
