@@ -12,3 +12,9 @@
 (package! dimmer :pin "bbab62f01d45")
 (package! zone-matrix :recipe (:host github :repo "twitchy-ears/zone-matrix")
   :pin "508e2fa6f1d9")
+
+;; Imports the login shell's PATH/exec-path into the daemon. Required because
+;; workbench shell helpers (tools/shell.el) call git/just by bare name via
+;; `call-process', and a macOS daemon inherits only a minimal PATH that omits
+;; Homebrew (/opt/homebrew/bin). See modules/system/core.el for the setup.
+(package! exec-path-from-shell :pin "6146fdc16e98")
