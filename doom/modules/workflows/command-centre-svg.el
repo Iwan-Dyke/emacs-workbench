@@ -7,6 +7,7 @@
 (defvar workbench-cc--buffer-name)
 (defvar workbench-jira-wip-limit)
 
+(declare-function workbench-cc--greeting "command-centre")
 (declare-function workbench-jira-error-p "modules/tools/jira")
 (declare-function workbench-jira-error-reason "modules/tools/jira")
 
@@ -100,17 +101,12 @@
          (half-w (/ w 2)))
 
     ;; Background
-    (svg-rectangle svg 0 0 w h :fill bg)
+    (svg-rectangle svg 0 0 w "100%" :fill bg)
 
     ;; ── Header bar ──
-    (let* ((bar-h (funcall s 44))
-           (hour (string-to-number (format-time-string "%H")))
-           (greeting (cond ((< hour 12) "Good morning")
-                           ((< hour 17) "Good afternoon")
-                           (t "Good evening"))))
+    (let ((bar-h (funcall s 44)))
       (svg-rectangle svg 0 0 w bar-h :fill (workbench-cc--lighten bg 0.05))
-      (svg-text svg (format "%s, %s" greeting
-                                    (car (split-string (or user-full-name "User"))))
+      (svg-text svg (workbench-cc--greeting)
                 :x pad :y (funcall s 28) :font-size font-lg :font-weight "bold"
                 :fill fg :font-family "monospace")
       (svg-text svg (plist-get data :time)
@@ -141,7 +137,7 @@
         (workbench-cc--arc svg gauge-cx gauge-cy gauge-r gauge-width
                            -90 (+ -90 angle) gauge-colour))
       ;; Centre text
-      (svg-text svg (format "%d/%d" wip-count wip-limit)
+      (svg-text svg (format "%s/%d" (if tickets-error "?" wip-count) wip-limit)
                 :x gauge-cx :y (+ gauge-cy (funcall s 6))
                 :font-size font-lg :font-weight "bold"
                 :fill fg :font-family "monospace" :text-anchor "middle")
@@ -294,10 +290,10 @@
         ;; Status block
         (svg-rectangle svg pad (- y (funcall s 10)) (funcall s 6) (funcall s 28)
                        :fill col :rx 1)
-        (svg-text svg name
+        (svg-text svg (truncate-string-to-width name 21 nil nil "…")
                   :x (+ pad (funcall s 16)) :y y :font-size font-sm
                   :fill fg :font-family "monospace" :font-weight "bold")
-        (svg-text svg branch
+        (svg-text svg (truncate-string-to-width branch 19 nil nil "…")
                   :x (+ pad (funcall s 180)) :y y :font-size font-sm
                   :fill dim :font-family "monospace")
         (svg-text svg (cond (unknown "unknown") (clean "✓") (t (format "%d changed" dirty)))
@@ -386,12 +382,18 @@
                         :font-size font-xs :fill dim :font-family "monospace")
               (setq y (+ y (funcall s 18))))))))
 
-    ;; Insert into buffer
-    (with-current-buffer buf
-      (let ((inhibit-read-only t))
-        (erase-buffer)
-        (insert-image (svg-image svg :scale (/ 1.0 scale)))
-        (goto-char (point-min))))
+    ;; Extend the canvas to include all content. Slicing keeps the lower
+    ;; sections reachable with ordinary line and page navigation.
+    (let ((height (max h (+ y section-gap))))
+      (dom-set-attribute svg 'height height)
+      (with-current-buffer buf
+        (let ((inhibit-read-only t)
+              (image (svg-image svg :scale (/ 1.0 scale))))
+          (erase-buffer)
+          (if (> height h)
+              (insert-sliced-image image nil nil (ceiling height line-h) 1)
+            (insert-image image))
+          (goto-char (point-min)))))
     buf))
 
 (provide 'workbench-command-centre-svg)

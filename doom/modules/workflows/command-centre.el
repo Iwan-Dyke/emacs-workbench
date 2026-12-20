@@ -4,6 +4,15 @@
 ;; Shows: Jira tickets, git repo status, recent commits, infrastructure health.
 ;; ADR 0058.
 
+(defun workbench-cc--greeting ()
+  "Return a greeting, omitting the name on machines without account details."
+  (let* ((hour (string-to-number (format-time-string "%H")))
+         (greeting (cond ((< hour 12) "Good morning")
+                         ((< hour 17) "Good afternoon")
+                         (t "Good evening")))
+         (name (car (split-string (or user-full-name "")))))
+    (if name (concat greeting ", " name) greeting)))
+
 (load! "command-centre-data")
 (load! "command-centre-svg")
 (load! "command-centre-team")
@@ -14,8 +23,6 @@
 (defvar workbench-cc--timer nil "Auto-refresh timer.")
 (defvar workbench-cc--resize-timer nil "Debounce timer for resize re-render.")
 (defvar workbench-cc--data nil "Cached dashboard data.")
-(defvar workbench-cc--async-process nil "Current async fetch process, or nil.")
-(defvar workbench-cc--async-timeout nil "Timeout timer for the current async fetch.")
 
 (defun workbench-cc--render-current ()
   "Render the current cached data without refetching."
@@ -58,6 +65,22 @@ plist on success, or nil on failure."
        (timerp workbench-cc--timer)
        (with-current-buffer buffer (derived-mode-p 'workbench-cc-mode))))
 
+(defun workbench-cc--record-refresh (data)
+  "Track personal ticket availability independently of board rendering."
+  (if (or (not (and workbench-jira-project workbench-jira-user))
+          (and (plist-member data :tickets)
+               (not (workbench-jira-error-p (plist-get data :tickets)))))
+      (progn
+        (setq workbench-cc--fetch-failure-count 0
+              workbench-jira-external-refresh-p t)
+        (workbench-jira-stop-timer))
+    (cl-incf workbench-cc--fetch-failure-count)
+    (when (and (>= workbench-cc--fetch-failure-count 3)
+               (not workbench-jira--timer))
+      (message "Command centre: enabling Jira timer fallback")
+      (setq workbench-jira-external-refresh-p nil)
+      (workbench-jira--maybe-start-timer))))
+
 (defun workbench-cc-refresh ()
   "Refetch data asynchronously and refresh the command centre dashboard."
   (interactive)
@@ -66,34 +89,29 @@ plist on success, or nil on failure."
         (owner (get-buffer workbench-cc--buffer-name)))
     (workbench-cc--async-collect
      (lambda (data)
-       (if data
-           (progn
-             ;; A late result may still update the personal cache, but only its
-             ;; original live owner may change refresh ownership or render.
-             ;; Team :done/:next are board-scoped; use the captured view.
-             (workbench-jira-merge-cache
-              (if (eq view 'team-lead)
-                  (when (plist-member data :tickets)
-                    (list :tickets (plist-get data :tickets)))
-                data))
-             (when (workbench-cc--owner-p owner)
-               (setq workbench-cc--fetch-failure-count 0)
-               ;; A successful owner refresh ends the independent Jira fallback.
-               (setq workbench-jira-external-refresh-p t)
-               (workbench-jira-stop-timer)
-               (setq workbench-cc--data data)
-               (workbench-cc--render-current))
-             (message "Command centre: refreshed"))
-         (when (workbench-cc--owner-p owner)
-           (cl-incf workbench-cc--fetch-failure-count)
-           (message "Command centre: fetch failed (%d consecutive)"
-                    workbench-cc--fetch-failure-count)
-           ;; Keep retrying CC, with independent Jira refresh after three failures.
-           (when (and (>= workbench-cc--fetch-failure-count 3)
-                      (not workbench-jira--timer))
-             (message "Command centre: enabling Jira timer fallback")
-             (setq workbench-jira-external-refresh-p nil)
-             (workbench-jira--maybe-start-timer))))))))
+       ;; Board :done and :next are never personal cache entries.
+       (when data
+         (workbench-jira-merge-cache
+          (if (eq view 'team-lead)
+              (when (plist-member data :tickets)
+                (list :tickets (plist-get data :tickets)))
+            data)))
+       (when (workbench-cc--owner-p owner)
+         (workbench-cc--record-refresh data)
+         (cond
+          ((not (eq view workbench/command-centre-view))
+           (workbench-cc-refresh))
+          (data
+           (setq workbench-cc--data data)
+           (workbench-cc--render-current)
+           (message "Command centre: refreshed"))
+          (t
+           (unless workbench-cc--data
+             (with-current-buffer owner
+               (let ((inhibit-read-only t))
+                 (erase-buffer)
+                 (insert "Command centre unavailable. Press R to retry."))))
+           (message "Command centre: fetch failed. Press R to retry."))))))))
 
 (defun workbench-cc-refresh-sync ()
   "Refetch data synchronously (blocking). Use for startup or debugging."

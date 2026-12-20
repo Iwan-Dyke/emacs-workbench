@@ -3,10 +3,12 @@
 ;; Team lead text renderer for the command centre.
 
 (require 'nerd-icons nil t)
+(require 'text-property-search)
 
 (defvar workbench-cc--buffer-name)
 (defvar workbench-cc--data)
 
+(declare-function workbench-cc--greeting "command-centre")
 (declare-function workbench-jira-days-since-update "modules/tools/jira")
 (declare-function workbench-jira-error-p "modules/tools/jira")
 (declare-function workbench-jira-error-reason "modules/tools/jira")
@@ -38,35 +40,35 @@
   (and (stringp key)
        (string-match-p "\\`[A-Z][A-Z0-9]+-[0-9]+\\'" key)))
 
+(defun workbench-cc--ticket-on-line ()
+  "Return the ticket key anywhere on the current line."
+  (when-let* ((pos (text-property-not-all (line-beginning-position) (line-end-position)
+                                         'workbench-cc-ticket-key nil)))
+    (get-text-property pos 'workbench-cc-ticket-key)))
+
+(defun workbench-cc--choose-ticket ()
+  "Offer tickets from the visible queues when no ticket is under point."
+  (let (choices)
+    (dolist (field (if (plist-member workbench-cc--data :wip)
+                       '(:wip :next :done) '(:tickets :next :done)))
+      (let ((tickets (plist-get workbench-cc--data field)))
+        (unless (workbench-jira-error-p tickets)
+          (dolist (ticket tickets)
+            (let ((key (plist-get ticket :key)))
+              (push (cons (format "%s  %s" key (plist-get ticket :summary)) key)
+                    choices))))))
+    (unless choices (user-error "No tickets available. Refresh with R"))
+    (setq choices (nreverse choices))
+    (cdr (assoc (completing-read "Open ticket: " choices nil t) choices))))
+
 (defun workbench-cc--open-ticket-at-point ()
-  "Open the Jira ticket at point in a browser.
-In team-lead (text) view, reads the ticket key from text properties.
-In IC (SVG) view, text properties are not available — prompts for the key
-from the cached ticket list instead."
+  "Open the current ticket or choose one from the visible queues."
   (interactive)
-  (if-let* ((key (get-text-property (point) 'workbench-cc-ticket-key)))
-      (progn
-        (unless (workbench-cc--valid-ticket-key-p key)
-          (user-error "Invalid ticket key format: %s" key))
-        (start-process "jira-open" nil "jira" "open" key)
-        (message "Opening %s..." key))
-    ;; No text property (IC/SVG view) — offer ticket selection from cached data
-    (if (and workbench-cc--data
-             (plist-get workbench-cc--data :tickets)
-             (not (workbench-jira-error-p (plist-get workbench-cc--data :tickets))))
-        (let* ((tickets (plist-get workbench-cc--data :tickets))
-               (choices (mapcar (lambda (tkt)
-                                  (format "%s  %s"
-                                          (plist-get tkt :key)
-                                          (plist-get tkt :summary)))
-                                tickets))
-               (selection (completing-read "Open ticket: " choices nil t))
-               (selected-key (car (split-string selection " " t))))
-          (unless (workbench-cc--valid-ticket-key-p selected-key)
-            (user-error "Invalid ticket key format: %s" selected-key))
-          (start-process "jira-open" nil "jira" "open" selected-key)
-          (message "Opening %s..." selected-key))
-      (user-error "No tickets available. Refresh with R"))))
+  (let ((key (or (workbench-cc--ticket-on-line) (workbench-cc--choose-ticket))))
+    (unless (workbench-cc--valid-ticket-key-p key)
+      (user-error "Invalid ticket key format: %s" key))
+    (start-process "jira-open" nil "jira" "open" key)
+    (message "Opening %s..." key)))
 
 ;;; ── Team Lead Renderer ─────────────────────────────────────────────────────
 
@@ -85,20 +87,17 @@ from the cached ticket list instead."
          (wip-limit workbench-jira-team-wip-limit)
          (team-label (or workbench-jira-team-name "Team")))
     (with-current-buffer buf
-      (let ((inhibit-read-only t))
+      (let ((inhibit-read-only t)
+            (selected (workbench-cc--ticket-on-line)))
         (erase-buffer)
 
         ;; ── Header ──
-        (let* ((hour (string-to-number (format-time-string "%H")))
-               (greeting (cond ((< hour 12) "Good morning")
-                               ((< hour 17) "Good afternoon")
-                               (t "Good evening")))
-               (name (car (split-string (or user-full-name "User")))))
+        (let ((greeting (workbench-cc--greeting)))
           (insert "\n")
           (insert "  "
                   (workbench-cc--icon 'nerd-icons-mdicon "nf-md-view_dashboard" 'font-lock-keyword-face)
                   " "
-                  (propertize (format "%s, %s" greeting name) 'face '(:weight bold :height 1.3))
+                  (propertize greeting 'face '(:weight bold :height 1.3))
                   "\n")
           (insert "  "
                   (propertize (format "Team Lead · %s" team-label) 'face 'shadow)
@@ -110,13 +109,14 @@ from the cached ticket list instead."
         (let* ((gauge-width 20)
                (filled (min gauge-width (round (* gauge-width (/ (float wip-count) (max 1 wip-limit))))))
                (empty (max 0 (- gauge-width filled)))
-               (gauge-face (cond ((>= wip-count (+ wip-limit 2)) 'error)
+               (gauge-face (cond (wip-error 'shadow)
+                                 ((>= wip-count (+ wip-limit 2)) 'error)
                                  ((>= wip-count wip-limit) 'warning)
                                  (t 'success))))
           (insert "  "
                   (workbench-cc--icon 'nerd-icons-mdicon "nf-md-gauge" gauge-face)
                   " WIP "
-                  (propertize (format "%d" wip-count) 'face `(:inherit ,gauge-face :weight bold))
+                  (propertize (if wip-error "?" (format "%d" wip-count)) 'face `(:inherit ,gauge-face :weight bold))
                   (propertize (format "/%d " wip-limit) 'face 'shadow)
                   (propertize (make-string filled ?█) 'face gauge-face)
                   (propertize (make-string empty ?░) 'face 'shadow))
@@ -131,7 +131,7 @@ from the cached ticket list instead."
         (insert "  "
                 (workbench-cc--icon 'nerd-icons-mdicon "nf-md-lightning_bolt" 'font-lock-keyword-face)
                 " "
-                (propertize (format "IN PROGRESS (%d)" wip-count) 'face '(:weight bold :height 1.1))
+                (propertize (if wip-error "IN PROGRESS (?)" (format "IN PROGRESS (%d)" wip-count)) 'face '(:weight bold :height 1.1))
                 "\n\n")
         (cond
          (wip-error
@@ -192,7 +192,7 @@ from the cached ticket list instead."
         (insert "  "
                 (workbench-cc--icon 'nerd-icons-mdicon "nf-md-target" 'font-lock-keyword-face)
                 " "
-                (propertize (format "NEXT (%d)" (if next-error 0 (length next-tickets))) 'face '(:weight bold :height 1.1))
+                (propertize (if next-error "NEXT (?)" (format "NEXT (%d)" (length next-tickets))) 'face '(:weight bold :height 1.1))
                 "\n\n")
         (cond
          (next-error
@@ -228,7 +228,7 @@ from the cached ticket list instead."
         (insert "  "
                 (workbench-cc--icon 'nerd-icons-mdicon "nf-md-trophy" 'success)
                 " "
-                (propertize (format "DONE (%d)" (if done-error 0 (length done-tickets))) 'face '(:weight bold :height 1.1))
+                (propertize (if done-error "DONE (?)" (format "DONE (%d)" (length done-tickets))) 'face '(:weight bold :height 1.1))
                 "\n\n")
         (cond
          (done-error
@@ -257,18 +257,21 @@ from the cached ticket list instead."
 
         ;; ── ATTENTION ──
         (insert "  "
-                (workbench-cc--icon 'nerd-icons-mdicon "nf-md-alert" (if attention 'warning 'success))
+                (workbench-cc--icon 'nerd-icons-mdicon "nf-md-alert" (cond (wip-error 'shadow) (attention 'warning) (t 'success)))
                 " "
-                (propertize (format "ATTENTION (%d)" (length attention))
+                (propertize (if wip-error "ATTENTION (?)" (format "ATTENTION (%d)" (length attention)))
                             'face `(:weight bold :height 1.1
-                                    :foreground ,(face-foreground (if attention 'warning 'success) nil t)))
+                                    :foreground ,(face-foreground (cond (wip-error 'shadow) (attention 'warning) (t 'success)) nil t)))
                 "\n\n")
-        (if (null attention)
-            (insert "    "
+        (cond
+         (wip-error (insert "    Attention unavailable until In Progress loads.\n"))
+         ((null attention)
+          (insert "    "
                     (workbench-cc--icon 'nerd-icons-octicon "nf-oct-check" 'success)
                     " "
                     (propertize "No items need attention" 'face 'success)
-                    "\n")
+                    "\n"))
+         (t
           (dolist (item attention)
             (let* ((days (plist-get item :days))
                    (stale workbench-jira-stale-days)
@@ -292,7 +295,7 @@ from the cached ticket list instead."
                       (propertize (format "%.0f days" days) 'face face)
                       "  "
                       (propertize (or (plist-get item :reason) "") 'face 'shadow)
-                      "\n"))))
+                      "\n")))))
         (insert "\n")
 
         ;; ── Separator ──
@@ -322,7 +325,11 @@ from the cached ticket list instead."
                 (propertize "[q]" 'face 'font-lock-keyword-face) "uit"
                 "\n")
 
-        (goto-char (point-min))))
+        (goto-char (point-min))
+        (when selected
+          (when-let* ((match (text-property-search-forward
+                              'workbench-cc-ticket-key selected #'equal)))
+            (goto-char (prop-match-beginning match))))))
     buf))
 
 (provide 'workbench-command-centre-team)

@@ -410,5 +410,69 @@
   "error-reason returns the reason string."
   (should (equal (workbench-jira-error-reason '(:error "timeout")) "timeout")))
 
+(ert-deftest cc-ui/return-opens-ticket-from-summary-and-redraw-keeps-key ()
+  (workbench-test-with-command-centre
+    (let ((workbench-cc--data '(:time "now" :wip ((:key "WB-1" :summary "First")
+                                                    (:key "WB-2" :summary "Second"))))
+          opened)
+      (with-current-buffer (workbench-cc--render-team-lead workbench-cc--data)
+        (search-forward "Second")
+        (cl-letf (((symbol-function 'start-process)
+                   (lambda (&rest args) (setq opened (car (last args))))))
+          (workbench-cc--open-ticket-at-point))
+        (should (equal opened "WB-2"))
+        (workbench-cc--render-team-lead '(:time "later" :done ((:key "WB-2" :summary "Second"))))
+        (should (equal (get-text-property (point) 'workbench-cc-ticket-key) "WB-2"))))))
+
+(ert-deftest cc-ui/failed-wip-is-not-a-clean-board ()
+  (workbench-test-with-command-centre
+    (with-current-buffer (workbench-cc--render-team-lead '(:time "now" :wip (:error "offline")))
+      (should (string-match-p "offline" (buffer-string)))
+      (should-not (string-match-p "No items need attention" (buffer-string)))
+      (should-not (string-match-p "IN PROGRESS (0)" (buffer-string))))))
+
+(ert-deftest cc-ui/first-collection-failure-offers-retry ()
+  (workbench-test-with-command-centre
+    (cl-letf (((symbol-function 'workbench-cc--async-collect)
+               (lambda (callback) (funcall callback nil))))
+      (workbench-cc-open)
+      (should (string-match-p "Press R to retry" (buffer-string))))))
+
+(ert-deftest cc-ui/failed-personal-tickets-enable-fallback-despite-team-data ()
+  (workbench-test-with-command-centre
+    (let ((workbench/command-centre-view 'team-lead))
+      (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+        (workbench-cc-mode))
+      (cl-letf (((symbol-function 'workbench-cc--async-collect)
+                 (lambda (callback)
+                   (funcall callback '(:time "now" :wip nil :tickets (:error "timeout"))))))
+        (dotimes (_ 3) (workbench-cc-refresh)))
+      (should (timerp workbench-jira--timer))
+      (should-not workbench-jira-external-refresh-p)
+      (should (equal (plist-get workbench-cc--data :time) "now")))))
+
+(ert-deftest cc-ui/tall-svg-covers-all-rows ()
+  (workbench-test-with-command-centre
+    (let (height rows)
+      (cl-letf (((symbol-function 'window-pixel-height) (lambda (&rest _) 300))
+                ((symbol-function 'window-pixel-width) (lambda (&rest _) 900))
+                ((symbol-function 'workbench-cc--theme-colour) (lambda (&rest _) "#123456"))
+                ((symbol-function 'svg-image)
+                 (lambda (svg &rest _) (setq height (dom-attr svg 'height)) 'image))
+                ((symbol-function 'insert-image) #'ignore)
+                ((symbol-function 'insert-sliced-image)
+                 (lambda (_image _string _area count &rest _) (setq rows count))))
+        (workbench-cc--render
+         (list :time "now" :infra (list :containers (make-list 30 "demo"))))
+        (should (> height 900))
+        (should (> rows 1))))))
+
+(ert-deftest cc-ui/empty-account-name-does-not-leak-nil ()
+  (let ((user-full-name "  "))
+    (should (member (workbench-cc--greeting)
+                    '("Good morning" "Good afternoon" "Good evening"))))
+  (let ((user-full-name "Taylor Example"))
+    (should (string-suffix-p ", Taylor" (workbench-cc--greeting)))))
+
 (provide 'test-command-centre)
 ;;; test-command-centre.el ends here

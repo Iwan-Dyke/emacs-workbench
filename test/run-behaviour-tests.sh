@@ -151,6 +151,15 @@ ORG
         printf '#!/bin/sh\nexit 0\n' > "$HOME/bin/$command"
         chmod +x "$HOME/bin/$command" || die "Cannot create $command fixture"
     done
+    cat > "$HOME/bin/jira" <<'SH'
+#!/bin/sh
+case "$*" in
+    *"status = \"In Progress\""*) printf 'WB-12\tReview dashboard navigation\tTaylor\t\n' ;;
+    *"status = \"Next\""*) printf 'WB-16\tDocument project shortcuts\tMorgan\t\n' ;;
+    *"status = \"Done\""*) printf 'WB-11\tRestore the previous layout\tAlex\t\n' ;;
+    *KEY,SUMMARY,TYPE,UPDATED*) printf 'WB-12\tReview dashboard navigation\tTask\t\n' ;;
+esac
+SH
     # Login shells may rebuild PATH, even when the parent has our fixtures.
     export SHELL=/bin/bash
     cat > "$HOME/.bash_profile" <<'SH'
@@ -282,8 +291,14 @@ test_command_centre() {
         '(with-current-buffer "*command-centre*" major-mode)' \
         "workbench-cc-mode"
 
-    assert_not_nil "command centre has content" \
-        '(and (buffer-live-p (get-buffer "*command-centre*")) (> (with-current-buffer "*command-centre*" (buffer-size)) 10))'
+    assert_true "command centre renders the fixture board after startup" \
+        '(let ((deadline (+ (float-time) 3)))
+           (while (and (not workbench-cc--data) (< (float-time) deadline))
+             (accept-process-output nil 0.05))
+           (with-current-buffer "*command-centre*"
+             (and (string-match-p "Review dashboard navigation" (buffer-string))
+                  (string-match-p "Document project shortcuts" (buffer-string))
+                  (not (null (string-match-p "Restore the previous layout" (buffer-string)))))))'
 }
 
 test_keybindings() {
@@ -955,6 +970,30 @@ test_cc_refresh() {
     # CC fetch was triggered (data may still be loading)
     assert_not_nil "CC fetch was triggered or has data" \
         '(or workbench-cc--data (gethash (quote cc) workbench-async--processes))'
+
+    assert_true "team board redraw keeps the selected ticket after it moves" \
+        '(with-current-buffer "*command-centre*"
+           (unwind-protect
+               (progn
+                 (workbench-cc--render-team-lead
+                  (quote (:time "now" :wip ((:key "WB-12" :summary "Review")))))
+                 (search-forward "Review")
+                 (workbench-cc--render-team-lead
+                  (quote (:time "later" :done ((:key "WB-12" :summary "Review")))))
+                 (equal (get-text-property (point) (quote workbench-cc-ticket-key)) "WB-12"))
+             (workbench-cc--render-current)))'
+
+    assert_true "long IC board is navigable beyond one frame" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let ((workbench-cc--buffer-name "*test-tall-cc*"))
+             (unwind-protect
+                 (with-current-buffer
+                     (workbench-cc--render
+                      (list :time "today" :infra (list :containers (make-list 90 "fixture"))))
+                   (and (> (count-lines (point-min) (point-max)) 20)
+                        (not (null (get-text-property (point-min) (quote display))))))
+               (when (get-buffer workbench-cc--buffer-name)
+                 (kill-buffer workbench-cc--buffer-name)))))'
 
     # R key in CC is bound to refresh
     assert_equal "R in CC buffer → refresh" \
