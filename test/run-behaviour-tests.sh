@@ -137,7 +137,12 @@ prepare_environment() {
         die "Cannot copy installed packages"
 
     # Repo operations stay local and UI startup can exercise vterm without accounts.
-    git clone --quiet --no-hardlinks "$REPO_ROOT" "$WORKBENCH_TEST_ROOT" ||
+    # Snapshot the source so edits or commits during a run cannot change fetch.
+    git clone --quiet --no-hardlinks "$REPO_ROOT" "$RUN_DIR/upstream" ||
+        die "Cannot snapshot the test upstream"
+    git -C "$RUN_DIR/upstream" checkout -q -b "fixture-$$" ||
+        die "Cannot create a test branch"
+    git clone --quiet --no-hardlinks "$RUN_DIR/upstream" "$WORKBENCH_TEST_ROOT" ||
         die "Cannot create git fixture"
     cat > "$HOME/org/workbench-test.org" <<'ORG'
 :PROPERTIES:
@@ -1208,6 +1213,15 @@ test_repos_workspace() {
                (unless found (forward-line 1)))
              (when found (workbench-repos--path-at-point))))'
 
+    assert_equal "pull-selected reports an up-to-date local checkout" \
+        '(with-current-buffer "*repos*"
+           (setq workbench-repos--current-filter (quote clean))
+           (workbench-repos--redraw)
+           (workbench-repos-pull-selected))' '"Already up to date"'
+
+    git -C "$RUN_DIR/upstream" -c user.name="Workbench Test" -c user.email=test@example.invalid \
+        commit --quiet --allow-empty -m "Test incoming update" || die "Cannot advance upstream"
+
     # Wait for both Git fetches and their asynchronous status refresh.
     local fetch_result
     TIMEOUT=30
@@ -1230,11 +1244,30 @@ test_repos_workspace() {
         fail "fetch all (got: $fetch_result)"
     fi
 
-    assert_equal "pull-selected reports an up-to-date local checkout" \
+    assert_true "fetch shows one incoming commit" \
+        '(equal (plist-get (car workbench-repos--statuses) :behind) 1)'
+
+    # Modify the working tree after the scan. The stale clean row must not
+    # allow a pull until the local change has been resolved.
+    local draft="$WORKBENCH_TEST_ROOT/workbench-test-draft"
+    printf 'uncommitted\n' > "$draft" || die "Cannot create draft"
+    assert_true "pull refuses a newly dirty checkout" \
         '(with-current-buffer "*repos*"
-           (setq workbench-repos--current-filter (quote clean))
-           (workbench-repos--redraw)
-           (workbench-repos-pull-selected))' '"Already up to date"'
+           (condition-case err
+               (progn (workbench-repos-pull-selected) nil)
+             (user-error (not (null (string-match-p "dirty" (error-message-string err)))))))'
+    mv "$draft" "$RUN_DIR/draft" || die "Cannot set draft aside"
+    assert_true "clean pull fast-forwards and refreshes the selected row" \
+        '(with-current-buffer "*repos*"
+           (workbench-repos-pull-selected)
+           (let ((deadline (+ (float-time) 3)))
+             (while (and (gethash (quote repos) workbench-async--processes)
+                         (< (float-time) deadline))
+               (accept-process-output nil 0.05)))
+           (let ((row (vtable-current-object)))
+             (and (equal (plist-get row :path) (getenv "WORKBENCH_TEST_ROOT"))
+                  (equal (plist-get row :behind) 0)
+                  (equal (plist-get row :last-msg) "Test incoming update"))))'
 
     assert_true "empty scan clears cached repos and renders the empty state" \
         '(let ((root (make-temp-file "workbench-empty-repos-" t)))
