@@ -335,6 +335,7 @@ This test verifies both are present and data appears after the footer."
 
 (ert-deftest repos-render/failed-scan-is-retryable ()
   (let ((workbench-repos--statuses nil)
+        (workbench-repos--scan-failed-p nil)
         (workbench-repos--buffer-name "*test-scan*"))
     (unwind-protect
         (save-window-excursion
@@ -347,6 +348,46 @@ This test verifies both are present and data appears after the footer."
             (should (string-match-p "Scan failed" (buffer-string)))
             (should (eq (lookup-key (current-local-map) "r") #'workbench-repos-refresh))))
       (kill-buffer workbench-repos--buffer-name))))
+
+(ert-deftest repos-render/narrow-table-keeps-status-sync-and-selection ()
+  (let* ((workbench-repos--statuses test-repos-render--sample)
+         (buf (workbench-repos--redraw)))
+    (unwind-protect
+        (with-current-buffer buf
+          (forward-line 1)
+          (let ((selected (workbench-repos--path-at-point)))
+            (dolist (width '(77 50 36 118))
+              (cl-letf (((symbol-function 'workbench-repos--width)
+                         (lambda (&optional _) width)))
+                (workbench-repos--redraw)
+                (should (equal selected (workbench-repos--path-at-point)))
+                (should (string-match-p "Status +Sync" (buffer-string)))
+                (should (string-match-p "↓3" (buffer-string)))
+                (should (eq (and (string-match-p "Last Commit" (buffer-string)) t) (> width 100)))
+                (should (eq (and (string-match-p "Branch" (buffer-string)) t) (> width 55)))))))
+      (kill-buffer buf))))
+
+(ert-deftest repos-render/cached-reopen-after-kill-survives-a-failed-scan ()
+  (let ((workbench-repos--statuses test-repos-render--sample)
+        (workbench-repos--scan-failed-p nil)
+        (workbench-repos--buffer-name "*test-reopen*"))
+    (unwind-protect
+        (save-window-excursion
+          (cl-letf (((symbol-function 'workbench-async-eval)
+                     (lambda (_key _form callback &rest _)
+                       (funcall callback nil))))
+            (workbench/open-repos)
+            (should (derived-mode-p 'workbench-repos-mode))
+            (should (workbench-repos--path-at-point))
+            (should (string-match-p "Scan failed" (buffer-string)))))
+      (when (get-buffer workbench-repos--buffer-name)
+        (kill-buffer workbench-repos--buffer-name)))))
+
+(ert-deftest repos-render/every-advertised-command-is-bound ()
+  (dolist (entry workbench-repos--commands)
+    (let ((command (lookup-key workbench-repos-mode-map (kbd (car entry)))))
+      (should (eq command (nth 2 entry)))
+      (should (commandp command)))))
 
 (provide 'test-repos-render)
 ;;; test-repos-render.el ends here

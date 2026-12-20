@@ -1358,6 +1358,26 @@ test_repos_workspace() {
                   (equal (workbench-repos--path-at-point)
                          (getenv "WORKBENCH_TEST_ROOT")))))'
 
+    assert_true "a narrow split keeps status, sync and row details available" \
+        '(with-selected-window (get-buffer-window "*repos*" t)
+           (save-window-excursion
+             (with-current-buffer "*repos*"
+               (let ((other (split-window-right 50))
+                     (path (workbench-repos--path-at-point))
+                     (deadline (+ (float-time) 2)))
+                 (set-window-buffer other (get-buffer-create "*scratch*"))
+                 (while (and (not (eq workbench-repos--rendered-width (window-body-width)))
+                             (< (float-time) deadline))
+                   (redisplay t)
+                   (accept-process-output nil 0.05))
+                 (and (eq workbench-repos--rendered-width (window-body-width))
+                      (string-match-p "Status +Sync" (buffer-string))
+                      (not (string-match-p "Last Commit" (buffer-string)))
+                      (equal path (workbench-repos--path-at-point))
+                      (eq (key-binding "i") (quote workbench-repos-info))
+                      (not (null (string-match-p "emacs-workbench"
+                                                 (call-interactively (key-binding "i"))))))))))'
+
     # Filter cycle works
     assert_equal "filter cycles to dirty" \
         '(with-current-buffer "*repos*"
