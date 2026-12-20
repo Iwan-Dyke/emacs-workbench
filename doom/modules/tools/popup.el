@@ -5,14 +5,19 @@
 ;;
 ;; A popup takes over the frame, saving the current window configuration.
 ;; On dismiss, the saved configuration is restored and the primary editing
-;; window is selected. Each workspace maintains independent state.
+;; window is selected. A workspace can be open in multiple client frames.
+;; Each frame owns its layout, while the terminal process remains shared.
 ;;
-;; API is function-based with explicit hash table arguments so consumers
-;; keep their own state variables (preserving existing test interfaces).
+;; Callers retain separate terminal and Magit state tables.
 
 (require 'seq)
 
 (declare-function +workspace-current-name "ext:workspaces")
+
+(defun workbench-popup-key (&optional workspace frame)
+  "Identify the popup belonging to WORKSPACE on FRAME.
+Both arguments default to the current selection."
+  (cons (or frame (selected-frame)) (or workspace (+workspace-current-name))))
 
 ;;; ── Primary Window Selection ───────────────────────────────────────────────
 
@@ -37,9 +42,9 @@ Prefers a window showing a file-visiting or code buffer."
   "Hide a popup: restore saved layout from CONFIGS hash table.
 Optionally buries BUFFER-TO-BURY if the config is stale.
 Selects the primary editing window after restoration."
-  (let* ((ws (+workspace-current-name))
-         (config (gethash ws configs)))
-    (remhash ws configs)
+  (let* ((key (workbench-popup-key))
+         (config (gethash key configs)))
+    (remhash key configs)
     (if (and (window-configuration-p config)
              (eq (window-configuration-frame config) (selected-frame)))
         (progn
@@ -55,38 +60,31 @@ Selects the primary editing window after restoration."
 
 ;;; ── Show (prepare frame) ───────────────────────────────────────────────────
 
-(defun workbench-popup-show-prepare (configs)
-  "Prepare the frame for showing a popup: save layout into CONFIGS, clear windows.
-Handles dedicated windows safely. Returns non-nil on success."
-  (let ((ws (+workspace-current-name)))
-    ;; Escape dedicated windows
-    (when (window-dedicated-p)
-      (let ((target (seq-find (lambda (w) (not (window-dedicated-p w)))
-                              (window-list))))
-        (if target
-            (select-window target)
-          (set-window-dedicated-p (selected-window) nil))))
-    ;; Save current layout
-    (unless (gethash ws configs)
-      (puthash ws (current-window-configuration) configs))
-    ;; Take over frame
-    (let ((ignore-window-parameters t))
-      (delete-other-windows))
-    (set-window-dedicated-p (selected-window) nil)
-    t))
+(defun workbench-popup--prepare-frame ()
+  "Select an ordinary window and make it fill the current frame."
+  (when (window-dedicated-p)
+    (if-let* ((target (seq-find (lambda (w) (not (window-dedicated-p w)))
+                                (window-list))))
+        (select-window target)
+      (set-window-dedicated-p (selected-window) nil)))
+  (let ((ignore-window-parameters t))
+    (delete-other-windows))
+  (set-window-dedicated-p (selected-window) nil))
 
 (defun workbench-popup-show (configs show)
   "Run SHOW in a full-frame popup, restoring the layout on error or quit.
 A successful SHOW keeps the saved configuration for the next toggle."
-  (let ((ws (+workspace-current-name))
+  (let ((key (workbench-popup-key))
         (original (current-window-configuration))
         shown)
     (unwind-protect
         (progn
-          (workbench-popup-show-prepare configs)
+          ;; Capture dedication and focus before changing the frame.
+          (puthash key original configs)
+          (workbench-popup--prepare-frame)
           (prog1 (funcall show) (setq shown t)))
       (unless shown
-        (remhash ws configs)
+        (remhash key configs)
         (set-window-configuration original)))))
 
 ;;; ── Cleanup Hooks ──────────────────────────────────────────────────────────
@@ -95,29 +93,21 @@ A successful SHOW keeps the saved configuration for the next toggle."
   "Discard stale popup state from CONFIGS/BUFFERS when popup is not visible.
 SHOWING-P-FN should return non-nil if the popup is currently displayed.
 Call from `persp-activated-functions'."
-  (let ((ws (+workspace-current-name)))
-    (when (and (gethash ws configs)
+  (let ((key (workbench-popup-key)))
+    (when (and (gethash key configs)
                (not (funcall showing-p-fn)))
-      (let ((buf (gethash ws buffers)))
-        (if (and buf (buffer-live-p buf))
-            ;; Buffer alive but not visible — clear config only
-            (remhash ws configs)
-          ;; Buffer dead — full cleanup
-          (remhash ws configs)
-          (remhash ws buffers))))))
+      (remhash key configs)
+      (unless (buffer-live-p (gethash key buffers))
+        (remhash key buffers)))))
 
 (defun workbench-popup-clear-frame (configs buffers frame)
-  "Remove entries from CONFIGS/BUFFERS whose saved config belongs to FRAME.
-Call from `delete-frame-functions'."
-  (let ((stale-keys nil))
-    (maphash (lambda (ws config)
-               (when (and (window-configuration-p config)
-                          (eq (window-configuration-frame config) frame))
-                 (push ws stale-keys)))
-             configs)
-    (dolist (ws stale-keys)
-      (remhash ws configs)
-      (remhash ws buffers))))
+  "Forget all of FRAME's popup layouts and cached buffer references.
+Include hidden buffers whose saved layout was cleared on dismissal."
+  (dolist (table (list configs buffers))
+    (maphash (lambda (key _value)
+               (when (eq (car-safe key) frame)
+                 (remhash key table)))
+             table)))
 
 ;;; ── Icon Helper ─────────────────────────────────────────────────────────────
 

@@ -27,11 +27,11 @@ Start in the current project root or the configured code directory."
 ;; workspace — that cannot be encoded in a buffer name. AI panes only need
 ;; show/hide (window exists or not), so a naming convention suffices there.
 (defvar workbench--popup-terminal-configs (make-hash-table :test 'equal)
-  "Hash table mapping workspace name → saved window configuration.
+  "Hash table mapping a frame and workspace to the saved window configuration.
 Non-nil entry means the popup is active in that workspace.")
 
 (defvar workbench--popup-terminal-buffers (make-hash-table :test 'equal)
-  "Hash table mapping workspace name → popup terminal buffer.")
+  "Hash table mapping a frame and workspace to the popup terminal buffer.")
 
 (defun workbench--popup-terminal-buffer-name ()
   "Return the popup buffer name for the current workspace."
@@ -63,7 +63,7 @@ is displayed so the terminal gets correct window dimensions on first draw."
     (if (and (buffer-live-p buffer)
              (with-current-buffer buffer (derived-mode-p 'vterm-mode)))
         (progn
-          (puthash (+workspace-current-name) buffer workbench--popup-terminal-buffers)
+          (puthash (workbench-popup-key) buffer workbench--popup-terminal-buffers)
           buffer)
       ;; Buffer is dead or not in vterm-mode — kill and start fresh
       (when (buffer-live-p buffer)
@@ -71,7 +71,7 @@ is displayed so the terminal gets correct window dimensions on first draw."
       (let ((root (workbench--popup-terminal-sensible-root)))
         (with-current-buffer (get-buffer-create name)
           (setq default-directory root)
-          (puthash (+workspace-current-name) (current-buffer) workbench--popup-terminal-buffers)
+          (puthash (workbench-popup-key) (current-buffer) workbench--popup-terminal-buffers)
           (current-buffer))))))
 
 (defun workbench--popup-terminal-showing-p ()
@@ -91,9 +91,9 @@ Each workspace maintains its own terminal and layout state independently.
 On dismiss, selects the primary editing window rather than whichever window
 was focused when the popup was opened."
   (interactive)
-  (let ((ws (+workspace-current-name)))
+  (let ((key (workbench-popup-key)))
     (if (or (workbench--popup-terminal-showing-p)
-            (gethash ws workbench--popup-terminal-configs))
+            (gethash key workbench--popup-terminal-configs))
         ;; Hide — delegate to shared popup infrastructure
         (workbench-popup-hide workbench--popup-terminal-configs
                               (get-buffer (workbench--popup-terminal-buffer-name)))

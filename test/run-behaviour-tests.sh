@@ -1573,6 +1573,37 @@ test_files_frames() {
              (list (restore frame-a "files-frame-a" dir-a file-a)
                    (restore frame-b "files-frame-b" dir-b file-b))))' \
         "(t t)"
+
+    assert_equal "two clients in the same workspace restore their own popup layouts" \
+        '(let ((frames (seq-filter (function display-graphic-p) (frame-list))))
+           (cl-labels ((prepare (frame label)
+                         (with-selected-frame frame
+                           (+workspace-switch "shared-project" t)
+                           (delete-other-windows)
+                           (switch-to-buffer (get-buffer-create label))
+                           (set-window-buffer (split-window-below)
+                                              (get-buffer-create (concat label "-other")))))
+                       (toggle (frame)
+                         (with-selected-frame frame
+                           (with-current-buffer (window-buffer)
+                             (workbench/toggle-popup-terminal))
+                           (and (one-window-p t)
+                                (with-current-buffer (window-buffer)
+                                  (not (null (derived-mode-p (quote vterm-mode))))))))
+                       (restored (frame label)
+                         (with-selected-frame frame
+                           (and (= (length (window-list nil (quote no-minibuf))) 2)
+                                (get-buffer-window label frame)
+                                (get-buffer-window (concat label "-other") frame) t))))
+             (let ((a (car frames)) (b (cadr frames)))
+               (prepare a "editor A")
+               (prepare b "editor B")
+               (let ((opened-a (toggle a))
+                     (opened-b (toggle b)))
+                 (toggle a)
+                 (toggle b)
+                 (list opened-a opened-b (restored a "editor A") (restored b "editor B"))))))' \
+        "(t t t t)"
 }
 
 # ── Main ─────────────────────────────────────────────────────────────────────

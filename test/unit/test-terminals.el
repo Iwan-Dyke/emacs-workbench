@@ -47,7 +47,7 @@
               ((symbol-function 'workbench--popup-terminal-buffer)
                (lambda () (get-buffer-create "*workbench-popup-term:alpha*"))))
       (workbench/toggle-popup-terminal)
-      (should (gethash "alpha" workbench--popup-terminal-configs))
+      (should (gethash (workbench-popup-key "alpha") workbench--popup-terminal-configs))
       (kill-buffer "*workbench-popup-term:alpha*"))))
 
 (ert-deftest popup-terminal/toggle-on-creates-buffer ()
@@ -94,11 +94,11 @@ The stale entry is removed so next toggle will cleanly show."
                     ((symbol-function 'delete-other-windows) #'ignore)
                     ((symbol-function 'switch-to-buffer) #'ignore))
             ;; Pre-existing entry (stale — popup not actually visible)
-            (puthash "test" sentinel-value workbench--popup-terminal-configs)
+            (puthash (workbench-popup-key "test") sentinel-value workbench--popup-terminal-configs)
             ;; Toggle detects stale entry via or-condition and takes hide branch
             (workbench/toggle-popup-terminal)
             ;; Entry is removed (cleaned up)
-            (should-not (gethash "test" workbench--popup-terminal-configs)))
+            (should-not (gethash (workbench-popup-key "test") workbench--popup-terminal-configs)))
         (kill-buffer buf)))))
 
 (ert-deftest popup-terminal/double-toggle-on-clears-stale-entry ()
@@ -114,13 +114,13 @@ takes the hide branch and clears the entry (not the show branch)."
                     ((symbol-function 'switch-to-buffer) #'ignore))
             ;; First toggle-on: saves config and shows popup
             (workbench/toggle-popup-terminal)
-            (let ((first-config (gethash "test" workbench--popup-terminal-configs)))
+            (let ((first-config (gethash (workbench-popup-key "test") workbench--popup-terminal-configs)))
               (should first-config)
               ;; Second toggle with showing-p still nil (simulating stale state):
               ;; the or-condition detects the hash entry and takes hide branch
               (workbench/toggle-popup-terminal)
               ;; Entry is cleared (hide branch remhashes it)
-              (should-not (gethash "test" workbench--popup-terminal-configs))))
+              (should-not (gethash (workbench-popup-key "test") workbench--popup-terminal-configs))))
         (kill-buffer buf)))))
 
 ;;; ── Toggle off (hide) ──────────────────────────────────────────────────────
@@ -130,10 +130,10 @@ takes the hide branch and clears the entry (not the show branch)."
   (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
         (workbench-test--current-workspace "alpha"))
     ;; Pre-populate as if the popup is active
-    (puthash "alpha" (current-window-configuration) workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "alpha") (current-window-configuration) workbench--popup-terminal-configs)
     (cl-letf (((symbol-function 'workbench--popup-terminal-showing-p) (lambda () t)))
       (workbench/toggle-popup-terminal)
-      (should-not (gethash "alpha" workbench--popup-terminal-configs)))))
+      (should-not (gethash (workbench-popup-key "alpha") workbench--popup-terminal-configs)))))
 
 (ert-deftest popup-terminal/toggle-off-restores-layout ()
   "Toggling off calls set-window-configuration with the saved config."
@@ -141,7 +141,7 @@ takes the hide branch and clears the entry (not the show branch)."
         (workbench-test--current-workspace "alpha")
         (restored nil)
         (saved-config (current-window-configuration)))
-    (puthash "alpha" saved-config workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "alpha") saved-config workbench--popup-terminal-configs)
     (cl-letf (((symbol-function 'workbench--popup-terminal-showing-p) (lambda () t))
               ((symbol-function 'set-window-configuration)
                (lambda (c) (setq restored c))))
@@ -172,7 +172,7 @@ to bury-buffer path instead of crashing."
         (workbench-test--current-workspace "test")
         (buried nil))
     ;; Store a non-window-configuration value (simulating stale frame reference)
-    (puthash "test" 'not-a-window-config workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "test") 'not-a-window-config workbench--popup-terminal-configs)
     (let ((buf (get-buffer-create "*workbench-popup-term:test*")))
       (unwind-protect
           (cl-letf (((symbol-function 'workbench--popup-terminal-showing-p) (lambda () t))
@@ -181,7 +181,7 @@ to bury-buffer path instead of crashing."
                     ((symbol-function 'switch-to-buffer) #'ignore))
             (workbench/toggle-popup-terminal)
             ;; Config removed from hash
-            (should-not (gethash "test" workbench--popup-terminal-configs))
+            (should-not (gethash (workbench-popup-key "test") workbench--popup-terminal-configs))
             ;; Bury path taken
             (should buried))
         (kill-buffer buf)))))
@@ -193,9 +193,9 @@ to bury-buffer path instead of crashing."
   (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
         (workbench-test--current-workspace "alpha"))
     ;; Entry exists but no buffer is visible (simulating persp overwrite)
-    (puthash "alpha" (current-window-configuration) workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "alpha") (current-window-configuration) workbench--popup-terminal-configs)
     (workbench--popup-terminal-clear-stale)
-    (should-not (gethash "alpha" workbench--popup-terminal-configs))))
+    (should-not (gethash (workbench-popup-key "alpha") workbench--popup-terminal-configs))))
 
 (ert-deftest popup-terminal/clear-stale-keeps-active-entry ()
   "Clear-stale preserves hash entry when popup buffer is actually displayed."
@@ -204,11 +204,11 @@ to bury-buffer path instead of crashing."
         (buf (get-buffer-create "*workbench-popup-term:alpha*")))
     (unwind-protect
         (progn
-          (puthash "alpha" (current-window-configuration) workbench--popup-terminal-configs)
+          (puthash (workbench-popup-key "alpha") (current-window-configuration) workbench--popup-terminal-configs)
           ;; Display the buffer in a window so get-buffer-window returns non-nil
           (set-window-buffer (selected-window) buf)
           (workbench--popup-terminal-clear-stale)
-          (should (gethash "alpha" workbench--popup-terminal-configs)))
+          (should (gethash (workbench-popup-key "alpha") workbench--popup-terminal-configs)))
       (kill-buffer buf))))
 
 (ert-deftest popup-terminal/clear-stale-no-entry-is-noop ()
@@ -223,32 +223,32 @@ to bury-buffer path instead of crashing."
   "If the popup buffer was killed (vterm exited), stale check should clear the entry."
   (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
         (workbench-test--current-workspace "test"))
-    (puthash "test" (current-window-configuration) workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "test") (current-window-configuration) workbench--popup-terminal-configs)
     ;; Buffer doesn't exist at all
     (should-not (get-buffer "*workbench-popup-term:test*"))
     (workbench--popup-terminal-clear-stale)
     ;; Entry should be cleared
-    (should-not (gethash "test" workbench--popup-terminal-configs))))
+    (should-not (gethash (workbench-popup-key "test") workbench--popup-terminal-configs))))
 
 (ert-deftest popup-terminal/clear-stale-buffer-exists-but-not-in-window ()
   "Buffer is live but not displayed in any window — entry should be cleared."
   (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
         (workbench-test--current-workspace "test"))
-    (puthash "test" (current-window-configuration) workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "test") (current-window-configuration) workbench--popup-terminal-configs)
     (let ((buf (get-buffer-create "*workbench-popup-term:test*")))
       (unwind-protect
           (progn
             ;; Buffer exists but not in any window (bury it)
             (bury-buffer buf)
             (workbench--popup-terminal-clear-stale)
-            (should-not (gethash "test" workbench--popup-terminal-configs)))
+            (should-not (gethash (workbench-popup-key "test") workbench--popup-terminal-configs)))
         (kill-buffer buf)))))
 
 (ert-deftest popup-terminal/clear-stale-preserves-when-buffer-in-window ()
   "If popup buffer IS visible in a window, entry should be preserved."
   (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
         (workbench-test--current-workspace "test"))
-    (puthash "test" (current-window-configuration) workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "test") (current-window-configuration) workbench--popup-terminal-configs)
     (let ((buf (get-buffer-create "*workbench-popup-term:test*")))
       (unwind-protect
           (progn
@@ -256,7 +256,7 @@ to bury-buffer path instead of crashing."
             (set-window-buffer (selected-window) buf)
             (workbench--popup-terminal-clear-stale)
             ;; Entry preserved because buffer is visible
-            (should (gethash "test" workbench--popup-terminal-configs)))
+            (should (gethash (workbench-popup-key "test") workbench--popup-terminal-configs)))
         (kill-buffer buf)))))
 
 ;;; ── Frame cleanup ──────────────────────────────────────────────────────────
@@ -266,8 +266,8 @@ to bury-buffer path instead of crashing."
   (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
         (frame (selected-frame)))
     ;; current-window-configuration belongs to selected-frame
-    (puthash "ws-a" (current-window-configuration) workbench--popup-terminal-configs)
-    (puthash "ws-b" (current-window-configuration) workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "ws-a") (current-window-configuration) workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "ws-b") (current-window-configuration) workbench--popup-terminal-configs)
     (workbench--popup-terminal-clear-frame frame)
     (should (= 0 (hash-table-count workbench--popup-terminal-configs)))))
 
@@ -275,14 +275,14 @@ to bury-buffer path instead of crashing."
   "Clear-frame only removes entries for the specified frame."
   (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal)))
     ;; Store a real config (belongs to selected-frame)
-    (puthash "ws-a" (current-window-configuration) workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "ws-a") (current-window-configuration) workbench--popup-terminal-configs)
     ;; Store a non-window-configuration value to simulate another frame's entry
     ;; (clear-frame checks window-configuration-p first)
-    (puthash "ws-other" 'not-a-config workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "ws-other" (quote other-frame)) 'not-a-config workbench--popup-terminal-configs)
     (workbench--popup-terminal-clear-frame (selected-frame))
-    ;; ws-a removed, ws-other preserved (it's not a window-configuration)
-    (should-not (gethash "ws-a" workbench--popup-terminal-configs))
-    (should (gethash "ws-other" workbench--popup-terminal-configs))))
+    ;; Only the selected frame was deleted.
+    (should-not (gethash (workbench-popup-key "ws-a") workbench--popup-terminal-configs))
+    (should (gethash (workbench-popup-key "ws-other" (quote other-frame)) workbench--popup-terminal-configs))))
 
 ;;; ── Cross-workspace isolation ──────────────────────────────────────────────
 
@@ -296,15 +296,15 @@ to bury-buffer path instead of crashing."
                (lambda () (get-buffer-create (workbench--popup-terminal-buffer-name)))))
       ;; Toggle on in ws-A
       (workbench/toggle-popup-terminal)
-      (should (gethash "ws-A" workbench--popup-terminal-configs))
+      (should (gethash (workbench-popup-key "ws-A") workbench--popup-terminal-configs))
       ;; Switch to ws-B — ws-B should have no state
       (let ((workbench-test--current-workspace "ws-B"))
-        (should-not (gethash "ws-B" workbench--popup-terminal-configs))
+        (should-not (gethash (workbench-popup-key "ws-B") workbench--popup-terminal-configs))
         ;; Toggle on in ws-B
         (workbench/toggle-popup-terminal)
-        (should (gethash "ws-B" workbench--popup-terminal-configs))
+        (should (gethash (workbench-popup-key "ws-B") workbench--popup-terminal-configs))
         ;; ws-A state still intact
-        (should (gethash "ws-A" workbench--popup-terminal-configs))
+        (should (gethash (workbench-popup-key "ws-A") workbench--popup-terminal-configs))
         (kill-buffer "*workbench-popup-term:ws-B*")))
     (kill-buffer "*workbench-popup-term:ws-A*")))
 
@@ -313,13 +313,13 @@ to bury-buffer path instead of crashing."
   (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
         (workbench-test--current-workspace "ws-A"))
     ;; Both workspaces have active popups
-    (puthash "ws-A" (current-window-configuration) workbench--popup-terminal-configs)
-    (puthash "ws-B" (current-window-configuration) workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "ws-A") (current-window-configuration) workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "ws-B") (current-window-configuration) workbench--popup-terminal-configs)
     (cl-letf (((symbol-function 'workbench--popup-terminal-showing-p) (lambda () t)))
       (workbench/toggle-popup-terminal)
       ;; ws-A cleared, ws-B still present
-      (should-not (gethash "ws-A" workbench--popup-terminal-configs))
-      (should (gethash "ws-B" workbench--popup-terminal-configs)))))
+      (should-not (gethash (workbench-popup-key "ws-A") workbench--popup-terminal-configs))
+      (should (gethash (workbench-popup-key "ws-B") workbench--popup-terminal-configs)))))
 
 ;;; ── Dead buffer handling ───────────────────────────────────────────────────
 
@@ -386,7 +386,7 @@ saved window config and signals user-error so the user sees a clean message."
       ;; vterm-mode was called once
       (should (= vterm-mode-calls 1))
       ;; Hash entry was cleared by the error handler (restored config)
-      (should-not (gethash "test" workbench--popup-terminal-configs))
+      (should-not (gethash (workbench-popup-key "test") workbench--popup-terminal-configs))
       ;; Window config was restored
       (should config-restored))
     ;; Cleanup
@@ -448,12 +448,12 @@ saved window config and signals user-error so the user sees a clean message."
                     ((symbol-function 'switch-to-buffer) #'ignore))
             ;; Toggle on
             (workbench/toggle-popup-terminal)
-            (should (gethash "test" workbench--popup-terminal-configs))
+            (should (gethash (workbench-popup-key "test") workbench--popup-terminal-configs))
             ;; Now popup is "showing"
             (setq showing t)
             ;; Toggle off
             (workbench/toggle-popup-terminal)
-            (should-not (gethash "test" workbench--popup-terminal-configs)))
+            (should-not (gethash (workbench-popup-key "test") workbench--popup-terminal-configs)))
         (kill-buffer buf)))))
 
 (ert-deftest popup-terminal/toggle-with-stale-hash-clears-entry ()
@@ -462,7 +462,7 @@ saved window config and signals user-error so the user sees a clean message."
         (workbench-test--current-workspace "test")
         (original-config 'original-saved-config))
     ;; Simulate: a previous toggle saved config
-    (puthash "test" original-config workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "test") original-config workbench--popup-terminal-configs)
     (cl-letf (((symbol-function 'workbench--popup-terminal-showing-p) (lambda () nil))
               ((symbol-function 'workbench--popup-terminal-buffer)
                (lambda () (get-buffer-create "*test-term*")))
@@ -470,7 +470,7 @@ saved window config and signals user-error so the user sees a clean message."
               ((symbol-function 'switch-to-buffer) #'ignore))
       (workbench/toggle-popup-terminal)
       ;; The or-condition detects the hash entry and takes hide branch
-      (should-not (gethash "test" workbench--popup-terminal-configs))
+      (should-not (gethash (workbench-popup-key "test") workbench--popup-terminal-configs))
       (when (get-buffer "*test-term*") (kill-buffer "*test-term*")))))
 
 ;;; ── Regression tests ────────────────────────────────────────────────────────
@@ -568,7 +568,7 @@ rather than landing on whichever window was focused when popup was opened."
   (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
         (workbench-test--current-workspace "test")
         (primary-called nil))
-    (puthash "test" (current-window-configuration) workbench--popup-terminal-configs)
+    (puthash (workbench-popup-key "test") (current-window-configuration) workbench--popup-terminal-configs)
     (cl-letf (((symbol-function 'workbench--popup-terminal-showing-p) (lambda () t))
               ((symbol-function 'workbench-popup-primary-window)
                (lambda () (setq primary-called t) (selected-window))))
@@ -625,7 +625,7 @@ rather than landing on whichever window was focused when popup was opened."
       (cl-letf (((symbol-function 'workbench--popup-terminal-buffer)
                  (lambda () (error "Cannot create terminal"))))
         (should-error (workbench/toggle-popup-terminal)))
-      (should-not (gethash "setup" workbench--popup-terminal-configs))
+      (should-not (gethash (workbench-popup-key "setup") workbench--popup-terminal-configs))
       (should (compare-window-configurations original (current-window-configuration))))))
 
 (provide 'test-terminals)

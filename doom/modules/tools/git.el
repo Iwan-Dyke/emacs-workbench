@@ -14,15 +14,15 @@
 ;; magit-status at the project root, and restores on dismiss.
 
 (defvar workbench--popup-magit-configs (make-hash-table :test 'equal)
-  "Hash table mapping workspace name → saved window configuration.
+  "Hash table mapping a frame and workspace to the saved window configuration.
 Non-nil entry means the popup magit is active in that workspace.")
 
 (defvar workbench--popup-magit-buffers (make-hash-table :test 'equal)
-  "Hash table mapping workspace name → magit-status buffer.")
+  "Hash table mapping a frame and workspace to the magit-status buffer.")
 
 (defun workbench--popup-magit-buffer ()
   "Return the live magit-status buffer for the current workspace, or nil."
-  (let ((buf (gethash (+workspace-current-name) workbench--popup-magit-buffers)))
+  (let ((buf (gethash (workbench-popup-key) workbench--popup-magit-buffers)))
     (when (buffer-live-p buf)
       buf)))
 
@@ -40,8 +40,8 @@ On dismiss, selects the primary editing window."
   (interactive)
   (unless (fboundp 'magit-status)
     (user-error "Magit is not available"))
-  (let ((ws (+workspace-current-name)))
-    (if (or (gethash ws workbench--popup-magit-configs)
+  (let ((key (workbench-popup-key)))
+    (if (or (gethash key workbench--popup-magit-configs)
             (workbench--popup-magit-showing-p))
         ;; Hide — delegate to shared popup infrastructure
         (workbench-popup-hide workbench--popup-magit-configs
@@ -58,7 +58,7 @@ On dismiss, selects the primary editing window."
                  (switch-to-buffer existing)
                  (magit-refresh))
              (magit-status root)
-             (puthash ws (current-buffer) workbench--popup-magit-buffers))))))))
+             (puthash key (current-buffer) workbench--popup-magit-buffers))))))))
 
 ;; Workspace switch and frame deletion cleanup via shared infrastructure.
 (defun workbench--popup-magit-clear-stale (&rest _)

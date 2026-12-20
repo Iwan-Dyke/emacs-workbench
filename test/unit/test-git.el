@@ -28,7 +28,7 @@
     (cl-letf (((symbol-function 'delete-other-windows) #'ignore)
               ((symbol-function 'magit-status) (lambda (&rest _) nil)))
       (workbench/toggle-popup-magit)
-      (should (gethash "alpha" workbench--popup-magit-configs)))))
+      (should (gethash (workbench-popup-key "alpha") workbench--popup-magit-configs)))))
 
 (ert-deftest popup-magit/toggle-on-calls-magit-status-when-no-buffer ()
   "When no existing buffer, magit-status is called."
@@ -49,9 +49,9 @@
   (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
         (workbench--popup-magit-buffers (make-hash-table :test 'equal))
         (workbench-test--current-workspace "alpha"))
-    (puthash "alpha" (current-window-configuration) workbench--popup-magit-configs)
+    (puthash (workbench-popup-key "alpha") (current-window-configuration) workbench--popup-magit-configs)
     (workbench/toggle-popup-magit)
-    (should-not (gethash "alpha" workbench--popup-magit-configs))))
+    (should-not (gethash (workbench-popup-key "alpha") workbench--popup-magit-configs))))
 
 (ert-deftest popup-magit/toggle-off-restores-layout ()
   "Toggling off calls set-window-configuration with the saved config."
@@ -60,7 +60,7 @@
         (workbench-test--current-workspace "alpha")
         (restored nil)
         (saved-config (current-window-configuration)))
-    (puthash "alpha" saved-config workbench--popup-magit-configs)
+    (puthash (workbench-popup-key "alpha") saved-config workbench--popup-magit-configs)
     (cl-letf (((symbol-function 'set-window-configuration)
                (lambda (c) (setq restored c))))
       (workbench/toggle-popup-magit)
@@ -79,7 +79,7 @@
                   ((symbol-function 'magit-status)
                    (lambda (&rest _) (set-buffer fake-buf))))
           (workbench/toggle-popup-magit)
-          (should (eq (gethash "my-project" workbench--popup-magit-buffers) fake-buf)))
+          (should (eq (gethash (workbench-popup-key "my-project") workbench--popup-magit-buffers) fake-buf)))
       (kill-buffer fake-buf))))
 
 (ert-deftest popup-magit/different-workspaces-track-different-buffers ()
@@ -94,14 +94,14 @@
                   ((symbol-function 'magit-status)
                    (lambda (&rest _) (set-buffer buf-one))))
           (workbench/toggle-popup-magit)
-          (should (eq (gethash "ws-one" workbench--popup-magit-buffers) buf-one))
+          (should (eq (gethash (workbench-popup-key "ws-one") workbench--popup-magit-buffers) buf-one))
           ;; Switch workspace
           (let ((workbench-test--current-workspace "ws-two"))
             (cl-letf (((symbol-function 'magit-status)
                        (lambda (&rest _) (set-buffer buf-two))))
               (workbench/toggle-popup-magit)
-              (should (eq (gethash "ws-two" workbench--popup-magit-buffers) buf-two))
-              (should (eq (gethash "ws-one" workbench--popup-magit-buffers) buf-one)))))
+              (should (eq (gethash (workbench-popup-key "ws-two") workbench--popup-magit-buffers) buf-two))
+              (should (eq (gethash (workbench-popup-key "ws-one") workbench--popup-magit-buffers) buf-one)))))
       (kill-buffer buf-one)
       (kill-buffer buf-two))))
 
@@ -115,14 +115,14 @@
     ;; Entry exists but the buffer is DEAD (killed)
     (let ((buf (get-buffer-create "*stale-buf*")))
       (kill-buffer buf))
-    (puthash "alpha" (current-window-configuration) workbench--popup-magit-configs)
-    (puthash "alpha" (get-buffer-create "*already-dead*") workbench--popup-magit-buffers)
+    (puthash (workbench-popup-key "alpha") (current-window-configuration) workbench--popup-magit-configs)
+    (puthash (workbench-popup-key "alpha") (get-buffer-create "*already-dead*") workbench--popup-magit-buffers)
     ;; Kill the buffer to simulate dead magit buffer
     (kill-buffer "*already-dead*")
     (workbench--popup-magit-clear-stale)
     ;; Full cleanup: both hashes cleared
-    (should-not (gethash "alpha" workbench--popup-magit-configs))
-    (should-not (gethash "alpha" workbench--popup-magit-buffers))))
+    (should-not (gethash (workbench-popup-key "alpha") workbench--popup-magit-configs))
+    (should-not (gethash (workbench-popup-key "alpha") workbench--popup-magit-buffers))))
 
 (ert-deftest popup-magit/clear-stale-keeps-active-entry ()
   "Clear-stale preserves hash entry when magit-status buffer is displayed."
@@ -135,13 +135,13 @@
           ;; Set buffer to magit-status-mode
           (with-current-buffer buf
             (magit-status-mode))
-          (puthash "alpha" (current-window-configuration) workbench--popup-magit-configs)
-          (puthash "alpha" buf workbench--popup-magit-buffers)
+          (puthash (workbench-popup-key "alpha") (current-window-configuration) workbench--popup-magit-configs)
+          (puthash (workbench-popup-key "alpha") buf workbench--popup-magit-buffers)
           ;; Display the magit buffer in a window
           (set-window-buffer (selected-window) buf)
           (workbench--popup-magit-clear-stale)
-          (should (gethash "alpha" workbench--popup-magit-configs))
-          (should (gethash "alpha" workbench--popup-magit-buffers)))
+          (should (gethash (workbench-popup-key "alpha") workbench--popup-magit-configs))
+          (should (gethash (workbench-popup-key "alpha") workbench--popup-magit-buffers)))
       (kill-buffer buf))))
 
 (ert-deftest popup-magit/clear-stale-no-entry-is-noop ()
@@ -164,10 +164,10 @@
         (buf-b (get-buffer-create "*test-frame-b*")))
     (unwind-protect
         (progn
-          (puthash "ws-a" (current-window-configuration) workbench--popup-magit-configs)
-          (puthash "ws-b" (current-window-configuration) workbench--popup-magit-configs)
-          (puthash "ws-a" buf-a workbench--popup-magit-buffers)
-          (puthash "ws-b" buf-b workbench--popup-magit-buffers)
+          (puthash (workbench-popup-key "ws-a") (current-window-configuration) workbench--popup-magit-configs)
+          (puthash (workbench-popup-key "ws-b") (current-window-configuration) workbench--popup-magit-configs)
+          (puthash (workbench-popup-key "ws-a") buf-a workbench--popup-magit-buffers)
+          (puthash (workbench-popup-key "ws-b") buf-b workbench--popup-magit-buffers)
           (workbench--popup-magit-clear-frame frame)
           (should (= 0 (hash-table-count workbench--popup-magit-configs)))
           (should (= 0 (hash-table-count workbench--popup-magit-buffers))))
@@ -178,16 +178,16 @@
   "Clear-frame only removes entries for the specified frame."
   (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
         (workbench--popup-magit-buffers (make-hash-table :test 'equal)))
-    (puthash "ws-a" (current-window-configuration) workbench--popup-magit-configs)
-    (puthash "ws-a" (get-buffer-create "*test-frame-other-a*") workbench--popup-magit-buffers)
-    ;; Non-config value simulates entry from another frame
-    (puthash "ws-other" 'not-a-config workbench--popup-magit-configs)
-    (puthash "ws-other" (get-buffer-create "*test-frame-other-b*") workbench--popup-magit-buffers)
+    (puthash (workbench-popup-key "ws-a") (current-window-configuration) workbench--popup-magit-configs)
+    (puthash (workbench-popup-key "ws-a") (get-buffer-create "*test-frame-other-a*") workbench--popup-magit-buffers)
+    ;; Even the same workspace can have a separate layout in another frame.
+    (puthash (workbench-popup-key "ws-other" (quote other-frame)) 'not-a-config workbench--popup-magit-configs)
+    (puthash (workbench-popup-key "ws-other" (quote other-frame)) (get-buffer-create "*test-frame-other-b*") workbench--popup-magit-buffers)
     (workbench--popup-magit-clear-frame (selected-frame))
-    (should-not (gethash "ws-a" workbench--popup-magit-configs))
-    (should-not (gethash "ws-a" workbench--popup-magit-buffers))
-    (should (gethash "ws-other" workbench--popup-magit-configs))
-    (should (gethash "ws-other" workbench--popup-magit-buffers))
+    (should-not (gethash (workbench-popup-key "ws-a") workbench--popup-magit-configs))
+    (should-not (gethash (workbench-popup-key "ws-a") workbench--popup-magit-buffers))
+    (should (gethash (workbench-popup-key "ws-other" (quote other-frame)) workbench--popup-magit-configs))
+    (should (gethash (workbench-popup-key "ws-other" (quote other-frame)) workbench--popup-magit-buffers))
     (ignore-errors (kill-buffer "*test-frame-other-a*"))
     (ignore-errors (kill-buffer "*test-frame-other-b*"))))
 
@@ -223,13 +223,13 @@
           (with-current-buffer buf
             (magit-status-mode))
           ;; Pre-store the buffer as if a previous toggle created it
-          (puthash "alpha" buf workbench--popup-magit-buffers)
+          (puthash (workbench-popup-key "alpha") buf workbench--popup-magit-buffers)
           (cl-letf (((symbol-function 'delete-other-windows) #'ignore)
                     ((symbol-function 'magit-refresh)
                      (lambda () (setq refreshed t))))
             (workbench/toggle-popup-magit)
             (should refreshed)
-            (should (eq (gethash "alpha" workbench--popup-magit-buffers) buf))))
+            (should (eq (gethash (workbench-popup-key "alpha") workbench--popup-magit-buffers) buf))))
       (kill-buffer buf))))
 
 ;;; ── Cross-workspace isolation ──────────────────────────────────────────────
@@ -243,27 +243,27 @@
               ((symbol-function 'magit-status) (lambda (&rest _) nil)))
       ;; Toggle on in ws-A
       (workbench/toggle-popup-magit)
-      (should (gethash "ws-A" workbench--popup-magit-configs))
+      (should (gethash (workbench-popup-key "ws-A") workbench--popup-magit-configs))
       ;; Switch to ws-B — ws-B should have no state
       (let ((workbench-test--current-workspace "ws-B"))
-        (should-not (gethash "ws-B" workbench--popup-magit-configs))
+        (should-not (gethash (workbench-popup-key "ws-B") workbench--popup-magit-configs))
         ;; Toggle on in ws-B
         (workbench/toggle-popup-magit)
-        (should (gethash "ws-B" workbench--popup-magit-configs))
+        (should (gethash (workbench-popup-key "ws-B") workbench--popup-magit-configs))
         ;; ws-A state still intact
-        (should (gethash "ws-A" workbench--popup-magit-configs))))))
+        (should (gethash (workbench-popup-key "ws-A") workbench--popup-magit-configs))))))
 
 (ert-deftest popup-magit/toggling-off-in-one-ws-preserves-other ()
   "Toggling off in ws-A does not affect ws-B state."
   (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
         (workbench--popup-magit-buffers (make-hash-table :test 'equal))
         (workbench-test--current-workspace "ws-A"))
-    (puthash "ws-A" (current-window-configuration) workbench--popup-magit-configs)
-    (puthash "ws-B" (current-window-configuration) workbench--popup-magit-configs)
+    (puthash (workbench-popup-key "ws-A") (current-window-configuration) workbench--popup-magit-configs)
+    (puthash (workbench-popup-key "ws-B") (current-window-configuration) workbench--popup-magit-configs)
     (workbench/toggle-popup-magit)
     ;; ws-A cleared, ws-B still present
-    (should-not (gethash "ws-A" workbench--popup-magit-configs))
-    (should (gethash "ws-B" workbench--popup-magit-configs))))
+    (should-not (gethash (workbench-popup-key "ws-A") workbench--popup-magit-configs))
+    (should (gethash (workbench-popup-key "ws-B") workbench--popup-magit-configs))))
 
 ;;; ── Regression tests ────────────────────────────────────────────────────────
 
@@ -282,7 +282,7 @@
               ((symbol-function 'workbench--project-root) (lambda () "/tmp/")))
       ;; Hash entry was cleared by clear-stale (persp hook timing)
       ;; but magit is still visible
-      (should-not (gethash "test" workbench--popup-magit-configs))
+      (should-not (gethash (workbench-popup-key "test") workbench--popup-magit-configs))
       ;; Toggle should HIDE magit (it's visible), not show it
       (workbench/toggle-popup-magit)
       ;; It SHOULD detect magit is visible and hide it
@@ -295,7 +295,7 @@
         (workbench-test--current-workspace "test")
         (sentinel (current-window-configuration))
         (magit-called nil))
-    (puthash "test" sentinel workbench--popup-magit-configs)
+    (puthash (workbench-popup-key "test") sentinel workbench--popup-magit-configs)
     (cl-letf (((symbol-function 'workbench--popup-magit-showing-p) (lambda () t))
               ((symbol-function 'magit-status) (lambda (&rest _) (setq magit-called t)))
               ((symbol-function 'workbench--popup-magit-buffer) (lambda () nil))
@@ -303,7 +303,7 @@
       ;; Magit is showing + hash entry exists → should HIDE, not show
       (workbench/toggle-popup-magit)
       ;; Entry removed (hidden)
-      (should-not (gethash "test" workbench--popup-magit-configs))
+      (should-not (gethash (workbench-popup-key "test") workbench--popup-magit-configs))
       ;; magit-status was NOT called (didn't try to show)
       (should-not magit-called))))
 
@@ -319,15 +319,33 @@ check is the primary toggle condition, showing-p is a fallback."
 ;;; ── Dedicated window fallback ──────────────────────────────────────────────
 
 (ert-deftest popup-magit/toggle-on-clears-dedication-when-all-windows-dedicated ()
-  "The show-prepare path handles all-dedicated-windows by clearing dedication.
-Verified via source inspection of the shared popup module."
-  (let* ((popup-el (expand-file-name "modules/tools/popup.el" doom-user-dir))
-         (content (with-temp-buffer
-                    (insert-file-contents popup-el)
-                    (buffer-string))))
-    ;; The if/else pattern should exist: select target OR clear dedication
-    (should (string-match-p "if target" content))
-    (should (string-match-p "set-window-dedicated-p.*(selected-window).*nil" content))))
+  "A temporary popup can use a dedicated window and restore it on return."
+  (save-window-excursion
+    (delete-other-windows)
+    (set-window-dedicated-p (selected-window) t)
+    (let ((configs (make-hash-table :test 'equal))
+          (editor (window-buffer)))
+      (workbench-popup-show configs
+                            (lambda ()
+                              (should-not (window-dedicated-p))
+                              (switch-to-buffer (get-buffer-create "*scratch*"))))
+      (workbench-popup-hide configs)
+      (should (window-dedicated-p))
+      (should (eq editor (window-buffer)))
+      (should (zerop (hash-table-count configs))))))
+
+(ert-deftest popup/frame-cleanup-covers-hidden-buffers-in-the-same-workspace ()
+  (let ((configs (make-hash-table :test 'equal))
+        (buffers (make-hash-table :test 'equal))
+        (first (workbench-popup-key "shared" 'frame-a))
+        (other (workbench-popup-key "shared" 'frame-b)))
+    (puthash first (current-buffer) buffers)
+    (puthash other (current-buffer) buffers)
+    (puthash other 'active configs)
+    (workbench-popup-clear-frame configs buffers 'frame-a)
+    (should-not (gethash first buffers))
+    (should (gethash other buffers))
+    (should (gethash other configs))))
 
 (ert-deftest popup-magit/failure-restores-original-split ()
   (save-window-excursion
@@ -340,7 +358,7 @@ Verified via source inspection of the shared popup module."
       (cl-letf (((symbol-function 'magit-status) (lambda (_) (user-error "No repository"))))
         (should-error (workbench/toggle-popup-magit) :type 'user-error))
       (should (compare-window-configurations original (current-window-configuration)))
-      (should-not (gethash "repos" workbench--popup-magit-configs)))))
+      (should-not (gethash (workbench-popup-key "repos") workbench--popup-magit-configs)))))
 
 (ert-deftest popup-magit/repo-change-does-not-refresh-previous-checkout ()
   (workbench-test-with-temp-dir dir
@@ -354,7 +372,7 @@ Verified via source inspection of the shared popup module."
             (cl-letf (((symbol-function 'workbench--project-root) (lambda () dir))
                       ((symbol-function 'magit-status) (lambda (root) (setq opened root))))
               (with-current-buffer old (magit-status-mode))
-              (puthash "repos" old workbench--popup-magit-buffers)
+              (puthash (workbench-popup-key "repos") old workbench--popup-magit-buffers)
               (workbench/toggle-popup-magit)
               (should (equal opened dir)))
           (kill-buffer old))))))
