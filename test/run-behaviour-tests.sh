@@ -1060,13 +1060,14 @@ test_resize_mode() {
     # Resize mode actually changes window width
     assert_true "resize-mode changes window width" \
         '(with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
-           (delete-other-windows)
-           (split-window-horizontally)
-           (let ((before (window-total-width)))
-             (workbench/resize-mode)
-             (workbench/resize-left)
-             (workbench--resize-exit)
-             (not (= before (window-total-width)))))'
+           (save-window-excursion
+             (delete-other-windows)
+             (split-window-horizontally)
+             (let ((before (window-total-width)))
+               (workbench/resize-mode)
+               (workbench/resize-left)
+               (workbench--resize-exit)
+               (not (= before (window-total-width))))))'
 
     # Resize exit clears the overriding map
     assert_equal "resize exit clears overriding map" \
@@ -1124,15 +1125,23 @@ test_cc_refresh() {
 
     assert_true "long IC board is navigable beyond one frame" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
-           (let ((workbench-cc--buffer-name "*test-tall-cc*"))
-             (unwind-protect
-                 (with-current-buffer
-                     (workbench-cc--render
-                      (list :time "today" :infra (list :containers (make-list 90 "fixture"))))
-                   (and (> (count-lines (point-min) (point-max)) 20)
-                        (not (null (get-text-property (point-min) (quote display))))))
-               (when (get-buffer workbench-cc--buffer-name)
-                 (kill-buffer workbench-cc--buffer-name)))))'
+           (save-window-excursion
+             (let ((workbench-cc--buffer-name "*test-tall-cc*"))
+               (unwind-protect
+                   (progn
+                     (delete-other-windows)
+                     (switch-to-buffer (get-buffer-create workbench-cc--buffer-name))
+                     ;; Exercise the wide renderer even on small test displays.
+                     (workbench-cc--render-svg
+                      (list :time "today" :infra (list :containers (make-list 90 "fixture")))
+                      (max 680 (window-body-width nil t)) (window-body-height nil t) 1)
+                     (redisplay t)
+                     (and (> (count-lines (point-min) (point-max)) 20)
+                          (get-text-property (point-min) (quote display))
+                          (progn (scroll-up-command) (redisplay t)
+                                 (> (window-start) (point-min)))))
+                 (when (get-buffer workbench-cc--buffer-name)
+                   (kill-buffer workbench-cc--buffer-name))))))'
 
     assert_true "a narrow IC split keeps tickets navigable without an image" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
