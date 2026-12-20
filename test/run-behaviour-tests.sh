@@ -1447,6 +1447,20 @@ test_repos_workspace() {
     assert_true "fetch shows one incoming commit" \
         '(equal (plist-get (car workbench-repos--statuses) :behind) 1)'
 
+    # A different branch can be equally clean and just as far behind.
+    local branch
+    branch=$(git -C "$WORKBENCH_TEST_ROOT" branch --show-current) || die "Cannot read branch"
+    git -C "$WORKBENCH_TEST_ROOT" checkout -qb alternate || die "Cannot create alternate branch"
+    git -C "$WORKBENCH_TEST_ROOT" branch --set-upstream-to="origin/$branch" >/dev/null ||
+        die "Cannot set alternate upstream"
+    assert_true "pull refuses a different branch with the same upstream" \
+        '(with-current-buffer "*repos*"
+           (condition-case err
+               (progn (workbench-repos-pull-selected) nil)
+             (user-error (not (null (string-match-p "Checkout changed"
+                                                   (error-message-string err)))))))'
+    git -C "$WORKBENCH_TEST_ROOT" checkout -q "$branch" || die "Cannot restore fixture branch"
+
     # Modify the working tree after the scan. The stale clean row must not
     # allow a pull until the local change has been resolved.
     local draft="$WORKBENCH_TEST_ROOT/workbench-test-draft"

@@ -41,7 +41,7 @@ Skips directories listed in `workbench-repos-ignore'."
 (defun workbench-repos--walk (directory found seen)
   "Recursively walk DIRECTORY looking for .git directories or gitfiles.
 Returns FOUND with any new repos prepended. SEEN prevents cycles."
-  (let ((resolved (file-truename directory)))
+  (let ((resolved (directory-file-name (file-truename directory))))
     (if (gethash resolved seen)
         found  ; already visited
       (puthash resolved t seen)
@@ -64,11 +64,15 @@ Returns FOUND with any new repos prepended. SEEN prevents cycles."
 
 (defun workbench-repos--parse-status (output)
   "Parse Git porcelain v2 OUTPUT. Missing branch headers mean unknown status."
-  (let ((ahead 0) (behind 0) (stash 0) (modified 0) (untracked 0) branch)
+  (let ((ahead 0) (behind 0) (stash 0) (modified 0) (untracked 0) branch oid upstream)
     ;; Without -z Git quotes unusual paths, including embedded newlines.
     ;; A rename is one record, so its old name cannot be counted twice.
     (dolist (line (and output (split-string output "\n" t)))
       (cond
+       ((string-prefix-p "# branch.oid " line)
+        (setq oid (substring line (length "# branch.oid "))))
+       ((string-prefix-p "# branch.upstream " line)
+        (setq upstream (substring line (length "# branch.upstream "))))
        ((string-prefix-p "# branch.head " line)
         (setq branch (substring line (length "# branch.head "))))
        ((string-match "^# branch\\.ab +\\+\\([0-9]+\\) -\\([0-9]+\\)$" line)
@@ -78,7 +82,7 @@ Returns FOUND with any new repos prepended. SEEN prevents cycles."
         (setq stash (string-to-number (substring line 8))))
        ((string-prefix-p "? " line) (cl-incf untracked))
        ((string-match-p "^[12u] " line) (cl-incf modified))))
-    (list :branch (or branch "—")
+    (list :branch (or branch "—") :oid oid :upstream upstream
           :state (cond ((not branch) 'unknown)
                        ((> (+ modified untracked) 0) 'dirty)
                        (t 'clean))
@@ -89,7 +93,7 @@ Returns FOUND with any new repos prepended. SEEN prevents cycles."
   "Read the branch and working tree together, without locking the index."
   (workbench-repos--parse-status
    (workbench-shell path "git" "--no-optional-locks" "status" "--porcelain=v2"
-                    "--branch" "--ahead-behind" "--show-stash")))
+                    "--branch" "--ahead-behind" "--show-stash" "--untracked-files=normal")))
 
 (defun workbench-repos--repo-status (path)
   "Get Git status and the latest commit for PATH."
@@ -169,9 +173,10 @@ SORT-TYPE is one of: name, status, dirty."
 ;;; ── Pull eligibility ───────────────────────────────────────────────────────
 
 (defun workbench-repos--pullable (repos)
-  "Return repos from REPOS that are clean and behind remote."
+  "Return clean, behind branches in REPOS eligible for fast-forward."
   (seq-filter (lambda (r)
                 (and (eq (plist-get r :state) 'clean)
+                     (zerop (or (plist-get r :ahead) 0))
                      (> (plist-get r :behind) 0)))
               repos))
 
@@ -181,19 +186,26 @@ SORT-TYPE is one of: name, status, dirty."
   "Run git fetch on repo at PATH. Returns t on success, nil on failure."
   (eq :ok (car (workbench-shell-or-error path "git" "fetch" "--quiet"))))
 
-(defun workbench-repos--pull (path)
-  "Run git pull --ff-only on repo at PATH. Returns (t) or (nil . error-msg)."
-  ;; Do not rely on a cached clean row when changing the working tree.
-  (if (not (eq 'clean (plist-get (workbench-repos--working-state path) :state)))
-      (cons nil "Working tree is dirty or unavailable")
-    (let ((default-directory (file-name-as-directory (expand-file-name path))))
-      (condition-case err
-          (with-temp-buffer
-            (let ((exit (call-process "git" nil t nil "pull" "--ff-only")))
-              (if (eq exit 0)
-                  '(t)
-                (cons nil (if (stringp exit) exit (string-trim (buffer-string)))))))
-        (file-error (cons nil (error-message-string err)))))))
+(defun workbench-repos--pull (path &optional expected)
+  "Fast-forward PATH only if it still matches the selected EXPECTED row.
+Recheck branch, local commit, upstream and working tree before invoking Git.
+Return (t) or (nil . REASON).  Keep remote diagnostics out of messages."
+  (let ((live (and (workbench-repos--checkout-p path)
+                   (workbench-repos--working-state path))))
+    (cond
+     ((not (eq 'clean (plist-get live :state)))
+      (cons nil "Working tree is dirty or unavailable"))
+     ((and expected
+           (seq-some (lambda (key) (not (equal (plist-get live key) (plist-get expected key))))
+                     '(:branch :oid :upstream)))
+      (cons nil "Checkout changed since the scan. Press [r] to refresh"))
+     ((not (workbench-repos--pullable (list live)))
+      (cons nil "No fast-forward available. Press [r] to refresh"))
+     (t
+      (let ((process-environment (cons "GIT_TERMINAL_PROMPT=0" process-environment)))
+        (pcase (workbench-shell-or-error path "git" "pull" "--ff-only")
+          (`(:ok ,_) '(t))
+          (`(:error ,reason) (cons nil reason))))))))
 
 (provide 'workbench-repos-data)
 ;;; repos-data.el ends here

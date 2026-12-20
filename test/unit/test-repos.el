@@ -259,6 +259,13 @@
 
 ;;; ── Scanner edge cases ─────────────────────────────────────────────────────
 
+(ert-deftest repos/scan-canonicalizes-trailing-directory-slashes ()
+  (workbench-test-with-temp-dir root
+    (make-directory (expand-file-name ".git" root))
+    (should (equal (workbench-repos--scan-roots
+                    (list (file-name-as-directory root) (directory-file-name root)))
+                   (list (directory-file-name (file-truename root)))))))
+
 (ert-deftest repos/scan-skips-symlinks ()
   "Scanner does not follow symlinks to avoid cycles."
   (workbench-test-with-temp-dir root
@@ -748,6 +755,17 @@
       (should-not workbench-repos--fetch-in-progress)
       (should (equal (plist-get (car workbench-repos--statuses) :name) "updated")))))
 
+(ert-deftest repos/hidden-untracked-files-still-make-a-checkout-dirty ()
+  (workbench-test-with-temp-dir root
+    (should (zerop (call-process "git" nil nil nil "init" "--quiet" root)))
+    (should (zerop (call-process "git" nil nil nil "-C" root
+                                "config" "status.showUntrackedFiles" "no")))
+    (with-temp-file (expand-file-name "draft.txt" root) (insert "draft"))
+    (should (eq 'dirty (plist-get (workbench-repos--working-state root) :state)))))
+
+(ert-deftest repos/diverged-branches-are-ineligible-for-fast-forward ()
+  (should-not (workbench-repos--pullable '((:state clean :ahead 1 :behind 2)))))
+
 (ert-deftest repos/status-failure-is-never-clean ()
   (workbench-test-with-temp-dir dir
     (let ((status (workbench-repos--repo-status dir)))
@@ -774,6 +792,18 @@
         (git root "clone" "-q" remote local)
         (git remote "commit" "-qm" "next" "--allow-empty")
         (should (workbench-repos--fetch local))
+        ;; Both branches track the same remote commit and have identical
+        ;; clean, behind states.  A stale selection must not advance the other.
+        (let ((workbench-repos--statuses (list (workbench-repos--repo-status local))))
+          (git local "checkout" "-qb" "alternate")
+          (git local "branch" "--set-upstream-to=origin/main")
+          (cl-letf (((symbol-function 'workbench-repos--path-at-point) (lambda () local))
+                    ((symbol-function 'workbench-repos-refresh) #'ignore))
+            (should-error (workbench-repos-pull-selected) :type 'user-error)
+            (workbench-repos-pull-all)
+            (should (equal (workbench-shell local "git" "log" "-1" "--format=%s")
+                           "Initial | commit"))))
+        (git local "checkout" "-q" "main")
         (git local "mv" "one" "two")
         (git local "stash" "push" "-q")
         (git local "mv" "one" "another name")
