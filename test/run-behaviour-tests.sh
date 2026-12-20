@@ -83,15 +83,31 @@ assert_true() {
 
 # ── Lifecycle ────────────────────────────────────────────────────────────────
 
+stop_test_process() {
+    local pid=$1
+    [[ -n "$pid" ]] || return 0
+    if kill "$pid" 2>/dev/null; then
+        # A shutdown hook can hang after the socket has disappeared. Only
+        # signal the child we started, and never wait indefinitely on it.
+        local deadline=$((SECONDS + 5))
+        while kill -0 "$pid" 2>/dev/null; do
+            if (( SECONDS >= deadline )); then
+                info "Stopping unresponsive test child $pid"
+                kill -KILL "$pid" 2>/dev/null || true
+                break
+            fi
+            sleep 0.1
+        done
+    fi
+    wait "$pid" 2>/dev/null || true
+}
+
 cleanup() {
-    if [[ -n "$CLIENT_PID" ]]; then
-        kill "$CLIENT_PID" 2>/dev/null || true
-        wait "$CLIENT_PID" 2>/dev/null || true
+    if [[ -n "$DAEMON_PID" && -S "$SOCKET" ]]; then
+        timeout 3 emacsclient --socket-name "$SOCKET" --eval "(kill-emacs)" >/dev/null 2>&1 || true
     fi
-    if [[ -n "$DAEMON_PID" ]]; then
-        kill "$DAEMON_PID" 2>/dev/null || true
-        wait "$DAEMON_PID" 2>/dev/null || true
-    fi
+    stop_test_process "$CLIENT_PID"
+    stop_test_process "$DAEMON_PID"
     if [[ -n "$RUN_DIR" ]]; then
         rm -rf -- "$RUN_DIR"
     fi
