@@ -13,29 +13,36 @@
 
 ;;; ── Overview ───────────────────────────────────────────────────────────────
 
+(defun workbench--dashboard-readme (directory)
+  "Find the first readable README supported by all dashboard actions."
+  (seq-some (lambda (name)
+              (let ((path (expand-file-name name directory)))
+                (and (file-regular-p path) (file-readable-p path) path)))
+            '("README.md" "README.org" "README")))
+
 (defun workbench--dashboard-description (directory)
   "Extract a one-line description from README or project config in DIRECTORY."
   (or
    ;; pyproject.toml description
    (let ((pyproject (expand-file-name "pyproject.toml" directory)))
-     (when (file-exists-p pyproject)
+     (when (and (file-regular-p pyproject) (file-readable-p pyproject))
        (with-temp-buffer
          (insert-file-contents pyproject)
          (when (re-search-forward "^description\\s-*=\\s-*\"\\(.+?\\)\"" nil t)
            (match-string 1)))))
    ;; package.json description
    (let ((pkg (expand-file-name "package.json" directory)))
-     (when (file-exists-p pkg)
+     (when (and (file-regular-p pkg) (file-readable-p pkg))
        (with-temp-buffer
          (insert-file-contents pkg)
-         (when (re-search-forward "\"description\"\\s-*:\\s-*\"\\(.+?\\)\"" nil t)
-           (match-string 1)))))
+         (condition-case nil
+             (let* ((object (json-parse-buffer))
+                    (description (and (hash-table-p object) (gethash "description" object))))
+               (when (and (stringp description) (not (string-empty-p description)))
+                 (string-trim (replace-regexp-in-string "[\n\r]+" " " description))))
+           (json-error nil)))))
    ;; First meaningful line from README
-   (let ((readme (cond
-                  ((file-exists-p (expand-file-name "README.md" directory))
-                   (expand-file-name "README.md" directory))
-                  ((file-exists-p (expand-file-name "README.org" directory))
-                   (expand-file-name "README.org" directory)))))
+   (let ((readme (workbench--dashboard-readme directory)))
      (when readme
        (with-temp-buffer
          (insert-file-contents readme nil 0 2000)
@@ -55,14 +62,17 @@
            found))))))
 
 (defun workbench--dashboard-size (directory)
-  "Get file count and line count for DIRECTORY via git ls-files."
-  (when (workbench--dashboard-git-p directory)
-    (when-let* ((files (workbench-shell-lines directory "git" "ls-files")))
-      (list :files (length files)
-            :lines (string-to-number
-                    (or (workbench-shell directory
-                          "sh" "-c" "git ls-files -z | xargs -0 wc -l 2>/dev/null | tail -1 | awk '{print $1}'")
-                        "0"))))))
+  "Count tracked files and working-tree text lines in DIRECTORY.
+Git quotes odd filenames in ls-files, and grep -z separates names from counts
+with NUL.  No filenames are passed as options or expanded by a shell."
+  (when-let* ((files (workbench-shell-lines directory "git" "ls-files")))
+    (let ((counts (workbench-shell directory "git" "grep" "-I" "-c" "-z" "-e" "^" "--"))
+          (lines 0)
+          (start 0))
+      (while (and counts (string-match "\0\\([0-9]+\\)" counts start))
+        (cl-incf lines (string-to-number (match-string 1 counts)))
+        (setq start (match-end 0)))
+      (list :files (length files) :lines lines))))
 
 (defun workbench--dashboard-contributors (directory)
   "Get top 3 contributors by commit count in DIRECTORY."
@@ -87,9 +97,7 @@
           :description (workbench--dashboard-description directory)
           :size (workbench--dashboard-size directory)
           :contributors (seq-take (workbench--dashboard-contributors directory) 3)
-          :has-readme (or (file-exists-p (expand-file-name "README.md" directory))
-                         (file-exists-p (expand-file-name "README.org" directory))
-                         (file-exists-p (expand-file-name "README" directory))))))
+          :has-readme (and (workbench--dashboard-readme directory) t))))
 
 ;;; ── Git ────────────────────────────────────────────────────────────────────
 
@@ -124,14 +132,28 @@ Returns alist of (language . count) sorted by count descending, top 5."
   (when (file-exists-p (expand-file-name "justfile" directory))
     (workbench-shell-lines directory "just" "--summary")))
 
+(defun workbench--dashboard-make-targets (directory)
+  "Read literal Make targets without evaluating project code.
+Even make -q can execute shell functions during Makefile expansion."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "Makefile" directory))
+    (let ((target "[[:alnum:]_][[:alnum:]_.-]*")
+          (case-fold-search nil)
+          names)
+      (while (re-search-forward
+              (concat "^\\(" target "\\(?: +" target "\\)*\\) *:\\(?:[^=:]\\|$\\)")
+              nil t)
+        (dolist (name (split-string (match-string 1)))
+          (push name names)))
+      (delete-dups (nreverse names)))))
+
 (defun workbench--dashboard-detect-task-runner (directory)
   "Detect the task runner in DIRECTORY. Returns (name . recipes) or nil."
   (cond
    ((file-exists-p (expand-file-name "justfile" directory))
     (cons "justfile" (workbench--dashboard-commands-justfile directory)))
-   ((file-exists-p (expand-file-name "Makefile" directory))
-    (cons "Makefile" (workbench-shell-lines directory
-                       "sh" "-c" "make -pRrq --no-print-directory 2>/dev/null | awk -F: '/^[a-zA-Z0-9][^$#\\/\\t=]*:([^=]|$)/ {split($1,a,\" \"); print a[1]}'")))))
+   ((file-regular-p (expand-file-name "Makefile" directory))
+    (cons "Makefile" (workbench--dashboard-make-targets directory)))))
 
 ;;; ── Dependencies ───────────────────────────────────────────────────────────
 

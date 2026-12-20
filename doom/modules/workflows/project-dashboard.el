@@ -20,17 +20,18 @@
 
 (defun workbench--dashboard-cache-invalidate (directory)
   "Remove cached data for DIRECTORY."
-  (remhash (file-truename directory) workbench--dashboard-cache))
+  (remhash (file-name-as-directory (file-truename directory)) workbench--dashboard-cache))
 
 (defun workbench--dashboard-collect (directory)
   "Collect all dashboard data for DIRECTORY. Returns plist.
 Uses cache if available; call `workbench--dashboard-cache-invalidate' to force
 re-collection."
-  (let ((key (file-truename directory)))
+  (let ((key (file-name-as-directory (file-truename directory))))
     (or (gethash key workbench--dashboard-cache)
         (let ((data (list :overview (workbench--dashboard-overview directory)
                           :git (workbench--dashboard-git directory)
                           :languages (workbench--dashboard-languages directory)
+                          :commands (workbench--dashboard-detect-task-runner directory)
                           :deps (workbench--dashboard-dependencies directory)
                           :cicd (workbench--dashboard-cicd directory)
                           :recent (workbench--dashboard-recent directory))))
@@ -67,12 +68,9 @@ re-collection."
   "Open the project README in a separate buffer."
   (interactive)
   (let ((dir (or (bound-and-true-p workbench--dashboard-directory) default-directory)))
-    (cond
-     ((file-exists-p (expand-file-name "README.md" dir))
-      (find-file (expand-file-name "README.md" dir)))
-     ((file-exists-p (expand-file-name "README.org" dir))
-      (find-file (expand-file-name "README.org" dir)))
-     (t (user-error "No README found")))))
+    (if-let* ((readme (workbench--dashboard-readme dir)))
+        (find-file readme)
+      (user-error "No readable README found"))))
 
 (defun workbench/refresh-project-dashboard ()
   "Refresh the current project dashboard (re-collects all data)."
@@ -91,7 +89,7 @@ re-collection."
 
 (defun workbench/open-project-dashboard (directory)
   "Open the project intelligence dashboard for DIRECTORY."
-  (let* ((project-directory (file-truename directory))
+  (let* ((project-directory (file-name-as-directory (file-truename directory)))
          (workspace-name (+workspace-current-name))
          (buffer (get-buffer-create (format "*workbench:%s*" workspace-name)))
          (data (workbench--dashboard-collect project-directory))
@@ -105,13 +103,13 @@ re-collection."
     (let ((inhibit-read-only t))
       (erase-buffer)
       (workbench--dashboard-render-section #'workbench--dashboard-render-overview overview)
+      (workbench--dashboard-render-section #'workbench--dashboard-render-actions project-directory overview)
       (workbench--dashboard-render-section #'workbench--dashboard-render-git git)
       (workbench--dashboard-render-section #'workbench--dashboard-render-languages languages)
-      (workbench--dashboard-render-section #'workbench--dashboard-render-commands project-directory)
+      (workbench--dashboard-render-section #'workbench--dashboard-render-commands (plist-get data :commands))
       (workbench--dashboard-render-section #'workbench--dashboard-render-dependencies deps)
       (workbench--dashboard-render-section #'workbench--dashboard-render-cicd cicd)
       (workbench--dashboard-render-section #'workbench--dashboard-render-recent recent)
-      (workbench--dashboard-render-section #'workbench--dashboard-render-actions project-directory overview)
       (workbench--dashboard-render-section #'workbench--dashboard-render-readme project-directory))
     (goto-char (point-min))
     (workbench-project-dashboard-mode)

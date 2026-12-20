@@ -8,7 +8,9 @@
     (file-name-nondirectory (directory-file-name dir))))
 
 ;; Load modules under test
-(workbench-test-load-module "modules/workflows/project-dashboard-data")
+(workbench-test-load-module "modules/workflows/repos-data")
+(let ((doom-user-dir (expand-file-name "modules/workflows/" doom-user-dir)))
+  (load (expand-file-name "project-dashboard.el" doom-user-dir) nil t))
 (workbench-test-load-module "modules/workflows/command-centre-svg")
 
 ;;; ── workbench--dashboard-description ───────────────────────────────────────
@@ -125,5 +127,56 @@
 
 (ert-deftest cc-lighten/handles-nil-input ()
   (should (equal (workbench-cc--lighten nil 0.5) "#444444")))
+
+(ert-deftest dashboard/makefile-discovery-is-passive ()
+  (workbench-test-with-temp-dir dir
+    (with-temp-file (expand-file-name "Makefile" dir)
+      (insert "VALUE := $(shell echo touched > marker)\n"
+              ".PHONY: build test\nbuild test: dep\n\t@echo ok\n"
+              "lint: ## lint\n\n%.o: %.c\n"))
+    (let ((runner (workbench--dashboard-detect-task-runner dir)))
+      (should-not (file-exists-p (expand-file-name "marker" dir)))
+      (should (equal runner '("Makefile" "build" "test" "lint"))))))
+
+(ert-deftest dashboard/size-counts-text-including-an-unterminated-line ()
+  (workbench-test-with-temp-dir dir
+    (should (eq 0 (call-process "git" nil nil nil "init" "-q" dir)))
+    (with-temp-file (expand-file-name "--help" dir) (insert "hello\nworld"))
+    (with-temp-file (expand-file-name "two\nlines" dir) (insert "one\ntwo\n"))
+    (with-temp-file (expand-file-name "binary" dir) (insert "\0\n"))
+    (should (eq 0 (call-process "git" nil nil nil "-C" dir "add" ".")))
+    (should (equal (workbench--dashboard-size dir) '(:files 3 :lines 4)))))
+
+(ert-deftest dashboard/readme-action-agrees-with-preview ()
+  (workbench-test-with-temp-dir dir
+    (let ((readme (expand-file-name "README" dir))
+          (default-directory (file-name-as-directory dir)))
+      (with-temp-file readme (insert "A plain README.\n"))
+      (should (equal (workbench--dashboard-description dir) "A plain README."))
+      (cl-letf (((symbol-function 'find-file) #'identity))
+        (should (equal (workbench--dashboard-open-readme) readme)))
+      (with-temp-buffer
+        (workbench--dashboard-render-readme dir)
+        (should (string-match-p "A plain README" (buffer-string)))))))
+
+(ert-deftest dashboard/cache-canonicalizes-paths-and-includes-commands ()
+  (workbench-test-with-temp-dir dir
+    (let ((workbench--dashboard-cache (make-hash-table :test 'equal))
+          (calls 0))
+      (cl-letf (((symbol-function 'workbench--dashboard-detect-task-runner)
+                 (lambda (_) (cl-incf calls) '("Makefile" "test"))))
+        (let ((data (workbench--dashboard-collect (directory-file-name dir))))
+          (should (eq data (workbench--dashboard-collect (file-name-as-directory dir))))
+          (should (equal (plist-get data :commands) '("Makefile" "test")))
+          (should (= calls 1))
+          (workbench--dashboard-cache-invalidate dir)
+          (workbench--dashboard-collect dir)
+          (should (= calls 2)))))))
+
+(ert-deftest dashboard/package-description-respects-json-escaping ()
+  (workbench-test-with-temp-dir dir
+    (with-temp-file (expand-file-name "package.json" dir)
+      (insert "{\"nested\":{\"description\":\"wrong\"},\"description\":\"A \\\"small\\\" app\"}"))
+    (should (equal (workbench--dashboard-description dir) "A \"small\" app"))))
 
 ;;; test-dashboard.el ends here

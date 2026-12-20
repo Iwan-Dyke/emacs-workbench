@@ -5,7 +5,7 @@
 (require 'nerd-icons nil t)
 (require 'cl-lib)
 
-(declare-function workbench--dashboard-detect-task-runner "project-dashboard-data")
+(declare-function workbench--dashboard-readme "project-dashboard-data")
 
 ;;; ── Icons ──────────────────────────────────────────────────────────────────
 
@@ -116,9 +116,12 @@
       (when size
         (insert (workbench--dashboard-icon 'nerd-icons-octicon "nf-oct-file") " "
                 (propertize (format "%d files" (plist-get size :files)) 'face 'shadow))
-        (when (> (plist-get size :lines) 0)
-          (insert (propertize (format ", %dk lines" (/ (plist-get size :lines) 1000))
-                              'face 'shadow))))
+        (let ((lines (plist-get size :lines)))
+          (when (> lines 0)
+            (insert (propertize (if (< lines 1000)
+                                    (format ", %d lines" lines)
+                                  (format ", %.1fk lines" (/ lines 1000.0)))
+                                'face 'shadow)))))
       (when contribs
         (when size (insert "    "))
         (insert (workbench--dashboard-icon 'nerd-icons-octicon "nf-oct-people") " ")
@@ -186,25 +189,27 @@
                     (format " %3d%%\n" pct))))))
     (insert "\n")))
 
-(defun workbench--dashboard-render-commands (directory)
-  "Render available commands for DIRECTORY."
-  (when-let* ((detected (workbench--dashboard-detect-task-runner directory)))
-    (let ((runner (car detected))
-          (recipes (cdr detected)))
-      (when recipes
-        (workbench--dashboard-separator)
-        (workbench--dashboard-render-heading
-         (workbench--dashboard-icon 'nerd-icons-codicon "nf-cod-terminal")
-         (format "Commands (%s)" runner))
-        (insert "    ")
-        (let ((names (split-string (string-join recipes " ") " " t))
-              (first t))
-          (dolist (recipe names)
-            (unless first
-              (insert (propertize " │ " 'face 'workbench-dashboard-separator)))
-            (insert (propertize recipe 'face 'font-lock-function-name-face))
-            (setq first nil)))
-        (insert "\n\n")))))
+(defun workbench--dashboard-insert-items (items)
+  "Wrap ITEMS between labels, keeping each shortcut or command intact."
+  (let ((width (max 20 (- (window-body-width) 2))))
+    (insert "  ")
+    (dolist (item items)
+      (when (> (current-column) 2)
+        (insert (if (> (+ (current-column) 2 (string-width item)) width)
+                    "\n  " "  ")))
+      (insert item))
+    (insert "\n\n")))
+
+(defun workbench--dashboard-render-commands (detected)
+  "Render the cached task runner and recipes in DETECTED."
+  (when (cdr detected)
+    (workbench--dashboard-separator)
+    (workbench--dashboard-render-heading
+     (workbench--dashboard-icon 'nerd-icons-codicon "nf-cod-terminal")
+     (format "Commands (%s)" (car detected)))
+    (workbench--dashboard-insert-items
+     (mapcar (lambda (recipe) (propertize recipe 'face 'font-lock-function-name-face))
+             (split-string (string-join (cdr detected) " ") " " t)))))
 
 (defun workbench--dashboard-render-dependencies (data)
   "Render dependencies status from DATA list."
@@ -269,9 +274,7 @@
     (insert "\n")))
 
 (defun workbench--dashboard-render-actions (_directory overview)
-  "Render the actions footer."
-  (workbench--dashboard-separator)
-  (insert "\n")
+  "Show dashboard shortcuts near the project name."
   (let ((actions `(("f" . "files")
                    ("s" . "search")
                    ("g" . "git")
@@ -281,19 +284,15 @@
                    ("R" . "refresh")
                    ,@(when (plist-get overview :has-readme)
                        '(("r" . "readme"))))))
-    (insert "  ")
-    (dolist (action actions)
-      (insert " " (propertize (format "[%s]" (car action)) 'face 'workbench-dashboard-key)
-              (cdr action)))
-    (insert "\n")))
+    (workbench--dashboard-insert-items
+     (mapcar (lambda (action)
+               (concat (propertize (format "[%s] " (car action)) 'face 'workbench-dashboard-key)
+                       (cdr action)))
+             actions))))
 
 (defun workbench--dashboard-render-readme (directory)
   "Render README content below the dashboard with markdown fontification."
-  (let ((readme (cond
-                 ((file-exists-p (expand-file-name "README.md" directory))
-                  (expand-file-name "README.md" directory))
-                 ((file-exists-p (expand-file-name "README.org" directory))
-                  (expand-file-name "README.org" directory)))))
+  (let ((readme (workbench--dashboard-readme directory)))
     (when readme
       (insert "\n\n")
       (insert (propertize "  ═════════════════════════════════════════\n"
@@ -309,7 +308,7 @@
                               (progn
                                 (org-mode)
                                 (font-lock-ensure))
-                            (when (fboundp 'markdown-mode)
+                            (when (and (string-suffix-p ".md" readme) (fboundp 'markdown-mode))
                               (markdown-mode)
                               (font-lock-ensure))))
                         (buffer-string))))
