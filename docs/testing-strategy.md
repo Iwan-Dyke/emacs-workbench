@@ -42,13 +42,18 @@ The programme record tracks current known failures and validation limits.
 ## Doom behaviour tests
 
 ```bash
+just test-daemon
 just test-behaviour work
 just test-behaviour personal
 just test-behaviour personal files-frames
 just test-all
 ```
 
-`just test-all` runs `just test` and all three graphical suites.
+`just test-all` runs `just test`, `just test-daemon` and all three graphical suites.
+The daemon suite uses a private local socket and a temporary home. It exercises
+real stop and restart checks with a disposable draft and a suspended test
+server. It needs Unix sockets and signals but no Doom or graphical display.
+
 `test/run-behaviour-tests.sh` starts a private daemon and checks it through
 emacsclient. It needs a synced Doom installation, Emacs/emacsclient, Git,
 rsync, timeout and a graphical display. A matching compiled vterm module

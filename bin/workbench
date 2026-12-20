@@ -51,12 +51,35 @@ if ! command -v emacsclient >/dev/null 2>&1; then
     exit "$?"
 fi
 
-daemon_running() {
-    emacsclient --socket-name "$server_name" --eval 't' >/dev/null 2>&1
+daemon_state() {
+    local reply
+    # A missing socket and an unresponsive daemon both return failure.
+    # Keep diagnostics predictable so a timeout never triggers a restart.
+    if reply=$(LC_ALL=C emacsclient --socket-name "$server_name" --timeout=2 --eval 't' 2>&1); then
+        if [[ "$reply" == t ]]; then
+            printf 'running\n'
+            return 0
+        fi
+    fi
+    case "$reply" in
+        *"can't find socket"*|*"Connection refused"*) printf 'absent\n' ;;
+        *"timed out"*)
+            printf 'error: %s timed out. Check the running daemon before restarting.\n' "$server_name" >&2
+            return 1
+            ;;
+        *)
+            printf 'error: cannot verify %s (%s)\n' "$server_name" "$reply" >&2
+            return 1
+            ;;
+    esac
 }
 
 stop_daemon() {
-    daemon_running || return 0
+    # A fallback editor must never start a server during a probe.
+    unset ALTERNATE_EDITOR
+    local state
+    state=$(daemon_state) || return 1
+    [[ "$state" == running ]] || return 0
     local reply
     if ! reply=$(emacsclient --socket-name "$server_name" --timeout=5 --eval '
         (if (seq-some (lambda (buffer)
@@ -83,9 +106,11 @@ stop_daemon() {
     esac
     # Wait for the daemon to actually exit before returning, so a following
     # start does not reconnect to the dying process and inherit its old config.
-    local waited=0
-    while daemon_running; do
-        if [ "$waited" -ge 50 ]; then
+    local waited=0 deadline=$((SECONDS + 5))
+    while :; do
+        state=$(daemon_state) || return 1
+        [[ "$state" == running ]] || return 0
+        if (( waited >= 50 || SECONDS >= deadline )); then
             printf "warn %s did not stop within 5s\n" "$server_name" >&2
             return 1
         fi

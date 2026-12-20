@@ -1,4 +1,4 @@
-shell-scripts := "./install.sh ./bin/install ./bin/install.d/platform-tools ./bin/install.d/language-tools ./bin/sync ./bin/doctor ./bin/workbench ./bin/upgrade-emacs ./test/run-behaviour-tests.sh ./test/test-workbench.sh ./test/test-upgrade-emacs.sh ./test/test-install.sh"
+shell-scripts := "./install.sh ./bin/install ./bin/install.d/platform-tools ./bin/install.d/language-tools ./bin/sync ./bin/doctor ./bin/workbench ./bin/upgrade-emacs ./test/run-behaviour-tests.sh ./test/test-workbench.sh ./test/test-daemon.sh ./test/test-upgrade-emacs.sh ./test/test-install.sh"
 
 default:
     just --list
@@ -57,8 +57,12 @@ test-isolated:
 test-behaviour profile="work" suite="all":
     ./test/run-behaviour-tests.sh {{profile}} {{suite}}
 
+test-daemon:
+    bash ./test/test-daemon.sh
+
 test-all:
     just test
+    just test-daemon
     just test-behaviour work
     just test-behaviour personal
     just test-behaviour personal files-frames

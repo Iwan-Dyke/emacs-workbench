@@ -13,7 +13,26 @@ cat > "$fixture_dir/bin/emacsclient" <<'STUB'
 #!/usr/bin/env bash
 for last_arg do :; done
 case "$last_arg" in
-    t) test -f "$WORKBENCH_TEST_DIR/running" ;;
+    t)
+        [[ "$*" == *"--timeout="* && -z ${ALTERNATE_EDITOR+x} ]] || exit 2
+        case "$WORKBENCH_TEST_REPLY" in
+            timeout) echo 'Server not responding; timed out after 2 seconds' >&2; exit 1 ;;
+            denied) echo 'Invalid permissions on parent directory of socket' >&2; exit 1 ;;
+            unexpected) echo 'wrong reply'; exit 0 ;;
+            stuck)
+                if [[ -f "$WORKBENCH_TEST_DIR/stopping" ]]; then
+                    echo 'Server not responding; timed out after 2 seconds' >&2
+                    exit 1
+                fi
+                ;;
+        esac
+        if [[ -f "$WORKBENCH_TEST_DIR/running" ]]; then
+            printf 't\n'
+        else
+            echo "emacsclient: can't find socket; have you started the server?" >&2
+            exit 1
+        fi
+        ;;
     -c) touch "$WORKBENCH_TEST_DIR/attached" ;;
     *)
         case "$WORKBENCH_TEST_REPLY" in
@@ -22,6 +41,7 @@ case "$last_arg" in
                 printf 'stopping\n'
                 ;;
             busy) printf 'stopping\n' ;;
+            stuck) touch "$WORKBENCH_TEST_DIR/stopping"; printf 'stopping\n' ;;
             unsaved) printf 'unsaved-buffers\n' ;;
             failed) exit 1 ;;
         esac
@@ -35,11 +55,11 @@ chmod +x "$fixture_dir/bin/emacsclient" "$fixture_dir/bin/sleep"
 check_lifecycle() {
     local command_name=$1 reply=$2 expected_status=$3 expected_message=$4
     local status=0
-    rm -f "$fixture_dir/attached" "$fixture_dir/running"
+    rm -f "$fixture_dir/attached" "$fixture_dir/running" "$fixture_dir/stopping"
     if [[ "$reply" != absent ]]; then
         touch "$fixture_dir/running"
     fi
-    WORKBENCH_TEST_REPLY="$reply" "$fixture_dir/bin/workbench" "$command_name" personal \
+    ALTERNATE_EDITOR=unexpected WORKBENCH_TEST_REPLY="$reply" "$fixture_dir/bin/workbench" "$command_name" personal \
         > "$fixture_dir/output" 2>&1 || status=$?
     if [[ "$status" != "$expected_status" ||
           ( "$expected_status" != 0 && -e "$fixture_dir/attached" ) ||
@@ -57,5 +77,9 @@ for command_name in stop restart; do
     check_lifecycle "$command_name" busy 1 'did not stop within 5s'
     check_lifecycle "$command_name" unsaved 1 'unsaved buffers'
     check_lifecycle "$command_name" failed 1 'shutdown'
+    check_lifecycle "$command_name" timeout 1 'timed out'
+    check_lifecycle "$command_name" stuck 1 'timed out'
+    check_lifecycle "$command_name" denied 1 'cannot verify'
+    check_lifecycle "$command_name" unexpected 1 'cannot verify'
 done
 printf 'Workbench launcher lifecycle checks passed\n'
