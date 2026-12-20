@@ -1,226 +1,98 @@
-# Testing Strategy
+# Testing strategy
 
-## Principles
+Test workbench logic against real source, without copying functions into tests.
+Use a full Doom installation for integration seams that batch stubs cannot prove.
+Do not weaken assertions to accommodate a regression.
 
-1. Test logic, not Doom. The workbench has meaningful logic (parsing, state
-   management, data transforms) that can and should be tested without a full
-   Doom Emacs environment.
-2. Don't copy functions into tests. Load the real source with Doom stubs
-   injected, so tests drift-proof against refactors.
-3. Behaviour tests are expensive — use them sparingly for integration seams
-   that can't be covered by unit tests.
-4. Shell scripts get syntax checking (already done via `just check`) plus
-   targeted unit tests for pure helper functions.
+## Unit tests
 
-## Test Layers
-
-### Layer 1: Unit Tests (ERT, batch Emacs — fast, CI-friendly)
-
-**Runner:** `emacs --batch --no-init-file -l ert -l test/test-helper.el -l test/<file>.el -f ert-run-tests-batch-and-exit`
-
-**Scope:** Pure functions, data transforms, state machines, predicates. Anything
-that takes input → returns output without needing windows, frames, or Doom
-subsystems.
-
-**Stubbing approach:** A shared `test/test-helper.el` that:
-- Provides fake implementations of Doom primitives (`+workspace-exists-p`,
-  `+workspace-current-name`, `+workspace-switch`, `load!`, etc.)
-- Loads real source files from `doom/modules/` so tests run against actual code
-- Sets up `cl-letf` helpers for common overrides (shell calls, buffer state)
-
-**What to unit test:**
-
-| Module | Functions | Priority |
-|--------|-----------|----------|
-| tools/jira.el | `workbench-jira-days-since-update`, `workbench-jira-error-p`, `workbench-jira-error-reason`, fetch result parsing (stub shell output) | High |
-| workflows/command-centre-data.el | `workbench-cc--team-attention-items` | High |
-| workflows/command-centre-svg.el | `workbench-cc--darken`, `workbench-cc--lighten` | Medium |
-| workflows/org.el | `workbench-org--format-ticket`, `workbench-org--adr-title`, `workbench-org--adr-node-id` | Medium |
-| workflows/project-dashboard-data.el | `workbench--dashboard-description`, `workbench--dashboard-languages`, `workbench--dashboard-cicd` | Medium |
-| tools/files.el | `workbench--directory-name`, `workbench--files-real-dired-p` | Low (trivial) |
-| tools/terminals.el | toggle state logic (hash table ops) | Low (already tested) |
-| tools/git.el | toggle state logic (same pattern) | Low |
-| system/core.el | profile detection (daemon name parsing) | Low |
-| workflows/coding.el | `workbench--project-identity-name` | Low (already tested) |
-
-### Layer 2: Behaviour Tests (ERT, daemon Emacs — slower, confirms integration)
-
-**Runner:** A script that starts a headless workbench daemon with a test profile,
-runs ERT tests inside it via `emacsclient --eval`, then stops the daemon.
-
-```bash
-#!/usr/bin/env bash
-# test/run-behaviour-tests.sh
-set -eu
-profile="workbench-test"
-emacs --daemon="$profile" --eval '(load "~/.config/doom/init.el")'
-emacsclient --socket-name "$profile" --eval '
-  (progn
-    (load (expand-file-name "test/behaviour-test.el" doom-user-dir))
-    (ert-run-tests-batch-and-exit))'
-emacsclient --socket-name "$profile" --eval '(kill-emacs)'
-```
-
-**Scope:** Workspace creation, persp-mode hooks, window layouts, keybinding
-presence. Tests that need the actual Doom infrastructure running.
-
-**What to behaviour test:**
-
-| Concern | Test approach |
-|---------|--------------|
-| Startup workspaces exist | Assert workspaces "agenda", "ai", "files" exist after init |
-| Keybindings resolve | Assert `(key-binding (kbd "SPC e"))` is `workbench/open-project-tree` |
-| Profile detection | Daemon named `workbench-work` → `workbench/profile` is "work" |
-| Command centre loads (work) | `workbench-cc--buffer-name` buffer exists after startup |
-| Jira timer starts when configured | `workbench-jira--timer` is non-nil |
-
-**What NOT to behaviour test:**
-- Window geometry/pixel layout (too fragile, too slow)
-- Actual vterm process spawning (needs real TTY)
-- Full async fetch pipeline (test data layer in unit tests instead)
-- SVG rendering (visual — trust the renderer, test the data)
-
-### Layer 3: Shell Script Tests (bash -n + optional bats)
-
-**Already covered by `just check`:** syntax validation (`bash -n`) and
-shellcheck for all scripts.
-
-**Optional addition:** [bats](https://github.com/bats-core/bats-core) tests for
-pure helper functions in `bin/install`:
-
-- `render_wrapper` — given profile, produces correct shebang + exec line
-- `wrapper_is_managed` — detects managed vs unmanaged wrappers
-- `find_doom_bin` — locates doom binary
-
-These are small and stable enough that the syntax + shellcheck coverage is
-sufficient for now. Add bats only if install logic gets more complex.
-
-## File Layout
-
-```
-test/
-├── test-helper.el           # Doom stubs, source loading, shared fixtures
-├── workbench-test.el        # Legacy tests (migrate to new structure)
-├── unit/
-│   ├── test-jira.el         # Jira parsing, date math, error predicates
-│   ├── test-command-centre.el  # Attention items, colour math
-│   ├── test-org.el          # Ticket formatting, ADR parsing
-│   ├── test-dashboard.el    # Description extraction, language counting, CI/CD
-│   ├── test-files.el        # Directory naming, dired predicates
-│   ├── test-terminals.el    # Popup state management
-│   └── test-git.el          # Popup magit state management
-├── behaviour/
-│   ├── test-startup.el      # Workspace existence after init
-│   ├── test-keybindings.el  # Key → command resolution
-│   └── test-profile.el      # Profile detection and config loading
-└── run-behaviour-tests.sh   # Daemon-based behaviour test runner
-```
-
-## test-helper.el Design
-
-```elisp
-;;; test/test-helper.el -*- lexical-binding: t; -*-
-;; Minimal Doom stubs so modules can be loaded in batch Emacs.
-
-(require 'cl-lib)
-
-;; Doom primitives that modules reference at load time
-(defvar doom-user-dir (expand-file-name "doom/" (file-name-directory
-  (directory-file-name (file-name-directory load-file-name)))))
-
-(defmacro load! (file &optional _dir _noerror)
-  "Load FILE relative to doom-user-dir."
-  `(load (expand-file-name ,file doom-user-dir) nil t))
-
-(defmacro after! (_feature &rest body)
-  "Execute BODY immediately (stub — no deferred loading in tests)."
-  `(progn ,@body))
-
-(defmacro add-hook! (hook &rest body)
-  "Stub add-hook! — just execute the body to define functions."
-  (declare (indent 1))
-  (if (and (consp (car body)) (eq (caar body) 'defun))
-      `(progn ,@body)
-    `(progn ,@body)))
-
-(defmacro map! (&rest _args) nil)
-(defmacro set-formatter! (&rest _args) nil)
-
-;; Workspace stubs (default: no workspaces exist)
-(defvar workbench-test--workspaces '())
-
-(defun +workspace-exists-p (name)
-  (member name workbench-test--workspaces))
-
-(defun +workspace-current-name ()
-  "default")
-
-(defun +workspace-switch (_name &optional _create) nil)
-(defun +workspace/new () nil)
-(defun +workspace/display () nil)
-
-;; Doom variables
-(defvar doom-modules '())
-(defvar doom-disabled-packages '())
-
-(provide 'test-helper)
-```
-
-## Running Tests
-
-### Unit tests only (fast — suitable for pre-commit, CI)
+Run the complete ERT suite with:
 
 ```bash
 just test
 ```
 
-Update the justfile recipe to find all unit test files:
-
-```just
-test:
-    emacs --batch --no-init-file -l ert -l test/test-helper.el \
-      $(find test/unit -name '*.el' -exec printf '-l %s ' {} \;) \
-      -f ert-run-tests-batch-and-exit
-```
-
-### Behaviour tests (slow — run manually or in CI nightly)
+The justfile lists the unit files explicitly. Add new files to that recipe;
+adding tests to an existing file needs no runner change. Run a focused file with:
 
 ```bash
-test/run-behaviour-tests.sh
+emacs --batch --no-init-file -L test -l ert -l test-helper \
+  -l test/unit/test-jira.el -f ert-run-tests-batch-and-exit
 ```
 
-### All tests
+Tests live in `test/unit/` and load real modules via `test/test-helper.el`.
+Coverage includes parsers, cache semantics, workspace naming, popup state,
+process callbacks, timer ownership, dashboard data, and keybinding declarations.
+Temporary local Git fixtures can validate filesystem workflows without network
+access. Stub the network/process boundary when testing external service data.
+
+The helper supplies Doom/workspace/package stubs and a temporary
+`user-emacs-directory`. Its `after!` stub executes eagerly and its `require`
+advice suppresses package errors. Therefore a green unit suite does not prove
+real Doom package loading, deferred hook order, or graphical behaviour.
+Some tests assume earlier modules in the complete recipe are loaded; when
+running a file alone, load its real prerequisite modules as needed. For example,
+Org stale-date tests require the real Jira module, rather than the fallback
+stub used when that file is loaded alone:
 
 ```bash
+emacs --batch --no-init-file -L test -l ert -l test-helper \
+  -l doom/modules/tools/jira.el -l test/unit/test-org.el \
+  -f ert-run-tests-batch-and-exit
+```
+
+Bind caches, refresh hooks, timers, and profile overrides within tests. Use
+`unwind-protect` to clean up buffers/processes/timers and temporary files. A
+fetch-order test must not invoke an unrelated consumer that writes `~/org`.
+Do not run the installer to provision unit tests.
+
+When fixing a bug, first demonstrate a failing assertion against the old source,
+then verify the focused case and the full recipe. Keep expected failures visible;
+they record unresolved behaviour, not successful validation of that behaviour.
+The programme record tracks current known failures and validation limits.
+
+## Doom behaviour tests
+
+```bash
+just test-behaviour work
+just test-behaviour personal
 just test-all
 ```
 
-## Migration Path
+`test/run-behaviour-tests.sh` is the implementation, including its assertions;
+there is no separate `test/behaviour/` ERT tree. The runner starts an isolated
+profile-specific Doom daemon, evaluates assertions through emacsclient, and
+cleans up its daemon, client, and temporary configuration. It needs a synced
+Doom installation, Emacs/emacsclient, Git, rsync, timeout, and a graphical display.
+See its environment preparation for supported directory overrides.
 
-1. **Create `test/test-helper.el`** with the Doom stubs above.
-2. **Create `test/unit/test-jira.el`** as the first new unit test file — the
-   Jira module has the most testable logic and the highest value.
-3. **Migrate existing tests** from `workbench-test.el` into the new structure,
-   removing the copied function bodies in favour of loading from source.
-4. **Add behaviour tests** only after unit coverage is solid.
-5. **Update `just test`** to use the new structure.
-6. **Add `just test-all`** once behaviour tests exist.
+Use this layer for actual package/keybinding availability, profile initialisation,
+workspace creation, and frame integration. Run it for both profiles when changing
+shared startup behaviour. Report explicitly when prerequisites are unavailable;
+batch stubs are not a substitute for this layer.
 
-## What NOT to Test
+## Shell and compilation checks
 
-- Doom's own functionality (workspace switching, evil bindings, persp-mode)
-- Third-party packages (Magit, Dirvish, Treemacs, vterm internals)
-- Visual output (SVG pixel positions, face rendering, terminal colours)
-- Network-dependent calls (actual Jira CLI calls — stub at shell boundary)
-- Timing-sensitive code (resize timers, idle hooks — too flaky in batch)
+```bash
+just check
+```
 
-## Coverage Goals
+This runs shell syntax checks, shellcheck when installed, and read-only doctor.
+Doctor checks the host installation: its failure in an unprovisioned development
+container is not necessarily a source regression. Report syntax/static checks
+separately from doctor, and report when optional shellcheck was unavailable.
 
-Not aiming for a percentage target. Instead:
+For changed Elisp, inspect byte-compilation warnings and compare them with the
+same check on the baseline. Doom macros and cross-module declarations may need
+an appropriate loading context; compilation under test stubs does not validate
+Doom's macro expansion. Compile temporary copies to avoid stale `.elc` files
+changing later source tests. Use `git diff --check` for whitespace errors.
 
-- Every data-parsing function has at least one happy-path and one error-path test
-- Every state machine (popup toggle, cache lifecycle) has on/off/edge-case tests
-- Behaviour tests cover the "did the system boot correctly" question only
-- Shell scripts pass syntax + shellcheck (already done)
+## Validation boundaries
 
-When a bug is found, write a test that reproduces it before fixing it.
+Do not test third-party implementations merely to duplicate their test suites.
+Test the workbench's integration decisions and failure handling. Avoid exact
+pixel-layout assertions and real network calls in unit tests. Use deterministic
+process/timer events instead of sleeps. Manually assess terminal interaction,
+SVG/theme appearance, and navigation on a real workbench when those change.
+Measure startup or interactive performance before claiming an improvement.

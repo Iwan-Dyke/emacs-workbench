@@ -8,6 +8,280 @@
 (workbench-test-load-module "modules/workflows/command-centre-data.el")
 (workbench-test-load-module "modules/workflows/command-centre-svg.el")
 
+;; The test load! macro resolves relative to doom-user-dir; use the workflows
+;; directory here to load the real controller and its sibling modules.
+(let ((doom-user-dir (expand-file-name "modules/workflows/" doom-user-dir)))
+  (load (expand-file-name "command-centre.el" doom-user-dir) nil t))
+
+(ert-deftest cc-data/async-collection-respects-custom-stale-threshold ()
+  "The serialized child uses profile thresholds when classifying team tickets."
+  (let ((workbench/command-centre-view 'team-lead)
+        (workbench-jira-stale-days 7)
+        form)
+    (cl-letf (((symbol-function 'workbench-async-eval)
+               (lambda (_key child-form _callback &rest _)
+                 (setq form (copy-tree child-form)))))
+      (workbench-cc--async-collect #'ignore))
+    ;; Keep production module loading, configuration, and collector selection.
+    ;; Replace network inputs only around the final collection expression.
+    (let ((collection (car (last form)))
+          (updated (format-time-string "%Y-%m-%dT%H:%M:%S%z"
+                     (time-subtract (current-time) (days-to-time 10)))))
+      (setcar
+       (last form)
+       `(progn
+          (require 'cl-lib)
+          (cl-letf (((symbol-function 'workbench-cc--team-tickets-by-status)
+                     (lambda (status)
+                       (when (equal status workbench-jira-status-wip)
+                         (list (list :key "TEST-1" :assignee "Tester"
+                                     :updated ,updated)))))
+                    ((symbol-function 'workbench-cc--team-ticket-last-comment) #'ignore)
+                    ((symbol-function 'workbench-cc--jira-tickets) #'ignore)
+                    ((symbol-function 'workbench-cc--infra-status) #'ignore))
+            ,collection))))
+    (with-temp-buffer
+      (should
+       (eq 0 (call-process (expand-file-name invocation-name invocation-directory)
+                           nil t nil "--batch" "--no-site-file" "--eval"
+                           (prin1-to-string (workbench-async--wrap-form form)))))
+      (let* ((data (workbench-async--extract-result (buffer-string)))
+             (attention (plist-get data :attention)))
+        (should (= (length attention) 1))
+        (should (equal (plist-get (car attention) :reason) "two-week rule"))))))
+
+;;; ── Shared personal Jira cache ────────────────────────────────────────────
+
+(ert-deftest cc-refresh/empty-tickets-clear-shared-cache ()
+  "Completing the last ticket removes it from the shared Org data."
+  (let* ((workbench/command-centre-view 'ic)
+         (workbench-cc--data nil)
+         (workbench-cc--fetch-failure-count 0)
+         (workbench-jira--timer nil)
+         (workbench-jira--cache '(:tickets ((:key "OLD-1")) :done nil :next nil))
+         (workbench-jira--cache-time nil)
+         (hook-calls 0)
+         (workbench-jira-after-refresh-hook
+          (list (lambda () (cl-incf hook-calls)))))
+    (cl-letf (((symbol-function 'workbench-cc--async-collect)
+               (lambda (callback) (funcall callback '(:tickets nil :done nil :next nil))))
+              ((symbol-function 'workbench-cc--render-current) #'ignore))
+      (workbench-cc-refresh))
+    (should-not (workbench-jira-cache-tickets))
+    (should workbench-jira--cache-time)
+    (should (= hook-calls 1))))
+
+(ert-deftest cc-refresh/failed-and-absent-fields-preserve-shared-cache ()
+  "An IC refresh never stores an error plist or erases an absent field."
+  (let* ((workbench/command-centre-view 'ic)
+         (workbench-cc--data nil)
+         (workbench-cc--fetch-failure-count 0)
+         (workbench-jira--timer nil)
+         (workbench-jira--cache '(:tickets ((:key "OLD-1"))
+                                           :done ((:key "DONE-1")) :next ((:key "NEXT-1"))))
+         (workbench-jira--cache-time nil)
+         (workbench-jira-after-refresh-hook nil))
+    (cl-letf (((symbol-function 'workbench-cc--async-collect)
+               (lambda (callback)
+                 (funcall callback '(:tickets ((:key "NEW-1")) :done (:error "offline")))))
+              ((symbol-function 'workbench-cc--render-current) #'ignore))
+      (workbench-cc-refresh))
+    (should (equal (workbench-jira-cache-tickets) '((:key "NEW-1"))))
+    (should (equal (plist-get workbench-jira--cache :done) '((:key "DONE-1"))))
+    (should (equal (plist-get workbench-jira--cache :next) '((:key "NEXT-1"))))))
+
+(ert-deftest cc-refresh/team-results-keep-personal-scope-after-view-switch ()
+  "In-flight team results cannot replace personal done/next after a view change."
+  (let ((workbench/command-centre-view 'team-lead)
+        (workbench-cc--data nil)
+        (workbench-cc--fetch-failure-count 0)
+        (workbench-jira--timer nil)
+        (workbench-jira--cache '(:tickets ((:key "OLD-1"))
+                                          :done ((:key "PERSONAL-1")) :next nil))
+        (workbench-jira--cache-time nil)
+        (workbench-jira-after-refresh-hook nil)
+        callback)
+    (cl-letf (((symbol-function 'workbench-cc--async-collect)
+               (lambda (fn) (setq callback fn)))
+              ((symbol-function 'workbench-cc--render-current) #'ignore))
+      (workbench-cc-refresh)
+      (setq workbench/command-centre-view 'ic)
+      (funcall callback '(:tickets nil :done ((:key "TEAM-1")) :next ((:key "TEAM-2")))))
+    (should-not (workbench-jira-cache-tickets))
+    (should (equal (plist-get workbench-jira--cache :done) '((:key "PERSONAL-1"))))
+    (should-not (plist-get workbench-jira--cache :next))))
+
+(ert-deftest cc-refresh/missing-personal-tickets-do-not-publish-team-cache ()
+  "A team-only result without :tickets leaves the shared cache untouched."
+  (let* ((workbench/command-centre-view 'team-lead)
+         (workbench-cc--data nil)
+         (workbench-cc--fetch-failure-count 0)
+         (workbench-jira--timer nil)
+         (original '(:tickets ((:key "OLD-1")) :done nil :next nil))
+         (workbench-jira--cache original)
+         (workbench-jira--cache-time '(1 0 0 0))
+         (hook-calls 0)
+         (workbench-jira-after-refresh-hook
+          (list (lambda () (cl-incf hook-calls)))))
+    (cl-letf (((symbol-function 'workbench-cc--async-collect)
+               (lambda (callback) (funcall callback '(:done ((:key "TEAM-1"))))))
+              ((symbol-function 'workbench-cc--render-current) #'ignore))
+      (workbench-cc-refresh))
+    (should (eq workbench-jira--cache original))
+    (should (equal workbench-jira--cache-time '(1 0 0 0)))
+    (should (zerop hook-calls))))
+
+;;; ── Refresh ownership lifecycle ──────────────────────────────────────────
+
+(defmacro workbench-test-with-command-centre (&rest body)
+  "Run BODY with isolated command-centre buffers, timers, and Jira state."
+  (declare (indent 0))
+  `(let ((workbench-cc--buffer-name (generate-new-buffer-name " *test-cc*"))
+         (workbench-cc--timer nil)
+         (workbench-cc--resize-timer nil)
+         (workbench-cc--data nil)
+         (workbench-cc--fetch-failure-count 0)
+         (workbench-jira--timer nil)
+         (workbench-jira-external-refresh-p nil)
+         (workbench-jira-project "TEST")
+         (workbench-jira-user "tester")
+         (workbench-jira--cache nil)
+         (workbench-jira--cache-time nil)
+         (workbench-jira-after-refresh-hook nil))
+     (unwind-protect
+         (save-window-excursion ,@body)
+       (when-let* ((buffer (get-buffer workbench-cc--buffer-name)))
+         (kill-buffer buffer))
+       (dolist (timer (list workbench-cc--timer workbench-cc--resize-timer
+                            workbench-jira--timer))
+         (when (timerp timer) (cancel-timer timer))))))
+
+(ert-deftest cc-lifecycle/startup-frame-starts-periodic-refresh ()
+  "The startup path installs the same refresh lifecycle as manual opening."
+  (workbench-test-with-command-centre
+   (let ((refreshes 0)
+         (workbench-jira-refresh-interval 123))
+     (workbench-jira-start-timer)
+     (cl-letf (((symbol-function 'workbench-cc-refresh)
+                (lambda () (cl-incf refreshes))))
+       (workbench-cc--show-on-frame))
+     (should (= refreshes 1))
+     (should (timerp workbench-cc--timer))
+     (should (= (timer--repeat-delay workbench-cc--timer) 123))
+     (should workbench-jira-external-refresh-p)
+     (should-not workbench-jira--timer)
+     (with-current-buffer workbench-cc--buffer-name
+       (should (memq #'workbench-cc--cancel-timer-on-kill kill-buffer-hook))))))
+
+(ert-deftest cc-lifecycle/reopening-preserves-active-fallback ()
+  "Mode reentry neither duplicates the CC timer nor interrupts Jira fallback."
+  (workbench-test-with-command-centre
+   (cl-letf (((symbol-function 'workbench-cc-refresh) #'ignore))
+     (workbench-cc-open)
+     (let ((timer workbench-cc--timer))
+       (setq workbench-jira-external-refresh-p nil)
+       (workbench-jira-start-timer)
+       (let ((fallback workbench-jira--timer))
+         (workbench-cc-open)
+         (should (eq timer workbench-cc--timer))
+         (should (eq fallback workbench-jira--timer))
+         (should-not workbench-jira-external-refresh-p))))))
+
+(ert-deftest cc-lifecycle/hidden-owner-keeps-shared-data-current ()
+  "A hidden command centre still refreshes the Jira cache used by Org."
+  (workbench-test-with-command-centre
+   (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+     (workbench-cc-mode))
+   (should-not (get-buffer-window workbench-cc--buffer-name))
+   (let ((refreshes 0))
+     (cl-letf (((symbol-function 'workbench-cc-refresh)
+                (lambda () (cl-incf refreshes))))
+       (workbench-cc--maybe-refresh))
+     (should (= refreshes 1)))))
+
+(ert-deftest cc-lifecycle/killing-owner-cleans-timers-and-restores-jira ()
+  "Killing the canonical CC buffer cancels its timers and returns Jira ownership."
+  (workbench-test-with-command-centre
+   (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+     (workbench-cc-mode))
+   (setq workbench-cc--resize-timer (run-at-time 300 nil #'ignore))
+   (let ((refresh-timer workbench-cc--timer)
+         (resize-timer workbench-cc--resize-timer))
+     (kill-buffer workbench-cc--buffer-name)
+     (should-not workbench-cc--timer)
+     (should-not workbench-cc--resize-timer)
+     (should-not (memq refresh-timer timer-list))
+     (should-not (memq resize-timer timer-list))
+     (should-not workbench-jira-external-refresh-p)
+     (should (timerp workbench-jira--timer)))))
+
+(ert-deftest cc-lifecycle/killing-unconfigured-owner-does-not-start-jira ()
+  "Returning ownership does not start an unconfigured Jira service."
+  (workbench-test-with-command-centre
+   (let ((workbench-jira-project nil)
+         (workbench-jira-user nil))
+     (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+       (workbench-cc-mode))
+     (kill-buffer workbench-cc--buffer-name)
+     (should-not workbench-jira-external-refresh-p)
+     (should-not workbench-jira--timer))))
+
+(ert-deftest cc-lifecycle/live-failures-enable-fallback-and-success-reclaims-it ()
+  "Repeated owner failures hand off to Jira until an owner refresh succeeds."
+  (workbench-test-with-command-centre
+   (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+     (workbench-cc-mode))
+   (cl-letf (((symbol-function 'workbench-cc--async-collect)
+              (lambda (callback) (funcall callback nil))))
+     (dotimes (_ 3) (workbench-cc-refresh)))
+   (should (timerp workbench-jira--timer))
+   (should-not workbench-jira-external-refresh-p)
+   (cl-letf (((symbol-function 'workbench-cc--async-collect)
+              (lambda (callback) (funcall callback '(:tickets nil))))
+             ((symbol-function 'workbench-cc--render-current) #'ignore))
+     (workbench-cc-refresh))
+   (should-not workbench-jira--timer)
+   (should workbench-jira-external-refresh-p)
+   (should (zerop workbench-cc--fetch-failure-count))))
+
+(ert-deftest cc-lifecycle/old-callback-cannot-reclaim-reopened-owner ()
+  "A callback from a killed CC generation cannot stop the new owner's fallback."
+  (workbench-test-with-command-centre
+   (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+     (workbench-cc-mode))
+   (let (callback)
+     (cl-letf (((symbol-function 'workbench-cc--async-collect)
+                (lambda (fn) (setq callback fn))))
+       (workbench-cc-refresh))
+     (kill-buffer workbench-cc--buffer-name)
+     (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+       (workbench-cc-mode))
+     (setq workbench-jira-external-refresh-p nil
+           workbench-cc--fetch-failure-count 2)
+     (workbench-jira-start-timer)
+     (let ((fallback workbench-jira--timer))
+       (funcall callback '(:tickets nil))
+       (should (eq fallback workbench-jira--timer))
+       (should-not workbench-jira-external-refresh-p)
+       (should (= workbench-cc--fetch-failure-count 2))
+       (funcall callback nil)
+       (should (eq fallback workbench-jira--timer))
+       (should (= workbench-cc--fetch-failure-count 2))))))
+
+(ert-deftest cc-lifecycle/startup-waits-for-a-live-owner-before-handoff ()
+  "A daemon without a frame keeps Jira's own refresh service available."
+  (workbench-test-with-command-centre
+   (let ((workbench/profile "work")
+         (initial-buffer-choice nil)
+         (+dashboard-functions nil))
+     (workbench-jira-start-timer)
+     (let ((jira-timer workbench-jira--timer))
+       (cl-letf (((symbol-function 'daemonp) (lambda () "workbench-work"))
+                 ((symbol-function 'advice-add) #'ignore))
+         (workbench-cc--startup))
+       (should (eq jira-timer workbench-jira--timer))
+       (should-not workbench-jira-external-refresh-p)))))
+
 (ert-deftest cc-data/infra-status-allows-missing-tools ()
   "Collect infrastructure status even when optional commands are absent."
   (let ((exec-path nil))

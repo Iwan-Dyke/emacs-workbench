@@ -13,6 +13,8 @@
 (declare-function workbench/open-project-workspace "modules/workflows/coding")
 (declare-function workbench/toggle-popup-magit "modules/tools/git")
 
+(defvar workbench-repos-ignore) ; Defined by repos-data.el, loaded above.
+
 ;;; ── State ──────────────────────────────────────────────────────────────────
 
 (defvar workbench-repos--buffer-name "*repos*"
@@ -20,6 +22,9 @@
 
 (defvar workbench-repos--statuses nil
   "Cached list of repo status plists.")
+
+(defvar workbench-repos--refresh-generation 0
+  "Generation of the latest scan or nonempty fetch allowed to publish statuses.")
 
 (defvar workbench-repos--current-filter 'all
   "Current filter applied to the repos view.")
@@ -304,14 +309,16 @@
 Spawns a child Emacs to do the scanning so the UI is not blocked."
   (interactive)
   (message "Repos: scanning...")
-  (let* ((shell-file (expand-file-name "modules/tools/shell.el" doom-user-dir))
+  (let* ((generation (cl-incf workbench-repos--refresh-generation))
+         (shell-file (expand-file-name "modules/tools/shell.el" doom-user-dir))
          (data-file (expand-file-name "modules/workflows/repos-data.el" doom-user-dir))
          (roots (workbench-repos--roots))
          (form `(progn
                   (require 'seq)
                   (require 'cl-lib)
                   (load ,shell-file nil t)
-                  (setq workbench-repos-roots ',roots)
+                  (setq workbench-repos-roots ',roots
+                        workbench-repos-ignore ',workbench-repos-ignore)
                   (load ,data-file nil t)
                   (let ((paths (workbench-repos--scan-roots ',roots)))
                     ;; A successful scan may return an empty list.
@@ -319,12 +326,13 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
     (workbench-async-eval
      'repos form
      (lambda (result)
-       (if result
-           (progn
-             (setq workbench-repos--statuses (cdr result))
-             (workbench-repos--redraw)
-             (message "Repos: %d repos found" (length workbench-repos--statuses)))
-         (message "Repos: scan failed")))
+       (when (= generation workbench-repos--refresh-generation)
+         (if result
+             (progn
+               (setq workbench-repos--statuses (cdr result))
+               (workbench-repos--redraw)
+               (message "Repos: %d repos found" (length workbench-repos--statuses)))
+           (message "Repos: scan failed"))))
      30 "Repos scan")))
 
 (defun workbench-repos-cycle-filter ()
@@ -389,29 +397,48 @@ once the async status refresh finishes, preventing concurrent operations."
   (when workbench-repos--fetch-in-progress
     (user-error "Fetch already in progress"))
   (let* ((repos workbench-repos--statuses)
+         (paths (mapcar (lambda (repo) (plist-get repo :path)) repos))
          (total (length repos))
+         (finished 0)
          (succeeded 0)
-         (failed 0))
+         (failed 0)
+         (generation nil))
     (if (zerop total)
         (message "Repos: nothing to fetch")
-      (setq workbench-repos--fetch-in-progress t)
+      (setq workbench-repos--fetch-in-progress t
+            generation (cl-incf workbench-repos--refresh-generation))
       (message "Repos: fetching %d remotes..." total)
-      (cl-labels ((finish (ok)
-                    (if ok (cl-incf succeeded) (cl-incf failed))
-                    (when (= (+ succeeded failed) total)
-                      (workbench-repos--async-status-refresh
-                       (mapcar (lambda (repo) (plist-get repo :path))
-                               workbench-repos--statuses)
-                       (lambda (result)
-                         (setq workbench-repos--fetch-in-progress nil)
-                         (when result
-                           (setq workbench-repos--statuses result)
-                           (workbench-repos--redraw))
-                         (message "Repos: fetched %d%s" succeeded
-                                  (if (> failed 0) (format " (%d failed)" failed) "")))))))
+      (let ((complete
+             (lambda (ok)
+               (if ok (cl-incf succeeded) (cl-incf failed))
+               (cl-incf finished)
+               (when (= finished total)
+                 ;; Complete the original operation without replacing a newer
+                 ;; scan or fetch publication with its older set of paths.
+                 (condition-case err
+                     (workbench-repos--async-status-refresh
+                      paths
+                      (lambda (result)
+                        (unwind-protect
+                            (progn
+                              (when (and result
+                                         (= generation workbench-repos--refresh-generation))
+                                (setq workbench-repos--statuses result)
+                                (workbench-repos--redraw))
+                              (message "Repos: fetched %d%s"
+                                       succeeded
+                                       (if (> failed 0)
+                                           (format " (%d failed)" failed)
+                                         "")))
+                          (setq workbench-repos--fetch-in-progress nil))))
+                   (error
+                    (setq workbench-repos--fetch-in-progress nil)
+                    (message "Repos: status refresh failed: %s"
+                             (error-message-string err))))))))
         (dolist (repo repos)
           (let ((path (plist-get repo :path))
-                (name (plist-get repo :name)))
+                (name (plist-get repo :name))
+                (completed nil))
             (condition-case err
                 (make-process
                  :name (format "repos-fetch-%s" name)
@@ -419,12 +446,18 @@ once the async status refresh finishes, preventing concurrent operations."
                  :noquery t
                  :sentinel
                  (lambda (proc _event)
-                   (when (memq (process-status proc) '(exit signal))
-                     (finish (zerop (process-exit-status proc))))))
+                   ;; Sentinels also receive stop/continue notifications.
+                   (when (and (not completed)
+                              (memq (process-status proc) '(exit signal)))
+                     (setq completed t)
+                     (funcall complete (and (eq (process-status proc) 'exit)
+                                            (zerop (process-exit-status proc)))))))
               (error
-               (message "Repos: could not start fetch for %s: %s"
-                        name (error-message-string err))
-               (finish nil)))))))))
+               (unless completed
+                 (setq completed t)
+                 (message "Repos: cannot fetch %s: %s"
+                          name (error-message-string err))
+                 (funcall complete nil))))))))))
 
 (defun workbench-repos--async-status-refresh (paths callback)
   "Collect repo statuses for PATHS asynchronously, then call CALLBACK with result.

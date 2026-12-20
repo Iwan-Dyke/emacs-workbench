@@ -1088,7 +1088,7 @@ test_repos_workspace() {
                (unless found (forward-line 1)))
              (when found (workbench-repos--path-at-point))))'
 
-    # Fetch all runs without error
+    # Wait for both Git fetches and their asynchronous status refresh.
     local fetch_result
     TIMEOUT=30
     eval_or_fail "fetch all runs" '
@@ -1096,10 +1096,11 @@ test_repos_workspace() {
         (condition-case err
           (progn
             (workbench-repos-fetch-all)
-            (let ((deadline (+ (float-time) 10)))
-              (while (and workbench-repos--fetch-in-progress (< (float-time) deadline))
+            (let ((deadline (+ (float-time) 20)))
+              (while (and workbench-repos--fetch-in-progress
+                          (< (float-time) deadline))
                 (accept-process-output nil 0.05)))
-            (if workbench-repos--fetch-in-progress "ERROR: fetch still running" "ok"))
+            (if workbench-repos--fetch-in-progress "timed-out" "ok"))
           (error (format "ERROR: %S" err))))' fetch_result || { TIMEOUT=5; return; }
     TIMEOUT=5
 
