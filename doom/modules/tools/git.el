@@ -46,16 +46,19 @@ On dismiss, selects the primary editing window."
         ;; Hide — delegate to shared popup infrastructure
         (workbench-popup-hide workbench--popup-magit-configs
                               (workbench--popup-magit-buffer))
-      ;; Show — delegate frame preparation, then show magit
-      (workbench-popup-show-prepare workbench--popup-magit-configs)
-      (let* ((root (workbench--project-root))
-             (existing (workbench--popup-magit-buffer)))
-        (if existing
-            (progn
-              (switch-to-buffer existing)
-              (magit-refresh))
-          (magit-status root)
-          (puthash ws (current-buffer) workbench--popup-magit-buffers))))))
+      (let ((root (workbench--project-root))
+            (existing (workbench--popup-magit-buffer)))
+        (workbench-popup-show
+         workbench--popup-magit-configs
+         (lambda ()
+           ;; Repos can open several checkouts from a single workspace.
+           (if (and existing
+                    (file-equal-p root (buffer-local-value 'default-directory existing)))
+               (progn
+                 (switch-to-buffer existing)
+                 (magit-refresh))
+             (magit-status root)
+             (puthash ws (current-buffer) workbench--popup-magit-buffers))))))))
 
 ;; Workspace switch and frame deletion cleanup via shared infrastructure.
 (defun workbench--popup-magit-clear-stale (&rest _)

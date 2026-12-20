@@ -3,7 +3,7 @@
 (require 'workbench-popup)
 (declare-function workbench--project-root "modules/tools/files")
 
-;; workbench--workspace-directories is defined in workflows/coding.el (hash-table).
+(defvar workbench--workspace-directories) ; Defined in workflows/coding.el.
 ;; We access it as a fallback — guarded with hash-table-p at use site.
 
 (defun workbench/open-terminal-workspace ()
@@ -97,19 +97,14 @@ was focused when the popup was opened."
         ;; Hide — delegate to shared popup infrastructure
         (workbench-popup-hide workbench--popup-terminal-configs
                               (get-buffer (workbench--popup-terminal-buffer-name)))
-      ;; Show — delegate frame preparation, then show terminal
-      (workbench-popup-show-prepare workbench--popup-terminal-configs)
-      (let ((buf (workbench--popup-terminal-buffer)))
-        (switch-to-buffer buf)
-        (unless (derived-mode-p 'vterm-mode)
-          (condition-case err
-              (vterm-mode)
-            (error
-             (let ((config (gethash ws workbench--popup-terminal-configs)))
-               (remhash ws workbench--popup-terminal-configs)
-               (when (window-configuration-p config)
-                 (set-window-configuration config)))
-             (user-error "vterm-mode failed: %s" (error-message-string err)))))))))
+      (workbench-popup-show
+       workbench--popup-terminal-configs
+       (lambda ()
+         (switch-to-buffer (workbench--popup-terminal-buffer))
+         (unless (derived-mode-p 'vterm-mode)
+           (condition-case err
+               (vterm-mode)
+             (error (user-error "vterm-mode failed: %s" (error-message-string err))))))))))
 
 ;; Workspace switch and frame deletion cleanup via shared popup infrastructure.
 (defun workbench--popup-terminal-clear-stale (&rest _)

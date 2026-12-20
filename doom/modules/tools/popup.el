@@ -75,6 +75,20 @@ Handles dedicated windows safely. Returns non-nil on success."
     (set-window-dedicated-p (selected-window) nil)
     t))
 
+(defun workbench-popup-show (configs show)
+  "Run SHOW in a full-frame popup, restoring the layout on error or quit.
+A successful SHOW keeps the saved configuration for the next toggle."
+  (let ((ws (+workspace-current-name))
+        (original (current-window-configuration))
+        shown)
+    (unwind-protect
+        (progn
+          (workbench-popup-show-prepare configs)
+          (prog1 (funcall show) (setq shown t)))
+      (unless shown
+        (remhash ws configs)
+        (set-window-configuration original)))))
+
 ;;; ── Cleanup Hooks ──────────────────────────────────────────────────────────
 
 (defun workbench-popup-clear-stale (configs buffers showing-p-fn)

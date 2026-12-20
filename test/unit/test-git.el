@@ -329,5 +329,35 @@ Verified via source inspection of the shared popup module."
     (should (string-match-p "if target" content))
     (should (string-match-p "set-window-dedicated-p.*(selected-window).*nil" content))))
 
+(ert-deftest popup-magit/failure-restores-original-split ()
+  (save-window-excursion
+    (delete-other-windows)
+    (split-window-below)
+    (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
+          (workbench--popup-magit-buffers (make-hash-table :test 'equal))
+          (workbench-test--current-workspace "repos")
+          (original (current-window-configuration)))
+      (cl-letf (((symbol-function 'magit-status) (lambda (_) (user-error "No repository"))))
+        (should-error (workbench/toggle-popup-magit) :type 'user-error))
+      (should (compare-window-configurations original (current-window-configuration)))
+      (should-not (gethash "repos" workbench--popup-magit-configs)))))
+
+(ert-deftest popup-magit/repo-change-does-not-refresh-previous-checkout ()
+  (workbench-test-with-temp-dir dir
+    (save-window-excursion
+      (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
+            (workbench--popup-magit-buffers (make-hash-table :test 'equal))
+            (workbench-test--current-workspace "repos")
+            (old (generate-new-buffer " *old-magit*"))
+            opened)
+        (unwind-protect
+            (cl-letf (((symbol-function 'workbench--project-root) (lambda () dir))
+                      ((symbol-function 'magit-status) (lambda (root) (setq opened root))))
+              (with-current-buffer old (magit-status-mode))
+              (puthash "repos" old workbench--popup-magit-buffers)
+              (workbench/toggle-popup-magit)
+              (should (equal opened dir)))
+          (kill-buffer old))))))
+
 (provide 'test-git)
 ;;; test/unit/test-git.el ends here

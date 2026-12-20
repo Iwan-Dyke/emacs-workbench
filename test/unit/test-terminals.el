@@ -7,6 +7,7 @@
   (defun workbench--project-root () default-directory))
 
 (workbench-test-load-module "modules/tools/terminals")
+(workbench-test-load-module "modules/workflows/coding")
 
 ;;; ── Buffer naming ──────────────────────────────────────────────────────────
 
@@ -613,6 +614,19 @@ rather than landing on whichever window was focused when popup was opened."
               ((symbol-function '+workspace-current-name)
                (lambda () "ws")))
       (should-not (equal (workbench--popup-terminal-sensible-root) "/")))))
+
+(ert-deftest popup-terminal/failure-before-vterm-restores-windows ()
+  (save-window-excursion
+    (delete-other-windows)
+    (split-window-below)
+    (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
+          (workbench-test--current-workspace "setup")
+          (original (current-window-configuration)))
+      (cl-letf (((symbol-function 'workbench--popup-terminal-buffer)
+                 (lambda () (error "Cannot create terminal"))))
+        (should-error (workbench/toggle-popup-terminal)))
+      (should-not (gethash "setup" workbench--popup-terminal-configs))
+      (should (compare-window-configurations original (current-window-configuration))))))
 
 (provide 'test-terminals)
 ;;; test/unit/test-terminals.el ends here
