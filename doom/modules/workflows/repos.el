@@ -64,10 +64,13 @@
 ;;; ── Rendering ──────────────────────────────────────────────────────────────
 
 (defun workbench-repos--render (repos)
-  "Render REPOS into the *repos* buffer. Returns the buffer."
+  "Render REPOS, keeping the selected checkout when it is still visible."
   (let ((buf (get-buffer-create workbench-repos--buffer-name)))
     (with-current-buffer buf
-      (let ((inhibit-read-only t))
+      (unless (derived-mode-p 'workbench-repos-mode)
+        (workbench-repos-mode))
+      (let ((inhibit-read-only t)
+            (selected (workbench-repos--path-at-point)))
         (erase-buffer)
         (if (null repos)
             (workbench-repos--render-empty)
@@ -75,23 +78,41 @@
           (workbench-repos--render-toolbar)
           (workbench-repos--render-footer)
           (insert "\n")
-          (workbench-repos--render-table repos)))
-      ;; Position point on first data row
-      (goto-char (point-min))
-      (workbench-repos-mode)
-      (let ((found nil))
-        (while (and (not found) (not (eobp)))
-          (when (and (fboundp 'vtable-current-object) (vtable-current-object))
-            (setq found t))
-          (unless found (forward-line 1)))))
+          (workbench-repos--render-table repos))
+        (workbench-repos--select-row selected)))
     buf))
 
+(defun workbench-repos--select-row (&optional selected)
+  "Select the row for SELECTED path or the first row still visible."
+  (goto-char (point-min))
+  (let (first match)
+    (while (and (not match) (not (eobp)))
+      (when-let* ((path (workbench-repos--path-at-point)))
+        (unless first (setq first (point)))
+        (when (or (null selected) (equal path selected))
+          (setq match (point))))
+      (forward-line 1))
+    (goto-char (or match first (point-min)))))
+
+(defun workbench-repos--show-message (text)
+  "Display TEXT in an actionable Repos buffer before a successful scan."
+  (with-current-buffer (get-buffer-create workbench-repos--buffer-name)
+    (unless (derived-mode-p 'workbench-repos-mode)
+      (workbench-repos-mode))
+    (let ((inhibit-read-only t))
+      (erase-buffer)
+      (insert "\n  " text "\n")
+      (goto-char (point-min)))))
+
 (defun workbench-repos--render-empty ()
-  "Render empty state message."
-  (insert "\n")
-  (insert "  " (propertize "No repos found" 'face 'shadow) "\n\n")
-  (insert "  Configure roots in profiles/local.el:\n")
-  (insert "    (setq workbench-repos-roots '(\"~/code/\"))\n"))
+  "Distinguish a filtered view from a scan with no checkouts."
+  (if workbench-repos--statuses
+      (progn
+        (workbench-repos--render-toolbar)
+        (insert "\n  No matches. Press [c] to clear search and filters.\n"))
+    (insert "\n  " (propertize "No repos found" 'face 'shadow) "\n\n"
+            "  Configure roots in profiles/local.el and press [r] to rescan.\n"
+            "    (setq workbench-repos-roots '(\"~/code/\"))\n")))
 
 (defalias 'workbench-repos--icon #'workbench-icon)
 
@@ -118,7 +139,7 @@
     ;; Stats line with icons
     (insert "  "
             (propertize (format "%d" total) 'face '(:weight bold))
-            (propertize " repos" 'face 'shadow)
+            (propertize (if (= total 1) " repo" " repos") 'face 'shadow)
             "   "
             (workbench-repos--icon 'nerd-icons-octicon "nf-oct-check" 'workbench-repos-clean)
             " " (propertize (format "%d clean" clean) 'face 'workbench-repos-clean))
@@ -224,7 +245,7 @@
                                          'workbench-repos-behind
                                        'workbench-repos-dim)))))
     (list :name "Last Commit"
-          :width 12
+          :width 18
           :getter (lambda (repo _table)
                     (or (plist-get repo :last-commit) ""))
           :formatter (lambda (time)
@@ -241,15 +262,15 @@
 
 (defun workbench-repos--render-footer ()
   "Render the keybinding footer."
-  (workbench-repos--separator)
-  (insert "\n  "
+  (insert "  "
           (propertize "[r]" 'face 'font-lock-keyword-face) "efresh  "
           (propertize "[f]" 'face 'font-lock-keyword-face) "ilter  "
           (propertize "[s]" 'face 'font-lock-keyword-face) "ort  "
-          (propertize "[u]" 'face 'font-lock-keyword-face) "pdate  "
+          (propertize "[/]" 'face 'font-lock-keyword-face) " search  "
+          (propertize "[c]" 'face 'font-lock-keyword-face) "lear  "
+          (propertize "[u]" 'face 'font-lock-keyword-face) " fetch all\n  "
           (propertize "[p]" 'face 'font-lock-keyword-face) "ull  "
           (propertize "[P]" 'face 'font-lock-keyword-face) "ull all  "
-          (propertize "[/]" 'face 'font-lock-keyword-face) "search  "
           (propertize "[RET]" 'face 'font-lock-keyword-face) " open  "
           (propertize "[g]" 'face 'font-lock-keyword-face) "it  "
           (propertize "[q]" 'face 'font-lock-keyword-face) "uit\n"))
@@ -259,6 +280,8 @@
 (defvar workbench-repos-mode-map
   (let ((map (make-sparse-keymap)))
     ;; Non-evil fallback bindings (minimal — evil-define-key is canonical)
+    (define-key map "r" #'workbench-repos-refresh)
+    (define-key map "c" #'workbench-repos-reset-filters)
     (define-key map "q" #'quit-window)
     (define-key map (kbd "RET") #'workbench-repos-open-project)
     map)
@@ -281,6 +304,7 @@
     "p" #'workbench-repos-pull-selected
     "P" #'workbench-repos-pull-all
     "/" #'workbench-repos-search
+    "c" #'workbench-repos-reset-filters
     (kbd "RET") #'workbench-repos-open-project
     "g" #'workbench-repos-magit
     "q" #'quit-window
@@ -315,6 +339,8 @@
 Spawns a child Emacs to do the scanning so the UI is not blocked."
   (interactive)
   (message "Repos: scanning...")
+  (unless workbench-repos--statuses
+    (workbench-repos--show-message "Scanning repos…"))
   (let* ((generation (cl-incf workbench-repos--refresh-generation))
          (shell-file (expand-file-name "modules/tools/shell.el" doom-user-dir))
          (data-file (expand-file-name "modules/workflows/repos-data.el" doom-user-dir))
@@ -337,7 +363,9 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
              (progn
                (setq workbench-repos--statuses (cdr result))
                (workbench-repos--redraw)
-               (message "Repos: %d repos found" (length workbench-repos--statuses)))
+               (message "Repos: %d found" (length workbench-repos--statuses)))
+           (unless workbench-repos--statuses
+             (workbench-repos--show-message "Scan failed. Press [r] to retry."))
            (message "Repos: scan failed"))))
      30 "Repos scan")))
 
@@ -360,6 +388,13 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
     (setq workbench-repos--current-sort next)
     (workbench-repos--redraw)
     (message "Sort: %s" next)))
+
+(defun workbench-repos-reset-filters ()
+  "Clear search and filter without changing sort order or fetching data."
+  (interactive)
+  (setq workbench-repos--current-filter 'all
+        workbench-repos--current-search "")
+  (workbench-repos--redraw))
 
 (defun workbench-repos-search ()
   "Prompt for a search string and filter repos."
@@ -392,6 +427,46 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
 
 (defvar workbench-repos--fetch-in-progress nil
   "Non-nil when an async fetch-all operation is running.")
+
+(defvar workbench-repos-fetch-timeout 60
+  "Maximum seconds to wait for each Git fetch before reporting failure.")
+
+(defun workbench-repos--fetch-one (repo complete)
+  "Fetch REPO and call COMPLETE exactly once with its success flag."
+  (let ((name (plist-get repo :name))
+        (path (plist-get repo :path))
+        (process-connection-type nil)
+        (process-environment (cons "GIT_TERMINAL_PROMPT=0" process-environment))
+        timer completed proc)
+    (cl-labels ((finish (ok)
+                  (unless completed
+                    (setq completed t)
+                    (when (timerp timer) (cancel-timer timer))
+                    (funcall complete ok))))
+      (condition-case err
+          (progn
+            (setq proc
+                  (make-process
+                   :name (format "repos-fetch-%s" name)
+                   :command (list "git" "-C" path "fetch" "--quiet")
+                   :noquery t
+                   :sentinel
+                   (lambda (child _event)
+                     (when (memq (process-status child) '(exit signal))
+                       (finish (and (eq (process-status child) 'exit)
+                                    (zerop (process-exit-status child))))))))
+            (unless completed
+              (setq timer
+                    (run-at-time
+                     workbench-repos-fetch-timeout nil
+                     (lambda ()
+                       (when (and (not completed) (process-live-p proc))
+                         (message "Repos: fetch timed out for %s" name)
+                         ;; Deletion may deliver the terminal event immediately.
+                         (unwind-protect (delete-process proc) (finish nil))))))))
+        (error
+         (message "Repos: cannot fetch %s: %s" name (error-message-string err))
+         (finish nil))))))
 
 (defun workbench-repos-fetch-all ()
   "Fetch all repos asynchronously in parallel.
@@ -442,28 +517,7 @@ once the async status refresh finishes, preventing concurrent operations."
                     (message "Repos: status refresh failed: %s"
                              (error-message-string err))))))))
         (dolist (repo repos)
-          (let ((path (plist-get repo :path))
-                (name (plist-get repo :name))
-                (completed nil))
-            (condition-case err
-                (make-process
-                 :name (format "repos-fetch-%s" name)
-                 :command (list "git" "-C" path "fetch" "--quiet")
-                 :noquery t
-                 :sentinel
-                 (lambda (proc _event)
-                   ;; Sentinels also receive stop/continue notifications.
-                   (when (and (not completed)
-                              (memq (process-status proc) '(exit signal)))
-                     (setq completed t)
-                     (funcall complete (and (eq (process-status proc) 'exit)
-                                            (zerop (process-exit-status proc)))))))
-              (error
-               (unless completed
-                 (setq completed t)
-                 (message "Repos: cannot fetch %s: %s"
-                          name (error-message-string err))
-                 (funcall complete nil))))))))))
+          (workbench-repos--fetch-one repo complete))))))
 
 (defun workbench-repos--async-status-refresh (paths callback)
   "Collect repo statuses for PATHS asynchronously, then call CALLBACK with result.
@@ -529,15 +583,13 @@ blocking the UI. CALLBACK receives the list of status plists, or nil on failure.
   (+workspace-switch "repos" t)
   (let ((buf (get-buffer workbench-repos--buffer-name)))
     (if (and buf (buffer-live-p buf) workbench-repos--statuses)
-        (switch-to-buffer buf)
-      ;; Create placeholder buffer immediately, refresh populates it async
-      (let ((buf (get-buffer-create workbench-repos--buffer-name)))
-        (with-current-buffer buf
-          (let ((inhibit-read-only t))
-            (erase-buffer)
-            (insert "\n  Scanning repos...")))
-        (switch-to-buffer buf)
-        (workbench-repos-refresh))))
+        (progn
+          (switch-to-buffer buf)
+          ;; Doom can restore a workspace point saved on the loading screen.
+          (unless (workbench-repos--path-at-point)
+            (workbench-repos--select-row)))
+      (switch-to-buffer (get-buffer-create workbench-repos--buffer-name))
+      (workbench-repos-refresh)))
   (delete-other-windows))
 
 (provide 'workbench-repos)

@@ -193,7 +193,7 @@
          (buf (workbench-repos--render single)))
     (unwind-protect
         (with-current-buffer buf
-          (should (string-match-p "1 repos" (buffer-string)))
+          (should (string-match-p "1 repo\\b" (buffer-string)))
           (should (string-match-p "emacs-workbench" (buffer-string))))
       (kill-buffer buf))))
 
@@ -205,7 +205,7 @@
     (unwind-protect
         (with-current-buffer buf
           (let ((content (buffer-string)))
-            (should (string-match-p "1 repos" content))
+            (should (string-match-p "1 repo\\b" content))
             (should-not (string-match-p "dirty" content))))
       (kill-buffer buf))))
 
@@ -303,6 +303,50 @@ This test verifies both are present and data appears after the footer."
           ;; vtable data rows appear AFTER the footer (vtable appends at end)
           (should (> data-pos footer-pos))))
       (kill-buffer buf))))
+
+(ert-deftest repos-render/keep-selected-path-across-redraw ()
+  (let ((buf (workbench-repos--render test-repos-render--sample)))
+    (unwind-protect
+        (with-current-buffer buf
+          (forward-line 1)
+          (should (equal (workbench-repos--path-at-point) "/Users/test/code/sifft"))
+          (workbench-repos--render (reverse (cdr test-repos-render--sample)))
+          (should (equal (workbench-repos--path-at-point) "/Users/test/code/sifft"))
+          (workbench-repos--render (list (car test-repos-render--sample)))
+          (should (equal (workbench-repos--path-at-point) "/Users/test/code/emacs-workbench")))
+      (kill-buffer buf))))
+
+(ert-deftest repos-render/empty-search-offers-reset ()
+  (let* ((workbench-repos--statuses test-repos-render--sample)
+         (workbench-repos--current-filter 'dirty)
+         (workbench-repos--current-search "missing")
+         (workbench-repos--current-sort 'status)
+         (buf (workbench-repos--redraw)))
+    (unwind-protect
+        (with-current-buffer buf
+          (should (string-match-p "No matches" (buffer-string)))
+          (should (string-match-p "missing" (buffer-string)))
+          (should-not (string-match-p "Configure roots" (buffer-string)))
+          (workbench-repos-reset-filters)
+          (should (eq workbench-repos--current-sort 'status))
+          (should (= 3 (length (workbench-repos--filtered-view))))
+          (should (workbench-repos--path-at-point)))
+      (kill-buffer buf))))
+
+(ert-deftest repos-render/failed-scan-is-retryable ()
+  (let ((workbench-repos--statuses nil)
+        (workbench-repos--buffer-name "*test-scan*"))
+    (unwind-protect
+        (save-window-excursion
+          (cl-letf (((symbol-function 'workbench-async-eval)
+                     (lambda (_key _form callback &rest _)
+                       (funcall callback nil))))
+            (workbench/open-repos)
+            (should (derived-mode-p 'workbench-repos-mode))
+            (should buffer-read-only)
+            (should (string-match-p "Scan failed" (buffer-string)))
+            (should (eq (lookup-key (current-local-map) "r") #'workbench-repos-refresh))))
+      (kill-buffer workbench-repos--buffer-name))))
 
 (provide 'test-repos-render)
 ;;; test-repos-render.el ends here

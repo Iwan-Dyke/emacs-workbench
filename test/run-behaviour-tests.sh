@@ -1044,7 +1044,13 @@ test_repos_workspace() {
         return
     fi
 
-    sleep 2
+    assert_true "initial repository scan completes" \
+        '(let ((deadline (+ (float-time) 3)))
+           (while (and (gethash (quote repos) workbench-async--processes)
+                       (< (float-time) deadline))
+             (accept-process-output nil 0.05))
+           (and (not (gethash (quote repos) workbench-async--processes))
+                (not (null workbench-repos--statuses))))'
 
     # Buffer exists and is in correct mode
     assert_true "repos buffer exists" \
@@ -1066,16 +1072,20 @@ test_repos_workspace() {
     assert_not_nil "repos buffer is read-only" \
         '(with-current-buffer "*repos*" buffer-read-only)'
 
-    # Point starts on a data row (vtable-current-object is non-nil)
-    assert_not_nil "point is on a data row after open" \
+    assert_equal "point starts on the fixture checkout" \
+        '(with-current-buffer "*repos*" (workbench-repos--path-at-point))' \
+        "\"$WORKBENCH_TEST_ROOT\""
+
+    assert_true "empty search explains how to recover and c restores the checkout" \
         '(with-current-buffer "*repos*"
-           (goto-char (point-min))
-           (let ((found nil))
-             (while (and (not found) (not (eobp)))
-               (when (vtable-current-object)
-                 (setq found t))
-               (unless found (forward-line 1)))
-             found))'
+           (setq workbench-repos--current-search "no-such-checkout")
+           (workbench-repos--redraw)
+           (and (string-match-p "No matches" (buffer-string))
+                (eq (key-binding "c") (quote workbench-repos-reset-filters))
+                (progn
+                  (call-interactively (key-binding "c"))
+                  (equal (workbench-repos--path-at-point)
+                         (getenv "WORKBENCH_TEST_ROOT")))))'
 
     # Filter cycle works
     assert_equal "filter cycles to dirty" \
@@ -1134,17 +1144,11 @@ test_repos_workspace() {
         fail "fetch all (got: $fetch_result)"
     fi
 
-    # Pull selected on clean+not-behind gives message (not error)
-    assert_not_nil "pull-selected on up-to-date repo gives message" \
+    assert_equal "pull-selected reports an up-to-date local checkout" \
         '(with-current-buffer "*repos*"
-           (setq workbench-repos--current-filter '"'"'clean)
+           (setq workbench-repos--current-filter (quote clean))
            (workbench-repos--redraw)
-           (goto-char (point-min))
-           (vtable-beginning-of-table)
-           (forward-line 1)
-           (condition-case err
-             (progn (workbench-repos-pull-selected) "ok-or-message")
-             (user-error (error-message-string err))))'
+           (workbench-repos-pull-selected))' '"Already up to date"'
 
     assert_true "empty scan clears cached repos and renders the empty state" \
         '(let ((root (make-temp-file "workbench-empty-repos-" t)))
