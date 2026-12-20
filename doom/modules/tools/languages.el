@@ -101,6 +101,7 @@ img,svg{max-width:100%%;}
 "
                       bg surface surface-2 border fg comment
                       accent accent2 heading string code-bg accent-soft)))
+    (make-directory (file-name-directory workbench/markdown-preview-css) t)
     (with-temp-file workbench/markdown-preview-css (insert css))
     workbench/markdown-preview-css))
 

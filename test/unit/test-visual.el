@@ -107,6 +107,16 @@
 
 ;;; ── Languages config ───────────────────────────────────────────────────────
 
+(defvar workbench/markdown-preview-css)
+
+(ert-deftest visual/markdown-preview-creates-missing-directory ()
+  "The first theme load must work before Pandoc has a config directory."
+  (let ((workbench/markdown-preview-css
+         (expand-file-name "pandoc/preview-theme.css" user-emacs-directory)))
+    (workbench-test-load-module "modules/tools/languages.el")
+    (workbench/generate-markdown-preview-css)
+    (should (file-regular-p workbench/markdown-preview-css))))
+
 (ert-deftest visual/pandoc-paths-not-hardcoded ()
   "Markdown command should not contain hardcoded absolute user paths."
   (let* ((lang-file (expand-file-name "doom/modules/tools/languages.el"
