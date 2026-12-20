@@ -38,11 +38,6 @@
           (propertize (format "Fetch failed: %s" reason) 'face 'error)
           "\n"))
 
-(defun workbench-cc--valid-ticket-key-p (key)
-  "Return non-nil if KEY matches the Jira ticket key format (e.g. DPT-42)."
-  (and (stringp key)
-       (string-match-p "\\`[A-Z][A-Z0-9]+-[0-9]+\\'" key)))
-
 (defun workbench-cc--ticket-on-line ()
   "Return the ticket key anywhere on the current line."
   (when-let* ((pos (text-property-not-all (line-beginning-position) (line-end-position)
@@ -68,7 +63,7 @@
   "Open the current ticket or choose one from the visible queues."
   (interactive)
   (let ((key (or (workbench-cc--ticket-on-line) (workbench-cc--choose-ticket))))
-    (unless (workbench-cc--valid-ticket-key-p key)
+    (unless (workbench-jira-valid-key-p key)
       (user-error "Invalid ticket key format: %s" key))
     (start-process "jira-open" nil "jira" "open" key)
     (message "Opening %s..." key)))

@@ -19,14 +19,6 @@
   "Get extra details for KEY via shared Jira module."
   (workbench-jira--ticket-details key))
 
-(defun workbench-cc--ticket-commented-today-p (key)
-  "Return t if KEY has a comment from today."
-  (workbench-jira--ticket-commented-today-p key))
-
-(defun workbench-cc--ticket-last-comment-date (key)
-  "Get date of last comment on KEY."
-  (workbench-jira--ticket-last-comment-date key))
-
 ;;; ── Git / Repos ────────────────────────────────────────────────────────────
 
 (defun workbench-cc--recent-repos ()
@@ -115,7 +107,7 @@ Jira fields may contain (:error REASON) instead of a list when fetch fails."
                                      (days (workbench-jira-days-since-update (plist-get tkt :updated))))
                                 (append tkt
                                         (list :logged-today
-                                              (workbench-cc--ticket-commented-today-p key)
+                                              (workbench-jira--comment-today-p (plist-get details :date))
                                               :days-stale days
                                               :parent (plist-get details :parent)
                                               :comment (plist-get details :comment)))))

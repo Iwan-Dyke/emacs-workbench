@@ -50,7 +50,7 @@
 (ert-deftest jira-fetch-tickets/parses-tab-separated-output ()
   (let ((workbench-jira-project "DPT")
         (workbench-jira-user "test@example.com"))
-    (cl-letf (((symbol-function 'workbench-shell-or-error)
+    (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
                  (list :ok "DPT-42\tBuild pipeline\tStory\t2025-01-15"))))
       (let ((result (workbench-jira--fetch-tickets)))
@@ -63,7 +63,7 @@
 (ert-deftest jira-fetch-tickets/multiple-lines ()
   (let ((workbench-jira-project "DPT")
         (workbench-jira-user "test@example.com"))
-    (cl-letf (((symbol-function 'workbench-shell-or-error)
+    (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
                  (list :ok "DPT-1\tFirst\tStory\t2025-01-01\nDPT-2\tSecond\tBug\t2025-01-02"))))
       (let ((result (workbench-jira--fetch-tickets)))
@@ -74,7 +74,7 @@
 (ert-deftest jira-fetch-tickets/empty-output-returns-empty-list ()
   (let ((workbench-jira-project "DPT")
         (workbench-jira-user "test@example.com"))
-    (cl-letf (((symbol-function 'workbench-shell-or-error)
+    (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _) (list :ok ""))))
       (should (null (workbench-jira--fetch-tickets))))))
 
@@ -87,7 +87,7 @@
 (ert-deftest jira-fetch-tickets/shell-error-propagates ()
   (let ((workbench-jira-project "DPT")
         (workbench-jira-user "test@example.com"))
-    (cl-letf (((symbol-function 'workbench-shell-or-error)
+    (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _) (list :error "jira exited 1"))))
       (let ((result (workbench-jira--fetch-tickets)))
         (should (workbench-jira-error-p result))
@@ -98,7 +98,7 @@
 (ert-deftest jira-fetch-done/limits-to-3 ()
   (let ((workbench-jira-project "DPT")
         (workbench-jira-user "test@example.com"))
-    (cl-letf (((symbol-function 'workbench-shell-or-error)
+    (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
                  (list :ok "DPT-1\tA\nDPT-2\tB\nDPT-3\tC\nDPT-4\tD\nDPT-5\tE"))))
       (let ((result (workbench-jira--fetch-done)))
@@ -108,7 +108,7 @@
 
 (ert-deftest jira-fetch-next/limits-to-3 ()
   (let ((workbench-jira-project "DPT"))
-    (cl-letf (((symbol-function 'workbench-shell-or-error)
+    (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
                  (list :ok "DPT-10\tX\tStory\nDPT-11\tY\tBug\nDPT-12\tZ\tTask\nDPT-13\tW\tStory"))))
       (let ((result (workbench-jira--fetch-next)))
@@ -188,26 +188,62 @@
         (workbench-jira-refresh-interval 300))
     (should (workbench-jira-cache-fresh-p))))
 
-;;; ── ticket-commented-today-p ───────────────────────────────────────────────
+(ert-deftest jira/comment-dates-accept-both-cli-formats ()
+  (let ((system-time-locale "C"))
+    (dolist (fmt '("%a, %d %b %y" "%A, %d %B %Y"))
+      (should (workbench-jira--comment-today-p (format-time-string fmt))))))
 
-(ert-deftest jira/ticket-commented-today-p-returns-t-for-today ()
-  "Returns t when the last comment date matches today."
-  (let ((today (format-time-string "%d %B %Y")))
-    (cl-letf (((symbol-function 'workbench-jira--ticket-last-comment-date)
-               (lambda (_key) (format "Monday, %s" today))))
-      (should (workbench-jira--ticket-commented-today-p "TEST-1")))))
+(ert-deftest jira/comment-before-today-is-not-current ()
+  (should-not (workbench-jira--comment-today-p "Wed, 24 Nov 21")))
 
-(ert-deftest jira/ticket-commented-today-p-returns-nil-for-yesterday ()
-  "Returns nil when the last comment date is not today."
-  (cl-letf (((symbol-function 'workbench-jira--ticket-last-comment-date)
-             (lambda (_key) "Monday, 01 Jan 2020")))
-    (should-not (workbench-jira--ticket-commented-today-p "TEST-1"))))
+(ert-deftest jira/no-comment-does-not-borrow-the-issue-date ()
+  (let ((details (workbench-jira--parse-details "Bug  Done  ⌛ Sun, 13 Dec 20  🔑 WB-12\n# Title")))
+    (should-not (workbench-jira--comment-today-p (plist-get details :date)))
+    (should-not (workbench-jira--comment-today-p "unparseable"))))
 
-(ert-deftest jira/ticket-commented-today-p-returns-nil-when-no-date ()
-  "Returns nil when no comment date is found."
-  (cl-letf (((symbol-function 'workbench-jira--ticket-last-comment-date)
-             (lambda (_key) nil)))
-    (should-not (workbench-jira--ticket-commented-today-p "TEST-1"))))
+(ert-deftest jira/parse-current-cli-metadata-and-unicode-author ()
+  (let ((details (workbench-jira--parse-details
+                  (concat "🐞 Bug  Done  ⌛ Sun, 13 Dec 20  🔑 WB-12  👪 W2-9  💭 1 comments\n"
+                          "# Example\n\n Ana O’Neill-Sø • Wed, 24 Nov 21 • Latest comment\n\n"
+                          "  First line\nNext line\n"))))
+    (should (equal details '(:parent "W2-9" :author "Ana O’Neill-Sø"
+                             :date "Wed, 24 Nov 21" :comment "First line"))))
+  (should (equal (plist-get (workbench-jira--parse-details "Parent: WB-2") :parent) "WB-2")))
+
+(ert-deftest jira/ic-collect-requests-details-once-per-ticket ()
+  (let ((calls 0)
+        (system-time-locale "C"))
+    (cl-letf (((symbol-function 'workbench-cc--jira-tickets)
+               (lambda () '((:key "WB-1" :summary "Fixture"))))
+              ((symbol-function 'workbench-cc--jira-done) #'ignore)
+              ((symbol-function 'workbench-cc--jira-next) #'ignore)
+              ((symbol-function 'workbench-cc--recent-repos) #'ignore)
+              ((symbol-function 'workbench-cc--infra-status) #'ignore)
+              ((symbol-function 'workbench-shell)
+               (lambda (&rest _)
+                 (cl-incf calls)
+                 (format "Taylor • %s • Latest comment\n\nReviewed" (format-time-string "%a, %d %b %y")))))
+      (let ((ticket (car (plist-get (workbench-cc--collect-all) :tickets))))
+        (should (= calls 1))
+        (should (plist-get ticket :logged-today))
+        (should (equal (plist-get ticket :comment) "Reviewed"))))))
+
+(ert-deftest jira/empty-queries-differ-from-auth-and-malformed-output ()
+  (workbench-test-with-temp-dir bin
+    (let ((workbench-jira-project "WB")
+          (workbench-jira-user "tester")
+          (exec-path (cons bin exec-path))
+          (temporary-file-directory (file-name-as-directory bin))
+          (command (expand-file-name "jira" bin)))
+      (with-temp-file command
+        (insert "#!/bin/sh\nprintf '\\033[0;31m✗\\033[0m No result found for given query in project \"WB\"\\n' >&2\nexit 1\n"))
+      (set-file-modes command #o700)
+      (should-not (workbench-jira--fetch-tickets))
+      (with-temp-file command (insert "#!/bin/sh\necho 'Login required' >&2\nexit 1\n"))
+      (should (equal (workbench-jira--fetch-tickets) '(:error "jira exited 1")))
+      (with-temp-file command (insert "#!/bin/sh\necho 'Unexpected command output'\n"))
+      (should (workbench-jira-error-p (workbench-jira--fetch-tickets)))
+      (should (equal (directory-files bin nil directory-files-no-dot-files-regexp) '("jira"))))))
 
 ;;; ── Sentinel error safety ──────────────────────────────────────────────────
 

@@ -5,6 +5,7 @@
 ;; and a single refresh timer. Both command centre and org consume this.
 
 (require 'seq)
+(require 'ansi-color)
 
 ;;; ── Config ─────────────────────────────────────────────────────────────────
 
@@ -81,106 +82,105 @@ Returns a list of plists or nil for empty output."
 
 ;;; ── Fetch Functions ────────────────────────────────────────────────────────
 
+(defun workbench-jira--empty-query-p (status stderr)
+  "Recognize jira-cli's empty-query diagnostic, keeping other failures distinct."
+  (and (eq status 1)
+       (string-match-p
+        "\\`\\(?:✗[ \t]+\\)?No result found for given query in project \"[^\n\"]*\"\\'"
+        (ansi-color-filter-apply stderr))))
+
+(defun workbench-jira-valid-key-p (key)
+  "Return non-nil for a Jira issue KEY, including legacy project underscores."
+  (and (stringp key) (string-match-p "\\`[A-Z][A-Z0-9_]*-[0-9]+\\'" key)))
+
+(defun workbench-jira--list (fields filters &optional limit)
+  "Query jira-cli using FILTERS, deriving columns and parsing from FIELDS.
+Return up to LIMIT tickets, or a single error plist for an invalid response."
+  (let* ((columns (mapconcat (lambda (field) (upcase (substring (symbol-name field) 1)))
+                             fields ","))
+         (args (append '("jira" "issue" "list") filters
+                       (list "--plain" "--no-headers" "--columns" columns)))
+         (result (workbench-shell-run nil args #'workbench-jira--empty-query-p)))
+    (if (workbench-jira-error-p result)
+        result
+      (let ((items (workbench-jira--parse-tsv (cadr result) fields)))
+        (cond
+         ((seq-some (lambda (item) (not (workbench-jira-valid-key-p (plist-get item :key)))) items)
+          '(:error "Unexpected Jira list output"))
+         (limit (seq-take items limit))
+         (t items))))))
+
+(defun workbench-jira--fetch-personal (status fields &optional limit)
+  "Fetch the user's issues at STATUS, selecting FIELDS and applying LIMIT."
+  (if (and workbench-jira-project workbench-jira-user)
+      (workbench-jira--list fields (list "-p" workbench-jira-project
+                                         "-a" workbench-jira-user "-s" status)
+                            limit)
+    '(:error "Jira project/user not configured")))
+
 (defun workbench-jira--fetch-tickets ()
-  "Fetch In Progress tickets. Returns list of plists, or (:error REASON)."
-  (if (not (and workbench-jira-project workbench-jira-user))
-      (list :error "Jira project/user not configured")
-    (let ((result (workbench-shell-or-error
-                   nil "jira" "issue" "list"
-                   "-p" workbench-jira-project
-                   "-a" workbench-jira-user
-                   "-s" workbench-jira-status-wip
-                   "--plain" "--no-headers"
-                   "--columns" "KEY,SUMMARY,TYPE,UPDATED")))
-      (if (eq :error (car result))
-          result
-        (workbench-jira--parse-tsv (cadr result) '(:key :summary :type :updated))))))
+  "Fetch personal In Progress tickets."
+  (workbench-jira--fetch-personal workbench-jira-status-wip '(:key :summary :type :updated)))
 
 (defun workbench-jira--fetch-done ()
-  "Fetch recently Done tickets (last 3). Returns list of plists, or (:error REASON)."
-  (if (not (and workbench-jira-project workbench-jira-user))
-      (list :error "Jira project/user not configured")
-    (let ((result (workbench-shell-or-error
-                   nil "jira" "issue" "list"
-                   "-p" workbench-jira-project
-                   "-a" workbench-jira-user
-                   "-s" workbench-jira-status-done
-                   "--plain" "--no-headers"
-                   "--columns" "KEY,SUMMARY")))
-      (if (eq :error (car result))
-          result
-        (seq-take (workbench-jira--parse-tsv (cadr result) '(:key :summary)) 3)))))
+  "Fetch the last three personal Done tickets."
+  (workbench-jira--fetch-personal workbench-jira-status-done '(:key :summary) 3))
 
 (defun workbench-jira--fetch-next ()
-  "Fetch Next queue tickets (top 3). Returns list of plists, or (:error REASON)."
-  (if (not workbench-jira-project)
-      (list :error "Jira project not configured")
-    (let ((result (workbench-shell-or-error
-                   nil "jira" "issue" "list"
-                   "-p" workbench-jira-project
-                   "-s" workbench-jira-status-next
-                   "--plain" "--no-headers"
-                   "--columns" "KEY,SUMMARY,TYPE")))
-      (if (eq :error (car result))
-          result
-        (seq-take (workbench-jira--parse-tsv (cadr result) '(:key :summary :type)) 3)))))
+  "Fetch the first three issues in the project queue."
+  (if workbench-jira-project
+      (workbench-jira--list '(:key :summary :type)
+                            (list "-p" workbench-jira-project "-s" workbench-jira-status-next) 3)
+    '(:error "Jira project not configured")))
 
 (defun workbench-jira--fetch-team-by-status (status)
-  "Fetch team tickets in STATUS via JQL. Returns list of plists, or (:error REASON)."
-  (if (not (and workbench-jira-project workbench-jira-team-id))
-      (list :error "Jira project/team not configured")
-    (let* ((jql (format "project = \"%s\" AND team = \"%s\" AND status = \"%s\""
-                        workbench-jira-project workbench-jira-team-id status))
-           (result (workbench-shell-or-error
-                    nil "jira" "issue" "list"
-                    "--jql" jql
-                    "--plain" "--no-headers"
-                    "--columns" "KEY,SUMMARY,ASSIGNEE,UPDATED")))
-      (if (eq :error (car result))
-          result
-        (workbench-jira--parse-tsv (cadr result) '(:key :summary :assignee :updated))))))
+  "Fetch team tickets in STATUS via JQL."
+  (if (and workbench-jira-project workbench-jira-team-id)
+      (workbench-jira--list
+       '(:key :summary :assignee :updated)
+       (list "--jql" (format "project = %s AND team = %s AND status = %s"
+                             (prin1-to-string workbench-jira-project)
+                             (prin1-to-string workbench-jira-team-id)
+                             (prin1-to-string status))))
+    '(:error "Jira project/team not configured")))
+
+(defun workbench-jira--parse-details (text)
+  "Extract the parent and latest comment fields from a plain issue view."
+  (let* ((output (ansi-color-filter-apply text))
+         (parent (when (string-match "\\(?:Parent:\\|👪\\)[ \t]*\\([A-Z][A-Z0-9_]*-[0-9]+\\)" output)
+                   (match-string 1 output)))
+         author date comment)
+    (when (string-match
+           "^[ \t]*\\([^•\n]+\\) • \\([^•\n]+\\) • Latest comment[ \t]*$" output)
+      (setq author (string-trim (match-string 1 output))
+            date (string-trim (match-string 2 output)))
+      (when (string-match "[^ \t\n\r][^\n\r]*" output (match-end 0))
+        (setq comment (string-trim (match-string 0 output)))))
+    (list :parent parent :author author :date date :comment comment)))
 
 (defun workbench-jira--ticket-details (key)
-  "Get extra details for KEY: last comment snippet and parent."
+  "Fetch the parent and latest comment for KEY in one issue view."
   (when-let* ((output (workbench-shell
                        nil "jira" "issue" "view" key "--comments" "1" "--plain")))
-    (let ((parent nil) (comment nil))
-      (when (string-match "Parent:\\s-*\\([A-Z]+-[0-9]+\\)" output)
-        (setq parent (match-string 1 output)))
-      (when (string-match "Latest comment[^\n]*\n\\(?:\\s-*\n\\)*\\s-*\\(.+\\)" output)
-        (setq comment (string-trim (match-string 1 output))))
-      (list :parent parent :comment comment))))
+    (workbench-jira--parse-details output)))
 
-(defun workbench-jira--ticket-last-comment-date (key)
-  "Get date of last comment on KEY, or nil."
-  (when-let* ((output (workbench-shell
-                       nil "jira" "issue" "view" key "--plain")))
-    (when (string-match "• \\([A-Z][a-z]+, [0-9]+ [A-Z][a-z]+ [0-9]+\\) •" output)
-      (match-string 1 output))))
-
-(defun workbench-jira--ticket-commented-today-p (key)
-  "Return t if KEY has a comment from today."
-  (when-let* ((date-str (workbench-jira--ticket-last-comment-date key)))
-    (let ((today (format-time-string "%d %B %Y")))
-      (string-match-p (regexp-quote today) date-str))))
+(defun workbench-jira--comment-today-p (date)
+  "Whether DATE is today, accepting short and full jira-cli date formats."
+  (and date
+       (condition-case nil
+           (equal (format-time-string "%F" (date-to-time date))
+                  (format-time-string "%F"))
+         (error nil))))
 
 (defun workbench-jira--team-ticket-last-comment (key)
-  "Get last comment snippet and author for KEY."
-  (when-let* ((output (workbench-shell
-                       nil "jira" "issue" "view" key "--comments" "1" "--plain")))
-    (let ((author nil) (snippet nil))
-      (when (string-match "\\([A-Za-z ]+\\) •.*• Latest comment" output)
-        (setq author (string-trim (match-string 1 output))))
-      (when (string-match "Latest comment[^\n]*\n\\(?:\\s-*\n\\)*\\s-*\\(.+\\)" output)
-        (setq snippet (string-trim (match-string 1 output))))
-      (list :author author :snippet snippet))))
+  "Get the last comment snippet and author for KEY."
+  (when-let* ((details (workbench-jira--ticket-details key)))
+    (list :author (plist-get details :author) :snippet (plist-get details :comment))))
 
 (defun workbench-jira-days-since-update (updated-str)
   "Return days since UPDATED-STR, or nil if unparseable.
-Limitation: only absolute date formats (ISO 8601, RFC 2822, etc.) are supported.
-Relative date strings like \"2 hours ago\" or \"3 days ago\" that jira-cli may
-output will return nil.  Configure jira-cli to use ISO date output
-\(e.g. `jira config set output.date iso-8601`) to ensure correct parsing."
+jira-cli plain lists normally contain YYYY-MM-DD HH:MM:SS timestamps.
+Relative date strings are left unknown."
   (condition-case nil
       (let* ((time (date-to-time updated-str))
              (diff (time-subtract (current-time) time)))

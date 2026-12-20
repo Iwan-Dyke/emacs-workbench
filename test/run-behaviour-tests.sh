@@ -175,6 +175,9 @@ ORG
     cat > "$HOME/bin/jira" <<'SH'
 #!/bin/sh
 case "$*" in
+    *"issue view WB-12"*) printf 'Task  🔑 WB-12  👪 WB-1\n\nTaylor • Wed, 24 Nov 21 • Latest comment\n\nReady for review\n' ;;
+    *"status = \"Empty\""*) printf '\033[0;31m✗\033[0m No result found for given query in project "WB"\n' >&2; exit 1 ;;
+    *"status = \"Offline\""*) printf 'Could not connect\n' >&2; exit 1 ;;
     *"status = \"In Progress\""*) printf 'WB-12\tReview dashboard navigation\tTaylor\t\n' ;;
     *"status = \"Next\""*) printf 'WB-16\tDocument project shortcuts\tMorgan\t\n' ;;
     *"status = \"Done\""*) printf 'WB-11\tRestore the previous layout\tAlex\t\n' ;;
@@ -1087,6 +1090,15 @@ test_cc_refresh() {
         info "(skipped — work profile only)"
         return
     fi
+
+    assert_true "Jira separates an empty queue from an offline service" \
+        '(and (null (workbench-jira--fetch-team-by-status "Empty"))
+              (workbench-jira-error-p (workbench-jira--fetch-team-by-status "Offline")))'
+
+    assert_true "Jira reads parent and latest comment from one plain issue view" \
+        '(equal (workbench-jira--ticket-details "WB-12")
+                (quote (:parent "WB-1" :author "Taylor" :date "Wed, 24 Nov 21"
+                        :comment "Ready for review")))'
 
     # CC fetch was triggered (data may still be loading)
     assert_not_nil "CC fetch was triggered or has data" \
