@@ -204,6 +204,9 @@ SH
         tail -n 25 "$RUN_DIR/sync.log" >&2
         die "Doom sync failed"
     fi
+    mkdir -p "$EMACSDIR/.local/cache" || die "Cannot prepare Treemacs fixture"
+    printf '* Saved workspace\n' > "$EMACSDIR/.local/cache/treemacs-persist" ||
+        die "Cannot seed a previous Treemacs workspace"
     if [[ -n ${WORKBENCH_TEST_VTERM_MODULE:-} ]]; then
         local version module
         version=$(emacs -Q --batch --eval '(princ emacs-version)') || die "Cannot identify test Emacs"
@@ -533,6 +536,13 @@ test_full_layout() {
     assert_not_nil "treemacs window exists in layout" \
         '(with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
            (workbench--treemacs-window))'
+
+    assert_true "a real Treemacs layout preserves other sessions' saved state" \
+        '(and (featurep (quote treemacs)) (null treemacs-persist-file)
+              (with-temp-buffer
+                (insert-file-contents
+                 (expand-file-name ".local/cache/treemacs-persist" (getenv "EMACSDIR")))
+                (equal (buffer-string) "* Saved workspace\n")))'
 
     # Check dashboard buffer is in a window
     assert_not_nil "project dashboard visible in layout" \

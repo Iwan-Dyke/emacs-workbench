@@ -13,6 +13,20 @@
   (defun workbench-org/open-agenda () nil))
 (workbench-test-load-module "modules/workflows/session")
 
+(defvar treemacs-persist-file)
+
+(ert-deftest files/loading-module-preserves-existing-treemacs-state ()
+  "Workbench owns its own roots without resetting another session's state."
+  (workbench-test-with-temp-dir user-emacs-directory
+    (let* ((file (expand-file-name ".local/cache/treemacs-persist" user-emacs-directory))
+           (treemacs-persist-file file))
+      (make-directory (file-name-directory file) t)
+      (with-temp-file file (insert "* Saved workspace\n"))
+      (workbench-test-load-module "modules/tools/files")
+      (should (equal (with-temp-buffer (insert-file-contents file) (buffer-string))
+                     "* Saved workspace\n"))
+      (should-not treemacs-persist-file))))
+
 ;;; ── workbench--directory-name ──────────────────────────────────────────────
 
 (ert-deftest files/directory-name/simple-path ()

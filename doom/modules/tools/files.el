@@ -168,32 +168,15 @@ current project (or `default-directory') and focuses it."
   (evil-define-key 'normal dired-mode-map
     "r" #'revert-buffer))
 
-;; Set before treemacs loads — the persist file is read at load time and will
-;; prompt about missing projects unless this is already set.
-(setq treemacs-missing-project-action 'remove)
+(defvar treemacs-persist-file)
+(defvar treemacs-missing-project-action)
 
-;; Truncate the persist file BEFORE treemacs loads so it starts with a clean
-;; slate. The workbench manages roots explicitly via `workbench--treemacs-display'
-;; so persisted state is never useful. treemacs-persp still needs the file to
-;; exist for workspace scoping, but it should be empty on startup.
-(let ((persist-file (expand-file-name "cache/treemacs-persist"
-                      (expand-file-name ".local/" user-emacs-directory))))
-  (when (file-exists-p persist-file)
-    (with-temp-file persist-file
-      (insert ""))))
+;; Workbench sets its roots explicitly. Treemacs supports a nil persistence
+;; path, so other sessions' saved workspaces can remain untouched on disk.
+(setq treemacs-persist-file nil
+      treemacs-missing-project-action 'remove)
 
 (after! treemacs
-  ;; Silently remove projects whose paths no longer exist instead of prompting.
-  ;; Stale paths accumulate when repos are deleted or moved, and the prompt
-  ;; blocks non-interactive treemacs init (e.g. SPC p o full layout).
-  (setq treemacs-missing-project-action 'remove)
-
-  ;; Prevent treemacs from persisting workspace state on exit or workspace
-  ;; operations. The workbench sets roots explicitly on every SPC p o — any
-  ;; persisted state just causes stale multi-project accumulation.
-  (remove-hook 'kill-emacs-hook #'treemacs--persist)
-  (advice-add #'treemacs--persist :override #'ignore)
-
   ;; Prevent treemacs-persp from copying fallback workspace projects into new
   ;; perspectives. When treemacs-persp can't find a user project for a new
   ;; perspective, it copies ALL projects from the first workspace — polluting
