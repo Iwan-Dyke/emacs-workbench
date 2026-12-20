@@ -523,6 +523,21 @@ This isn't a crash bug but documents the behaviour."
       ;; Both should have built layouts (6 build actions: treemacs + dashboard + ai × 2)
       (should (= (length build-log) 6)))))
 
+(ert-deftest coding/full-layout/retain-editors-after-opening-a-file ()
+  (let ((dir (make-temp-file "workbench-layout-" t))
+        (workbench-test--current-workspace "editing"))
+    (unwind-protect
+        (save-window-excursion
+          (with-temp-buffer
+            (setq buffer-file-name (expand-file-name "active.el" dir))
+            (write-region "" nil buffer-file-name nil 'silent)
+            (set-window-buffer (selected-window) (current-buffer))
+            (cl-letf (((symbol-function 'workbench--treemacs-window) #'selected-window)
+                      ((symbol-function 'workbench--project-ai-window) #'selected-window))
+              (should (workbench--full-layout-active-p dir))
+              (should-not (workbench--full-layout-active-p user-emacs-directory)))))
+      (delete-directory dir t))))
+
 ;;; ── workbench--full-layout-active-p ─────────────────────────────────────────
 
 (ert-deftest coding/full-layout-active-p/all-present ()

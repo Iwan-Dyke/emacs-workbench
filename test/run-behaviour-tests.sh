@@ -451,6 +451,14 @@ test_theme() {
 test_full_layout() {
     info "── Full Layout (SPC p o) ──"
 
+    # A launch in an earlier workspace cannot count as a successful launch here.
+    local marker
+    for marker in "$HOME"/agent-*.log; do
+        if [[ -f "$marker" ]]; then
+            mv "$marker" "$RUN_DIR/" || die "Cannot archive earlier agent fixture"
+        fi
+    done
+
     # Open a project workspace with full layout from a dired buffer
     local result
     eval_or_fail "full layout opens" '
@@ -500,6 +508,22 @@ test_full_layout() {
                   (insert-file-contents log)
                   (equal (car (last (split-string (buffer-string) "\n" t)))
                          (getenv "WORKBENCH_TEST_ROOT")))))'
+
+    assert_true "reopening a coding layout preserves visiting files and editor splits" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (save-window-excursion
+             (workbench--select-main-window)
+             (let* ((root (expand-file-name "doom/" (getenv "WORKBENCH_TEST_ROOT")))
+                    (file (find-file-noselect (expand-file-name "config.el" root)))
+                    (editor (selected-window))
+                    (other (find-file-noselect (expand-file-name "init.el" root))))
+               (switch-to-buffer file)
+               (let ((split (split-window-below)))
+                 (set-window-buffer split other)
+                 (cl-letf (((symbol-function (quote read-directory-name)) (lambda (&rest _) root)))
+                   (workbench/open-project-workspace-full-layout))
+                 (and (window-live-p editor) (eq file (window-buffer editor))
+                      (window-live-p split) (eq other (window-buffer split)))))))'
 
     # Check we have 3+ windows (treemacs + dashboard + AI)
     assert_true "layout has 3+ windows" \
@@ -652,7 +676,7 @@ test_ai_workspace() {
     eval_or_fail "setup project workspace for AI pane test" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "ai-test" t)
-        (setq default-directory (file-name-as-directory (getenv "WORKBENCH_TEST_ROOT")))
+        (find-file (expand-file-name "README.md" (getenv "WORKBENCH_TEST_ROOT")))
         t)'
 
     sleep 1
@@ -662,6 +686,8 @@ test_ai_workspace() {
     eval_or_fail "toggle AI pane on" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "ai-test")
+        ;; emacsclient evaluates in its server buffer even with a frame selected.
+        (set-buffer (window-buffer))
         (condition-case err
           (progn (workbench/toggle-project-ai) "ok")
           (error (format "ERROR: %S" err))))' ai_result || return
@@ -679,6 +705,8 @@ test_ai_workspace() {
     eval_or_fail "toggle AI pane off" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "ai-test")
+        ;; emacsclient evaluates in its server buffer even with a frame selected.
+        (set-buffer (window-buffer))
         (workbench/toggle-project-ai)
         t)'
 
@@ -688,6 +716,8 @@ test_ai_workspace() {
     eval_or_fail "toggle AI pane back on (re-open)" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "ai-test")
+        ;; emacsclient evaluates in its server buffer even with a frame selected.
+        (set-buffer (window-buffer))
         (condition-case err
           (progn (workbench/toggle-project-ai) "ok")
           (error (format "ERROR: %S" err))))' ai_result || return
@@ -695,6 +725,24 @@ test_ai_workspace() {
     if [[ "$ai_result" == '"ok"' ]]; then
         pass "AI pane re-open succeeds"
         assert_ai_escape "Reopened project AI pane"
+        assert_true "switching AI tools reuses the pane and hiding it still starts the tool" \
+            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+               (set-buffer (window-buffer))
+               (let* ((pane (workbench--project-ai-window))
+                      (tool (if (equal workbench/default-ai-tool "codex") "claude" "codex"))
+                      (log (expand-file-name (format "~/agent-%s.log" (workbench--ai-command tool))))
+                      (limit (+ (float-time) 3)))
+                 (workbench--toggle-project-ai tool)
+                 (when (eq pane (workbench--project-ai-window))
+                   (workbench--toggle-project-ai tool)
+                   (while (and (not (file-exists-p log)) (< (float-time) limit))
+                     (accept-process-output nil 0.05))
+                   (and (not (workbench--project-ai-window))
+                        (file-exists-p log)
+                        (with-temp-buffer
+                          (insert-file-contents log)
+                          (equal (split-string (buffer-string) "\n" t)
+                                 (list (getenv "WORKBENCH_TEST_ROOT"))))))))'
     else
         fail "AI pane re-open (got: $ai_result)"
     fi

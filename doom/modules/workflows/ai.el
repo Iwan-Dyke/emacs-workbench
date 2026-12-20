@@ -26,40 +26,40 @@
       (user-error "AI command contains unsafe characters: %s" cmd))
     cmd))
 
-(defun workbench--launch-vterm-agent (buffer-name tool)
-  "Launch TOOL in a fresh vterm BUFFER-NAME in the current window.
-Creates the buffer, resizes it, and sends the launch command after a
-brief delay to allow vterm to initialise."
-  (let ((new-buf (vterm buffer-name)))
-    (with-current-buffer new-buf
-      (run-hooks 'workbench-ai-terminal-hook))
-    (workbench--vterm-resize new-buf (selected-window))
-    (let ((b new-buf) (w (selected-window)) (cmd (workbench--ai-command tool)))
-      (run-at-time 0.05 nil
-                   (lambda ()
-                     (when (and (buffer-live-p b) (window-live-p w))
-                       (with-current-buffer b
-                         (workbench--vterm-resize b w)
-                         (vterm-send-string cmd)
-                         (vterm-send-return))))))))
+(defun workbench--start-ai-terminal (buffer window command)
+  "Run setup and send COMMAND once to the new terminal in BUFFER.
+WINDOW can be hidden or reused while the pty is settling.  The launch
+belongs to the original process, while sizing belongs to a visible window."
+  (with-current-buffer buffer
+    (run-hooks 'workbench-ai-terminal-hook))
+  (workbench--vterm-resize buffer window)
+  (let ((process (get-buffer-process buffer)))
+    (run-at-time
+     0.05 nil
+     (lambda ()
+       (when (and process (buffer-live-p buffer)
+                  (eq process (get-buffer-process buffer)))
+         (with-current-buffer buffer
+           (when-let* ((visible (get-buffer-window buffer t)))
+             (workbench--vterm-resize buffer visible))
+           (vterm-send-string command)
+           (vterm-send-return)))))))
+
+(defun workbench--launch-vterm-agent (buffer-name command)
+  "Launch a validated COMMAND in a fresh vterm named BUFFER-NAME."
+  (let ((buffer (vterm buffer-name)))
+    (workbench--start-ai-terminal buffer (selected-window) command)))
 
 (defun workbench--open-agent-workspace (tool)
-  "Open TOOL full-window in the \"ai\" workspace, launching it once.
-If the buffer exists but the process is dead, kills and relaunches it."
-  (let ((buffer-name (format "*%s*" tool)))
+  "Open TOOL full-window in the \"ai\" workspace, relaunching dead sessions."
+  (let ((command (workbench--ai-command tool))
+        (buffer-name (format "*%s*" tool)))
     (+workspace-switch "ai" t)
     (let ((buf (get-buffer buffer-name)))
-      (cond
-       ;; Live buffer with running process — just switch to it
-       ((and buf (get-buffer-process buf))
-        (switch-to-buffer buf))
-       ;; Dead buffer — kill and relaunch
-       (buf
-        (kill-buffer buf)
-        (workbench--launch-vterm-agent buffer-name tool))
-       ;; No buffer — create fresh
-       (t
-        (workbench--launch-vterm-agent buffer-name tool))))
+      (if (and buf (get-buffer-process buf))
+          (switch-to-buffer buf)
+        (when buf (kill-buffer buf))
+        (workbench--launch-vterm-agent buffer-name command)))
     (delete-other-windows)))
 
 (defun workbench/open-default-ai-workspace ()
@@ -86,7 +86,9 @@ when Treemacs is consuming part of the frame."
                         (window-total-width tw)
                       0))
          (available (- frame-cols tree-cols)))
-    (max 40 (round (* available workbench-project-ai-width)))))
+    ;; A 40-column minimum would crowd out the editor on small frames.
+    (max 1 (min 40 (/ available 2))
+         (round (* available workbench-project-ai-width)))))
 
 (defun workbench--project-ai-buffer-name (tool)
   "Return the project AI buffer name for TOOL scoped to the current workspace."
@@ -101,103 +103,78 @@ Only searches the selected frame to avoid affecting panes on other frames."
                   (get-buffer-window buffer (selected-frame))))
               (mapcar #'car workbench/ai-commands))))
 
-(defun workbench--show-project-ai (tool)
-  "Show TOOL as the far-right AI pane for the current workspace.
-Hides any other project AI pane first so only one is visible (exclusive).
-Launches at the project root so the agent sees the whole project."
-  ;; Cancel resize timers on ANY existing project AI buffer for this workspace
-  ;; to prevent accumulation when rapidly switching between tools.
-  (dolist (tool-name (mapcar #'car workbench/ai-commands))
-    (when-let* ((buf (get-buffer (workbench--project-ai-buffer-name tool-name))))
-      (when (buffer-live-p buf)
-        (with-current-buffer buf
-          (when (timerp workbench--ai-pane-resize-timer)
-            (cancel-timer workbench--ai-pane-resize-timer)
-            (setq workbench--ai-pane-resize-timer nil))))))
-  (when-let* ((other (workbench--project-ai-window)))
-    (delete-window other))
-  (let* ((buffer-name (workbench--project-ai-buffer-name tool))
-         (command (workbench--ai-command tool))
-         (existing (get-buffer buffer-name))
-         (default-directory (workbench--project-root))
-         ;; Detect dead buffer BEFORE display — kill and recreate so we
-         ;; never show a dead buffer in the window.
-         (buffer (cond
-                  ((and existing (get-buffer-process existing)) existing)
-                  (existing
-                   (kill-buffer existing)
-                   (get-buffer-create buffer-name))
-                  (t (get-buffer-create buffer-name))))
-         (needs-launch (not (and existing (get-buffer-process existing))))
-         (window (display-buffer
-                  buffer
-                  `((display-buffer-in-direction)
-                    (direction . right)
-                    (window . root)
-                    (window-width . ,(workbench--ai-pane-window-width))))))
-    (select-window window)
-    (if (not needs-launch)
-        ;; Existing buffer with live process — resize with retry
-        (workbench--ai-pane-ensure-resize buffer window)
-      (let ((root (workbench--project-root)))
-        (with-current-buffer buffer
-          (setq default-directory root)
-          (vterm-mode)
-          (run-hooks 'workbench-ai-terminal-hook)
-          (workbench--vterm-resize buffer window)
-          ;; Delay command send until vterm has processed the resize.
-          (let ((buf buffer) (win window) (cmd command))
-            (run-at-time 0.05 nil
-                         (lambda ()
-                           (when (and (buffer-live-p buf) (window-live-p win))
-                             (with-current-buffer buf
-                               (workbench--vterm-resize buf win)
-                               (vterm-send-string cmd)
-                               (vterm-send-return))))))
-          (workbench--ai-pane-ensure-resize buffer window))))))
-
-
 (defvar-local workbench--ai-pane-resize-timer nil
   "Pending resize retry timer for an AI pane buffer.")
 
-(defvar-local workbench--ai-pane-resize-window nil
-  "The window the AI pane is displayed in, used by the resize retrier.")
+(defun workbench--project-ai-display-buffer (buffer)
+  "Show BUFFER on the right, reusing the existing AI pane and its width."
+  (if-let* ((pane (workbench--project-ai-window)))
+      (progn (set-window-buffer pane buffer) pane)
+    (or (display-buffer
+         buffer
+         `((display-buffer-in-direction)
+           (direction . right)
+           (window . root)
+           (window-width . ,(workbench--ai-pane-window-width))))
+        (user-error "No room for a project AI pane"))))
 
-(defun workbench--ai-pane-ensure-resize (buffer window)
-  "Ensure BUFFER's vterm pty matches WINDOW dimensions via retry-with-backoff.
-Attempts resize immediately, then retries at 0.1s, 0.5s, and 2s. Stops
-as soon as the pty dimensions match the window (or after 4 attempts).
-Replaces the previous 5-path timing approach with a single mechanism."
+(defun workbench--show-project-ai (tool)
+  "Show TOOL as the far-right AI pane for the current workspace.
+Keep other sessions running while hidden.  Resolve the project root
+before selecting the terminal, which may have its own directory."
+  (let* ((command (workbench--ai-command tool))
+         (root (workbench--project-root))
+         (name (workbench--project-ai-buffer-name tool))
+         (existing (get-buffer name))
+         (running (and existing (get-buffer-process existing)))
+         (original (current-window-configuration))
+         buffer shown)
+    (unwind-protect
+        (progn
+          (when (and existing (not running))
+            (kill-buffer existing))
+          (setq buffer (get-buffer-create name))
+          (let ((window (workbench--project-ai-display-buffer buffer)))
+            (select-window window)
+            (unless running
+              (with-current-buffer buffer
+                (setq default-directory root)
+                (vterm-mode)
+                (workbench--start-ai-terminal buffer window command)))
+            (workbench--ai-pane-ensure-resize buffer window (not running))
+            (setq shown t)))
+      (unless shown
+        (set-window-configuration original)
+        (when (and (buffer-live-p buffer) (not (get-buffer-process buffer)))
+          (kill-buffer buffer))))))
+
+(defun workbench--ai-pane-ensure-resize (buffer window &optional already-sized)
+  "Size BUFFER to WINDOW and retry at 0.1s, 0.5s, and 2s intervals.
+Skip the first resize if the new terminal is ALREADY-SIZED."
   (with-current-buffer buffer
-    ;; Cancel any existing retry from a previous toggle
     (when (timerp workbench--ai-pane-resize-timer)
-      (cancel-timer workbench--ai-pane-resize-timer)
-      (setq workbench--ai-pane-resize-timer nil))
-    (setq workbench--ai-pane-resize-window window)
-    ;; Immediate resize
-    (workbench--vterm-resize buffer window)
-    ;; Schedule retries with backoff
-    (let ((buf buffer) (win window)
-          (delays '(0.1 0.5 2.0)))
-      (setq workbench--ai-pane-resize-timer
-            (run-at-time
-             (car delays) nil
-             (lambda ()
-               (workbench--ai-pane-resize-retry buf win (cdr delays))))))))
+      (cancel-timer workbench--ai-pane-resize-timer))
+    (unless already-sized
+      (workbench--vterm-resize buffer window))
+    (setq workbench--ai-pane-resize-timer
+          (run-at-time 0.1 nil
+                       (lambda ()
+                         (workbench--ai-pane-resize-retry buffer window '(0.5 2.0)))))))
 
 (defun workbench--ai-pane-resize-retry (buffer window remaining-delays)
-  "Retry resizing BUFFER in WINDOW. Schedule next retry from REMAINING-DELAYS."
-  (when (and (buffer-live-p buffer) (window-live-p window))
+  "Retry resizing while WINDOW displays BUFFER, using REMAINING-DELAYS."
+  (when (buffer-live-p buffer)
     (with-current-buffer buffer
-      (workbench--vterm-resize buffer window)
-      (if (null remaining-delays)
-          (setq workbench--ai-pane-resize-timer nil)
-        (setq workbench--ai-pane-resize-timer
-              (run-at-time
-               (car remaining-delays) nil
-               (lambda ()
-                 (workbench--ai-pane-resize-retry
-                  buffer window (cdr remaining-delays)))))))))
+      (setq workbench--ai-pane-resize-timer nil)
+      (when (and (window-live-p window) (eq (window-buffer window) buffer))
+        (workbench--vterm-resize buffer window)
+        (when remaining-delays
+          (setq workbench--ai-pane-resize-timer
+                (run-at-time
+                 (car remaining-delays) nil
+                 (lambda ()
+                   (workbench--ai-pane-resize-retry
+                    buffer window (cdr remaining-delays))))))))))
 
 (defun workbench--toggle-project-ai (tool)
   "Toggle TOOL as the project AI pane for the current workspace."

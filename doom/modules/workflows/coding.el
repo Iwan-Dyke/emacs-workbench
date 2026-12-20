@@ -122,15 +122,19 @@ workspace switch."
     (call-interactively #'workbench/open-project-workspace)))
 
 (defun workbench--full-layout-active-p (directory)
-  "Return non-nil if the current workspace already has the full coding layout.
-Checks that Treemacs is visible, the project dashboard buffer exists and is
-displayed, and an AI pane is visible — all for DIRECTORY."
+  "Return non-nil for a coding layout already displaying DIRECTORY.
+After opening a file, the editor normally replaces the dashboard.  Preserve
+those editing windows and their splits when returning to this workspace."
   (and (workbench--treemacs-window)
-       (let ((dashboard-buf (get-buffer (format "*workbench:%s*"
-                                                (+workspace-current-name)))))
-         (and dashboard-buf
-              (get-buffer-window dashboard-buf (selected-frame))))
-       (workbench--project-ai-window)))
+       (workbench--project-ai-window)
+       (or (get-buffer-window (format "*workbench:%s*" (+workspace-current-name))
+                              (selected-frame))
+           (seq-some
+            (lambda (window)
+              (unless (window-dedicated-p window)
+                (when-let* ((file (buffer-file-name (window-buffer window))))
+                  (file-in-directory-p file directory))))
+            (window-list (selected-frame) 'no-minibuf)))))
 
 (defun workbench--select-main-window ()
   "Select the main editing window (largest non-Treemacs, non-AI window).
