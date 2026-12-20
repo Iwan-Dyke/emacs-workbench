@@ -8,8 +8,8 @@
 (defvar workbench-jira-wip-limit)
 
 (declare-function workbench-cc--greeting "command-centre")
-(declare-function workbench-jira-error-p "modules/tools/jira")
-(declare-function workbench-jira-error-reason "modules/tools/jira")
+(declare-function workbench-jira-error-p "../tools/jira")
+(declare-function workbench-jira-error-reason "../tools/jira")
 
 ;;; ── Theme Helpers ──────────────────────────────────────────────────────────
 

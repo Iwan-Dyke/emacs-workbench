@@ -3,7 +3,7 @@
 ;; Data collection for the project dashboard: shell helpers, git status,
 ;; overview, languages, dependencies, CI/CD, recent activity.
 
-(declare-function workbench--directory-name "modules/tools/files")
+(declare-function workbench--directory-name "../tools/files")
 
 ;;; ── Shell Helpers ──────────────────────────────────────────────────────────
 

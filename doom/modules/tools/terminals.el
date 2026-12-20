@@ -1,14 +1,14 @@
 ;;; tools/terminals.el -*- lexical-binding: t; -*-
 
 (require 'workbench-popup)
-(declare-function workbench--project-root "modules/tools/files")
+(declare-function workbench--project-root "../tools/files")
 
 (defvar workbench--workspace-directories) ; Defined in workflows/coding.el.
 ;; We access it as a fallback — guarded with hash-table-p at use site.
 
 (defun workbench/open-terminal-workspace ()
   "Open a new workspace with a fresh terminal, like a tmux new window.
-Starts in the current project root (or a sensible fallback if outside a project)."
+Start in the current project root or the configured code directory."
   (interactive)
   (let ((root (workbench--popup-terminal-sensible-root)))
     (+workspace/new)

@@ -1,8 +1,8 @@
 ;;; workflows/ai.el -*- lexical-binding: t; -*-
 
 (require 'seq)
-(declare-function workbench--project-root "modules/tools/files")
-(declare-function workbench--treemacs-window "modules/system/interface")
+(declare-function workbench--project-root "../tools/files")
+(declare-function workbench--treemacs-window "../system/interface")
 
 ;; Two AI scopes (ADR 0034). Global/session agents run full-window in the "ai"
 ;; workspace; project AI panes dock on the far right of a coding layout
@@ -95,7 +95,7 @@ when Treemacs is consuming part of the frame."
   (format "*project-%s:%s*" tool (+workspace-current-name)))
 
 (defun workbench--project-ai-window ()
-  "Return a visible window showing any project AI buffer for this workspace, or nil.
+  "Return a visible project AI window for this workspace, or nil.
 Only searches the selected frame to avoid affecting panes on other frames."
   (let ((ws (+workspace-current-name)))
     (seq-some (lambda (tool)

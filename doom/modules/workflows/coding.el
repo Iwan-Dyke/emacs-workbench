@@ -1,13 +1,14 @@
 ;;; workflows/coding.el -*- lexical-binding: t; -*-
 
-(declare-function workbench--directory-name "modules/tools/files")
-(declare-function workbench--selected-path "modules/tools/files")
-(declare-function workbench--project-directory-for-path "modules/tools/files")
-(declare-function workbench/open-selected-path-as-project-workspace "modules/tools/files")
-(declare-function workbench--treemacs-display "modules/tools/files")
-(declare-function workbench/open-project-dashboard "modules/workflows/project-dashboard")
-(declare-function workbench--show-project-ai "modules/workflows/ai")
-(declare-function workbench--project-ai-window "modules/workflows/ai")
+(declare-function workbench--treemacs-window "../system/interface")
+(declare-function workbench--directory-name "../tools/files")
+(declare-function workbench--selected-path "../tools/files")
+(declare-function workbench--project-directory-for-path "../tools/files")
+(declare-function workbench/open-selected-path-as-project-workspace "../tools/files")
+(declare-function workbench--treemacs-display "../tools/files")
+(declare-function workbench/open-project-dashboard "project-dashboard")
+(declare-function workbench--show-project-ai "ai")
+(declare-function workbench--project-ai-window "ai")
 
 (defun workbench--project-identity-name (directory)
   "Return a workspace name for DIRECTORY: the bare directory name.

@@ -5,10 +5,9 @@
 
 (require 'cl-lib)
 (require 'seq)
-(eval-when-compile (require 'vtable))
-
-(declare-function workbench-repos-mode "modules/workflows/repos")
-(declare-function workbench-icon "modules/tools/popup")
+(declare-function make-vtable "vtable")
+(declare-function workbench-repos-mode "repos")
+(declare-function workbench-icon "../tools/popup")
 
 (defvar workbench-repos--buffer-name)
 (defvar workbench-repos--statuses)
@@ -21,29 +20,39 @@
 
 ;;; ── Faces ──────────────────────────────────────────────────────────────────
 
+(defgroup workbench-repos nil
+  "Faces for the workbench Repos dashboard."
+  :group 'workbench)
+
 (defface workbench-repos-clean
   '((t :inherit success))
-  "Face for clean repo status indicators.")
+  "Face for clean repo status indicators."
+  :group 'workbench-repos)
 
 (defface workbench-repos-dirty
   '((t :inherit warning))
-  "Face for dirty repo status indicators.")
+  "Face for dirty repo status indicators."
+  :group 'workbench-repos)
 
 (defface workbench-repos-behind
   '((t :inherit error))
-  "Face for repos behind remote.")
+  "Face for repos behind remote."
+  :group 'workbench-repos)
 
 (defface workbench-repos-branch
   '((t :inherit font-lock-constant-face))
-  "Face for branch names.")
+  "Face for branch names."
+  :group 'workbench-repos)
 
 (defface workbench-repos-name
   '((t :inherit bold))
-  "Face for repo names.")
+  "Face for repo names."
+  :group 'workbench-repos)
 
 (defface workbench-repos-dim
   '((t :inherit shadow))
-  "Face for secondary information.")
+  "Face for secondary information."
+  :group 'workbench-repos)
 
 ;;; ── Rendering ──────────────────────────────────────────────────────────────
 

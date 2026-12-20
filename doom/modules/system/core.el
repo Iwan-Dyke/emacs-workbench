@@ -6,6 +6,10 @@
 ;;   handle meaningfully (Henney).
 ;; - `condition-case' only where recovery is possible (e.g. windmove fallback).
 
+(defgroup workbench nil
+  "Emacs Workbench profiles, tools and workflows."
+  :group 'applications)
+
 ;; ── Environment ──────────────────────────────────────────────────────────────
 ;;
 ;; Import the login shell's PATH into the Emacs process. The workbench runs as a
@@ -58,8 +62,7 @@ The daemon name has priority because macOS can retain an old environment."
   "Default AI tool for the active workbench profile. Overridden by profile files.")
 
 (defvar workbench/command-centre-view 'ic
-  "Which command centre view to render: 'ic (default) or 'team-lead.
-Set in profile files to switch between individual contributor and team lead dashboards.")
+  "Dashboard view for this profile, either `ic' or `team-lead'.")
 
 (defvar workbench-code-root "~/code/"
   "Root directory containing git repositories.

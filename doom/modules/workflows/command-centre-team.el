@@ -4,13 +4,25 @@
 
 (require 'nerd-icons nil t)
 
+(declare-function workbench-cc--icon "command-centre-text")
+(declare-function workbench-cc--insert-footer "command-centre-text")
+(declare-function workbench-cc--insert-infra "command-centre-text")
+(declare-function workbench-cc--render-fetch-error "command-centre-text")
+(declare-function workbench-cc--restore-ticket "command-centre-text")
+(declare-function workbench-cc--ticket-on-line "command-centre-text")
+(declare-function workbench-cc--tl-separator "command-centre-text")
+
+(defvar workbench-jira-stale-days)
+(defvar workbench-jira-team-name)
+(defvar workbench-jira-team-wip-limit)
+
 (defvar workbench-cc--buffer-name)
 (defvar workbench-cc--data)
 
 (declare-function workbench-cc--greeting "command-centre")
-(declare-function workbench-jira-days-since-update "modules/tools/jira")
-(declare-function workbench-jira-error-p "modules/tools/jira")
-(declare-function workbench-jira-error-reason "modules/tools/jira")
+(declare-function workbench-jira-days-since-update "../tools/jira")
+(declare-function workbench-jira-error-p "../tools/jira")
+(declare-function workbench-jira-error-reason "../tools/jira")
 
 ;;; ── Team Lead Renderer ─────────────────────────────────────────────────────
 

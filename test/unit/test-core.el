@@ -1,6 +1,12 @@
 ;;; test/unit/test-core.el --- Unit tests for system/core.el -*- lexical-binding: t; -*-
 
 (require 'test-helper)
+(require 'check-declare)
+
+(ert-deftest core/modules/declared-functions-have-a-source ()
+  "Catch renamed and moved functions across the production module tree.
+Package declarations are also checked when the dependency is installed."
+  (should-not (check-declare-directory (expand-file-name "doom/modules" workbench-test-root))))
 
 (ert-deftest core/profile/daemon-beats-stale-environment ()
   (should (equal "work" (workbench--detect-profile "workbench-work" "personal"))))

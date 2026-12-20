@@ -12,7 +12,7 @@
 
 (require 'seq)
 
-(declare-function +workspace-current-name "doom-modules")
+(declare-function +workspace-current-name "ext:workspaces")
 
 ;;; ── Primary Window Selection ───────────────────────────────────────────────
 
@@ -122,7 +122,7 @@ Call from `delete-frame-functions'."
 ;;; ── Icon Helper ─────────────────────────────────────────────────────────────
 
 (defun workbench-icon (fn name &optional face)
-  "Call nerd-icons FN with NAME, applying FACE. Returns empty string if unavailable.
+  "Call nerd-icons FN with NAME and FACE, or return an empty string.
 FACE is applied via `propertize' after the icon is generated."
   (if (fboundp fn)
       (let ((icon (funcall fn name)))

@@ -41,7 +41,7 @@ Defaults to `workbench-code-root'. Override in profiles/local.el if different.")
 
 ;; Status names
 (defvar workbench-jira-status-next "Next"
-  "Status name for the team's 'next up' column.")
+  "Status name for the team's upcoming work column.")
 (defvar workbench-jira-status-wip "In Progress"
   "Status name for the team's active work column.")
 (defvar workbench-jira-status-done "Done"
@@ -214,7 +214,7 @@ Relative date strings are left unknown."
 Consumers (command centre, org) add functions here to react to new data.")
 
 (defvar workbench-jira-external-refresh-p nil
-  "When non-nil, the Jira module defers to an external refresh owner (e.g. command centre).
+  "When non-nil, another module owns the Jira refresh lifecycle.
 The auto-refresh timer will not start.")
 
 (defun workbench-jira-cache ()
@@ -336,7 +336,7 @@ three fetch calls and returns the result as a plist."
     (setq workbench-jira--timer nil)))
 
 (defun workbench-jira--maybe-start-timer ()
-  "Start the Jira refresh timer if project and user are configured and no external owner."
+  "Start the timer if Jira is configured and has no external owner."
   (when (and workbench-jira-project workbench-jira-user
              (not workbench-jira-external-refresh-p))
     (workbench-jira-start-timer)))

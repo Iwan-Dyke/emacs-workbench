@@ -1,9 +1,9 @@
 ;;; workflows/session.el -*- lexical-binding: t; -*-
 
-(declare-function workbench/open-files "modules/tools/files")
-(declare-function workbench/open-files-full-frame "modules/tools/files")
-(declare-function workbench/open-default-ai-workspace "modules/workflows/ai")
-(declare-function workbench-repos-refresh "modules/workflows/repos")
+(declare-function workbench/open-files "../tools/files")
+(declare-function workbench/open-files-full-frame "../tools/files")
+(declare-function workbench/open-default-ai-workspace "ai")
+(declare-function workbench-repos-refresh "repos")
 
 ;; Session startup: the workspaces a fresh daemon opens, and the persp-mode
 ;; tweaks that keep them stable. Composes the files browser (tools/files) and

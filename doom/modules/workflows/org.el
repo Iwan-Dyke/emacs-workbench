@@ -6,12 +6,12 @@
 
 (require 'cl-lib)
 
-(declare-function workbench-jira-ensure-cache "modules/tools/jira")
-(declare-function workbench-jira-cache "modules/tools/jira")
-(declare-function workbench-jira-cache-tickets "modules/tools/jira")
-(declare-function workbench-jira-error-p "modules/tools/jira")
-(declare-function workbench-jira-days-since-update "modules/tools/jira")
-(declare-function workbench-jira-cache-fresh-p "modules/tools/jira")
+(declare-function workbench-jira-ensure-cache "../tools/jira")
+(declare-function workbench-jira-cache "../tools/jira")
+(declare-function workbench-jira-cache-tickets "../tools/jira")
+(declare-function workbench-jira-error-p "../tools/jira")
+(declare-function workbench-jira-days-since-update "../tools/jira")
+(declare-function workbench-jira-cache-fresh-p "../tools/jira")
 
 (defvar workbench-jira-stale-days)
 (defvar workbench-jira-after-refresh-hook)
@@ -228,7 +228,7 @@ skipped — they appear in the stale view so the user can investigate."
   "Root directory to scan for repos containing design_decisions/.")
 
 (defun workbench-org--adr-repos ()
-  "Return list of directories under `workbench-org-adr-scan-root' with design_decisions/.
+  "Find repositories with a design_decisions directory under the scan root.
 Skips symlinks to prevent traversal into unexpected locations."
   (let ((root (expand-file-name workbench-org-adr-scan-root)))
     (when (file-directory-p root)

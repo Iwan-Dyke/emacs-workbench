@@ -4,6 +4,25 @@
 ;; Shows: Jira tickets, git repo status, recent commits, infrastructure health.
 ;; ADR 0058.
 
+(declare-function workbench-cc--collect-all "command-centre-data")
+(declare-function workbench-cc--collect-team-lead "command-centre-data")
+(declare-function workbench-cc--open-ticket-at-point "command-centre-text")
+(declare-function workbench-cc--render-compact "command-centre-text")
+(declare-function workbench-cc--render-svg "command-centre-svg")
+(declare-function workbench-cc--render-team-lead "command-centre-team")
+(declare-function workbench-jira--config-form "../tools/jira")
+(declare-function workbench-jira--maybe-start-timer "../tools/jira")
+(declare-function workbench-jira-begin-refresh "../tools/jira")
+(declare-function workbench-jira-error-p "../tools/jira")
+(declare-function workbench-jira-merge-cache "../tools/jira")
+(declare-function workbench-jira-stop-timer "../tools/jira")
+
+(defvar workbench-jira--timer)
+(defvar workbench-jira-external-refresh-p)
+(defvar workbench-jira-project)
+(defvar workbench-jira-refresh-interval)
+(defvar workbench-jira-user)
+
 (defun workbench-cc--greeting ()
   "Return a greeting, omitting the name on machines without account details."
   (let* ((hour (string-to-number (format-time-string "%H")))

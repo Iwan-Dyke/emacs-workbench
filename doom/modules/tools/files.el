@@ -1,7 +1,8 @@
 ;;; tools/files.el -*- lexical-binding: t; -*-
 
 (require 'cl-lib)
-(declare-function workbench--treemacs-window "modules/system/interface")
+(declare-function workbench/open-project-workspace "../workflows/coding")
+(declare-function workbench--treemacs-window "../system/interface")
 
 (defun workbench--directory-name (directory)
   "Return a workspace-friendly name for DIRECTORY."
@@ -47,7 +48,7 @@ entry, passing back the directory and file it remembered; see
 
 (defun workbench--selected-path ()
   "Return the path at point in Dired or Dirvish.
-Signals `user-error' if point is not on a file entry (e.g. header or blank line)."
+Signal `user-error' when point is outside a file entry."
   (condition-case nil
       (dired-get-file-for-visit)
     (error (user-error "No file at point — move to a file entry first"))))

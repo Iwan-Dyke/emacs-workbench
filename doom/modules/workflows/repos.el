@@ -10,8 +10,24 @@
 (unless (fboundp 'workbench-repos--scan-roots)
   (load! "repos-data"))
 
-(declare-function workbench/open-project-workspace "modules/workflows/coding")
-(declare-function workbench/toggle-popup-magit "modules/tools/git")
+(declare-function workbench-repos--filter "repos-data")
+(declare-function workbench-repos--path-at-point "repos-render")
+(declare-function workbench-repos--pull "repos-data")
+(declare-function workbench-repos--pullable "repos-data")
+(declare-function workbench-repos--render "repos-render")
+(declare-function workbench-repos--search "repos-data")
+(declare-function workbench-repos--select-row "repos-render")
+(declare-function workbench-repos--show-message "repos-render")
+(declare-function workbench-repos--sort "repos-data")
+(declare-function workbench-repos--sync-label "repos-render")
+(declare-function workbench-repos--width "repos-render")
+
+(defvar workbench-repos-filter-names)
+(defvar workbench-repos-roots)
+(defvar workbench-repos-sort-names)
+
+(declare-function workbench/open-project-workspace "coding")
+(declare-function workbench/toggle-popup-magit "../tools/git")
 
 (defvar workbench-repos-ignore) ; Defined by repos-data.el, loaded above.
 

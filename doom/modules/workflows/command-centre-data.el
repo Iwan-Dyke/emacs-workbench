@@ -6,8 +6,26 @@
 (require 'seq)
 (require 'cl-lib)
 
-(declare-function workbench-repos--checkout-p "modules/workflows/repos-data")
-(declare-function workbench-repos--repo-status "modules/workflows/repos-data")
+(declare-function workbench-jira--comment-today-p "../tools/jira")
+(declare-function workbench-jira--fetch-done "../tools/jira")
+(declare-function workbench-jira--fetch-next "../tools/jira")
+(declare-function workbench-jira--fetch-team-by-status "../tools/jira")
+(declare-function workbench-jira--fetch-tickets "../tools/jira")
+(declare-function workbench-jira--team-ticket-last-comment "../tools/jira")
+(declare-function workbench-jira--ticket-details "../tools/jira")
+(declare-function workbench-jira-days-since-update "../tools/jira")
+(declare-function workbench-jira-error-p "../tools/jira")
+
+(defvar workbench-jira-code-root)
+(defvar workbench-jira-git-author)
+(defvar workbench-jira-spark-url)
+(defvar workbench-jira-stale-days)
+(defvar workbench-jira-status-done)
+(defvar workbench-jira-status-next)
+(defvar workbench-jira-status-wip)
+
+(declare-function workbench-repos--checkout-p "repos-data")
+(declare-function workbench-repos--repo-status "repos-data")
 
 ;;; ── Jira (delegated to shared module) ──────────────────────────────────────
 
@@ -37,8 +55,6 @@
          (sorted (sort with-commit (lambda (a b) (> (cdr a) (cdr b))))))
     (seq-take (mapcar #'car sorted) 5)))
 
-;;; ── Git / Repos ────────────────────────────────────────────────────────────
-
 (cl-defun workbench-cc--recent-commits (&optional (dirs (workbench-cc--recent-repos)))
   "Get the last five commits across DIRS from the past three days."
   (let ((all nil))
@@ -67,7 +83,7 @@
     (apply #'workbench-shell-or-error nil program args)))
 
 (defun workbench-cc--probe-state (result)
-  "Map a probe RESULT to t (up), nil (failed), or 'unavailable."
+  "Map a probe RESULT to t (up), nil (failed), or `unavailable'."
   (if result (eq (car result) :ok) 'unavailable))
 
 (defun workbench-cc--infra-status ()

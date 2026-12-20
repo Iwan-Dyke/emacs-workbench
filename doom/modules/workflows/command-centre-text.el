@@ -4,13 +4,15 @@
 ;; is also usable on terminals where Emacs cannot display an SVG.
 
 (require 'text-property-search)
+(declare-function workbench-jira-valid-key-p "../tools/jira")
+
 (defvar workbench-cc--buffer-name)
 (defvar workbench-cc--data)
 (defvar workbench-jira-wip-limit)
 
 (declare-function workbench-cc--greeting "command-centre")
-(declare-function workbench-jira-error-p "modules/tools/jira")
-(declare-function workbench-jira-error-reason "modules/tools/jira")
+(declare-function workbench-jira-error-p "../tools/jira")
+(declare-function workbench-jira-error-reason "../tools/jira")
 
 ;;; ── Helpers ────────────────────────────────────────────────────────────────
 

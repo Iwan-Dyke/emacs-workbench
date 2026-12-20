@@ -2,10 +2,10 @@
 
 (require 'seq)
 (require 'workbench-popup)
-(declare-function workbench--project-root "modules/tools/files")
-(declare-function magit-status "magit-status")
-(declare-function magit-refresh "magit-mode")
-(declare-function +workspace-current-name "doom-modules")
+(declare-function workbench--project-root "../tools/files")
+(declare-function magit-status "ext:magit-status")
+(declare-function magit-refresh "ext:magit-mode")
+(declare-function +workspace-current-name "ext:workspaces")
 
 ;; Popup magit — workspace-scoped, using shared popup infrastructure.
 ;;

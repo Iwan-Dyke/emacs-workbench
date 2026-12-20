@@ -1,5 +1,9 @@
 ;;; system/keybindings.el -*- lexical-binding: t; -*-
 
+(declare-function workbench/toggle-popup-terminal "../tools/terminals")
+(declare-function workbench/window-left "interface")
+(declare-function workbench/window-right "interface")
+
 (map! :leader
       :desc "Toggle project tree" "e" #'workbench/open-project-tree
 

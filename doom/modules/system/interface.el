@@ -1,6 +1,6 @@
 ;;; system/interface.el -*- lexical-binding: t; -*-
 
-(declare-function treemacs-get-local-window "treemacs-core-utils")
+(declare-function treemacs-get-local-window "ext:treemacs-scope")
 
 ;; ── Theming ─────────────────────────────────────────────────────────────────
 
