@@ -151,6 +151,18 @@ ORG
         printf '#!/bin/sh\nexit 0\n' > "$HOME/bin/$command"
         chmod +x "$HOME/bin/$command" || die "Cannot create $command fixture"
     done
+    # Login shells may rebuild PATH, even when the parent has our fixtures.
+    export SHELL=/bin/bash
+    cat > "$HOME/.bash_profile" <<'SH'
+export PATH="$HOME/bin:$PATH"
+SH
+    cp "$HOME/.bash_profile" "$HOME/.bashrc"
+    for command in codex claude kiro-cli; do
+        cat > "$HOME/bin/$command" <<'SH'
+#!/bin/sh
+printf '%s\n' "$PWD" >> "$HOME/agent-${0##*/}.log"
+SH
+    done
     export PATH="$HOME/bin:$PATH"
     cd "$HOME" || die "Cannot enter test home"
 
@@ -460,6 +472,15 @@ test_full_layout() {
              (string-prefix-p "*project-" (buffer-name (window-buffer w))))
              (window-list)))'
 
+    assert_true "project AI fixture launches inside the Git root" \
+        '(let ((log (expand-file-name
+                     (format "~/agent-%s.log" (workbench--ai-command workbench/default-ai-tool)))))
+           (and (file-exists-p log)
+                (with-temp-buffer
+                  (insert-file-contents log)
+                  (equal (car (last (split-string (buffer-string) "\n" t)))
+                         (getenv "WORKBENCH_TEST_ROOT")))))'
+
     # Check we have 3+ windows (treemacs + dashboard + AI)
     assert_true "layout has 3+ windows" \
         '(with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
@@ -602,6 +623,9 @@ test_ai_workspace() {
     # The AI buffer should be named after the default tool
     assert_not_nil "ai workspace buffer named for default tool" \
         '(get-buffer (format "*%s*" workbench/default-ai-tool))'
+    assert_true "default AI fixture actually runs in vterm" \
+        '(file-exists-p (expand-file-name
+                         (format "~/agent-%s.log" (workbench--ai-command workbench/default-ai-tool))))'
     assert_ai_escape "AI workspace"
 
     # Test project AI pane toggle and resize on re-open
@@ -679,6 +703,29 @@ test_org_integration() {
     # The jira.org file path should be configured
     assert_not_nil "jira.org file path is set" \
         '(workbench-org--jira-file)'
+
+    assert_true "Jira sync preserves edits in a live Org buffer" \
+        '(let* ((workbench-org--jira-file (expand-file-name "~/org/test-export.org"))
+                (workbench-jira--cache nil)
+                (workbench-jira--cache-time nil)
+                (workbench-jira-after-refresh-hook (list (quote workbench-org/sync-jira)))
+                (buf nil))
+           (unwind-protect
+               (progn
+                 (workbench-jira-merge-cache (quote (:tickets nil)))
+                 (setq buf (find-file-noselect workbench-org--jira-file))
+                 (with-current-buffer buf
+                   (goto-char (point-max))
+                   (insert "private draft")
+                   (workbench-jira-merge-cache
+                    (quote (:tickets ((:key "WB-9" :summary "Demo")))))
+                   (and (buffer-modified-p)
+                        (string-suffix-p "private draft" (buffer-string)))))
+             (when (buffer-live-p buf)
+               (with-current-buffer buf (set-buffer-modified-p nil))
+               (kill-buffer buf))
+             (when (file-exists-p workbench-org--jira-file)
+               (delete-file workbench-org--jira-file))))'
 
     # Capture templates should be defined
     assert_not_nil "org-capture-templates defined" \

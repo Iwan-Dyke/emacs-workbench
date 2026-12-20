@@ -179,9 +179,7 @@ Verifies the content-comparison guard skips redundant writes."
     (let* ((org-directory (file-name-as-directory dir))
            (workbench-org--jira-file nil)  ; reset cached path
            (tickets '((:key "DPT-1" :summary "Test ticket" :type "Story" :updated "2025-07-01"))))
-      ;; Use the real workbench-org--write-jira-file (now has content check)
-      (cl-letf (((symbol-function 'workbench-jira-cache-tickets)
-                 (lambda () tickets)))
+      (let ((workbench-jira--cache (list :tickets tickets)))
         ;; First sync — should write (file doesn't exist yet)
         (workbench-org/sync-jira)
         (let* ((jira-file (workbench-org--jira-file))
@@ -228,59 +226,18 @@ meaningful project path."
           (kill-buffer buf))))))
 
 ;;; ════════════════════════════════════════════════════════════════════════════
-;;; Bug 5 (documented limitation): jira.org editing race
-;;;
-;;; `workbench-org--write-jira-file` uses `with-temp-file` which performs an
-;;; atomic write — it writes to a temp file then renames over the target.
-;;; This means any user edits to jira.org will be silently overwritten on the
-;;; next refresh (every 5 minutes).
-;;;
-;;; This is a documentation test — it verifies the pattern exists.
-;;; ════════════════════════════════════════════════════════════════════════════
-
-(ert-deftest workflow-bug/5-jira-org-write-uses-atomic-overwrite ()
-  "workbench-org--write-jira-file uses with-temp-file which overwrites user edits.
-This documents the limitation: any manual edits to jira.org will be lost."
-  ;; Verify the function exists
-  (should (fboundp 'workbench-org--write-jira-file))
-  ;; Verify it uses with-temp-file by examining the source
-  (let* ((org-file (expand-file-name "modules/workflows/org.el" doom-user-dir))
-         (content (with-temp-buffer
-                    (insert-file-contents org-file)
-                    (buffer-string))))
-    ;; The function body contains with-temp-file (atomic write pattern)
-    (should (string-match-p "with-temp-file" content))
-    ;; And it's within the write-jira-file function
-    (should (string-match-p "defun workbench-org--write-jira-file" content)))
-  ;; Demonstrate the overwrite behaviour: write a file, modify it, then
-  ;; call the write function again — user edits are lost
+(ert-deftest workflow-bug/5-preserve-saved-edits-after-restart ()
+  "Never use a generated agenda update to discard edits saved on disk."
   (workbench-test-with-temp-dir dir
-    (let* ((org-directory (file-name-as-directory dir))
-           (workbench-org--jira-file (expand-file-name "jira.org" org-directory))
-           (tickets '((:key "DPT-1" :summary "Test" :type "Story" :updated "2025-07-01"))))
-      ;; First write
-      (workbench-org--write-jira-file tickets)
-      (let ((jira-file workbench-org--jira-file))
-        ;; Simulate user edit: append a personal note
-        (with-temp-buffer
-          (insert-file-contents jira-file)
-          (goto-char (point-max))
-          (insert "\n* My personal note\nThis will be lost.\n")
-          (write-region (point-min) (point-max) jira-file))
-        ;; Verify note is there
-        (should (string-match-p "My personal note"
-                                (with-temp-buffer
-                                  (insert-file-contents jira-file)
-                                  (buffer-string))))
-        ;; Next refresh writes again — user edit is gone
-        (workbench-org--write-jira-file tickets)
-        (should-not (string-match-p "My personal note"
-                                    (with-temp-buffer
-                                      (insert-file-contents jira-file)
-                                      (buffer-string))))))))
+    (let ((workbench-org--jira-file (expand-file-name "jira.org" dir)))
+      (workbench-org--write-jira-file '((:key "WB-1" :summary "Test")))
+      (write-region "* My personal note\n" nil workbench-org--jira-file t 'silent)
+      (workbench-org--write-jira-file nil)
+      (should (with-temp-buffer
+                (insert-file-contents workbench-org--jira-file)
+                (search-forward "My personal note" nil t))))))
 
-;;; ════════════════════════════════════════════════════════════════════════════
-;;; Bug 13: Team-lead CC refresh overwrites Jira cache with nil personal tickets
+;;; Bug 13:;;; Bug 13: Team-lead CC refresh overwrites Jira cache with nil personal tickets
 ;;;
 ;;; When `workbench/command-centre-view` is 'team-lead, the CC async child
 ;;; calls `workbench-cc--collect-team-lead` which returns :wip (team tickets)

@@ -220,12 +220,16 @@ The auto-refresh timer will not start.")
        (< (float-time (time-subtract (current-time) workbench-jira--cache-time))
           workbench-jira-refresh-interval)))
 
+(defun workbench-jira--publish-cache (cache)
+  "Publish CACHE, retaining the distinction between missing and empty fields."
+  (setq workbench-jira--cache cache
+        workbench-jira--cache-time (current-time))
+  (run-hooks 'workbench-jira-after-refresh-hook))
+
 (defun workbench-jira-set-cache (tickets done next)
   "Update the shared Jira cache with TICKETS, DONE, and NEXT data.
 Sets the cache timestamp and runs `workbench-jira-after-refresh-hook'."
-  (setq workbench-jira--cache (list :tickets tickets :done done :next next))
-  (setq workbench-jira--cache-time (current-time))
-  (run-hooks 'workbench-jira-after-refresh-hook))
+  (workbench-jira--publish-cache (list :tickets tickets :done done :next next)))
 
 (defun workbench-jira-merge-cache (result)
   "Merge successful personal Jira fields from RESULT into the shared cache.
@@ -241,9 +245,7 @@ refresh hooks untouched when every field is absent or failed."
         (setq merged (plist-put merged key (plist-get result key))
               succeeded t)))
     (when succeeded
-      (workbench-jira-set-cache (plist-get merged :tickets)
-                                (plist-get merged :done)
-                                (plist-get merged :next)))))
+      (workbench-jira--publish-cache merged))))
 
 (defun workbench-jira-refresh-sync ()
   "Refresh the Jira cache synchronously and run hooks.

@@ -12,18 +12,7 @@
 (unless (fboundp 'org-roam-db-sync)
   (defun org-roam-db-sync () nil))
 
-;; Stub the jira helpers that org.el uses
-(unless (fboundp 'workbench-jira-error-p)
-  (defun workbench-jira-error-p (result)
-    (and (consp result) (eq (car result) :error))))
-(unless (fboundp 'workbench-jira-ensure-cache)
-  (defun workbench-jira-ensure-cache () nil))
-(unless (fboundp 'workbench-jira-cache-tickets)
-  (defun workbench-jira-cache-tickets () nil))
-(unless (fboundp 'workbench-jira-days-since-update)
-  (defun workbench-jira-days-since-update (_s) nil))
-(unless (boundp 'workbench-jira-after-refresh-hook)
-  (defvar workbench-jira-after-refresh-hook nil))
+(workbench-test-load-module "modules/tools/jira")
 
 ;; Load the module under test — use a temp org-directory
 (workbench-test-load-module "modules/workflows/org")
@@ -187,5 +176,71 @@
             (should (equal (workbench-org/open-weeknote)
                            (expand-file-name (concat "weeknotes/" (nth 3 date))
                                              org-directory)))))))))
+
+(ert-deftest org-sync/failed-first-ticket-query-preserves-agenda ()
+  (workbench-test-with-temp-dir dir
+    (let ((workbench-org--jira-file (expand-file-name "jira.org" dir))
+          (workbench-jira--cache nil)
+          (workbench-jira--cache-time nil)
+          (workbench-jira-after-refresh-hook '(workbench-org/sync-jira)))
+      (workbench-org--write-jira-file '((:key "WB-1" :summary "Prior session")))
+      (workbench-jira-merge-cache '(:tickets (:error "offline") :done nil))
+      (should (with-temp-buffer
+                (insert-file-contents workbench-org--jira-file)
+                (search-forward "Prior session" nil t)))
+      (workbench-jira-merge-cache '(:tickets nil))
+      (should (with-temp-buffer
+                (insert-file-contents workbench-org--jira-file)
+                (search-forward "No tickets loaded" nil t))))))
+
+(ert-deftest org-sync/unsaved-notes-survive-refresh ()
+  (workbench-test-with-temp-dir dir
+    (let ((workbench-org--jira-file (expand-file-name "jira.org" dir)))
+      (workbench-org--write-jira-file nil)
+      (let ((buffer (find-file-noselect workbench-org--jira-file)))
+        (unwind-protect
+            (with-current-buffer buffer
+              (goto-char (point-max))
+              (insert "unsaved note")
+              (workbench-org--write-jira-file '((:key "WB-2" :summary "New")))
+              (should (buffer-modified-p))
+              (should (string-match-p "unsaved note" (buffer-string)))
+              (should (with-temp-buffer
+                        (insert-file-contents workbench-org--jira-file)
+                        (search-forward "No tickets loaded" nil t))))
+          (with-current-buffer buffer (set-buffer-modified-p nil))
+          (kill-buffer buffer))))))
+
+(ert-deftest org-sync/failed-replacement-keeps-previous-file ()
+  (workbench-test-with-temp-dir dir
+    (let ((workbench-org--jira-file (expand-file-name "jira.org" dir)))
+      (workbench-org--write-jira-file nil)
+      (cl-letf (((symbol-function 'rename-file)
+                 (lambda (&rest _) (signal 'file-error '("Cannot publish")))))
+        (should-error (workbench-org--write-jira-file '((:key "WB-3" :summary "new")))
+                      :type 'file-error))
+      (should (equal (directory-files dir nil directory-files-no-dot-files-regexp)
+                     '("jira.org")))
+      (should (with-temp-buffer
+                (insert-file-contents workbench-org--jira-file)
+                (search-forward "No tickets loaded" nil t))))))
+
+(ert-deftest org-sync/legacy-migration-preserves-mode-and-symlink ()
+  (workbench-test-with-temp-dir dir
+    (let* ((workbench-org--jira-file (expand-file-name "jira.org" dir))
+           (target (expand-file-name "original.org" dir)))
+      (with-temp-file target
+        (insert "#+title: Jira — In Progress\n#+filetags: :jira:generated:\n\n"
+                "* TODO WB-1 Old\n:PROPERTIES:\n:ID: WB-1\n:TYPE: WorkItem\n"
+                ":ISSUE_TYPE: Task\n:STATUS: In Progress\n:UPDATED: \n:END:\n"))
+      (set-file-modes target #o640)
+      (make-symbolic-link target workbench-org--jira-file)
+      (workbench-org--write-jira-file '((:key "WB-2" :summary "Résumé")))
+      (should (file-symlink-p workbench-org--jira-file))
+      (should (= (file-modes target) #o640))
+      (should (with-temp-buffer
+                (insert-file-contents target)
+                (and (search-forward "Résumé" nil t)
+                     (workbench-org--jira-generated-p (buffer-string))))))))
 
 ;;; test-org.el ends here

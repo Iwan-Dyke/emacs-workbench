@@ -7,6 +7,7 @@
 (require 'cl-lib)
 
 (declare-function workbench-jira-ensure-cache "modules/tools/jira")
+(declare-function workbench-jira-cache "modules/tools/jira")
 (declare-function workbench-jira-cache-tickets "modules/tools/jira")
 (declare-function workbench-jira-error-p "modules/tools/jira")
 (declare-function workbench-jira-days-since-update "modules/tools/jira")
@@ -60,32 +61,66 @@
             ":UPDATED: " updated "\n"
             ":END:\n")))
 
+(defconst workbench-org--jira-header
+  "#+title: Jira — In Progress\n#+filetags: :jira:generated:\n")
+
+(defun workbench-org--jira-content (tickets)
+  "Render TICKETS with an edit guard that survives daemon restarts."
+  (let ((body (if tickets
+                  (mapconcat #'workbench-org--format-ticket tickets "\n")
+                "No tickets loaded.\n")))
+    (concat workbench-org--jira-header
+            "# Workbench generated: " (secure-hash 'sha256 body) "\n\n" body)))
+
+(defun workbench-org--jira-generated-p (text)
+  "Recognize an intact generated file, including the previous plain format."
+  (when (string-prefix-p workbench-org--jira-header text)
+    (let ((rest (substring text (length workbench-org--jira-header))))
+      (if (string-match "\\`# Workbench generated: \\([[:xdigit:]]+\\)\n\n" rest)
+          (equal (match-string 1 rest)
+                 (secure-hash 'sha256 (substring rest (match-end 0))))
+        ;; Old exports have no checksum. Only accept complete generated rows.
+        (or (equal rest "\nNo tickets loaded.\n")
+            (string-match-p
+             (concat "\\`\\(?:\n\\* TODO [^\n]*\n:PROPERTIES:\n:ID: [^\n]+\n"
+                     ":TYPE: WorkItem\n:ISSUE_TYPE: [^\n]*\n"
+                     ":STATUS: In Progress\n:UPDATED: [^\n]*\n:END:\n\\)+\\'")
+             rest))))))
+
+(defun workbench-org--replace-file (file content)
+  "Stage CONTENT beside FILE, preserving permissions and symlink targets."
+  (let ((target (file-truename file)))
+    (make-directory (file-name-directory target) t)
+    (let ((stage (make-nearby-temp-file (concat target "."))))
+      (unwind-protect
+          (progn
+            (let ((coding-system-for-write 'utf-8-unix))
+              (with-temp-file stage (insert content)))
+            (when-let* ((modes (file-modes target)))
+              (set-file-modes stage modes))
+            (rename-file stage target t))
+        (when (file-exists-p stage) (delete-file stage))))))
+
 (defun workbench-org--write-jira-file (tickets)
-  "Write TICKETS to jira.org. Only writes if content has changed.
-When TICKETS is an error plist, refuses to write to avoid wiping valid content."
-  (if (workbench-jira-error-p tickets)
-      (progn
-        (message "workbench-org: skipping jira.org write — fetch returned an error")
-        nil)
+  "Update jira.org only for successful TICKETS and an unedited export."
+  (unless (workbench-jira-error-p tickets)
     (let* ((file (workbench-org--jira-file))
-           (dir (file-name-directory file))
-           (content (concat "#+title: Jira — In Progress\n"
-                            "#+filetags: :jira:generated:\n\n"
-                            (if (null tickets)
-                                "No tickets loaded.\n"
-                              (mapconcat #'workbench-org--format-ticket tickets "\n"))))
+           (buf (find-buffer-visiting file))
+           (content (workbench-org--jira-content tickets))
            (existing (when (file-exists-p file)
                        (with-temp-buffer
                          (insert-file-contents file)
                          (buffer-string)))))
-      (unless (equal content existing)
-        (make-directory dir t)
-        (with-temp-file file
-          (insert content))
-        ;; Revert any buffer visiting this file so it stays in sync
-        (when-let* ((buf (find-buffer-visiting file)))
-          (with-current-buffer buf
-            (revert-buffer t t t)))))))
+      (cond
+       ((equal content existing) nil)
+       ((or (and buf (buffer-modified-p buf))
+            (and existing (not (string-empty-p existing))
+                 (not (workbench-org--jira-generated-p existing))))
+        (message "Workbench: jira.org has local edits. Move them aside before syncing."))
+       (t
+        (workbench-org--replace-file file content)
+        (when (buffer-live-p buf)
+          (with-current-buffer buf (revert-buffer t t t))))))))
 
 (defun workbench-org/sync-jira ()
   "Sync In Progress tickets from the shared Jira cache to jira.org.
@@ -94,8 +129,8 @@ When called from the refresh hook, the cache is already fresh."
   (interactive)
   (when (called-interactively-p 'any)
     (workbench-jira-ensure-cache))
-  (let ((tickets (workbench-jira-cache-tickets)))
-    (workbench-org--write-jira-file tickets)))
+  (when (plist-member (workbench-jira-cache) :tickets)
+    (workbench-org--write-jira-file (workbench-jira-cache-tickets))))
 
 ;; Hook into the shared Jira refresh so jira.org stays current
 (add-hook 'workbench-jira-after-refresh-hook #'workbench-org/sync-jira)
