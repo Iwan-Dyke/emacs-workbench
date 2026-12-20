@@ -339,8 +339,7 @@ test_evil_states() {
 test_vterm_bindings() {
     info "── vterm TUI Bindings ──"
 
-    # vterm must start in insert state so bare keys (incl. Esc handling) reach
-    # the running TUI process instead of being intercepted by evil normal state.
+    # Start in insert state for typing, with bare Escape reserved for Evil.
     assert_equal "vterm-mode initial evil state is insert" \
         '(evil-initial-state (quote vterm-mode))' \
         "insert"
@@ -499,6 +498,11 @@ test_popup_terminal() {
            (let ((buf (get-buffer (format "*workbench-popup-term:%s*" (+workspace-current-name)))))
              (and buf (with-current-buffer buf (derived-mode-p (quote vterm-mode))))))'
 
+    assert_true "ordinary terminals keep their own Alt+Esc binding" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (with-current-buffer (workbench--popup-terminal-buffer-name)
+             (not (eq (key-binding [M-escape]) (quote vterm-send-escape)))))'
+
     # Toggle OFF — should restore layout
     eval_or_fail "toggle terminal off" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
@@ -560,6 +564,24 @@ test_files_workspace() {
              (derived-mode-p (quote dired-mode))))'
 }
 
+assert_ai_escape() {
+    # Capture libvterm output just before it goes to the shell.
+    assert_equal "$1 sends one Escape on Alt+Esc and keeps Esc for Evil" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let ((window (if (equal (+workspace-current-name) "ai")
+                             (get-buffer-window (format "*%s*" workbench/default-ai-tool))
+                           (workbench--project-ai-window)))
+                 (output ""))
+             (unless window (error "AI window missing"))
+             (with-selected-window window
+               (cl-letf (((symbol-function (quote vterm--flush-output))
+                          (lambda (bytes) (setq output (concat output bytes)))))
+                 (execute-kbd-macro [M-escape])
+                 (list evil-state (string-to-list output)
+                       (key-binding [escape]) (key-binding (kbd "C-c C-c")))))))' \
+        "(insert (27) evil-normal-state vterm-send-C-c)"
+}
+
 test_ai_workspace() {
     info "── AI Workspace ──"
 
@@ -580,6 +602,7 @@ test_ai_workspace() {
     # The AI buffer should be named after the default tool
     assert_not_nil "ai workspace buffer named for default tool" \
         '(get-buffer (format "*%s*" workbench/default-ai-tool))'
+    assert_ai_escape "AI workspace"
 
     # Test project AI pane toggle and resize on re-open
     eval_or_fail "setup project workspace for AI pane test" '
@@ -627,6 +650,7 @@ test_ai_workspace() {
 
     if [[ "$ai_result" == '"ok"' ]]; then
         pass "AI pane re-open succeeds"
+        assert_ai_escape "Reopened project AI pane"
     else
         fail "AI pane re-open (got: $ai_result)"
     fi

@@ -15,6 +15,9 @@
     ("codex"  . "codex"))
   "Alist mapping an AI tool name to its launch command.")
 
+(defvar workbench-ai-terminal-hook nil
+  "Hook run in each new AI buffer after vterm initialization.")
+
 (defun workbench--ai-command (tool)
   "Return the launch command string for TOOL."
   (let ((cmd (or (cdr (assoc tool workbench/ai-commands))
@@ -28,6 +31,8 @@
 Creates the buffer, resizes it, and sends the launch command after a
 brief delay to allow vterm to initialise."
   (let ((new-buf (vterm buffer-name)))
+    (with-current-buffer new-buf
+      (run-hooks 'workbench-ai-terminal-hook))
     (workbench--vterm-resize new-buf (selected-window))
     (let ((b new-buf) (w (selected-window)) (cmd (workbench--ai-command tool)))
       (run-at-time 0.05 nil
@@ -138,6 +143,7 @@ Launches at the project root so the agent sees the whole project."
         (with-current-buffer buffer
           (setq default-directory root)
           (vterm-mode)
+          (run-hooks 'workbench-ai-terminal-hook)
           (workbench--vterm-resize buffer window)
           ;; Delay command send until vterm has processed the resize.
           (let ((buf buffer) (win window) (cmd command))

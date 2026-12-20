@@ -65,3 +65,8 @@ There are two AI scopes:
 
 Use `SPC a a` to open the profile default global AI workspace. Use `SPC a p` to
 toggle the profile default project AI pane.
+
+In either AI window, press `Alt+Esc` in insert mode to send Escape to the
+AI menu. If your desktop intercepts that shortcut, press `Ctrl+C` then `Esc`.
+Bare `Esc` enters Evil normal mode for scrolling and copying. Press `i` to
+resume typing. Press `Ctrl+C` twice to send an interrupt.

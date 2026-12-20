@@ -103,6 +103,12 @@
 ;; Evil Collection assigns its own insert bindings when vterm loads.
 (add-hook 'evil-collection-setup-hook #'workbench--bind-vterm-evil-keys)
 
+(defun workbench--bind-ai-terminal-keys ()
+  "Send Alt+Esc to AI menus while keeping bare Escape for Evil."
+  (evil-local-set-key 'insert (kbd "M-<escape>") #'vterm-send-escape))
+
+(add-hook 'workbench-ai-terminal-hook #'workbench--bind-ai-terminal-keys)
+
 (after! vterm
   (setq vterm-keymap-exceptions
         (delete-dups (append '("C-t" "C-h" "C-j" "C-k" "C-l") vterm-keymap-exceptions)))
@@ -121,14 +127,7 @@
   (map! :map vterm-mode-map
         "s-v" #'vterm-yank)
 
-  ;; Interactive TUIs (kiro-cli, claude, and their sub-views like /usage) need
-  ;; a real Escape key. Evil binds bare Esc to "exit insert -> normal state",
-  ;; so it never reaches the process. Keep bare Esc for evil normal state
-  ;; (scrollback/copy) and use a Ctrl-modified Escape to send a real Escape:
-  ;;   Esc         -> evil normal state
-  ;;   C-<escape>  -> send Escape to the process (single chord; closes /usage)
-  ;;   C-c <esc>   -> also sends Escape (prefix-style fallback)
-  ;;   C-c C-c     -> send Ctrl-C / SIGINT (unchanged, above)
+  ;; Keep both Escape alternatives available in all terminals.
   (evil-set-initial-state 'vterm-mode 'insert)
   (map! :map vterm-mode-map
         "C-<escape>" #'vterm-send-escape
