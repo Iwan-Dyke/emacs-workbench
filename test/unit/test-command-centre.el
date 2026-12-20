@@ -478,8 +478,7 @@
 (ert-deftest cc-ui/tall-svg-covers-all-rows ()
   (workbench-test-with-command-centre
     (let (height rows)
-      (cl-letf (((symbol-function 'window-pixel-height) (lambda (&rest _) 300))
-                ((symbol-function 'window-pixel-width) (lambda (&rest _) 900))
+      (cl-letf (((symbol-function 'workbench-cc--viewport) (lambda (_) '(900 300 1)))
                 ((symbol-function 'workbench-cc--theme-colour) (lambda (&rest _) "#123456"))
                 ((symbol-function 'svg-image)
                  (lambda (svg &rest _) (setq height (dom-attr svg 'height)) 'image))
@@ -490,6 +489,26 @@
          (list :time "now" :infra (list :containers (make-list 30 "demo"))))
         (should (> height 900))
         (should (> rows 1))))))
+
+(ert-deftest cc-ui/narrow-windows-and-terminals-get-navigable-text ()
+  (workbench-test-with-command-centre
+    (let ((workbench-cc--data
+           '(:time "today" :tickets ((:key "WB-12" :summary "Testing" :comment "Checked"))
+             :next (:error "offline")
+             :repos ((:name "A long repository" :branch "main" :dirty 0 :ahead 2 :behind 1))
+             :commits ((:time "now" :repo "Workbench" :msg "Working"))
+             :infra (:docker t :spark unavailable :colima t))))
+      (dolist (settings '((399 t) (1200 nil)))
+        (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) (car settings)))
+                  ((symbol-function 'display-graphic-p) (lambda (&rest _) (cadr settings))))
+          (with-current-buffer (workbench-cc--render workbench-cc--data)
+            (should-not truncate-lines)
+            (should (search-forward "Checked" nil t))
+            (should (equal (workbench-cc--ticket-on-line) "WB-12"))
+            (workbench-cc--render workbench-cc--data)
+            (should (equal (workbench-cc--ticket-on-line) "WB-12"))
+            (dolist (text '("offline" "A long repository" "↑2 ↓1" "Working" "Spark n/a" "[RET]"))
+              (should (string-search text (buffer-string))))))))))
 
 (ert-deftest cc-ui/empty-account-name-does-not-leak-nil ()
   (let ((user-full-name "  "))

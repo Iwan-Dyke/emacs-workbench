@@ -15,6 +15,7 @@
 
 (load! "command-centre-data")
 (load! "command-centre-svg")
+(load! "command-centre-text")
 (load! "command-centre-team")
 
 ;;; ── Lifecycle ──────────────────────────────────────────────────────────────
@@ -23,6 +24,30 @@
 (defvar workbench-cc--timer nil "Auto-refresh timer.")
 (defvar workbench-cc--resize-timer nil "Debounce timer for resize re-render.")
 (defvar workbench-cc--data nil "Cached dashboard data.")
+
+(defvar-local workbench-cc--last-viewport nil
+  "Dimensions and renderer of the last individual dashboard in this buffer.")
+
+(defun workbench-cc--viewport (window)
+  "Return the available pixel dimensions and SVG scale for WINDOW.
+The wide layout needs room for its repository status and timestamp columns."
+  (let ((width (window-body-width window t))
+        (frame (window-frame window)))
+    (list width (window-body-height window t)
+          (and (>= width 680) (display-graphic-p frame) (image-type-available-p 'svg)
+               (max 1 (or (and (fboundp 'frame-scale-factor) (frame-scale-factor frame)) 1))))))
+
+(defun workbench-cc--render (data)
+  "Render individual DATA for the actual window displaying the dashboard."
+  (let* ((buffer (get-buffer-create workbench-cc--buffer-name))
+         (window (or (get-buffer-window buffer t) (selected-window)))
+         (viewport (workbench-cc--viewport window)))
+    (with-current-buffer buffer
+      (if (nth 2 viewport)
+          (apply #'workbench-cc--render-svg data viewport)
+        (workbench-cc--render-compact data))
+      (setq workbench-cc--last-viewport viewport))
+    buffer))
 
 (defun workbench-cc--render-current ()
   "Render the current cached data without refetching."
@@ -255,20 +280,28 @@ happens to be current."
 ;; Run early so it suppresses doom dashboard before it renders
 (add-hook 'doom-init-ui-hook #'workbench-cc--startup -90)
 
-;; Redraw on window resize (debounced)
-(defun workbench-cc--on-resize (&optional _frame)
-  "Schedule a debounced redraw if command centre is visible."
-  (when (and workbench-cc--data
-             (eq workbench/command-centre-view 'ic)
-             (get-buffer-window workbench-cc--buffer-name))
+(defun workbench-cc--needs-resize-p (window)
+  "Return non-nil if WINDOW still displays an outdated dashboard layout."
+  (and workbench-cc--data
+       (eq workbench/command-centre-view 'ic)
+       (window-live-p window)
+       (eq (window-buffer window) (get-buffer workbench-cc--buffer-name))
+       (not (equal (workbench-cc--viewport window)
+                   (buffer-local-value 'workbench-cc--last-viewport (window-buffer window))))))
+
+(defun workbench-cc--on-resize (&optional frame)
+  "Debounce actual changes to the command centre's own window in FRAME."
+  (when-let* ((window (get-buffer-window workbench-cc--buffer-name frame))
+              ((workbench-cc--needs-resize-p window)))
     (when (timerp workbench-cc--resize-timer)
       (cancel-timer workbench-cc--resize-timer))
     (setq workbench-cc--resize-timer
           (run-at-time 0.3 nil
                        (lambda ()
                          (setq workbench-cc--resize-timer nil)
-                         (when (get-buffer-window workbench-cc--buffer-name)
-                           (workbench-cc--render workbench-cc--data)))))))
+                         (when (workbench-cc--needs-resize-p window)
+                           (with-selected-window window
+                             (workbench-cc--render workbench-cc--data))))))))
 
 (add-hook 'window-size-change-functions #'workbench-cc--on-resize)
 

@@ -73,13 +73,11 @@
 
 ;;; ── Main SVG Render ────────────────────────────────────────────────────────
 
-(defun workbench-cc--render (data)
-  "Render DATA as a visual SVG dashboard."
+(defun workbench-cc--render-svg (data width height scale)
+  "Render DATA as a visual dashboard for WIDTH and HEIGHT at SCALE."
   (let* ((buf (get-buffer-create workbench-cc--buffer-name))
-         (win (or (get-buffer-window buf) (selected-window)))
-         (scale (max 1 (or (and (fboundp 'frame-scale-factor) (frame-scale-factor)) 1)))
-         (w (round (* (window-pixel-width win) scale)))
-         (h (round (* (window-pixel-height win) scale)))
+         (w (round (* width scale)))
+         (h (round (* height scale)))
          (colours (workbench-cc--colours))
          (bg (plist-get colours :bg))
          (fg (plist-get colours :fg))
@@ -106,7 +104,8 @@
     ;; ── Header bar ──
     (let ((bar-h (funcall s 44)))
       (svg-rectangle svg 0 0 w bar-h :fill (workbench-cc--lighten bg 0.05))
-      (svg-text svg (workbench-cc--greeting)
+      (svg-text svg (truncate-string-to-width (workbench-cc--greeting)
+                    (max 1 (/ (- width 300) 13)) nil nil "…")
                 :x pad :y (funcall s 28) :font-size font-lg :font-weight "bold"
                 :fill fg :font-family "monospace")
       (svg-text svg (plist-get data :time)
@@ -337,7 +336,7 @@
           (svg-text svg (plist-get c :time)
                     :x pad :y y :font-size font-xs
                     :fill dim :font-family "monospace")
-          (svg-text svg (plist-get c :repo)
+          (svg-text svg (truncate-string-to-width (plist-get c :repo) 19 nil nil "…")
                     :x (+ pad (funcall s 110)) :y y :font-size font-xs
                     :fill accent :font-family "monospace")
           (svg-text svg (truncate-string-to-width (plist-get c :msg)
@@ -383,6 +382,10 @@
                         :font-size font-xs :fill dim :font-family "monospace")
               (setq y (+ y (funcall s 18))))))))
 
+    (setq y (+ y (funcall s 15)))
+    (svg-text svg "[r] redraw    [R] refresh    [RET] open ticket    [q] quit"
+              :x pad :y y :font-size font-sm :fill accent :font-family "monospace")
+
     ;; Extend the canvas to include all content. Slicing keeps the lower
     ;; sections reachable with ordinary line and page navigation.
     (let ((height (max h (+ y section-gap))))
@@ -391,6 +394,7 @@
         (let ((inhibit-read-only t)
               (image (svg-image svg :scale (/ 1.0 scale))))
           (erase-buffer)
+          (setq-local truncate-lines t)
           (if (> height h)
               (insert-sliced-image image nil nil (ceiling height line-h) 1)
             (insert-image image))

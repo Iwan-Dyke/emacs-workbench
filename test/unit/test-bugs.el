@@ -137,48 +137,19 @@
     (should (equal keys (delete-dups (copy-sequence keys))))))
 
 ;;; ════════════════════════════════════════════════════════════════════════════
-;;; Bug 5: SVG re-render fires on unrelated window resizes
-;;;
-;;; `workbench-cc--on-resize` renders whenever the CC buffer is visible,
-;;; regardless of whether the CC window's actual dimensions changed. Any
-;;; window resize in the frame (e.g. resizing a split that doesn't contain
-;;; the CC buffer's window) will trigger a full SVG re-render.
-;;; ════════════════════════════════════════════════════════════════════════════
+(ert-deftest bug/cc-ignores-unrelated-window-size-changes ()
+  "Do not even schedule a redraw if the dashboard size is unchanged."
+  (save-window-excursion
+    (with-temp-buffer
+      (let ((workbench-cc--buffer-name (buffer-name))
+            (workbench-cc--data '(:time "now"))
+            (workbench/command-centre-view 'ic)
+            (workbench-cc--resize-timer nil))
+        (switch-to-buffer (current-buffer))
+        (setq workbench-cc--last-viewport (workbench-cc--viewport (selected-window)))
+        (workbench-cc--on-resize (selected-frame))
+        (should-not workbench-cc--resize-timer)))))
 
-(ert-deftest bug/cc-resize-renders-without-size-check ()
-  "on-resize schedules render without checking if CC window dimensions changed.
-Even with debouncing, the render still fires whenever ANY window in the frame
-resizes — not just when the CC window's size changes. This wastes SVG redraws."
-  ;; Set up: CC data exists, view is 'ic, CC buffer is visible
-  (let ((workbench-cc--data '(:tickets () :repos () :commits () :infra () :time "now"))
-        (workbench/command-centre-view 'ic)
-        (workbench-cc--resize-timer nil)
-        (render-count 0))
-    ;; Create CC buffer and make it appear visible
-    (let ((cc-buf (get-buffer-create "*command-centre*")))
-      (unwind-protect
-          (progn
-            ;; Mock get-buffer-window to return a window (pretend CC is visible)
-            (cl-letf (((symbol-function 'get-buffer-window)
-                       (lambda (_name &rest _) (selected-window)))
-                      ;; Mock the render function to count calls
-                      ((symbol-function 'workbench-cc--render)
-                       (lambda (_data) (cl-incf render-count))))
-              ;; Call on-resize — a timer is scheduled (debounced)
-              (workbench-cc--on-resize nil)
-              ;; Timer is scheduled
-              (should (timerp workbench-cc--resize-timer))
-              ;; Fire the timer manually to simulate the debounce completing
-              (funcall (timer--function workbench-cc--resize-timer))
-              ;; BUG: render IS called even though CC window size didn't change
-              ;; Correct behavior: should NOT render if size is unchanged
-              (should (> render-count 0))))
-        (when (timerp workbench-cc--resize-timer)
-          (cancel-timer workbench-cc--resize-timer)
-          (setq workbench-cc--resize-timer nil))
-        (kill-buffer cc-buf)))))
-
-;;; ════════════════════════════════════════════════════════════════════════════
 ;;; Bug 6: days-since-update returns nil for relative date strings
 ;;;
 ;;; `workbench-jira-days-since-update` uses `date-to-time` which only handles
@@ -234,49 +205,39 @@ resizes — not just when the CC window's size changes. This wastes SVG redraws.
       (should (= 3 (length calls))))))
 
 ;;; ════════════════════════════════════════════════════════════════════════════
-;;; Bug 8: Command centre on-resize has no debounce
-;;;
-;;; `workbench-cc--on-resize` is added directly to `window-size-change-functions`
-;;; with no debounce timer or idle wrapper. Rapid resize events (e.g. dragging
-;;; a frame edge) trigger repeated expensive SVG re-renders.
-;;; ════════════════════════════════════════════════════════════════════════════
-
-(ert-deftest bug/cc-on-resize-no-debounce ()
-  "FIXED: workbench-cc--on-resize now debounces with a 0.3s timer.
-Rapid resize events no longer trigger repeated expensive SVG re-renders.
-Only the last event in a burst fires the actual render."
-  (unwind-protect
-      (progn
-        (add-hook 'window-size-change-functions #'workbench-cc--on-resize)
-        ;; The function is still in window-size-change-functions
-        (should (memq 'workbench-cc--on-resize window-size-change-functions))
-        ;; Verify the function NOW has internal debounce:
-        ;; calling twice in rapid succession only schedules ONE render
-        (let ((workbench-cc--data '(:tickets () :repos () :commits () :infra () :time "now"))
-              (workbench/command-centre-view 'ic)
-              (workbench-cc--resize-timer nil)
-              (render-count 0))
-          (let ((cc-buf (get-buffer-create "*command-centre*")))
-            (unwind-protect
-                (cl-letf (((symbol-function 'get-buffer-window)
-                           (lambda (_name &rest _) (selected-window)))
-                          ((symbol-function 'workbench-cc--render)
-                           (lambda (_data) (cl-incf render-count))))
-                  ;; Call twice in rapid succession — debounce means only 1 timer
-                  (workbench-cc--on-resize nil)
-                  (workbench-cc--on-resize nil)
-                  ;; Only one timer scheduled (second cancelled the first)
-                  (should (timerp workbench-cc--resize-timer))
-                  ;; No render has fired yet (waiting for timer)
-                  (should (= render-count 0))
-                  ;; Fire the timer — only ONE render
-                  (funcall (timer--function workbench-cc--resize-timer))
-                  (should (= render-count 1)))
-              (when (timerp workbench-cc--resize-timer)
-                (cancel-timer workbench-cc--resize-timer)
-                (setq workbench-cc--resize-timer nil))
-              (kill-buffer cc-buf)))))
-    (remove-hook 'window-size-change-functions #'workbench-cc--on-resize)))
+(ert-deftest bug/cc-resize-debounces-and-rechecks-the-window ()
+  "A burst renders once. A reused window cancels the deferred render."
+  (save-window-excursion
+    (with-temp-buffer
+      (let ((workbench-cc--buffer-name (buffer-name))
+            (workbench-cc--data '(:time "now"))
+            (workbench/command-centre-view 'ic)
+            (workbench-cc--resize-timer nil)
+            (renders 0)
+            cancelled)
+        (switch-to-buffer (current-buffer))
+        (cl-letf (((symbol-function 'workbench-cc--render)
+                   (lambda (_) (cl-incf renders)))
+                  ((symbol-function 'run-at-time)
+                   (lambda (_delay _repeat fn)
+                     (let ((timer (timer-create)))
+                       (timer-set-function timer fn)
+                       timer)))
+                  ((symbol-function 'cancel-timer) (lambda (timer) (setq cancelled timer))))
+          (workbench-cc--on-resize)
+          (let ((first workbench-cc--resize-timer))
+            (workbench-cc--on-resize)
+            (should (timerp first))
+            (should (eq first cancelled))
+            (should-not (eq first workbench-cc--resize-timer)))
+          (should (zerop renders))
+          (funcall (timer--function workbench-cc--resize-timer))
+          (should (= renders 1))
+          (workbench-cc--on-resize)
+          (switch-to-buffer (other-buffer))
+          (funcall (timer--function workbench-cc--resize-timer))
+          (should (= renders 1))
+          (should-not workbench-cc--resize-timer))))))
 
 (provide 'test-bugs)
 ;;; test-bugs.el ends here

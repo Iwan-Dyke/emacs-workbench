@@ -1054,6 +1054,25 @@ test_cc_refresh() {
                (when (get-buffer workbench-cc--buffer-name)
                  (kill-buffer workbench-cc--buffer-name)))))'
 
+    assert_true "a narrow IC split keeps tickets navigable without an image" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (save-window-excursion
+             (let ((workbench-cc--buffer-name "*test-compact-cc*")
+                   (workbench/command-centre-view (quote ic))
+                   (workbench-cc--data
+                    (quote (:time "today" :tickets ((:key "WB-12" :summary "Review"))))))
+               (unwind-protect
+                   (progn
+                     (delete-other-windows)
+                     (switch-to-buffer (get-buffer-create workbench-cc--buffer-name))
+                     (split-window-right (min 35 (/ (window-total-width) 2)))
+                     (workbench-cc--render-current)
+                     (and (not truncate-lines) (search-forward "Review" nil t)
+                          (equal (workbench-cc--ticket-on-line) "WB-12")
+                          (search-forward "[RET]" nil t) t))
+                 (when (get-buffer workbench-cc--buffer-name)
+                   (kill-buffer workbench-cc--buffer-name))))))'
+
     # R key in CC is bound to refresh
     assert_equal "R in CC buffer → refresh" \
         '(with-current-buffer "*command-centre*"
