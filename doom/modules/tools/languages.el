@@ -15,7 +15,7 @@
 ;; C-c C-c p (SPC m p) to preview rendered HTML.
 ;;
 ;; The preview stylesheet is GENERATED from the live Emacs theme so the preview
-;; matches whatever theme is active and recolours when you switch themes. The
+;; matches the theme active at preview time. The
 ;; generator reads resolved face colours (not theme-specific APIs), so it works
 ;; for any theme. Output goes to pandoc/preview-theme.css; the hand-written
 ;; pandoc/preview.css is kept as a static fallback.
@@ -57,7 +57,7 @@
          (code-bg   (workbench--mix bg fg 0.07))
          (accent-soft (workbench--mix bg accent 0.18))
          (css (format "/* AUTO-GENERATED from the active Emacs theme. Do not edit;
-   regenerated on markdown preview and on theme switch.
+   regenerated on Markdown preview or export.
    See modules/tools/languages.el. */
 :root{--bg:%s;--surface:%s;--surface-2:%s;--border:%s;--text:%s;--muted:%s;
 --accent:%s;--accent2:%s;--heading:%s;--string:%s;--code-bg:%s;--accent-soft:%s;}
@@ -105,26 +105,43 @@ img,svg{max-width:100%%;}
     (with-temp-file workbench/markdown-preview-css (insert css))
     workbench/markdown-preview-css))
 
-(after! markdown-mode
-  ;; Generate once now so the file exists for the first preview.
-  (ignore-errors (workbench/generate-markdown-preview-css))
-  (setq markdown-command `("pandoc" "-f" "markdown" "-t" "html5" "--standalone"
-                           "--metadata" "title= "
-                           "--css" ,workbench/markdown-preview-css
-                           "--embed-resources"
-                           "--lua-filter" ,(expand-file-name "pandoc/mermaid.lua"
-                                                            (or (getenv "XDG_CONFIG_HOME")
-                                                                "~/.config")))
-        markdown-fontify-code-blocks-natively t
-        markdown-enable-wiki-links nil)
-  ;; Prefer xwidget-webkit for in-Emacs rendering when available
-  (when (featurep 'xwidget-internal)
-    (setq markdown-browse-url-func #'xwidget-webkit-browse-url)))
+(defun workbench--markdown-stylesheet ()
+  "Generate the current theme or use a readable static preview stylesheet."
+  (let ((css (condition-case err
+                 (workbench/generate-markdown-preview-css)
+               (file-error
+                (message "Workbench preview styles unavailable: %s" (error-message-string err))
+                (expand-file-name "preview.css" (file-name-directory workbench/markdown-preview-css))))))
+    (when (and (file-regular-p css) (file-readable-p css)) css)))
 
-;; Regenerate the preview stylesheet whenever the theme changes, and refresh it
-;; just before each preview so it always reflects the current theme.
-(add-hook 'doom-load-theme-hook #'workbench/generate-markdown-preview-css)
-(advice-add 'markdown-preview :before
-            (lambda (&rest _) (ignore-errors (workbench/generate-markdown-preview-css))))
+(defun workbench--pandoc-arguments ()
+  "Build preview arguments from the resources available at render time."
+  (let ((css (workbench--markdown-stylesheet))
+        (filter (expand-file-name "pandoc/mermaid.lua"
+                                  (or (getenv "XDG_CONFIG_HOME") "~/.config"))))
+    (append '("-f" "markdown" "-t" "html5" "--standalone"
+              "--metadata" "title= " "--embed-resources")
+            (when css (list "--css" css))
+            (when (and (file-regular-p filter) (file-readable-p filter))
+              (list "--lua-filter" filter)))))
+
+(defun workbench--markdown-compile (beg end output-buffer)
+  "Render BEG to END through Pandoc, or let Doom try the next renderer.
+Write only HTML to OUTPUT-BUFFER.  Doom treats any non-nil return as
+success, so report failed processes explicitly."
+  (when (executable-find "pandoc")
+    (let ((status (apply #'call-process-region beg end "pandoc" nil
+                         (list output-buffer nil) nil (workbench--pandoc-arguments))))
+      (unless (eq status 0)
+        (user-error "Pandoc preview failed (%s)" status))
+      t)))
+
+(after! markdown-mode
+  (add-hook '+markdown-compile-functions #'workbench--markdown-compile)
+  (setq markdown-fontify-code-blocks-natively t
+        markdown-enable-wiki-links nil)
+  ;; Older versions can choose their browser here. Newer versions use browse-url.
+  (when (and (boundp 'markdown-browse-url-func) (featurep 'xwidget-internal))
+    (setq markdown-browse-url-func #'xwidget-webkit-browse-url)))
 
 (provide 'workbench-languages)

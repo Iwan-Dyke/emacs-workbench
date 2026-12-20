@@ -1129,6 +1129,33 @@ test_additional_keybindings() {
         "workbench/open-project-workspace-dwim"
 }
 
+test_markdown_preview() {
+    info "── Markdown Preview ──"
+    assert_true "Markdown keeps the Doom renderer fallback" \
+        '(progn
+           (require (quote markdown-mode))
+           (and (eq markdown-command (quote +markdown-compile))
+                (eq (car +markdown-compile-functions) (quote workbench--markdown-compile))))'
+
+    if command -v pandoc >/dev/null 2>&1; then
+        assert_true "Pandoc renders a themed preview without a Mermaid filter" \
+            '(let ((out (generate-new-buffer " *workbench preview*")))
+               (unwind-protect
+                   (with-temp-buffer
+                     (markdown-mode)
+                     (insert "# Local preview\n\nA plain paragraph.")
+                     (markdown-standalone (buffer-name out))
+                     (with-current-buffer out
+                       (goto-char (point-min))
+                       (and (search-forward "--accent-soft" nil t)
+                            (search-forward "Local preview</h1>" nil t)
+                            (search-forward "<p>A plain paragraph.</p>" nil t) t)))
+                 (kill-buffer out)))'
+    else
+        info "Pandoc unavailable, skipping HTML rendering"
+    fi
+}
+
 test_visual_enhancements() {
     info "── Visual Enhancements ──"
 
@@ -1441,6 +1468,7 @@ else
     test_full_layout
     test_project_dashboard
     test_visual_enhancements
+    test_markdown_preview
     test_repos_workspace
 fi
 

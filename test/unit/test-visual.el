@@ -107,15 +107,52 @@
 
 ;;; ── Languages config ───────────────────────────────────────────────────────
 
-(defvar workbench/markdown-preview-css)
+(workbench-test-load-module "modules/tools/languages.el")
 
 (ert-deftest visual/markdown-preview-creates-missing-directory ()
   "The first theme load must work before Pandoc has a config directory."
   (let ((workbench/markdown-preview-css
          (expand-file-name "pandoc/preview-theme.css" user-emacs-directory)))
-    (workbench-test-load-module "modules/tools/languages.el")
     (workbench/generate-markdown-preview-css)
     (should (file-regular-p workbench/markdown-preview-css))))
+
+(ert-deftest visual/markdown-optional-resources-are-checked-per-render ()
+  (let* ((process-environment (copy-sequence process-environment))
+         (config (make-temp-file "preview config " t))
+         (workbench/markdown-preview-css (expand-file-name "pandoc/theme.css" config))
+         (filter (expand-file-name "pandoc/mermaid.lua" config)))
+    (unwind-protect
+        (progn
+          (setenv "XDG_CONFIG_HOME" config)
+          (let ((args (workbench--pandoc-arguments)))
+            (should (equal (cadr (member "--css" args)) workbench/markdown-preview-css))
+            (should-not (member "--lua-filter" args)))
+          (write-region "" nil filter nil 'silent)
+          (should (equal (cadr (member "--lua-filter" (workbench--pandoc-arguments))) filter))
+          (delete-file filter)
+          (should-not (member "--lua-filter" (workbench--pandoc-arguments))))
+      (delete-directory config t))))
+
+(ert-deftest visual/markdown-read-only-config-uses-static-or-unstyled-output ()
+  (let* ((config (make-temp-file "preview" t))
+         (workbench/markdown-preview-css (expand-file-name "generated.css" config))
+         (fallback (expand-file-name "preview.css" config)))
+    (unwind-protect
+        (cl-letf (((symbol-function 'workbench/generate-markdown-preview-css)
+                   (lambda () (signal 'file-error '("Read only")))))
+          (should-not (member "--css" (workbench--pandoc-arguments)))
+          (write-region "" nil fallback nil 'silent)
+          (should (equal (cadr (member "--css" (workbench--pandoc-arguments))) fallback)))
+      (delete-directory config t))))
+
+(ert-deftest visual/markdown-missing-and-failing-pandoc ()
+  (should (memq #'workbench--markdown-compile +markdown-compile-functions))
+  (cl-letf (((symbol-function 'executable-find) #'ignore))
+    (should-not (workbench--markdown-compile 1 1 (current-buffer))))
+  (cl-letf (((symbol-function 'executable-find) (lambda (_) "pandoc"))
+            ((symbol-function 'workbench--pandoc-arguments) #'ignore)
+            ((symbol-function 'call-process-region) (lambda (&rest _) 83)))
+    (should-error (workbench--markdown-compile 1 1 (current-buffer)) :type 'user-error)))
 
 (ert-deftest visual/pandoc-paths-not-hardcoded ()
   "Markdown command should not contain hardcoded absolute user paths."
