@@ -14,7 +14,7 @@
   ((bg         '("#0a0e14" "black"     "black"        ))
    (fg         '("#d4d7e0" "#dfdfdf"   "brightwhite"  ))
    (bg-alt     '("#0f1319" "black"     "black"        ))
-   (fg-alt     '("#6b7089" "#6b6b6b"   "white"        ))
+   (fg-alt     '("#828ba4" "#878787"   "white"        ))
 
    (base0      '("#060810" "black"     "black"        ))
    (base1      '("#0b0f18" "#1e1e1e"   "brightblack"  ))
@@ -22,7 +22,7 @@
    (base3      '("#1a1e27" "#262626"   "brightblack"  ))
    (base4      '("#2d3340" "#3f3f3f"   "brightblack"  ))
    (base5      '("#4a5168" "#525252"   "brightblack"  ))
-   (base6      '("#6b7089" "#6b6b6b"   "brightblack"  ))
+   (base6      '("#828ba4" "#878787"   "brightblack"  ))
    (base7      '("#9aa0b0" "#979797"   "brightblack"  ))
    (base8      '("#e8eaf0" "#dfdfdf"   "white"        ))
 
@@ -44,8 +44,8 @@
    (vertical-bar (doom-darken base1 0.1))
    (selection    dark-blue)
    (builtin      blue)
-   (comments     base5)
-   (doc-comments (doom-lighten base5 0.2))
+   (comments     base6)
+   (doc-comments base7)
    (constants    violet)
    (functions    cyan)
    (keywords     blue)
@@ -65,14 +65,15 @@
 
    ;; Theme-specific
    (modeline-fg          fg)
-   (modeline-fg-alt      base5)
+   (modeline-fg-alt      base6)
    (modeline-bg          (doom-darken base2 0.1))
    (modeline-bg-alt      (doom-darken base2 0.2))
    (modeline-bg-inactive base1)
    (modeline-bg-inactive-alt base0))
 
   ;;;; Face overrides
-  (((line-number &override) :foreground base4)
+  (((shadow &override) :foreground base6)
+   ((line-number &override) :foreground base6)
    ((line-number-current-line &override) :foreground base8)
    (mode-line :background modeline-bg :foreground modeline-fg)
    (mode-line-inactive :background modeline-bg-inactive :foreground modeline-fg-alt)

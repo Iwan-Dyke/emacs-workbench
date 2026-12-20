@@ -22,7 +22,7 @@
    (base3      '("#0f3a0f" "#262626"   "brightblack"  ))
    (base4      '("#1a4a1a" "#3f3f3f"   "brightblack"  ))
    (base5      '("#2d6b2d" "#525252"   "brightblack"  ))
-   (base6      '("#3d8b3d" "#6b6b6b"   "brightblack"  ))
+   (base6      '("#4b9e4b" "#878787"   "brightblack"  ))
    (base7      '("#5aad5a" "#979797"   "brightblack"  ))
    (base8      '("#b0ffb0" "#dfdfdf"   "white"        ))
 
@@ -44,7 +44,7 @@
    (vertical-bar (doom-darken base3 0.2))
    (selection    '("#1a4a1a" "#005f00"   "green"        ))
    (builtin      '("#33ff66" "#00ff00"   "green"        ))  ; bright phosphor
-   (comments     base6)                                      ; bumped to base6 for WCAG AA compliance (5.5:1 contrast)
+   (comments     base6)
    (doc-comments base7)                                      ; brighter than comments for distinction
    (constants    '("#00ffcc" "#00ff00"   "cyan"         ))  ; distinct cyan-green
    (functions    '("#66ff99" "#00ff00"   "green"        ))  ; bright — active phosphor
@@ -65,14 +65,15 @@
 
    ;; Theme-specific
    (modeline-fg          fg)
-   (modeline-fg-alt      base5)
+   (modeline-fg-alt      base6)
    (modeline-bg          base2)
    (modeline-bg-alt      base1)
    (modeline-bg-inactive base1)
    (modeline-bg-inactive-alt base0))
 
   ;;;; Face overrides
-  (((line-number &override) :foreground base4)
+  (((shadow &override) :foreground base6)
+   ((line-number &override) :foreground base6)
    ((line-number-current-line &override) :foreground green)
    (mode-line :background modeline-bg :foreground modeline-fg)
    (mode-line-inactive :background modeline-bg-inactive :foreground modeline-fg-alt)

@@ -446,6 +446,35 @@ test_theme() {
             '(car custom-enabled-themes)' \
             "workbench-wayne-tech"
     fi
+
+    # Check the faces Doom actually resolves, including theme inheritance.
+    assert_true "both themes keep secondary text at least 4.5 to 1 on the default background" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let ((original workbench/default-theme))
+             (cl-labels
+                 ((linear (channel)
+                    (let ((x (/ channel 65535.0)))
+                      (if (<= x 0.04045) (/ x 12.92) (expt (/ (+ x 0.055) 1.055) 2.4))))
+                  (luminance (color)
+                    (apply (function +)
+                           (cl-mapcar (lambda (v weight) (* weight (linear v)))
+                                      (color-values color) (quote (0.2126 0.7152 0.0722)))))
+                  (select-theme (theme)
+                    (cl-letf (((symbol-function (quote completing-read))
+                               (lambda (&rest _) (symbol-name theme))))
+                      (workbench/switch-theme))))
+               (unwind-protect
+                   (seq-every-p
+                    (lambda (theme)
+                      (select-theme theme)
+                      (let ((background (luminance (face-background (quote default)))))
+                        (seq-every-p
+                         (lambda (face)
+                           (>= (/ (+ 0.05 (luminance (face-foreground face nil t)))
+                                  (+ 0.05 background)) 4.5))
+                         (quote (shadow font-lock-comment-face line-number)))))
+                    (quote (workbench-wayne-tech workbench-matrix)))
+                 (select-theme original)))))'
 }
 
 test_full_layout() {
