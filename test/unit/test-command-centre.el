@@ -19,10 +19,7 @@
         (should (equal (list repo) (workbench-cc--recent-repos)))))))
 (workbench-test-load-module "modules/workflows/command-centre-svg.el")
 
-;; The test load! macro resolves relative to doom-user-dir; use the workflows
-;; directory here to load the real controller and its sibling modules.
-(let ((doom-user-dir (expand-file-name "modules/workflows/" doom-user-dir)))
-  (load (expand-file-name "command-centre.el" doom-user-dir) nil t))
+(workbench-test-load-module "modules/workflows/command-centre")
 
 (ert-deftest cc-data/async-collection-respects-custom-stale-threshold ()
   "The serialized child uses profile thresholds when classifying team tickets."

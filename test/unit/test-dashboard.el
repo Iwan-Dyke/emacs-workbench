@@ -2,15 +2,9 @@
 
 (require 'test-helper)
 
-;; Stub for workbench--directory-name which project-dashboard-data declares
-(unless (fboundp 'workbench--directory-name)
-  (defun workbench--directory-name (dir)
-    (file-name-nondirectory (directory-file-name dir))))
-
-;; Load modules under test
+(workbench-test-load-module "modules/tools/files")
 (workbench-test-load-module "modules/workflows/repos-data")
-(let ((doom-user-dir (expand-file-name "modules/workflows/" doom-user-dir)))
-  (load (expand-file-name "project-dashboard.el" doom-user-dir) nil t))
+(workbench-test-load-module "modules/workflows/project-dashboard")
 (workbench-test-load-module "modules/workflows/command-centre-svg")
 
 ;;; ── workbench--dashboard-description ───────────────────────────────────────

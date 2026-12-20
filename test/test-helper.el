@@ -23,6 +23,12 @@
   (file-name-as-directory (make-temp-file "workbench-unit-" t))
   "Temporary Emacs state directory for the batch tests.")
 
+;; Keep generated Org files, caches and Git configuration away from real data.
+(setenv "HOME" (directory-file-name workbench-test--emacs-directory))
+(setenv "WORKBENCH_PROFILE" "personal")
+(dolist (variable '("XDG_CONFIG_HOME" "XDG_DATA_HOME" "XDG_CACHE_HOME" "XDG_STATE_HOME"))
+  (setenv variable (expand-file-name variable workbench-test--emacs-directory)))
+
 ;; Modules can write to user-emacs-directory while they load.
 (setq user-emacs-directory workbench-test--emacs-directory)
 (add-hook 'kill-emacs-hook
@@ -30,11 +36,12 @@
 
 ;;; ── Doom Macros (stubs) ────────────────────────────────────────────────────
 
-(defmacro load! (file &optional dir _noerror)
-  "Load FILE relative to DIR or `doom-user-dir'.
-In tests, this loads the real source file so tests run against actual code."
-  (let ((base (or dir 'doom-user-dir)))
-    `(load (expand-file-name ,file ,base) nil t)))
+(defmacro load! (file &optional dir noerror)
+  "Load FILE relative to its containing module, as Doom does."
+  `(load (expand-file-name ,file (or ,dir
+                                     (and load-file-name (file-name-directory load-file-name))
+                                     doom-user-dir))
+         ,noerror t))
 
 (defmacro after! (_feature &rest body)
   "Execute BODY immediately. In real Doom this defers until FEATURE loads."
@@ -122,27 +129,10 @@ Override in individual tests to simulate workspace state.")
 
 ;;; ── Feature Stubs ──────────────────────────────────────────────────────────
 
-;; Prevent `require' calls from failing for packages not installed in batch.
-;; Modules use (require 'foo nil t) which is safe, but some use bare require.
-
-(defvar workbench-test--blocked-features
-  '(treemacs-evil treemacs nerd-icons org-roam vterm)
-  "Features that should not actually load in batch tests.")
-
-(defun workbench-test--safe-require (orig feature &optional filename noerror)
-  "Advice around `require' — block test-irrelevant packages from loading."
-  (if (memq feature workbench-test--blocked-features)
-      nil
-    (condition-case nil
-        (funcall orig feature filename noerror)
-      (file-missing nil)
-      (file-error nil)
-      (void-function nil)
-      (error nil))))
-
-(advice-add 'require :around #'workbench-test--safe-require)
-
-;; Provide features that modules check for
+;; Stub only the packages supplied by the batch harness.  Missing required
+;; libraries and errors while loading real source must still fail the suite.
+(provide 'treemacs)
+(provide 'treemacs-evil)
 (provide 'nerd-icons)
 (unless (fboundp 'nerd-icons-mdicon)
   (defun nerd-icons-mdicon (name &rest _) name))
@@ -201,8 +191,14 @@ Override in individual tests to simulate workspace state.")
   "Load a module from PATH relative to doom-user-dir."
   (load (expand-file-name path doom-user-dir) nil t))
 
-;; Load shared shell module — foundational dependency for all modules.
-(workbench-test-load-module "modules/system/core")
+;; Load the real core with only the tracked profile defaults.  In a developer
+;; checkout the profiles directory can also contain private local and secrets files.
+(let ((core (expand-file-name "modules/system/core.el" doom-user-dir))
+      (profile (expand-file-name "profiles/personal.el" doom-user-dir))
+      (doom-user-dir workbench-test--emacs-directory))
+  (make-directory (expand-file-name "profiles" doom-user-dir) t)
+  (copy-file profile (expand-file-name "profiles/personal.el" doom-user-dir) t)
+  (load core nil t))
 (workbench-test-load-module "modules/tools/shell")
 (workbench-test-load-module "modules/tools/popup")
 (workbench-test-load-module "modules/tools/async-eval")

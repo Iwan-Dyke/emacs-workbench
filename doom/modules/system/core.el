@@ -31,18 +31,21 @@
 (defvar workbench/valid-profiles '("personal" "work")
   "List of valid workbench profile names.")
 
-(defvar workbench/profile
-  (let ((profile (or ;; Prefer daemon name — env var is unreliable across macOS daemon restarts
-                     (let ((name (daemonp)))
-                       (when (and (stringp name)
-                                  (string-prefix-p "workbench-" name))
-                         (substring name (length "workbench-"))))
-                     (getenv "WORKBENCH_PROFILE")
+(defun workbench--detect-profile (daemon-name env-profile)
+  "Select a profile from DAEMON-NAME, then ENV-PROFILE, then personal.
+The daemon name has priority because macOS can retain an old environment."
+  (let ((profile (or (and (stringp daemon-name)
+                          (string-prefix-p "workbench-" daemon-name)
+                          (substring daemon-name (length "workbench-")))
+                     env-profile
                      "personal")))
     (if (member profile workbench/valid-profiles)
         profile
       (display-warning 'workbench (format "Unknown profile '%s', defaulting to personal" profile) :warning)
-      "personal"))
+      "personal")))
+
+(defvar workbench/profile
+  (workbench--detect-profile (daemonp) (getenv "WORKBENCH_PROFILE"))
   "Active Emacs Workbench profile.")
 
 (defun workbench--load-profile-file (file)

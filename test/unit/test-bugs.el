@@ -1,46 +1,10 @@
 ;;; test/unit/test-bugs.el --- Tests reproducing known bugs -*- lexical-binding: t; -*-
 
-;; These tests document and reproduce known bugs. They are expected to FAIL
-;; against current code, proving the bugs exist.
-
 (require 'test-helper)
-
-;; Load modules under test
 (workbench-test-load-module "modules/tools/jira")
-(workbench-test-load-module "modules/workflows/command-centre-data")
+(workbench-test-load-module "modules/workflows/repos-data")
+(workbench-test-load-module "modules/workflows/command-centre")
 (workbench-test-load-module "modules/workflows/coding")
-
-;; Load command-centre.el's on-resize function and hook directly.
-;; We can't load the full module since its internal load! calls resolve
-;; relative to doom-user-dir (not the file's own directory). Instead,
-;; load just the pieces we need for bugs 5 and 8.
-(defvar workbench/command-centre-view 'ic)
-(defvar workbench/profile "personal")
-(defvar workbench-cc--buffer-name "*command-centre*")
-(defvar workbench-cc--data nil)
-
-;; Load the SVG module (needed for workbench-cc--render)
-(workbench-test-load-module "modules/workflows/command-centre-svg")
-
-;; Define the on-resize function exactly as in command-centre.el (debounced version)
-(defvar workbench-cc--resize-timer nil
-  "Debounce timer for command centre resize re-render.")
-
-(defun workbench-cc--on-resize (&optional _frame)
-  "Schedule a debounced redraw if command centre is visible."
-  (when (and workbench-cc--data
-             (eq workbench/command-centre-view 'ic)
-             (get-buffer-window workbench-cc--buffer-name))
-    (when (timerp workbench-cc--resize-timer)
-      (cancel-timer workbench-cc--resize-timer))
-    (setq workbench-cc--resize-timer
-          (run-at-time 0.3 nil
-                       (lambda ()
-                         (setq workbench-cc--resize-timer nil)
-                         (when (get-buffer-window workbench-cc--buffer-name)
-                           (workbench-cc--render workbench-cc--data)))))))
-
-;; NOTE: the hook is added per-test (not globally) to avoid polluting other tests.
 
 ;; Stub for coding tests
 (unless (fboundp 'workbench/open-project-dashboard)

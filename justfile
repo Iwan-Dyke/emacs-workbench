@@ -24,7 +24,7 @@ test:
     bash ./test/test-install.sh
     bash ./test/test-workbench.sh
     bash ./test/test-upgrade-emacs.sh
-    emacs --batch --no-init-file -L test -l ert -l test-helper \
+    emacs -Q --batch -L test -l ert -l test-helper \
       -l test/unit/test-core.el \
       -l test/unit/test-async-eval.el \
       -l test/unit/test-jira.el \
@@ -46,6 +46,13 @@ test:
       -l test/unit/test-interface.el \
       -l test/unit/test-keybindings.el \
       -f ert-run-tests-batch-and-exit
+
+# Check that no unit file depends on another suite's state or stubs.
+test-isolated:
+    for file in test/unit/test-*.el; do \
+      emacs -Q --batch -L test -l ert -l test-helper -l "$file" \
+        -f ert-run-tests-batch-and-exit || exit; \
+    done
 
 test-behaviour profile="work" suite="all":
     ./test/run-behaviour-tests.sh {{profile}} {{suite}}

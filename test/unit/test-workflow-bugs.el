@@ -1,10 +1,5 @@
 ;;; test/unit/test-workflow-bugs.el --- Tests reproducing workflow bugs -*- lexical-binding: t; -*-
 
-;; These tests document and reproduce workflow-level bugs found in the
-;; workbench codebase. Tests that prove a bug exists are expected to FAIL
-;; (the assertion tests what *should* happen, not what currently happens).
-;; Design/documentation tests that describe architectural issues pass.
-
 (require 'test-helper)
 
 ;; ── Module stubs and loads ──────────────────────────────────────────────────
@@ -18,43 +13,19 @@
 (unless (fboundp 'org-roam-db-sync)
   (defun org-roam-db-sync () nil))
 
-;; Stub variables the command-centre needs
-(defvar workbench/command-centre-view 'ic)
-(defvar workbench/profile "work")
-
-;; Command-centre timer variable (the full module can't load in batch due to
-;; internal load! calls, but we need the variable for Bug 6 documentation test)
-(defvar workbench-cc--timer nil "Auto-refresh timer.")
-(unless (fboundp 'workbench-cc--maybe-refresh)
-  (defun workbench-cc--maybe-refresh (&rest _)
-    "Stub — refresh if the command centre buffer is visible."
-    nil))
-
 ;; Load modules under test
 (workbench-test-load-module "modules/tools/files")
 (workbench-test-load-module "modules/tools/jira")
 (workbench-test-load-module "modules/workflows/org")
+(workbench-test-load-module "modules/workflows/repos-data")
+(workbench-test-load-module "modules/workflows/command-centre")
 
 ;; Terminals module needs workbench--project-root defined (loaded from files)
 (workbench-test-load-module "modules/tools/terminals")
 
 ;;; ════════════════════════════════════════════════════════════════════════════
-;;; Bug 4: dirvish-layout-toggle called without active session (files.el)
-;;;
-;;; `workbench/open-files-full-frame` calls `(dirvish-layout-toggle)` guarded
-;;; only by `(fboundp 'dirvish-layout-toggle)`. If dirvish-override-dired-mode
-;;; hasn't activated yet, there's no Dirvish session and the toggle either
-;;; errors or does nothing useful.
-;;;
-;;; Expected behaviour: dirvish-layout-toggle should NOT be called when there
-;;; is no active Dirvish session (dirvish-curr returns nil).
-;;; Actual behaviour: it's called unconditionally whenever fboundp is t.
-;;; ════════════════════════════════════════════════════════════════════════════
-
 (ert-deftest workflow-bug/4-dirvish-layout-toggle-called-without-session ()
-  "dirvish-layout-toggle should not be called when no Dirvish session exists.
-This test FAILS against current code, proving the bug: the toggle is called
-unconditionally when fboundp is t, regardless of whether a session is active."
+  "Do not toggle a layout without an active Dirvish session."
   (let ((toggle-called nil))
     (cl-letf (((symbol-function 'delete-other-windows) #'ignore)
               ((symbol-function 'dired) #'ignore)
@@ -66,67 +37,32 @@ unconditionally when fboundp is t, regardless of whether a session is active."
               ((symbol-function 'dirvish-curr) (lambda () nil)))
       ;; Make dirvish-curr available via fboundp too
       (workbench/open-files-full-frame "/tmp/" nil)
-      ;; BUG: toggle IS called even though there's no session.
-      ;; Correct behaviour would be to NOT call it when dirvish-curr is nil.
-      ;; This assertion tests the CORRECT behaviour — it FAILS proving the bug.
       (should-not toggle-called))))
 
 ;;; ════════════════════════════════════════════════════════════════════════════
-;;; Bug 6: Dual async refresh duplicates Jira CLI calls
-;;;
-;;; The Jira module (`workbench-jira--timer`) and the command centre module
-;;; (`workbench-cc--timer`) both independently refresh Jira data on timers.
-;;; The Jira timer calls `workbench-jira--maybe-refresh` which spawns a child
-;;; Emacs running `jira issue list`. The command centre timer calls
-;;; `workbench-cc--maybe-refresh` which spawns ANOTHER child Emacs that also
-;;; runs `jira issue list` (via workbench-cc--async-collect -> collect-all ->
-;;; workbench-cc--jira-tickets -> workbench-jira--fetch-tickets).
-;;;
-;;; This is a design/documentation test — it passes to prove the dual-system
-;;; architecture exists.
-;;; ════════════════════════════════════════════════════════════════════════════
-
-(ert-deftest workflow-bug/6-dual-timers-both-start-with-jira-config ()
-  "Both workbench-jira--timer and workbench-cc--timer would start independently.
-This documents the design issue: two parallel systems both invoke jira CLI."
-  ;; Verify the Jira module's timer-start function exists and would create a timer
+(ert-deftest workflow-bug/6-command-centre-takes-over-the-jira-timer ()
   (let ((workbench-jira--timer nil)
-        (workbench-jira-refresh-interval 300))
-    ;; Mock the refresh to avoid actually spawning processes
-    (cl-letf (((symbol-function 'workbench-jira--maybe-refresh) #'ignore))
-      (workbench-jira-start-timer)
-      ;; Jira module creates its own timer
-      (should workbench-jira--timer)
-      ;; Clean up
-      (cancel-timer workbench-jira--timer)
-      (setq workbench-jira--timer nil)))
-
-  ;; Verify the command centre ALSO creates a timer (in workbench-cc-open)
-  ;; The CC timer is set via `(run-at-time 300 300 #'workbench-cc--maybe-refresh)`
-  ;; in workbench-cc-open. We verify the timer variable and function exist.
-  (should (boundp 'workbench-cc--timer))
-  (should (fboundp 'workbench-cc--maybe-refresh))
-
-  ;; Document: both timers call functions that ultimately invoke `jira issue list`:
-  ;; - workbench-jira--timer -> workbench-jira--maybe-refresh -> workbench-jira-refresh
-  ;;   -> spawns child emacs -> workbench-jira--fetch-tickets -> jira issue list
-  ;; - workbench-cc--timer -> workbench-cc--maybe-refresh -> workbench-cc-refresh
-  ;;   -> workbench-cc--async-collect -> spawns child emacs -> workbench-cc--collect-all
-  ;;   -> workbench-cc--jira-tickets -> workbench-jira--fetch-tickets -> jira issue list
-  ;;
-  ;; Verify that workbench-cc--jira-tickets delegates to workbench-jira--fetch-tickets
-  ;; (proving they hit the same Jira CLI command)
-  (should (fboundp 'workbench-cc--jira-tickets))
-  (should (fboundp 'workbench-jira--fetch-tickets))
-
-  ;; Call workbench-cc--jira-tickets and verify it calls workbench-jira--fetch-tickets
-  (let ((jira-fetch-called nil)
+        (workbench-cc--timer nil)
+        (workbench-cc--resize-timer nil)
+        (workbench-cc--buffer-name " *test-refresh-owner*")
+        (workbench-jira-external-refresh-p nil)
         (workbench-jira-project "TEST")
-        (workbench-jira-user "user@test.com"))
-    (cl-letf (((symbol-function 'workbench-jira--fetch-tickets)
-               (lambda () (setq jira-fetch-called t) '())))
-      (workbench-cc--jira-tickets)
-      (should jira-fetch-called))))
+        (workbench-jira-user "user@example.invalid"))
+    (unwind-protect
+        (progn
+          (workbench-jira--maybe-start-timer)
+          (should (timerp workbench-jira--timer))
+          (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+            (workbench-cc-mode)
+            (workbench-jira--maybe-start-timer)
+            (should (timerp workbench-cc--timer))
+            (should-not workbench-jira--timer))
+          (kill-buffer workbench-cc--buffer-name)
+          (should-not workbench-cc--timer)
+          (should (timerp workbench-jira--timer)))
+      (when (get-buffer workbench-cc--buffer-name)
+        (kill-buffer workbench-cc--buffer-name))
+      (workbench-jira-stop-timer))))
 
 ;;; ════════════════════════════════════════════════════════════════════════════
 ;;; Bug 9: Global C-h binding breaks evil insert-state backspace
@@ -237,7 +173,7 @@ meaningful project path."
                 (insert-file-contents workbench-org--jira-file)
                 (search-forward "My personal note" nil t))))))
 
-;;; Bug 13:;;; Bug 13: Team-lead CC refresh overwrites Jira cache with nil personal tickets
+;;; Bug 13: Team-lead CC refresh overwrites Jira cache with nil personal tickets
 ;;;
 ;;; When `workbench/command-centre-view` is 'team-lead, the CC async child
 ;;; calls `workbench-cc--collect-team-lead` which returns :wip (team tickets)

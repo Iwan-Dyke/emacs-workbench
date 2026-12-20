@@ -6,17 +6,14 @@ Do not weaken assertions to accommodate a regression.
 
 ## Unit tests
 
-Run the complete ERT suite with:
+Run the shell suites and all ERT tests together with `just test`. Run each
+unit file in a fresh Emacs process with `just test-isolated` to catch hidden
+dependencies on load order. Add new files to the explicit `test` recipe too.
+
+To focus on one file, load the shared helper first.
 
 ```bash
-just test
-```
-
-The justfile lists the unit files explicitly. Add new files to that recipe;
-adding tests to an existing file needs no runner change. Run a focused file with:
-
-```bash
-emacs --batch --no-init-file -L test -l ert -l test-helper \
+emacs -Q --batch -L test -l ert -l test-helper \
   -l test/unit/test-jira.el -f ert-run-tests-batch-and-exit
 ```
 
@@ -26,20 +23,11 @@ process callbacks, timer ownership, dashboard data, and keybinding declarations.
 Temporary local Git fixtures can validate filesystem workflows without network
 access. Stub the network/process boundary when testing external service data.
 
-The helper supplies Doom/workspace/package stubs and a temporary
-`user-emacs-directory`. Its `after!` stub executes eagerly and its `require`
-advice suppresses package errors. Therefore a green unit suite does not prove
-real Doom package loading, deferred hook order, or graphical behaviour.
-Some tests assume earlier modules in the complete recipe are loaded; when
-running a file alone, load its real prerequisite modules as needed. For example,
-Org stale-date tests require the real Jira module, rather than the fallback
-stub used when that file is loaded alone:
-
-```bash
-emacs --batch --no-init-file -L test -l ert -l test-helper \
-  -l doom/modules/tools/jira.el -l test/unit/test-org.el \
-  -f ert-run-tests-batch-and-exit
-```
+The helper sets temporary home, XDG and Emacs directories. It loads core
+with a copy of the tracked personal profile, excluding private local settings
+and secrets. Its `load!` resolves sibling modules relative to the loading file.
+Required libraries fail loudly unless explicitly stubbed. The `after!` stub
+runs eagerly, so check actual package loading and hook order in Doom.
 
 Bind caches, refresh hooks, timers, and profile overrides within tests. Use
 `unwind-protect` to clean up buffers/processes/timers and temporary files. A
@@ -56,20 +44,23 @@ The programme record tracks current known failures and validation limits.
 ```bash
 just test-behaviour work
 just test-behaviour personal
+just test-behaviour personal files-frames
 just test-all
 ```
 
-`test/run-behaviour-tests.sh` is the implementation, including its assertions;
-there is no separate `test/behaviour/` ERT tree. The runner starts an isolated
-profile-specific Doom daemon, evaluates assertions through emacsclient, and
-cleans up its daemon, client, and temporary configuration. It needs a synced
-Doom installation, Emacs/emacsclient, Git, rsync, timeout, and a graphical display.
-See its environment preparation for supported directory overrides.
+`just test-all` runs `just test` and all three graphical suites.
+`test/run-behaviour-tests.sh` starts a private daemon and checks it through
+emacsclient. It needs a synced Doom installation, Emacs/emacsclient, Git,
+rsync, timeout and a graphical display. A matching compiled vterm module
+can be staged using `WORKBENCH_TEST_VTERM_MODULE`. When Pandoc is available
+the suite renders a themed HTML document in memory.
 
-Use this layer for actual package/keybinding availability, profile initialisation,
-workspace creation, and frame integration. Run it for both profiles when changing
-shared startup behaviour. Report explicitly when prerequisites are unavailable;
-batch stubs are not a substitute for this layer.
+The runner copies Doom and its packages, stages tracked profile defaults,
+sets up fake CLI tools and a local Git remote, and cleans up after each run.
+It checks terminal launch directories, Jira export, frame layouts and a real
+local fast-forward. Live services, private settings and host-specific keyboard
+behaviour need separate checks. When adding a command through emacsclient,
+switch to the window buffer if the command relies on its directory or point.
 
 ## Shell and compilation checks
 

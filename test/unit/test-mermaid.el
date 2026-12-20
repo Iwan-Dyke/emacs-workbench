@@ -4,27 +4,13 @@
 
 ;;; ── Stubs ──────────────────────────────────────────────────────────────────
 
-;; Provide ob-mermaid and mermaid-mode features so after! blocks fire
-(provide 'ob-mermaid)
-(provide 'mermaid-mode)
-
-;; Stub org-babel-do-load-languages (called at load time via after! org)
-(defvar org-babel-load-languages '((emacs-lisp . t))
-  "Test stub for org-babel-load-languages.")
-
-(defvar workbench-test--babel-load-called nil
-  "Whether org-babel-do-load-languages was called.")
-
-(defun org-babel-do-load-languages (_sym _langs)
-  "Stub — record that babel languages were loaded."
-  (setq workbench-test--babel-load-called t))
-
-;; Provide org so the after! org block fires
-(provide 'org)
-
-;;; ── Load Module ────────────────────────────────────────────────────────────
-
-(workbench-test-load-module "modules/tools/mermaid")
+;; The test helper runs deferred configuration eagerly. Scope the Babel
+;; stub to this load so it cannot replace Org in other tests.
+(defvar org-babel-load-languages '((emacs-lisp . t)))
+(defvar workbench-test--babel-load-called nil)
+(cl-letf (((symbol-function 'org-babel-do-load-languages)
+           (lambda (_sym _langs) (setq workbench-test--babel-load-called t))))
+  (workbench-test-load-module "modules/tools/mermaid"))
 
 ;;; ── ob-mermaid Tests ───────────────────────────────────────────────────────
 
