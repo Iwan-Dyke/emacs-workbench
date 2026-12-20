@@ -18,7 +18,7 @@
 
 ;;; ── Org Directory ──────────────────────────────────────────────────────────
 
-(setq org-directory "~/org/")
+(setq org-directory (file-name-as-directory (or (bound-and-true-p org-directory) "~/org/")))
 
 (after! org
   (setq org-agenda-files (list (expand-file-name "jira.org" org-directory)
@@ -41,10 +41,8 @@
   "Path to the generated jira.org file.")
 
 (defun workbench-org--jira-file ()
-  "Return the path to jira.org, ensuring org-directory exists."
-  (or workbench-org--jira-file
-      (setq workbench-org--jira-file
-            (expand-file-name "jira.org" org-directory))))
+  "Resolve the Jira export relative to the current Org directory."
+  (or workbench-org--jira-file (expand-file-name "jira.org" org-directory)))
 
 (defun workbench-org--format-ticket (ticket)
   "Format TICKET plist as an org heading string."
@@ -64,28 +62,38 @@
 (defconst workbench-org--jira-header
   "#+title: Jira — In Progress\n#+filetags: :jira:generated:\n")
 
+(defun workbench-org--generated-content (header body)
+  "Mark the generated BODY under HEADER so that later edits are detectable."
+  (concat header "# Workbench generated: " (secure-hash 'sha256 body) "\n\n" body))
+
+(defun workbench-org--generated-body (text header)
+  "Return the intact generated body of TEXT with HEADER, or nil."
+  (when (and text (string-prefix-p header text)
+             (string-match "# Workbench generated: \\([[:xdigit:]]+\\)\n\n" text (length header))
+             (= (match-beginning 0) (length header)))
+    (let ((body (substring text (match-end 0))))
+      (when (equal (match-string 1 text) (secure-hash 'sha256 body))
+        body))))
+
 (defun workbench-org--jira-content (tickets)
   "Render TICKETS with an edit guard that survives daemon restarts."
-  (let ((body (if tickets
-                  (mapconcat #'workbench-org--format-ticket tickets "\n")
-                "No tickets loaded.\n")))
-    (concat workbench-org--jira-header
-            "# Workbench generated: " (secure-hash 'sha256 body) "\n\n" body)))
+  (workbench-org--generated-content
+   workbench-org--jira-header
+   (if tickets (mapconcat #'workbench-org--format-ticket tickets "\n")
+     "No tickets loaded.\n")))
 
 (defun workbench-org--jira-generated-p (text)
   "Recognize an intact generated file, including the previous plain format."
-  (when (string-prefix-p workbench-org--jira-header text)
-    (let ((rest (substring text (length workbench-org--jira-header))))
-      (if (string-match "\\`# Workbench generated: \\([[:xdigit:]]+\\)\n\n" rest)
-          (equal (match-string 1 rest)
-                 (secure-hash 'sha256 (substring rest (match-end 0))))
+  (or (workbench-org--generated-body text workbench-org--jira-header)
+      (when (string-prefix-p workbench-org--jira-header text)
         ;; Old exports have no checksum. Only accept complete generated rows.
-        (or (equal rest "\nNo tickets loaded.\n")
-            (string-match-p
-             (concat "\\`\\(?:\n\\* TODO [^\n]*\n:PROPERTIES:\n:ID: [^\n]+\n"
-                     ":TYPE: WorkItem\n:ISSUE_TYPE: [^\n]*\n"
-                     ":STATUS: In Progress\n:UPDATED: [^\n]*\n:END:\n\\)+\\'")
-             rest))))))
+        (let ((rest (substring text (length workbench-org--jira-header))))
+          (or (equal rest "\nNo tickets loaded.\n")
+              (string-match-p
+               (concat "\\`\\(?:\n\\* TODO [^\n]*\n:PROPERTIES:\n:ID: [^\n]+\n"
+                       ":TYPE: WorkItem\n:ISSUE_TYPE: [^\n]*\n"
+                       ":STATUS: In Progress\n:UPDATED: [^\n]*\n:END:\n\\)+\\'")
+               rest))))))
 
 (defun workbench-org--replace-file (file content)
   "Stage CONTENT beside FILE, preserving permissions and symlink targets."
@@ -101,26 +109,35 @@
             (rename-file stage target t))
         (when (file-exists-p stage) (delete-file stage))))))
 
+(defun workbench-org--update-export (file render)
+  "Update FILE using RENDER, protecting local changes in memory and on disk.
+RENDER takes the existing nonempty text or nil and returns new text, or nil
+if it cannot safely regenerate the file.  Return written, edited or unchanged."
+  (let* ((buf (find-buffer-visiting file))
+         (existing (when (file-exists-p file)
+                     (with-temp-buffer (insert-file-contents file) (buffer-string))))
+         (content (unless (and buf (buffer-modified-p buf))
+                    (funcall render (unless (string-empty-p (or existing "")) existing)))))
+    (cond
+     ((null content)
+      (message "Workbench: %s has local edits. Move them aside before syncing."
+               (file-name-nondirectory file))
+      'edited)
+     ((equal content existing) 'unchanged)
+     (t
+      (workbench-org--replace-file file content)
+      (when (buffer-live-p buf)
+        (with-current-buffer buf (revert-buffer t t t)))
+      'written))))
+
 (defun workbench-org--write-jira-file (tickets)
   "Update jira.org only for successful TICKETS and an unedited export."
   (unless (workbench-jira-error-p tickets)
-    (let* ((file (workbench-org--jira-file))
-           (buf (find-buffer-visiting file))
-           (content (workbench-org--jira-content tickets))
-           (existing (when (file-exists-p file)
-                       (with-temp-buffer
-                         (insert-file-contents file)
-                         (buffer-string)))))
-      (cond
-       ((equal content existing) nil)
-       ((or (and buf (buffer-modified-p buf))
-            (and existing (not (string-empty-p existing))
-                 (not (workbench-org--jira-generated-p existing))))
-        (message "Workbench: jira.org has local edits. Move them aside before syncing."))
-       (t
-        (workbench-org--replace-file file content)
-        (when (buffer-live-p buf)
-          (with-current-buffer buf (revert-buffer t t t))))))))
+    (workbench-org--update-export
+     (workbench-org--jira-file)
+     (lambda (existing)
+       (when (or (null existing) (workbench-org--jira-generated-p existing))
+         (workbench-org--jira-content tickets))))))
 
 (defun workbench-org/sync-jira ()
   "Sync In Progress tickets from the shared Jira cache to jira.org.
@@ -130,7 +147,14 @@ When called from the refresh hook, the cache is already fresh."
   (when (called-interactively-p 'any)
     (workbench-jira-ensure-cache))
   (when (plist-member (workbench-jira-cache) :tickets)
-    (workbench-org--write-jira-file (workbench-jira-cache-tickets))))
+    (condition-case err
+        (workbench-org--write-jira-file (workbench-jira-cache-tickets))
+      ;; A read-only agenda must not prevent other refresh hooks or the
+      ;; command centre from receiving a successful Jira result.
+      (file-error
+       (if (called-interactively-p 'any)
+           (user-error "Jira export failed: %s" (error-message-string err))
+         (display-warning 'workbench (format "Jira export failed: %s" (error-message-string err))))))))
 
 ;; Hook into the shared Jira refresh so jira.org stays current
 (add-hook 'workbench-jira-after-refresh-hook #'workbench-org/sync-jira)
@@ -178,6 +202,7 @@ skipped — they appear in the stale view so the user can investigate."
   (interactive)
   (let* ((week (format-time-string "%G-W%V" (current-time)))
          (file (expand-file-name (format "weeknotes/%s.org" week) org-directory)))
+    (make-directory (file-name-directory file) t)
     (find-file file)))
 
 ;;; ── Capture Templates ──────────────────────────────────────────────────────
@@ -199,7 +224,7 @@ skipped — they appear in the stale view so the user can investigate."
 
 ;;; ── ADR Discovery ──────────────────────────────────────────────────────────
 
-(defvar workbench-org-adr-scan-root "~/code/"
+(defvar workbench-org-adr-scan-root (or (bound-and-true-p workbench-code-root) "~/code/")
   "Root directory to scan for repos containing design_decisions/.")
 
 (defun workbench-org--adr-repos ()
@@ -209,14 +234,17 @@ Skips symlinks to prevent traversal into unexpected locations."
     (when (file-directory-p root)
       (seq-filter (lambda (d)
                     (and (not (file-symlink-p d))
+                         (not (file-symlink-p (expand-file-name "design_decisions" d)))
                          (file-directory-p (expand-file-name "design_decisions" d))))
-                  (directory-files root t "^[^.]" t)))))
+                  (directory-files root t "^[^.]")))))
 
 (defun workbench-org--adr-files (repo-dir)
   "Return markdown ADR files in REPO-DIR/design_decisions/."
   (let ((dd (expand-file-name "design_decisions" repo-dir)))
     (when (file-directory-p dd)
-      (directory-files dd t "\\.md$" t))))
+      (seq-filter (lambda (file)
+                    (and (file-regular-p file) (not (file-symlink-p file))))
+                  (directory-files dd t "\\.md$")))))
 
 (defun workbench-org--adr-title (file)
   "Extract the title from an ADR markdown FILE (first # heading)."
@@ -235,52 +263,69 @@ Skips symlinks to prevent traversal into unexpected locations."
   "Return the org file path for ADR nodes from REPO-NAME."
   (expand-file-name (format "projects/%s-adrs.org" repo-name) org-directory))
 
+(defun workbench-org--adr-entry (repo file title)
+  "Format one ADR heading for REPO and FILE with TITLE."
+  (let ((id (workbench-org--adr-node-id repo (file-name-nondirectory file))))
+    (concat "* " title "\n:PROPERTIES:\n:ID: " id "\n:TYPE: Decision\n"
+            ":SOURCE: " file "\n:PROJECT: " repo "\n:END:\n"
+            "[[file:" file "][Source]]\n")))
+
+(defun workbench-org--adr-content (repo files existing)
+  "Build the ADR export for REPO from FILES, retaining missing IDs as stale.
+Return nil if EXISTING does not match a known, unedited export format."
+  (let* ((header (concat "#+title: " repo " — ADRs\n#+filetags: :adr:" repo ":\n"))
+         (body (or (workbench-org--generated-body existing header)
+                   ;; Older exports have no digest. Require a full round-trip.
+                   (and existing (string-prefix-p (concat header "\n") existing)
+                        (substring existing (1+ (length header))))))
+         (live (mapcar #'file-name-nondirectory files))
+         (previous nil)
+         (stale nil))
+    (when body
+      (with-temp-buffer
+        (insert body)
+        (goto-char (point-min))
+        (while (re-search-forward
+                "^\\* \\(.+\\)\n:PROPERTIES:\n:ID: [^\n]+\n:TYPE: Decision\n:SOURCE: \\(.+\\)$"
+                nil t)
+          (let ((title (match-string 1)) (source (match-string 2)))
+            (push (workbench-org--adr-entry repo source title) previous)
+            (unless (member (file-name-nondirectory source) live)
+              (push (workbench-org--adr-entry
+                     repo source (concat (string-remove-suffix " :STALE:" title) " :STALE:"))
+                    stale))))))
+    (when (or (null existing)
+              (and previous (equal (string-join (nreverse previous) "\n") body)))
+      (workbench-org--generated-content
+       header
+       (string-join
+        (append (mapcar (lambda (file)
+                          (workbench-org--adr-entry repo file (workbench-org--adr-title file)))
+                        files)
+                (nreverse stale))
+        "\n")))))
+
 (defun workbench-org/discover-adrs ()
-  "Scan repos for ADRs and create/update org-roam nodes.
-Creates one org file per repo in ~/org/projects/ containing ADR nodes.
-Only rewrites files whose content has changed, and only triggers
-org-roam-db-sync when at least one file was updated."
+  "Update generated Org decision indexes in stable order.
+Preserve local edits and retain deleted source nodes with a STALE tag
+while their project's design_decisions directory remains present."
   (interactive)
   (let ((repos (workbench-org--adr-repos))
-        (total 0)
-        (changed 0))
+        (total 0) (changed 0) (edited 0))
     (dolist (repo repos)
-      (let* ((repo-name (file-name-nondirectory repo))
-             (adr-files (workbench-org--adr-files repo))
-             (org-file (workbench-org--adr-node-file repo-name))
-             (entries nil))
-        (dolist (adr-file adr-files)
-          (let* ((filename (file-name-nondirectory adr-file))
-                 (node-id (workbench-org--adr-node-id repo-name filename))
-                 (title (workbench-org--adr-title adr-file)))
-            (push (concat "* " title "\n"
-                          ":PROPERTIES:\n"
-                          ":ID: " node-id "\n"
-                          ":TYPE: Decision\n"
-                          ":SOURCE: " adr-file "\n"
-                          ":PROJECT: " repo-name "\n"
-                          ":END:\n"
-                          "[[file:" adr-file "][Source]]\n")
-                  entries)
-            (cl-incf total)))
-        (when entries
-          (make-directory (file-name-directory org-file) t)
-          (let ((content (concat "#+title: " repo-name " — ADRs\n"
-                                 "#+filetags: :adr:" repo-name ":\n\n"
-                                 (mapconcat #'identity (nreverse entries) "\n")))
-                (existing (when (file-exists-p org-file)
-                            (with-temp-buffer
-                              (insert-file-contents org-file)
-                              (buffer-string)))))
-            (unless (equal content existing)
-              (with-temp-file org-file
-                (insert content))
-              (cl-incf changed))))))
-    ;; Only rebuild roam DB if content actually changed
+      (let* ((name (file-name-nondirectory repo))
+             (files (workbench-org--adr-files repo))
+             (output (workbench-org--adr-node-file name)))
+        (cl-incf total (length files))
+        (when (or files (file-exists-p output))
+          (pcase (workbench-org--update-export
+                  output (lambda (existing) (workbench-org--adr-content name files existing)))
+            ('written (cl-incf changed))
+            ('edited (cl-incf edited))))))
     (when (and (> changed 0) (fboundp 'org-roam-db-sync))
       (org-roam-db-sync))
-    (message "ADR discovery: found %d ADRs across %d repos (%d files updated)"
-             total (length repos) changed)))
+    (message "ADR discovery: %d decisions in %d projects, %d files updated, %d with local edits skipped"
+             total (length repos) changed edited)))
 
 ;;; ── Open Agenda ────────────────────────────────────────────────────────────
 

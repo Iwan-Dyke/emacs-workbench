@@ -809,6 +809,29 @@ test_org_integration() {
              (when node (org-roam-node-title node))))' \
         '"Workbench behaviour test"'
 
+    assert_true "Org-roam retains the same decision ID when a source disappears" \
+        '(let* ((workbench-org-adr-scan-root (expand-file-name "~/decisions"))
+                (source (expand-file-name "sample/design_decisions/001-editor.md"
+                                          workbench-org-adr-scan-root))
+                (id "sample/001-editor"))
+           (make-directory (file-name-directory source) t)
+           (with-temp-file source (insert "# Preserve editor splits\n"))
+           (workbench-org/discover-adrs)
+           (when (org-roam-node-from-id id)
+             (rename-file source (concat source ".archived"))
+             (workbench-org/discover-adrs)
+             (let ((node (org-roam-node-from-id id)))
+               (and node (not (null (member "STALE" (org-roam-node-tags node))))))))'
+
+    assert_true "weeknote opens in an existing directory on first use" \
+        '(save-window-excursion
+           (let ((buf (workbench-org/open-weeknote)))
+             (unwind-protect
+                 (with-current-buffer buf
+                   (and (derived-mode-p (quote org-mode))
+                        (file-directory-p (file-name-directory buffer-file-name))))
+               (kill-buffer buf))))'
+
     # Custom agenda commands should be registered
     assert_not_nil "custom agenda commands exist" \
         '(bound-and-true-p org-agenda-custom-commands)'

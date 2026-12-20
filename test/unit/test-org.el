@@ -162,7 +162,7 @@
 
 (ert-deftest org/weeknote-uses-iso-week-year ()
   "Days in the same ISO week share a note across either year boundary."
-  (let ((org-directory (expand-file-name "workbench-org/" temporary-file-directory))
+  (let ((org-directory (expand-file-name "workbench-org/" user-emacs-directory))
         (process-environment (cons "TZ=UTC0" process-environment)))
     (dolist (date '((28 12 2026 "2026-W53.org")
                     (1 1 2027 "2026-W53.org")
@@ -171,7 +171,7 @@
                     (1 1 2019 "2019-W01.org")))
       (let ((time (encode-time 0 0 12 (nth 0 date) (nth 1 date) (nth 2 date))))
         (cl-letf (((symbol-function 'current-time) (lambda () time))
-                  ((symbol-function 'find-file) (lambda (path) path)))
+                  ((symbol-function 'find-file) (lambda (path) (should (file-directory-p (file-name-directory path))) path)))
           (ert-info ((format "Weeknote for %S" date))
             (should (equal (workbench-org/open-weeknote)
                            (expand-file-name (concat "weeknotes/" (nth 3 date))
@@ -242,5 +242,104 @@
                 (insert-file-contents target)
                 (and (search-forward "Résumé" nil t)
                      (workbench-org--jira-generated-p (buffer-string))))))))
+
+(ert-deftest org-sync/read-only-export-keeps-other-cache-consumers-running ()
+  (let* ((workbench-jira--cache nil)
+         (workbench-jira--cache-time nil)
+         (other-ran nil)
+         (workbench-jira-after-refresh-hook
+          (list #'workbench-org/sync-jira (lambda () (setq other-ran t)))))
+    (cl-letf (((symbol-function 'workbench-org--write-jira-file)
+               (lambda (_) (signal 'file-error '("Read only")))))
+      (workbench-jira-merge-cache '(:tickets ((:key "WB-12"))))
+      (should other-ran)
+      (should (equal (workbench-jira-cache-tickets) '((:key "WB-12")))))))
+
+(ert-deftest org-adr/discovery-marks-deletions-and-restores-stable-nodes ()
+  (workbench-test-with-temp-dir dir
+    (let* ((workbench-org-adr-scan-root dir)
+           (org-directory (expand-file-name "org" dir))
+           (decisions (expand-file-name "demo/design_decisions" dir))
+           (source (expand-file-name "001-first.md" decisions))
+           (file (workbench-org--adr-node-file "demo"))
+           (syncs 0))
+      (make-directory decisions t)
+      (with-temp-file source (insert "# First decision\n"))
+      (cl-letf (((symbol-function 'org-roam-db-sync) (lambda () (cl-incf syncs))))
+        (workbench-org/discover-adrs)
+        (workbench-org/discover-adrs)
+        (should (= syncs 1))
+        (delete-file source)
+        (workbench-org/discover-adrs)
+        (should (with-temp-buffer (insert-file-contents file)
+                                  (search-forward "First decision :STALE:" nil t)))
+        (workbench-org/discover-adrs)
+        (should (= syncs 2))
+        (with-temp-file source (insert "# Recovered\n"))
+        (workbench-org/discover-adrs)
+        (should (= syncs 3))
+        (with-temp-buffer
+          (insert-file-contents file)
+          (should (search-forward "* Recovered" nil t))
+          (should (search-forward ":ID: demo/001-first" nil t))
+          (should-not (string-search ":STALE:" (buffer-string))))))))
+
+(ert-deftest org-adr/discovery-respects-drafts-and-saved-edits ()
+  (workbench-test-with-temp-dir dir
+    (let* ((workbench-org-adr-scan-root dir)
+           (org-directory (expand-file-name "org" dir))
+           (decisions (expand-file-name "demo/design_decisions" dir))
+           (source (expand-file-name "001.md" decisions))
+           (file (workbench-org--adr-node-file "demo")))
+      (make-directory decisions t)
+      (with-temp-file source (insert "# Existing\n"))
+      (workbench-org/discover-adrs)
+      (with-temp-file source (insert "# Changed\n"))
+      (let ((buf (find-file-noselect file)))
+        (unwind-protect
+            (with-current-buffer buf
+              (goto-char (point-max))
+              (insert "personal note\n")
+              (workbench-org/discover-adrs)
+              (should (buffer-modified-p))
+              (with-temp-buffer
+                (insert-file-contents file)
+                (should (search-forward "* Existing" nil t)))
+              (save-buffer))
+          (kill-buffer buf)))
+      (workbench-org/discover-adrs)
+      (with-temp-buffer
+        (insert-file-contents file)
+        (should (search-forward "personal note" nil t))))))
+
+(ert-deftest org-adr/only-intact-legacy-exports-migrate ()
+  (let* ((source "/tmp/demo/design_decisions/001.md")
+         (legacy (concat "#+title: demo — ADRs\n#+filetags: :adr:demo:\n\n"
+                         "* Existing\n:PROPERTIES:\n:ID: demo/001\n:TYPE: Decision\n"
+                         ":SOURCE: " source "\n:PROJECT: demo\n:END:\n"
+                         "[[file:" source "][Source]]\n"))
+         (migrated (workbench-org--adr-content "demo" nil legacy)))
+    (should (string-search "# Workbench generated:" migrated))
+    (should (string-search "Existing :STALE:" migrated))
+    (should-not (workbench-org--adr-content "demo" nil (concat legacy "draft\n")))
+    (should-not (workbench-org--adr-content "demo" nil
+                                             (string-replace "Existing" "Edited" migrated)))))
+
+(ert-deftest org-adr/ignore-symlinks-and-sort-source-paths ()
+  (workbench-test-with-temp-dir root
+    (let* ((workbench-org-adr-scan-root root)
+           (repo (expand-file-name "demo" root))
+           (dd (expand-file-name "design_decisions" repo))
+           (other (expand-file-name "other" root)))
+      (make-directory dd t)
+      (make-directory other)
+      (dolist (name '("002.md" "001.md"))
+        (with-temp-file (expand-file-name name dd) (insert "# Title\n")))
+      (make-symbolic-link dd (expand-file-name "design_decisions" other))
+      (make-symbolic-link (expand-file-name "002.md" dd) (expand-file-name "copy.md" dd))
+      (make-directory (expand-file-name "folder.md" dd))
+      (should (equal (workbench-org--adr-repos) (list repo)))
+      (should (equal (mapcar #'file-name-nondirectory (workbench-org--adr-files repo))
+                     '("001.md" "002.md"))))))
 
 ;;; test-org.el ends here
