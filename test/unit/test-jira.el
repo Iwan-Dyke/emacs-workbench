@@ -283,6 +283,23 @@ Tests the shared async-eval infrastructure's unwind-protect guarantee."
 
 ;;; ── Cache refresh semantics ───────────────────────────────────────────────
 
+(ert-deftest jira/partial-refresh-does-not-make-stale-tickets-fresh ()
+  (let ((workbench-jira--cache nil)
+        (workbench-jira--cache-time nil)
+        (workbench-jira--field-updates nil)
+        (workbench-jira-after-refresh-hook nil)
+        (now (current-time)) refreshed)
+    (cl-letf (((symbol-function 'current-time) (lambda () now))
+              ((symbol-function 'workbench-jira-refresh-sync) (lambda () (setq refreshed t))))
+      (workbench-jira-merge-cache '(:tickets ((:key "WB-1"))))
+      (setq now (time-add now (seconds-to-time 601)))
+      (workbench-jira-merge-cache '(:tickets (:error "offline") :next nil))
+      (should (workbench-jira-cache-fresh-p))
+      (should (workbench-jira-cache-fresh-p :next))
+      (should-not (workbench-jira-cache-fresh-p :tickets))
+      (workbench-jira-ensure-cache :tickets)
+      (should refreshed))))
+
 (ert-deftest jira/async-all-failed-keeps-cache-stale ()
   "A failed async refresh neither publishes old data nor marks it fresh."
   (let* ((original '(:tickets ((:key "OLD-1")) :done nil :next nil))

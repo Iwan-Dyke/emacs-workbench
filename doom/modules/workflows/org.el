@@ -145,7 +145,7 @@ When called interactively, ensures the cache is populated first.
 When called from the refresh hook, the cache is already fresh."
   (interactive)
   (when (called-interactively-p 'any)
-    (workbench-jira-ensure-cache))
+    (workbench-jira-ensure-cache :tickets))
   (when (plist-member (workbench-jira-cache) :tickets)
     (condition-case err
         (workbench-org--write-jira-file (workbench-jira-cache-tickets))

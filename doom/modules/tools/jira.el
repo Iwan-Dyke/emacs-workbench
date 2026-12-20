@@ -5,6 +5,7 @@
 ;; and a single refresh timer. Both command centre and org consume this.
 
 (require 'seq)
+(require 'cl-lib)
 (require 'ansi-color)
 
 ;;; ── Config ─────────────────────────────────────────────────────────────────
@@ -195,6 +196,16 @@ Relative date strings are left unknown."
 (defvar workbench-jira--cache-time nil
   "Time when `workbench-jira--cache' was last populated.")
 
+(defvar workbench-jira--request-number 0
+  "Sequence shared by the Jira timer, manual sync and command centre.")
+
+(defvar workbench-jira--field-updates nil
+  "Plist mapping each queue to its last successful (REQUEST . TIME).")
+
+(defun workbench-jira-begin-refresh ()
+  "Allocate an ordering token before starting a Jira collection."
+  (cl-incf workbench-jira--request-number))
+
 (defvar workbench-jira--timer nil
   "Timer for automatic Jira refresh.")
 
@@ -214,48 +225,52 @@ The auto-refresh timer will not start.")
   "Return cached In Progress tickets (list of plists), or nil."
   (plist-get workbench-jira--cache :tickets))
 
-(defun workbench-jira-cache-fresh-p ()
-  "Return non-nil if the cache is within the refresh interval."
-  (and workbench-jira--cache-time
-       (< (float-time (time-subtract (current-time) workbench-jira--cache-time))
-          workbench-jira-refresh-interval)))
+(defun workbench-jira-cache-fresh-p (&optional field)
+  "Return non-nil when FIELD, or any queue if omitted, was refreshed recently."
+  (let ((time (if field
+                  (and (plist-member workbench-jira--cache field)
+                       (cdr (plist-get workbench-jira--field-updates field)))
+                workbench-jira--cache-time)))
+    (and time (< (float-time (time-subtract (current-time) time))
+                 workbench-jira-refresh-interval))))
 
-(defun workbench-jira--publish-cache (cache)
-  "Publish CACHE, retaining the distinction between missing and empty fields."
-  (setq workbench-jira--cache cache
-        workbench-jira--cache-time (current-time))
-  (run-hooks 'workbench-jira-after-refresh-hook))
-
-(defun workbench-jira-set-cache (tickets done next)
-  "Update the shared Jira cache with TICKETS, DONE, and NEXT data.
-Sets the cache timestamp and runs `workbench-jira-after-refresh-hook'."
-  (workbench-jira--publish-cache (list :tickets tickets :done done :next next)))
-
-(defun workbench-jira-merge-cache (result)
-  "Merge successful personal Jira fields from RESULT into the shared cache.
-Only present :tickets, :done, and :next fields are considered.  A nil value
-is a successful empty result; absent fields and error plists preserve the
-previous value.  Publish once if any field succeeded, leaving freshness and
-refresh hooks untouched when every field is absent or failed."
-  (let ((merged (copy-sequence workbench-jira--cache))
-        (succeeded nil))
+(defun workbench-jira-merge-cache (result &optional request)
+  "Publish successful personal queues in RESULT once, in request order.
+A present nil value means a successful empty queue.  Absent, failed and
+superseded fields preserve both their previous value and freshness.  A slow
+request can still fill queues a newer request did not successfully fetch.
+Pass the token from `workbench-jira-begin-refresh' for deferred results."
+  (let ((id (or request (workbench-jira-begin-refresh)))
+        (now (current-time))
+        (merged (copy-sequence workbench-jira--cache))
+        (updates (copy-sequence workbench-jira--field-updates))
+        succeeded)
     (dolist (key '(:tickets :done :next))
       (when (and (plist-member result key)
-                 (not (workbench-jira-error-p (plist-get result key))))
+                 (not (workbench-jira-error-p (plist-get result key)))
+                 (> id (or (car (plist-get updates key)) 0)))
         (setq merged (plist-put merged key (plist-get result key))
+              updates (plist-put updates key (cons id now))
               succeeded t)))
     (when succeeded
-      (workbench-jira--publish-cache merged))))
+      (setq workbench-jira--cache merged
+            workbench-jira--field-updates updates
+            workbench-jira--cache-time now)
+      (run-hooks 'workbench-jira-after-refresh-hook))))
+
+(defun workbench-jira-set-cache (tickets done next)
+  "Update the shared Jira cache with TICKETS, DONE, and NEXT data."
+  (workbench-jira-merge-cache (list :tickets tickets :done done :next next)))
 
 (defun workbench-jira-refresh-sync ()
-  "Refresh the Jira cache synchronously and run hooks.
-Use this for callers that need blocking behaviour (e.g. first-call cache population).
-Accepts partial results — only stores keys that succeeded."
+  "Refresh the Jira cache synchronously, publishing only successful queues."
   (interactive)
-  (workbench-jira-merge-cache
-   (list :tickets (workbench-jira--fetch-tickets)
-         :done (workbench-jira--fetch-done)
-         :next (workbench-jira--fetch-next))))
+  (let ((request (workbench-jira-begin-refresh)))
+    (workbench-jira-merge-cache
+     (list :tickets (workbench-jira--fetch-tickets)
+           :done (workbench-jira--fetch-done)
+           :next (workbench-jira--fetch-next))
+     request)))
 
 (defun workbench-jira--config-form ()
   "Return a form that sets Jira collection configuration in a child Emacs."
@@ -278,7 +293,8 @@ Accepts partial results — only stores keys that succeeded."
 Spawns a child Emacs (batch) via `workbench-async-eval' that runs the
 three fetch calls and returns the result as a plist."
   (interactive)
-  (let* ((shell-file (expand-file-name "modules/tools/shell.el" doom-user-dir))
+  (let* ((request (workbench-jira-begin-refresh))
+         (shell-file (expand-file-name "modules/tools/shell.el" doom-user-dir))
          (jira-file (expand-file-name "modules/tools/jira.el" doom-user-dir))
          (form `(progn
                   (load ,shell-file nil t)
@@ -290,12 +306,12 @@ three fetch calls and returns the result as a plist."
                     result))))
     (workbench-async-eval
      'jira form
-     #'workbench-jira-merge-cache
+     (lambda (data) (workbench-jira-merge-cache data request))
      60 "Jira refresh")))
 
-(defun workbench-jira-ensure-cache ()
-  "Ensure the cache is populated. Refreshes synchronously if stale or empty."
-  (unless (workbench-jira-cache-fresh-p)
+(defun workbench-jira-ensure-cache (&optional field)
+  "Refresh synchronously if FIELD, or the entire cache if omitted, is stale."
+  (unless (workbench-jira-cache-fresh-p field)
     (workbench-jira-refresh-sync)))
 
 (defun workbench-jira--maybe-refresh ()

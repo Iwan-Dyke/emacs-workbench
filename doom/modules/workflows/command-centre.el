@@ -106,22 +106,31 @@ plist on success, or nil on failure."
       (setq workbench-jira-external-refresh-p nil)
       (workbench-jira--maybe-start-timer))))
 
+(defvar workbench-cc--latest-refresh nil
+  "Request token of the most recently started dashboard refresh.")
+
+(defun workbench-cc--merge-personal-data (view data request)
+  "Share only personal queues from VIEW's DATA, respecting REQUEST order."
+  (workbench-jira-merge-cache
+   (if (eq view 'team-lead)
+       (when (plist-member data :tickets)
+         (list :tickets (plist-get data :tickets)))
+     data)
+   request))
+
 (defun workbench-cc-refresh ()
   "Refetch data asynchronously and refresh the command centre dashboard."
   (interactive)
   (message "Command centre: fetching...")
   (let ((view workbench/command-centre-view)
+        (request (workbench-jira-begin-refresh))
         (owner (get-buffer workbench-cc--buffer-name)))
+    (setq workbench-cc--latest-refresh request)
     (workbench-cc--async-collect
      (lambda (data)
-       ;; Board :done and :next are never personal cache entries.
-       (when data
-         (workbench-jira-merge-cache
-          (if (eq view 'team-lead)
-              (when (plist-member data :tickets)
-                (list :tickets (plist-get data :tickets)))
-            data)))
-       (when (workbench-cc--owner-p owner)
+       (workbench-cc--merge-personal-data view data request)
+       (when (and (eq request workbench-cc--latest-refresh)
+                  (workbench-cc--owner-p owner))
          (workbench-cc--record-refresh data)
          (cond
           ((not (eq view workbench/command-centre-view))
@@ -142,10 +151,14 @@ plist on success, or nil on failure."
   "Refetch data synchronously (blocking). Use for startup or debugging."
   (interactive)
   (message "Command centre: fetching data...")
-  (setq workbench-cc--data
-        (pcase workbench/command-centre-view
-          ('team-lead (workbench-cc--collect-team-lead))
-          (_ (workbench-cc--collect-all))))
+  (let ((view workbench/command-centre-view)
+        (request (workbench-jira-begin-refresh)))
+    (setq workbench-cc--latest-refresh request
+          workbench-cc--data
+          (pcase view
+            ('team-lead (workbench-cc--collect-team-lead))
+            (_ (workbench-cc--collect-all))))
+    (workbench-cc--merge-personal-data view workbench-cc--data request))
   (workbench-cc--render-current)
   (message "Command centre: refreshed"))
 
