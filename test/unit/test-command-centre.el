@@ -294,7 +294,34 @@
   "Collect infrastructure status even when optional commands are absent."
   (let ((exec-path nil))
     (should (equal (workbench-cc--infra-status)
-                   '(:colima nil :containers nil :spark nil)))))
+                   '(:colima unavailable :docker unavailable :containers nil :spark unavailable)))))
+
+(ert-deftest cc-data/empty-output-can-mean-healthy ()
+  (let ((workbench-jira-spark-url "http://localhost:8888"))
+    (cl-letf (((symbol-function 'executable-find) #'identity)
+              ((symbol-function 'workbench-shell-or-error)
+               (lambda (_dir program &rest args)
+                 (if (equal program "curl")
+                     (progn
+                       (should (member "--fail" args))
+                       (should (member "--max-time" args))
+                       '(:error "HTTP failure"))
+                   '(:ok "")))))
+      (should (equal (workbench-cc--infra-status)
+                     '(:colima t :docker t :containers nil :spark nil))))))
+
+(ert-deftest cc-data/failed-service-and-missing-tool-have-distinct-states ()
+  (cl-letf (((symbol-function 'workbench-cc--probe)
+             (lambda (cmd &rest _)
+               (pcase cmd
+                 ("docker" '(:ok "database\nworker"))
+                 ("colima" '(:error "stopped"))))))
+    (let ((infra (workbench-cc--infra-status)))
+      (should (equal (plist-get infra :containers) '("database" "worker")))
+      (should-not (plist-get infra :colima))
+      (should (eq (plist-get infra :spark) 'unavailable))
+      (should (string-match-p "n/a" (workbench-cc--infra-pip "Spark" (plist-get infra :spark))))
+      (should (eq (get-text-property 0 'face (workbench-cc--infra-pip "Colima" nil)) 'error)))))
 
 ;;; ── Colour math ────────────────────────────────────────────────────────────
 

@@ -69,18 +69,27 @@
 
 ;;; ── Infrastructure ─────────────────────────────────────────────────────────
 
+(defun workbench-cc--probe (program &rest args)
+  "Return a command result, or nil when PROGRAM is unavailable."
+  (when (executable-find program)
+    (apply #'workbench-shell-or-error nil program args)))
+
+(defun workbench-cc--probe-state (result)
+  "Map a probe RESULT to t (up), nil (failed), or 'unavailable."
+  (if result (eq (car result) :ok) 'unavailable))
+
 (defun workbench-cc--infra-status ()
-  "Check infrastructure health."
-  (list :colima (and (executable-find "colima")
-                     (not (null (workbench-shell nil "colima" "status"))))
-        :containers (when (executable-find "docker")
-                      (workbench-shell-lines nil "docker" "ps" "--format" "{{.Names}}"))
-        :spark (condition-case nil
-                   (eq 0 (call-process "curl" nil nil nil
-                                       "-s" "-o" "/dev/null"
-                                       "-w" "" "--max-time" "1"
-                                       workbench-jira-spark-url))
-                 (error nil))))
+  "Check service exit status independently of output and tool availability."
+  (let* ((colima (workbench-cc--probe "colima" "status"))
+         (docker (workbench-cc--probe "docker" "ps" "--format" "{{.Names}}"))
+         (spark (and (stringp workbench-jira-spark-url)
+                     (not (string-empty-p workbench-jira-spark-url))
+                     (workbench-cc--probe "curl" "--silent" "--fail" "--output" "/dev/null"
+                                          "--max-time" "1" "--" workbench-jira-spark-url))))
+    (list :colima (workbench-cc--probe-state colima)
+          :docker (workbench-cc--probe-state docker)
+          :containers (when (eq (car docker) :ok) (split-string (cadr docker) "\n" t))
+          :spark (workbench-cc--probe-state spark))))
 
 ;;; ── Jira Done / Next (delegated) ────────────────────────────────────────────
 

@@ -362,14 +362,15 @@
            (pip-r (funcall s 5))
            (services `(("Colima" . ,(plist-get infra :colima))
                        ("Spark" . ,(plist-get infra :spark))
-                       ("Docker" . ,(> (length containers) 0))))
+                       ("Docker" . ,(plist-get infra :docker))))
            (indent (funcall s 24)))
       ;; Service pips vertically
       (dolist (svc services)
         (let ((label (car svc))
               (up (cdr svc)))
-          (svg-circle svg (+ pad pip-r) y pip-r :fill (if up green red))
-          (svg-text svg label
+          (svg-circle svg (+ pad pip-r) y pip-r
+                      :fill (pcase up ('unavailable dim) ('nil red) (_ green)))
+          (svg-text svg (if (eq up 'unavailable) (concat label " n/a") label)
                     :x (+ pad (* pip-r 3)) :y (+ y (funcall s 4))
                     :font-size font-sm :fill fg :font-family "monospace")
           (setq y (+ y line-h))

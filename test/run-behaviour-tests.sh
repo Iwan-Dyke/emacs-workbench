@@ -1024,6 +1024,12 @@ test_cc_refresh() {
     assert_not_nil "CC fetch was triggered or has data" \
         '(or workbench-cc--data (gethash (quote cc) workbench-async--processes))'
 
+    assert_true "quiet CLI checks and an idle Docker daemon count as running" \
+        '(let ((services (workbench-cc--infra-status)))
+           (and (eq (plist-get services :colima) t)
+                (eq (plist-get services :docker) t)
+                (null (plist-get services :containers))))'
+
     assert_true "team board redraw keeps the selected ticket after it moves" \
         '(with-current-buffer "*command-centre*"
            (unwind-protect

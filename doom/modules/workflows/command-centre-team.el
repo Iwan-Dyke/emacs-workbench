@@ -21,11 +21,15 @@
   "Insert a visual separator line."
   (insert "  " (propertize "────────────────────────────────────────────────────────\n" 'face 'shadow)))
 
-(defun workbench-cc--infra-pip (label up)
-  "Return a status pip string for LABEL with UP state."
-  (concat (propertize "●" 'face (if up 'success 'error))
+(defun workbench-cc--infra-pip (label state)
+  "Return a status indicator for LABEL, including absent tools."
+  (concat (pcase state
+            ('unavailable (propertize "○" 'face 'shadow))
+            ('nil (propertize "●" 'face 'error))
+            (_ (propertize "●" 'face 'success)))
           " "
-          (propertize label 'face (if up 'default 'shadow))))
+          (propertize label 'face (if (eq state t) 'default 'shadow))
+          (when (eq state 'unavailable) (propertize " n/a" 'face 'shadow))))
 
 (defun workbench-cc--render-fetch-error (reason)
   "Insert an error indicator for a failed Jira fetch with REASON."
@@ -310,7 +314,7 @@
                   "   "
                   (workbench-cc--infra-pip "Colima" (plist-get infra :colima))
                   "   "
-                  (workbench-cc--infra-pip "Docker" (> (length containers) 0))
+                  (workbench-cc--infra-pip "Docker" (plist-get infra :docker))
                   (if (> (length containers) 0)
                       (propertize (format " (%d)" (length containers)) 'face 'shadow) "")
                   "   "
