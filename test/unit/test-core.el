@@ -71,5 +71,30 @@ ENV-VALUE is what WORKBENCH_PROFILE env var would contain (or nil)."
   (should (equal (workbench-test--detect-profile t nil)
                  "personal")))
 
+(ert-deftest shell/missing-command-and-directory ()
+  (let ((missing "workbench-missing-tool-29adf"))
+    (should-not (workbench-shell nil missing))
+    (should (equal (workbench-shell-or-error nil missing)
+                   (list :error (concat missing " not found")))))
+  (workbench-test-with-temp-dir dir
+    (let ((gone (expand-file-name "gone" dir)))
+      (should-not (workbench-shell gone "pwd"))
+      (should (eq :error (car (workbench-shell-or-error gone "pwd")))))))
+
+(ert-deftest shell/signal-is-a-failure ()
+  (cl-letf (((symbol-function 'call-process) (lambda (&rest _) "Terminated")))
+    (should-not (workbench-shell nil "sh"))
+    (should (equal (workbench-shell-or-error nil "sh")
+                   '(:error "sh: Terminated")))))
+
+(ert-deftest shell/diagnostics-are-not-data ()
+  (should (equal (workbench-shell nil "sh" "-c" "echo warning >&2; echo data")
+                 "data"))
+  (should (equal (workbench-shell-or-error nil "sh" "-c" "echo warning >&2")
+                 '(:ok "")))
+  (should-not (workbench-shell nil "sh" "-c" "exit 0"))
+  (should (equal (workbench-shell-or-error nil "sh" "-c" "exit 7")
+                 '(:error "sh exited 7"))))
+
 (provide 'test-core)
-;;; test/unit/test-core.el ends here
+;;; test-core.el ends here
