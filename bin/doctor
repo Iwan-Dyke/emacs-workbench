@@ -6,12 +6,9 @@ cd "$repo_root" || exit 1
 
 status=0
 
-doom_bin=""
-if command -v doom >/dev/null 2>&1; then
-    doom_bin="$(command -v doom)"
-elif [ -x "$HOME/.emacs.d/bin/doom" ]; then
-    doom_bin="$HOME/.emacs.d/bin/doom"
-fi
+# shellcheck source=bin/lib.sh
+. "$repo_root/bin/lib.sh"
+doom_bin="$(find_doom_bin)"
 
 check_command() {
     local name="$1"
@@ -56,7 +53,7 @@ check_command make
 check_command gcc
 
 check_optional_command codex
-check_optional_command kiro
+check_optional_command kiro-cli
 check_optional_command claude
 
 # Nerd-icons font for treemacs/UI icons (installed by platform-tools)
@@ -103,12 +100,13 @@ check_path ./bin/sync
 check_path ./bin/doctor
 check_path ./bin/workbench
 
-if [ -L "$HOME/.config/doom" ]; then
-    printf "ok  ~/.config/doom is a symlink\n"
-elif [ -e "$HOME/.config/doom" ]; then
-    printf "warn ~/.config/doom exists but is not a symlink\n"
+doom_target="$(workbench_doom_config)"
+if [ "$doom_target" -ef "$repo_root/doom" ]; then
+    ok "$doom_target points to repo doom config"
+elif [ -L "$doom_target" ]; then
+    fail "$doom_target is broken or links to a different config"
 else
-    printf "warn ~/.config/doom is not linked yet\n"
+    warn "$doom_target is not linked to this workbench"
 fi
 
 printf "\n"

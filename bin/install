@@ -8,7 +8,8 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=bin/lib.sh
 . "$repo_root/bin/lib.sh"
 doom_source="$repo_root/doom"
-doom_target="$HOME/.config/doom"
+doom_target="$(workbench_doom_config)"
+doom_checkout="${EMACSDIR:-$HOME/.emacs.d}"
 user_bin="$HOME/.local/bin"
 workbench_bin="$repo_root/bin/workbench"
 platform_tools_bin="$repo_root/bin/install.d/platform-tools"
@@ -27,14 +28,6 @@ run_if_ok() {
     fi
 }
 
-find_doom_bin() {
-    if have_command doom; then
-        command -v doom
-    elif [ -x "$HOME/.emacs.d/bin/doom" ]; then
-        printf "%s\n" "$HOME/.emacs.d/bin/doom"
-    fi
-}
-
 # --- Step functions (in execution order) ---
 
 install_platform_tools() {
@@ -50,8 +43,8 @@ ensure_doom_checkout() {
         return
     fi
 
-    if [ -e "$HOME/.emacs.d" ]; then
-        fail "$HOME/.emacs.d exists but Doom was not found"
+    if [ -e "$doom_checkout" ] || [ -L "$doom_checkout" ]; then
+        fail "$doom_checkout exists but Doom was not found"
         return
     fi
 
@@ -60,7 +53,7 @@ ensure_doom_checkout() {
         return
     fi
 
-    must_run "clone Doom Emacs" git clone --depth 1 "$doom_repo" "$HOME/.emacs.d" || return
+    must_run "clone Doom Emacs" git clone --depth 1 "$doom_repo" "$doom_checkout" || return
     ok "doom cloned"
 }
 
@@ -94,28 +87,16 @@ check_required_tools() {
 }
 
 ensure_doom_config_link() {
-    local current_target
-
-    if [ -L "$doom_target" ]; then
-        # Symlink exists — check if it points to the right place
-        current_target="$(cd "$(dirname "$doom_target")" && realpath "$(readlink "$doom_target")" 2>/dev/null)" || current_target=""
-
-        if [ -z "$current_target" ]; then
-            # Broken symlink — remove and recreate
-            rm -f "$doom_target"
-            ln -s "$doom_source" "$doom_target"
-            ok "replaced broken symlink: $doom_target -> $doom_source"
-        elif [ "$current_target" = "$(realpath "$doom_source")" ]; then
-            ok "$doom_target already links to repo doom config"
-        else
-            fail "$doom_target links to somewhere else: $current_target"
-        fi
+    if [ "$doom_target" -ef "$doom_source" ]; then
+        ok "$doom_target already points to repo doom config"
+    elif [ -L "$doom_target" ] && [ -e "$doom_target" ]; then
+        fail "$doom_target links to somewhere else: $(readlink "$doom_target")"
     elif [ -e "$doom_target" ]; then
         fail "$doom_target exists and is not a symlink"
-    else
-        mkdir -p "$(dirname "$doom_target")"
-        ln -s "$doom_source" "$doom_target"
+    elif mkdir -p "$(dirname "$doom_target")" && ln -sfn "$doom_source" "$doom_target"; then
         ok "linked $doom_target -> $doom_source"
+    else
+        fail "cannot link $doom_target to $doom_source"
     fi
 }
 
@@ -129,7 +110,7 @@ install_doom() {
     fi
 
     # Verify symlink is in place before running doom install
-    if [ ! -L "$doom_target" ]; then
+    if [ ! "$doom_target" -ef "$doom_source" ]; then
         fail "doom config symlink not in place; cannot install Doom safely"
         return
     fi
@@ -137,7 +118,13 @@ install_doom() {
     # Skip if Doom is already installed (the state directory is created by
     # `doom install` and proves a successful prior run). Re-running install -!
     # is destructive: it wipes and recreates the local state.
-    if [ -d "$HOME/.emacs.d/.local/state" ]; then
+    local checkout
+    local resolved="$doom_bin"
+    if [ -L "$resolved" ]; then
+        resolved=$(realpath "$resolved") || { fail "cannot resolve $doom_bin"; return; }
+    fi
+    checkout=$(cd -P "$(dirname "$resolved")/.." && pwd -P) || { fail "cannot locate Doom"; return; }
+    if [ -d "${DOOMLOCALDIR:-$checkout/.local}/state" ]; then
         ok "doom already installed; skipping (use 'doom install -!' to force)"
         return
     fi
@@ -150,9 +137,9 @@ render_wrapper() {
     local profile="$1"
 
     if [ -n "$profile" ]; then
-        printf '#!/usr/bin/env bash\n%s\nexec "%s" "%s" "$@"\n' "$wrapper_marker" "$workbench_bin" "$profile"
+        printf '#!/usr/bin/env bash\n%s\nexec %q "%s" "$@"\n' "$wrapper_marker" "$workbench_bin" "$profile"
     else
-        printf '#!/usr/bin/env bash\n%s\nexec "%s" "$@"\n' "$wrapper_marker" "$workbench_bin"
+        printf '#!/usr/bin/env bash\n%s\nexec %q "$@"\n' "$wrapper_marker" "$workbench_bin"
     fi
 }
 
@@ -184,8 +171,11 @@ install_launch_wrapper() {
         return
     fi
 
-    if [ -e "$target" ]; then
-        if wrapper_is_managed "$target" "$profile"; then
+    if [ -L "$target" ]; then
+        fail "$target is a symlink and is not managed by this workbench"
+        return
+    elif [ -e "$target" ]; then
+        if [ -f "$target" ] && wrapper_is_managed "$target" "$profile"; then
             :
         else
             fail "$target exists and is not managed by this workbench"
@@ -267,14 +257,14 @@ bootstrap_org_directory() {
         return
     fi
 
-    if ! mkdir -p "$org_dir/notes" "$org_dir/projects" "$org_dir/resources" "$org_dir/workflows"; then
+    if ! mkdir -p "$org_dir/notes" "$org_dir/projects" "$org_dir/resources" "$org_dir/workflows" "$org_dir/weeknotes"; then
         fail "could not create $org_dir directories"
         return
     fi
 
     # Initialise git repo
     if have_command git; then
-        run "initialise org git repo" git -C "$org_dir" init
+        must_run "initialise org git repo" git -C "$org_dir" init || return
     fi
 
     # Create .gitignore
@@ -327,12 +317,12 @@ harden_secrets_permissions() {
     local local_file="$doom_source/profiles/local.el"
 
     if [ -f "$secrets_file" ]; then
-        chmod 600 "$secrets_file"
+        chmod 600 "$secrets_file" || { fail "cannot protect $secrets_file"; return; }
         ok "secrets.el permissions set to 600"
     fi
 
     if [ -f "$local_file" ]; then
-        chmod 600 "$local_file"
+        chmod 600 "$local_file" || { fail "cannot protect $local_file"; return; }
         ok "local.el permissions set to 600"
     fi
 }
@@ -350,6 +340,7 @@ print_next_steps() {
 run_if_ok install_platform_tools
 run_if_ok ensure_doom_checkout
 run_if_ok check_required_tools
+run_if_ok harden_secrets_permissions
 run_if_ok ensure_doom_config_link
 run_if_ok install_doom
 run_if_ok install_launch_wrappers
@@ -358,7 +349,6 @@ run_if_ok bootstrap_org_directory
 run_if_ok run_doom_sync
 run_if_ok run_doom_env_if_needed
 run_if_ok install_language_tools
-run_if_ok harden_secrets_permissions
 run_if_ok run_doctor_report
 
 printf "\n"

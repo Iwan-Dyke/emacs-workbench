@@ -46,3 +46,23 @@ must_run() {
 have_command() {
     command -v "$1" >/dev/null 2>&1
 }
+
+# Use the same checkout for installation, diagnostics and sync.
+find_doom_bin() {
+    local xdg="${XDG_CONFIG_HOME:-$HOME/.config}/emacs/bin/doom"
+    if [ -n "${EMACSDIR:-}" ]; then
+        if [ -x "$EMACSDIR/bin/doom" ]; then
+            printf '%s\n' "$EMACSDIR/bin/doom"
+        fi
+    elif have_command doom; then
+        command -v doom
+    elif [ -x "$xdg" ]; then
+        printf '%s\n' "$xdg"
+    elif [ -x "$HOME/.emacs.d/bin/doom" ]; then
+        printf '%s\n' "$HOME/.emacs.d/bin/doom"
+    fi
+}
+
+workbench_doom_config() {
+    printf '%s\n' "${DOOMDIR:-${XDG_CONFIG_HOME:-$HOME/.config}/doom}"
+}
