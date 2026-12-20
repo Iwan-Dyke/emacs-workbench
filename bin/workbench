@@ -57,7 +57,30 @@ daemon_running() {
 
 stop_daemon() {
     daemon_running || return 0
-    emacsclient --socket-name "$server_name" --eval '(kill-emacs)' >/dev/null 2>&1
+    local reply
+    if ! reply=$(emacsclient --socket-name "$server_name" --timeout=5 --eval '
+        (if (seq-some (lambda (buffer)
+                        (with-current-buffer buffer
+                          (and (buffer-modified-p)
+                               (or buffer-file-name buffer-offer-save))))
+                      (buffer-list))
+            (quote unsaved-buffers)
+          (run-at-time 0 nil (function kill-emacs))
+          (quote stopping))'); then
+        printf "error: shutdown request to %s failed\n" "$server_name" >&2
+        return 1
+    fi
+    case "$reply" in
+    stopping) ;;
+    unsaved-buffers)
+        printf "error: %s has unsaved buffers. Save them before stopping.\n" "$server_name" >&2
+        return 1
+        ;;
+    *)
+        printf "error: unexpected shutdown reply from %s\n" "$server_name" >&2
+        return 1
+        ;;
+    esac
     # Wait for the daemon to actually exit before returning, so a following
     # start does not reconnect to the dying process and inherit its old config.
     local waited=0
@@ -76,10 +99,9 @@ start)
     emacsclient --socket-name "$server_name" --alternate-editor "" -c
     ;;
 stop)
-    stop_daemon || true
+    stop_daemon
     ;;
 restart)
-    stop_daemon || true
-    emacsclient --socket-name "$server_name" --alternate-editor "" -c
+    stop_daemon && emacsclient --socket-name "$server_name" --alternate-editor "" -c
     ;;
 esac

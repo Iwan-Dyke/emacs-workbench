@@ -101,12 +101,6 @@ Each step is wrapped in condition-case so a failure in one workspace
 ;; collapsed and killed its index buffer, so the position is no longer readable
 ;; from window or buffer state.
 
-(defvar workbench--files-directory nil
-  "Directory last browsed in the files workspace, restored on re-entry.")
-
-(defvar workbench--files-file nil
-  "File at point last in the files workspace, re-selected on re-entry.")
-
 (defun workbench--files-real-dired-p ()
   "Non-nil if the current buffer is a browsable Dired index.
 Excludes Dirvish's parent and preview panes, which are also `dired-mode'."
@@ -115,42 +109,39 @@ Excludes Dirvish's parent and preview panes, which are also `dired-mode'."
          (and (not (string-prefix-p " " name))
               (not (string-match-p "\\*dirvish-" name))))))
 
-(defvar-local workbench--files-track-timer nil
-  "Idle timer for debouncing files workspace position tracking.")
+(defun workbench--files-track-point-now ()
+  "Record the selected frame's Files directory and file at point."
+  (when (and (equal (+workspace-current-name) "files")
+             (workbench--files-real-dired-p))
+    (set-frame-parameter
+     nil 'workbench-files-position
+     (cons default-directory (ignore-errors (dired-get-filename nil t))))))
 
 (defun workbench--files-track-point ()
-  "Schedule position tracking after idle.
-Runs from `post-command-hook' in Dired buffers but defers the actual work
-to an idle timer so rapid j/k navigation doesn't do redundant work."
-  (when workbench--files-track-timer
-    (cancel-timer workbench--files-track-timer))
-  (let ((buf (current-buffer)))
-    (setq workbench--files-track-timer
-          (run-with-idle-timer 0.15 nil
-                               (lambda ()
-                                 (when (buffer-live-p buf)
-                                   (with-current-buffer buf
-                                     (workbench--files-track-point-now))))))))
-
-(defun workbench--files-track-point-now ()
-  "Record the files workspace's current directory and file at point."
-  (setq workbench--files-track-timer nil)
+  "Debounce recording the Files position in the originating window."
   (when (and (fboundp '+workspace-current-name)
              (equal (+workspace-current-name) "files")
              (workbench--files-real-dired-p))
-    (setq workbench--files-directory default-directory
-          workbench--files-file (ignore-errors (dired-get-filename nil t)))))
+    (let ((frame (selected-frame))
+          (window (selected-window))
+          (buffer (current-buffer)))
+      (when-let* ((timer (frame-parameter frame 'workbench-files-track-timer)))
+        (cancel-timer timer))
+      (set-frame-parameter
+       frame 'workbench-files-track-timer
+       (run-with-idle-timer
+        0.15 nil
+        (lambda ()
+          (when (frame-live-p frame)
+            (set-frame-parameter frame 'workbench-files-track-timer nil)
+            (when (and (window-live-p window)
+                       (eq (window-buffer window) buffer))
+              (with-selected-window window
+                (workbench--files-track-point-now))))))))))
 
 (defun workbench--files-install-tracker ()
-  "Install the files-workspace position tracker in this Dired buffer."
-  (add-hook 'post-command-hook #'workbench--files-track-point nil t)
-  (add-hook 'kill-buffer-hook #'workbench--files-cancel-tracker nil t))
-
-(defun workbench--files-cancel-tracker ()
-  "Cancel any pending files position tracking timer."
-  (when workbench--files-track-timer
-    (cancel-timer workbench--files-track-timer)
-    (setq workbench--files-track-timer nil)))
+  "Install the Files position tracker in this Dired buffer."
+  (add-hook 'post-command-hook #'workbench--files-track-point nil t))
 
 (defun workbench--files-dirvish-layout-active-p ()
   "Return non-nil when the current buffer has an active Dirvish layout."
@@ -160,19 +151,46 @@ to an idle timer so rapid j/k navigation doesn't do redundant work."
          (dv-curr-layout dirvish))))
 
 (defun workbench--files-workspace-full-frame (&rest _)
-  "Show full-frame Dirvish when the files workspace becomes current.
-Deferred with `run-at-time' so it runs after persp has finished restoring the
-workspace's windows. Rebuilds at the directory and file last browsed."
+  "Rebuild Dirvish in the frame whose Files workspace was activated.
+Defer until persp has finished restoring the frame's windows."
   (when (and (fboundp '+workspace-current-name)
              (equal (+workspace-current-name) "files")
              (display-graphic-p))
-    (run-at-time
-     0 nil
-     (lambda ()
-       (when (and (equal (+workspace-current-name) "files")
-                  (not (workbench--files-dirvish-layout-active-p)))
-         (workbench/open-files-full-frame workbench--files-directory
-                                          workbench--files-file))))))
+    (let ((frame (selected-frame)))
+      (run-at-time
+       0 nil
+       (lambda ()
+         (when (frame-live-p frame)
+           (with-selected-frame frame
+             (set-buffer (window-buffer))
+             (when (and (equal (+workspace-current-name) "files")
+                        (not (workbench--files-dirvish-layout-active-p)))
+               (let ((position (frame-parameter frame 'workbench-files-position)))
+                 (workbench/open-files-full-frame (car position) (cdr position)))))))))))
+
+(defvar workbench--files-detached-position nil
+  "Files position from the last graphical frame, for daemon reattachment.")
+
+(defun workbench--files-client-frame-p (frame)
+  "Return non-nil for a top-level graphical FRAME."
+  (and (display-graphic-p frame) (not (frame-parent frame))))
+
+(defun workbench--files-save-detached-position (frame)
+  "Keep FRAME's history if it is the last graphical client frame."
+  (when (and (workbench--files-client-frame-p frame)
+             (not (seq-some #'workbench--files-client-frame-p
+                            (remq frame (frame-list)))))
+    (setq workbench--files-detached-position
+          (frame-parameter frame 'workbench-files-position))))
+
+(defun workbench--files-restore-detached-position (frame)
+  "Give the first graphical client FRAME the detached Files position."
+  (when (and workbench--files-detached-position
+             (workbench--files-client-frame-p frame))
+    (set-frame-parameter frame 'workbench-files-position workbench--files-detached-position)
+    (setq workbench--files-detached-position nil)))
 
 (add-hook 'dired-mode-hook #'workbench--files-install-tracker)
 (add-hook 'persp-activated-functions #'workbench--files-workspace-full-frame)
+(add-hook 'delete-frame-functions #'workbench--files-save-detached-position)
+(add-hook 'after-make-frame-functions #'workbench--files-restore-detached-position)

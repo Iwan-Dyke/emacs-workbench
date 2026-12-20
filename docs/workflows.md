@@ -29,8 +29,9 @@ You can rebuild the startup workspaces manually with `SPC w s`.
 ## Files
 
 The `files` workspace opens full-frame Dirvish with a file list and preview pane.
-When you leave and return to that workspace, the workbench rebuilds Dirvish at the
-last directory and file you visited.
+When you return to the Files workspace, each Emacs frame restores its own last
+directory and selected file. If you close the last graphical frame and
+reconnect, the new frame picks up that Files position.
 
 Use `SPC f m` to open the file manager from the current project context.
 

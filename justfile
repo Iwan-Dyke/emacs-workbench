@@ -1,10 +1,13 @@
-shell-scripts := "./install.sh ./bin/install ./bin/install.d/platform-tools ./bin/install.d/language-tools ./bin/sync ./bin/doctor ./bin/workbench ./test/run-behaviour-tests.sh"
+shell-scripts := "./install.sh ./bin/install ./bin/install.d/platform-tools ./bin/install.d/language-tools ./bin/sync ./bin/doctor ./bin/workbench ./bin/upgrade-emacs ./test/run-behaviour-tests.sh ./test/test-workbench.sh ./test/test-upgrade-emacs.sh"
 
 default:
     just --list
 
 install:
     ./install.sh
+
+upgrade-emacs $target="master":
+    ./bin/upgrade-emacs "$target"
 
 sync:
     ./bin/sync
@@ -18,6 +21,8 @@ check:
     ./bin/doctor
 
 test:
+    bash ./test/test-workbench.sh
+    bash ./test/test-upgrade-emacs.sh
     emacs --batch --no-init-file -L test -l ert -l test-helper \
       -l test/unit/test-core.el \
       -l test/unit/test-async-eval.el \
@@ -41,13 +46,14 @@ test:
       -l test/unit/test-keybindings.el \
       -f ert-run-tests-batch-and-exit
 
-test-behaviour profile="work":
-    ./test/run-behaviour-tests.sh {{profile}}
+test-behaviour profile="work" suite="all":
+    ./test/run-behaviour-tests.sh {{profile}} {{suite}}
 
 test-all:
     just test
     just test-behaviour work
     just test-behaviour personal
+    just test-behaviour personal files-frames
 
 workbench profile="personal":
     ./bin/workbench {{profile}}

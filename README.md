@@ -101,6 +101,36 @@ bin/install.d/language-tools
 AI CLIs are intentionally user-managed. The installer does not install Codex,
 Claude, or Kiro; `doctor` only reports whether they are available.
 
+### Upgrade Emacs on Linux or WSL
+
+From a graphical session, run:
+
+```bash
+just upgrade-emacs
+```
+
+This builds the current Emacs 32 development snapshot under `~/.local/opt/`.
+Each upstream revision gets its own directory. The command runs the unit tests
+and graphical tests for both profiles, syncs Doom for the new binary, checks
+the vterm module, then switches `~/.local/bin/emacs` and `emacsclient`
+together. Put `~/.local/bin` first on your PATH. Existing daemons keep their
+current version until you save your buffers and restart them.
+
+You can also select an upstream release tag or an existing installation:
+
+```bash
+just upgrade-emacs emacs-31.1
+just upgrade-emacs ~/.local/opt/emacs-31.1  # return to the previous local build
+```
+
+Source builds require Git, Autoconf, Make, Texinfo, a C compiler, and the
+development headers for GTK 3, GnuTLS, tree-sitter and libgccjit. The workbench
+also uses SQLite and SVG support. For user-local build dependencies, set the
+compiler and pkg-config paths in `~/.config/emacs-workbench/build-env.sh`.
+The build reads this Bash file only during compilation.
+
+### Check and launch the workbench
+
 Check local setup:
 
 ```bash

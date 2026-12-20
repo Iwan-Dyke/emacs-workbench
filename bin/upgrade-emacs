@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Upgrade the user-local Linux/WSL Emacs installation used by bin/workbench.
+set -euo pipefail
+
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+opt="$HOME/.local/opt"
+bin="$HOME/.local/bin"
+current="$opt/workbench-emacs-current"
+target=${1:-master}
+[[ $# -le 1 && $(uname -s) == Linux ]] || die "usage on Linux/WSL: $0 [git-branch-or-tag | installation-directory]"
+
+doom_dir=${EMACSDIR:-${XDG_CONFIG_HOME:-$HOME/.config}/emacs}
+if [[ -z ${EMACSDIR:-} && ! -x "$doom_dir/bin/doom" ]]; then doom_dir="$HOME/.emacs.d"; fi
+[[ -x "$doom_dir/bin/doom" ]] || die "Doom installation missing: $doom_dir"
+straight="${DOOMLOCALDIR:-$doom_dir/.local}/straight"
+
+mkdir -p "$opt" "$bin"
+exec 9>"$opt/.workbench-emacs-upgrade.lock"
+flock -n 9 || die "another Emacs upgrade is running"
+previous=$(dirname "$(realpath "$(command -v emacs)")")
+for cmd in emacs emacsclient; do
+    [[ -x "$previous/$cmd" && "$previous/$cmd" -ef "$(command -v "$cmd")" ]] ||
+        die "emacs and emacsclient must come from the same installation"
+    [[ ! -e "$bin/$cmd" || -L "$bin/$cmd" ]] || die "preserving existing file $bin/$cmd"
+done
+[[ ! -e "$current" || -L "$current" ]] || die "preserving existing $current"
+scratch=$(mktemp -d "$opt/.workbench-build.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+
+if [[ -d "$target" ]]; then
+    prefix=$(realpath "$target")
+else
+    git check-ref-format "refs/heads/$target" || die "invalid upstream branch or tag"
+    git clone --quiet --depth 1 --branch "$target" https://github.com/emacs-mirror/emacs.git "$scratch/source"
+    cd "$scratch/source"
+    revision=$(git rev-parse --short=12 HEAD)
+    version=$(sed -n 's/^AC_INIT(\[GNU Emacs\], \[\([0-9.]*\)\].*/\1/p' configure.ac)
+    [[ -n "$version" ]] || die "cannot determine upstream Emacs version"
+    if [[ "$target" == master && "$version" != 32.* ]]; then
+        die "upstream master is now $version; select an explicit version branch or release tag"
+    fi
+    prefix="$opt/emacs-$version-$revision"
+    if [[ ! -d "$prefix" ]]; then
+        (
+            # Local compiler/header paths apply only while building Emacs.
+            build_env="${XDG_CONFIG_HOME:-$HOME/.config}/emacs-workbench/build-env.sh"
+            # shellcheck disable=SC1090
+            if [[ -f "$build_env" ]]; then . "$build_env"; fi
+            ./autogen.sh
+            ./configure --prefix="$prefix" --with-pgtk --with-native-compilation=yes --with-tree-sitter --with-modules
+            make -j"${JOBS:-$(nproc)}"
+            make install DESTDIR="$scratch/image"
+            glib-compile-schemas "$scratch/image$prefix/share/glib-2.0/schemas"
+        )
+        mv -T "$scratch/image$prefix" "$prefix"
+    fi
+fi
+
+[[ -x "$prefix/bin/emacs" && -x "$prefix/bin/emacsclient" ]] || die "incomplete Emacs installation at $prefix"
+if [[ "$prefix/bin/emacs" -ef "$previous/emacs" && "$bin/emacs" -ef "$prefix/bin/emacs" ]]; then
+    printf '%s is already active.\n' "$prefix"
+    exit 0
+fi
+old_version=$("$previous/emacs" -Q --batch --eval '(princ emacs-version)')
+export PATH="$prefix/bin:$PATH" EMACS="$prefix/bin/emacs"
+version=$("$EMACS" -Q --batch --eval '(princ emacs-version)')
+# A new Doom build directory has no vterm module yet. The Emacs module ABI
+# supports loading an older module; exercise it in isolated daemons first.
+old_module="$straight/build-$old_version/vterm/vterm-module.so"
+if [[ -f "$old_module" ]]; then
+    cp "$old_module" "$scratch/vterm-module.so"
+fi
+vterm_dir="$straight/build-$version/vterm"
+cd "$repo"
+if [[ -f "$scratch/vterm-module.so" ]]; then
+    WORKBENCH_TEST_VTERM_MODULE="$scratch/vterm-module.so" just test-all
+else
+    just test-all
+fi
+sync_doom() {
+    local editor_dir=$1
+    PATH="$editor_dir:$PATH" EMACS="$editor_dir/emacs" "$doom_dir/bin/doom" --force sync -U -b
+}
+prepare_doom() {
+    sync_doom "$prefix/bin" || return 1
+    if [[ ! -f "$vterm_dir/vterm-module.so" ]]; then
+        if [[ -f "$scratch/vterm-module.so" ]]; then
+            install -m 755 "$scratch/vterm-module.so" "$vterm_dir/vterm-module.so" || return 1
+        else
+            cmake -S "$vterm_dir" -B "$scratch/vterm-build" || return 1
+            cmake --build "$scratch/vterm-build" || return 1
+        fi
+    fi
+    "$EMACS" -Q --batch -L "$vterm_dir" --eval "(require 'vterm-module)"
+}
+if ! prepare_doom; then
+    printf 'Candidate setup failed. Resyncing Doom for Emacs %s.\n' "$old_version" >&2
+    sync_doom "$previous" || die "recovery sync also failed; run just sync with Emacs $old_version"
+    if [[ -f "$scratch/vterm-module.so" && ! -f "$old_module" ]]; then
+        install -m 755 "$scratch/vterm-module.so" "$old_module"
+    fi
+    exit 1
+fi
+
+# Route both names through one pointer. During migration it still points at
+# the old bin directory, so interruption cannot select a mixed Emacs/client.
+point_link() {
+    ln -s "$1" "$scratch/link"
+    mv -Tf "$scratch/link" "$2"
+}
+point_link "$previous" "$current"
+for cmd in emacs emacsclient; do point_link "$current/$cmd" "$bin/$cmd"; done
+point_link "$prefix/bin" "$current"
+printf 'Selected Emacs %s for new daemons. Previous installation: %s\n' "$version" "$(dirname "$previous")"

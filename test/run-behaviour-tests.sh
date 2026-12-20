@@ -4,12 +4,13 @@ set -uo pipefail
 # Behaviour test harness for emacs-workbench.
 # Starts an isolated Doom daemon and checks it via emacsclient.
 #
-# Usage: test/run-behaviour-tests.sh [work|personal]
+# Usage: test/run-behaviour-tests.sh [work|personal] [all|files-frames]
 # Default profile: work (has the most to test — command centre, team-lead view)
 # Requires a synced Doom installation and a graphical display.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROFILE="${1:-work}"
+SUITE="${2:-all}"
 TIMEOUT=5
 PASSED=0
 FAILED=0
@@ -157,6 +158,14 @@ ORG
     if ! EMACS="$(command -v emacs)" "$EMACSDIR/bin/doom" --no-color --force sync -U --no-env > "$RUN_DIR/sync.log" 2>&1; then
         tail -n 25 "$RUN_DIR/sync.log" >&2
         die "Doom sync failed"
+    fi
+    if [[ -n ${WORKBENCH_TEST_VTERM_MODULE:-} ]]; then
+        local version module
+        version=$(emacs -Q --batch --eval '(princ emacs-version)') || die "Cannot identify test Emacs"
+        module="$EMACSDIR/.local/straight/build-$version/vterm/vterm-module.so"
+        if [[ ! -f "$module" ]]; then
+            install -m 755 "$WORKBENCH_TEST_VTERM_MODULE" "$module" || die "Cannot stage vterm for test daemon"
+        fi
     fi
 }
 
@@ -1085,7 +1094,12 @@ test_repos_workspace() {
     eval_or_fail "fetch all runs" '
       (with-current-buffer "*repos*"
         (condition-case err
-          (progn (workbench-repos-fetch-all) "ok")
+          (progn
+            (workbench-repos-fetch-all)
+            (let ((deadline (+ (float-time) 10)))
+              (while (and workbench-repos--fetch-in-progress (< (float-time) deadline))
+                (accept-process-output nil 0.05)))
+            (if workbench-repos--fetch-in-progress "ERROR: fetch still running" "ok"))
           (error (format "ERROR: %S" err))))' fetch_result || { TIMEOUT=5; return; }
     TIMEOUT=5
 
@@ -1123,6 +1137,63 @@ test_repos_workspace() {
              (delete-directory root)))'
 }
 
+test_files_frames() {
+    info "── Files Across Frames ──"
+
+    if ! timeout "$TIMEOUT" emacsclient --socket-name "$SOCKET" -c -n \
+            -F '((name . "Files test frame"))' > "$RUN_DIR/second-frame.log" 2>&1; then
+        fail "open second frame ($(cat "$RUN_DIR/second-frame.log"))"
+        return
+    fi
+
+    assert_equal "Files restores a different directory and file in each frame" \
+        '(let* ((frame-b (seq-find (lambda (frame)
+                                    (equal (frame-parameter frame (quote name)) "Files test frame"))
+                                  (frame-list)))
+                (frame-a (seq-find (lambda (frame)
+                                    (and (display-graphic-p frame) (not (eq frame frame-b))))
+                                  (frame-list)))
+                (root (make-temp-file (expand-file-name "files-frames-" (getenv "XDG_RUNTIME_DIR")) t))
+                (dir-a (expand-file-name "a/" root))
+                (dir-b (expand-file-name "b/" root))
+                (file-a (expand-file-name "selected-a.txt" dir-a))
+                (file-b (expand-file-name "selected-b.txt" dir-b)))
+           (cl-labels ((remember (frame home directory file)
+                         (with-selected-frame frame
+                           (+workspace-switch home t)
+                           (+workspace-switch "files")
+                           (workbench/open-files-full-frame directory file)
+                           (workbench--files-track-point-now)
+                           (+workspace-switch home)))
+                       (restored-p (frame directory file)
+                         (let ((window (frame-selected-window frame)))
+                           (with-current-buffer (window-buffer window)
+                             (and (derived-mode-p (quote dired-mode))
+                                  (equal default-directory directory)
+                                  (save-excursion
+                                    (goto-char (window-point window))
+                                    (equal (dired-get-filename nil t) file))))))
+                       (restore (frame home directory file)
+                         (with-selected-frame frame (+workspace-switch "files"))
+                         (let ((deadline (+ (float-time) 1.25))
+                               restored)
+                           (while (and (not (setq restored (restored-p frame directory file)))
+                                       (< (float-time) deadline))
+                             (accept-process-output nil 0.05))
+                           (with-selected-frame frame (+workspace-switch home))
+                           restored)))
+             (dolist (entry (list (cons dir-a file-a) (cons dir-b file-b)))
+               (make-directory (car entry))
+               (write-region "selected" nil (cdr entry) nil (quote silent))
+               (write-region "other" nil (expand-file-name "other.txt" (car entry))
+                             nil (quote silent)))
+             (remember frame-a "files-frame-a" dir-a file-a)
+             (remember frame-b "files-frame-b" dir-b file-b)
+             (list (restore frame-a "files-frame-a" dir-a file-a)
+                   (restore frame-b "files-frame-b" dir-b file-b))))' \
+        "(t t)"
+}
+
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 trap cleanup EXIT
@@ -1136,36 +1207,46 @@ esac
 
 printf '\n\033[1mEmacs Workbench — Behaviour Tests (%s profile)\033[0m\n\n' "$PROFILE"
 
+case "$SUITE" in
+    all|files-frames) ;;
+    *) die "Expected all or files-frames suite, got $SUITE" ;;
+esac
+
 prepare_environment
 start_daemon
 trigger_startup
 
-test_profile_detection
-test_startup_workspaces
-test_command_centre
-test_keybindings
-test_additional_keybindings
-test_evil_states
-test_vterm_bindings
-test_window_navigation
-test_jira_config
-test_treemacs_config
-test_theme
-test_persp_config
-test_lsp_config
-test_formatting
-test_resize_mode
-test_cc_refresh
-test_org_agenda_live
-test_org_integration
-test_ai_workspace
-test_files_workspace
-test_popup_terminal
-test_popup_magit
-test_full_layout
-test_project_dashboard
-test_visual_enhancements
-test_repos_workspace
+# Use a fresh daemon for the two-client test so it starts with its own layouts.
+if [[ "$SUITE" = files-frames ]]; then
+    test_files_frames
+else
+    test_profile_detection
+    test_startup_workspaces
+    test_command_centre
+    test_keybindings
+    test_additional_keybindings
+    test_evil_states
+    test_vterm_bindings
+    test_window_navigation
+    test_jira_config
+    test_treemacs_config
+    test_theme
+    test_persp_config
+    test_lsp_config
+    test_formatting
+    test_resize_mode
+    test_cc_refresh
+    test_org_agenda_live
+    test_org_integration
+    test_ai_workspace
+    test_files_workspace
+    test_popup_terminal
+    test_popup_magit
+    test_full_layout
+    test_project_dashboard
+    test_visual_enhancements
+    test_repos_workspace
+fi
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 

@@ -65,81 +65,45 @@
                (lambda (&rest _) nil)))
       (should-not (workbench--files-real-dired-p)))))
 
-;;; ── workbench--files-track-point-now ───────────────────────────────────────
+;;; ── Files position tracking ──────────────────────────────────────────────
 
 (ert-deftest session/track-point-now/tracks-in-files-workspace-real-dired ()
-  "Tracks directory and file when in 'files' workspace and real dired buffer."
+  "Track the directory and file in the selected frame."
   (let ((workbench-test--current-workspace "files")
-        (workbench--files-directory nil)
-        (workbench--files-file nil)
-        (default-directory "/home/user/projects/"))
-    (with-temp-buffer
-      (rename-buffer "/home/user/projects" t)
-      (cl-letf (((symbol-function 'derived-mode-p)
-                 (lambda (&rest _) t))
-                ((symbol-function 'dired-get-filename)
-                 (lambda (&optional _localp _noerror) "/home/user/projects/file.txt")))
-        (workbench--files-track-point-now)
-        (should (equal workbench--files-directory "/home/user/projects/"))
-        (should (equal workbench--files-file "/home/user/projects/file.txt"))))))
+        (frame (selected-frame))
+        (previous (frame-parameter nil 'workbench-files-position)))
+    (unwind-protect
+        (with-temp-buffer
+          (rename-buffer "/home/user/projects" t)
+          (setq major-mode 'dired-mode
+                default-directory "/home/user/projects/")
+          (cl-letf (((symbol-function 'dired-get-filename)
+                     (lambda (&rest _) "/home/user/projects/file.txt")))
+            (workbench--files-track-point-now))
+          (should (equal (frame-parameter frame 'workbench-files-position)
+                         '("/home/user/projects/" . "/home/user/projects/file.txt"))))
+      (set-frame-parameter frame 'workbench-files-position previous))))
 
-(ert-deftest session/track-point-now/ignores-non-files-workspace ()
-  "Does not track when current workspace is not 'files'."
-  (let ((workbench-test--current-workspace "coding")
-        (workbench--files-directory nil)
-        (workbench--files-file nil)
-        (default-directory "/tmp/"))
-    (with-temp-buffer
-      (rename-buffer "/tmp" t)
-      (cl-letf (((symbol-function 'derived-mode-p)
-                 (lambda (&rest _) t))
-                ((symbol-function 'dired-get-filename)
-                 (lambda (&optional _localp _noerror) "/tmp/x.txt")))
-        (workbench--files-track-point-now)
-        (should-not workbench--files-directory)
-        (should-not workbench--files-file)))))
-
-(ert-deftest session/track-point-now/ignores-non-dired-buffer ()
-  "Does not track when the buffer is not a real dired buffer."
-  (let ((workbench-test--current-workspace "files")
-        (workbench--files-directory nil)
-        (workbench--files-file nil)
-        (default-directory "/tmp/"))
-    (with-temp-buffer
-      (rename-buffer "*Messages*" t)
-      (cl-letf (((symbol-function 'derived-mode-p)
-                 (lambda (&rest _) nil)))
-        (workbench--files-track-point-now)
-        (should-not workbench--files-directory)
-        (should-not workbench--files-file)))))
-
-(ert-deftest session/track-point-now/ignores-dirvish-parent-pane ()
-  "Does not track in a Dirvish parent pane (space-prefixed buffer)."
-  (let ((workbench-test--current-workspace "files")
-        (workbench--files-directory nil)
-        (workbench--files-file nil)
-        (default-directory "/home/"))
-    (with-temp-buffer
-      (rename-buffer " /home/parent" t)
-      (cl-letf (((symbol-function 'derived-mode-p)
-                 (lambda (&rest _) t))
-                ((symbol-function 'dired-get-filename)
-                 (lambda (&optional _localp _noerror) "/home/parent/x")))
-        (workbench--files-track-point-now)
-        (should-not workbench--files-directory)
-        (should-not workbench--files-file)))))
-
-(ert-deftest session/track-point-now/clears-timer-var ()
-  "Clears workbench--files-track-timer on execution."
-  (let ((workbench-test--current-workspace "other")
-        (workbench--files-track-timer 'fake-timer)
-        (workbench--files-directory nil)
-        (workbench--files-file nil))
-    (with-temp-buffer
-      (cl-letf (((symbol-function 'derived-mode-p)
-                 (lambda (&rest _) nil)))
-        (workbench--files-track-point-now)
-        (should-not workbench--files-track-timer)))))
+(ert-deftest session/track-point-now/ignores-other-buffers ()
+  "Keep the saved position in other workspaces and in non-listing buffers."
+  (let ((frame (selected-frame))
+        (previous (frame-parameter nil 'workbench-files-position))
+        (saved '("/before/" . "/before/file.txt")))
+    (unwind-protect
+        (progn
+          (set-frame-parameter frame 'workbench-files-position saved)
+          (dolist (fixture '(("coding" dired-mode "/tmp")
+                             ("files" fundamental-mode "*Messages*")
+                             ("files" dired-mode " /home/parent")))
+            (cl-destructuring-bind (workspace mode name) fixture
+              (let ((workbench-test--current-workspace workspace))
+                (with-temp-buffer
+                  (rename-buffer name t)
+                  (setq major-mode mode default-directory "/tmp/")
+                  (workbench--files-track-point-now)
+                  (should (equal (frame-parameter frame 'workbench-files-position)
+                                 saved)))))))
+      (set-frame-parameter frame 'workbench-files-position previous))))
 
 ;;; ── workbench/open-startup-workspaces ──────────────────────────────────────
 
@@ -214,42 +178,101 @@
 ;;; ── Regression tests ────────────────────────────────────────────────────────
 
 (ert-deftest session/regression-files-full-frame-fires-in-wrong-workspace ()
-  "Deferred timer from files entry fires even if user left files workspace.
-Verify the guard works — lambda re-checks workspace name."
+  "Skip the queued rebuild if the frame has already left Files."
   (let ((workbench-test--current-workspace "files")
-        (rebuild-called nil))
+        rebuild)
     (cl-letf (((symbol-function 'workbench--files-dirvish-layout-active-p) (lambda () nil))
               ((symbol-function 'workbench/open-files-full-frame)
-               (lambda (&rest _) (setq rebuild-called t)))
-              ((symbol-function 'display-graphic-p) (lambda () t)))
-      ;; Trigger the hook
+               (lambda (&rest _) (ert-fail "Rebuilt after leaving Files")))
+              ((symbol-function 'display-graphic-p) (lambda () t))
+              ((symbol-function 'run-at-time)
+               (lambda (_time _repeat callback) (setq rebuild callback))))
       (workbench--files-workspace-full-frame)
-      ;; Simulate: user switches away before timer fires
+      (should rebuild)
       (setq workbench-test--current-workspace "coding")
-      ;; The lambda checks (+workspace-current-name) == "files"
-      ;; Since we changed workspace, it should NOT rebuild.
-      (should-not rebuild-called))))
+      (funcall rebuild))))
 
-(ert-deftest session/regression-files-tracking-is-global-not-frame-local ()
-  "Two frames with 'files' workspace clobber each other's tracked position.
-BUG: workbench--files-directory is a single global variable."
-  :expected-result :failed
+(ert-deftest session/regression-files-position-is-frame-local ()
+  "Remember and restore different positions even if focus changed before the timer."
   (let ((workbench-test--current-workspace "files")
-        (workbench--files-directory nil)
-        (workbench--files-file nil))
-    (cl-letf (((symbol-function 'workbench--files-real-dired-p) (lambda () t))
-              ((symbol-function 'dired-get-filename) (lambda (&rest _) "/frame-A/file.txt")))
-      ;; Frame A tracks position
+        (selected 'frame-a)
+        (positions (make-hash-table))
+        rebuilds
+        restored)
+    (cl-letf (((symbol-function 'selected-frame) (lambda () selected))
+              ((symbol-function 'select-frame) (lambda (frame &rest _) (setq selected frame)))
+              ((symbol-function 'frame-live-p) (lambda (_) t))
+              ((symbol-function 'display-graphic-p) (lambda () t))
+              ((symbol-function 'set-frame-parameter)
+               (lambda (frame _param value) (puthash (or frame selected) value positions)))
+              ((symbol-function 'frame-parameter)
+               (lambda (frame _param) (gethash (or frame selected) positions)))
+              ((symbol-function 'workbench--files-real-dired-p) (lambda () t))
+              ((symbol-function 'dired-get-filename)
+               (lambda (&rest _) (expand-file-name "file.txt" default-directory)))
+              ((symbol-function 'run-at-time)
+               (lambda (_time _repeat callback) (push callback rebuilds)))
+              ((symbol-function 'workbench--files-dirvish-layout-active-p) (lambda () nil))
+              ((symbol-function 'workbench/open-files-full-frame)
+               (lambda (directory file) (push (list selected directory file) restored))))
       (let ((default-directory "/frame-A/"))
-        (workbench--files-track-point-now))
-      (should (equal workbench--files-directory "/frame-A/"))
-      ;; Frame B tracks position (clobbers Frame A)
+        (workbench--files-track-point-now)
+        (workbench--files-workspace-full-frame))
+      (setq selected 'frame-b)
       (let ((default-directory "/frame-B/"))
-        (cl-letf (((symbol-function 'dired-get-filename) (lambda (&rest _) "/frame-B/other.txt")))
-          (workbench--files-track-point-now)))
-      (should (equal workbench--files-directory "/frame-B/"))
-      ;; BUG: Frame A's position is lost — this assertion fails (proving the bug)
-      (should (equal workbench--files-directory "/frame-A/")))))
+        (workbench--files-track-point-now)
+        (workbench--files-workspace-full-frame))
+      (mapc #'funcall (nreverse rebuilds))
+      (should (equal (nreverse restored)
+                     '((frame-a "/frame-A/" "/frame-A/file.txt")
+                       (frame-b "/frame-B/" "/frame-B/file.txt"))))
+      (should (eq selected 'frame-b)))))
+
+(ert-deftest session/files-idle-tracker-uses-originating-window ()
+  "Record the listing even if another window is selected when the timer runs."
+  (save-window-excursion
+    (let ((workbench-test--current-workspace "files")
+          (frame (selected-frame))
+          (previous (frame-parameter nil 'workbench-files-position))
+          (other-window (split-window-right))
+          callback)
+      (unwind-protect
+          (with-temp-buffer
+            (rename-buffer "/origin/" t)
+            (setq major-mode 'dired-mode default-directory "/origin/")
+            (set-window-buffer (selected-window) (current-buffer))
+            (cl-letf (((symbol-function 'run-with-idle-timer)
+                       (lambda (_delay _repeat fn) (setq callback fn)))
+                      ((symbol-function 'dired-get-filename)
+                       (lambda (&rest _) (expand-file-name "chosen.txt" default-directory))))
+              (workbench--files-track-point)
+              (with-selected-window other-window
+                (funcall callback)
+                (should (eq (selected-window) other-window))))
+            (should (equal (frame-parameter frame 'workbench-files-position)
+                           '("/origin/" . "/origin/chosen.txt")))
+            (should-not (frame-parameter frame 'workbench-files-track-timer)))
+        (set-frame-parameter frame 'workbench-files-position previous)))))
+
+(ert-deftest session/files-position-survives-last-frame-reattachment ()
+  "Transfer the last client position once when reattaching the daemon."
+  (let ((workbench--files-detached-position nil)
+        (frames '(frame-a frame-b))
+        (saved '("/last/" . "/last/chosen.txt"))
+        restored)
+    (cl-letf (((symbol-function 'workbench--files-client-frame-p) (lambda (_) t))
+              ((symbol-function 'frame-list) (lambda () (copy-sequence frames)))
+              ((symbol-function 'frame-parameter) (lambda (_frame _param) saved))
+              ((symbol-function 'set-frame-parameter)
+               (lambda (frame _param value) (push (cons frame value) restored))))
+      (workbench--files-save-detached-position 'frame-a)
+      (should-not workbench--files-detached-position)
+      (setq frames '(frame-b))
+      (workbench--files-save-detached-position 'frame-b)
+      (workbench--files-restore-detached-position 'frame-c)
+      (workbench--files-restore-detached-position 'frame-d)
+      (should (equal restored (list (cons 'frame-c saved))))
+      (should-not workbench--files-detached-position))))
 
 (ert-deftest session/regression-startup-half-created-when-ai-errors ()
   "FIXED: Each startup workspace step is wrapped in condition-case."
