@@ -33,6 +33,11 @@ Skips directories listed in `workbench-repos-ignore'."
           (setq found (workbench-repos--walk expanded found seen)))))
     (nreverse found)))
 
+(defun workbench-repos--checkout-p (directory)
+  "Recognize Git directories and gitfiles, including linked worktrees."
+  (let ((marker (expand-file-name ".git" directory)))
+    (or (file-directory-p marker) (file-regular-p marker))))
+
 (defun workbench-repos--walk (directory found seen)
   "Recursively walk DIRECTORY looking for .git directories or gitfiles.
 Returns FOUND with any new repos prepended. SEEN prevents cycles."
@@ -40,8 +45,7 @@ Returns FOUND with any new repos prepended. SEEN prevents cycles."
     (if (gethash resolved seen)
         found  ; already visited
       (puthash resolved t seen)
-      (if (let ((marker (expand-file-name ".git" directory)))
-            (or (file-directory-p marker) (file-regular-p marker)))
+      (if (workbench-repos--checkout-p directory)
           ;; Found a repo — add it and stop descending
           (cons resolved found)
         ;; Not a repo — scan children
@@ -58,32 +62,45 @@ Returns FOUND with any new repos prepended. SEEN prevents cycles."
 
 ;;; ── Status ─────────────────────────────────────────────────────────────────
 
+(defun workbench-repos--parse-status (output)
+  "Parse Git porcelain v2 OUTPUT. Missing branch headers mean unknown status."
+  (let ((ahead 0) (behind 0) (stash 0) (modified 0) (untracked 0) branch)
+    ;; Without -z Git quotes unusual paths, including embedded newlines.
+    ;; A rename is one record, so its old name cannot be counted twice.
+    (dolist (line (and output (split-string output "\n" t)))
+      (cond
+       ((string-prefix-p "# branch.head " line)
+        (setq branch (substring line (length "# branch.head "))))
+       ((string-match "^# branch\\.ab +\\+\\([0-9]+\\) -\\([0-9]+\\)$" line)
+        (setq ahead (string-to-number (match-string 1 line))
+              behind (string-to-number (match-string 2 line))))
+       ((string-prefix-p "# stash " line)
+        (setq stash (string-to-number (substring line 8))))
+       ((string-prefix-p "? " line) (cl-incf untracked))
+       ((string-match-p "^[12u] " line) (cl-incf modified))))
+    (list :branch (or branch "—")
+          :state (cond ((not branch) 'unknown)
+                       ((> (+ modified untracked) 0) 'dirty)
+                       (t 'clean))
+          :dirty (+ modified untracked) :modified modified :untracked untracked
+          :ahead ahead :behind behind :stash stash)))
+
+(defun workbench-repos--working-state (path)
+  "Read the branch and working tree together, without locking the index."
+  (workbench-repos--parse-status
+   (workbench-shell path "git" "--no-optional-locks" "status" "--porcelain=v2"
+                    "--branch" "--ahead-behind" "--show-stash")))
+
 (defun workbench-repos--repo-status (path)
-  "Get git status plist for repo at PATH."
-  (let* ((name (file-name-nondirectory (directory-file-name path)))
-         (branch (or (workbench-shell path "git" "branch" "--show-current") ""))
-         (porcelain (workbench-shell path "git" "status" "--porcelain"))
-         (ab (workbench-shell path "git" "rev-list" "--left-right" "--count" "HEAD...@{upstream}"))
-         (last-commit (workbench-shell path "git" "log" "-1" "--format=%ar"))
-         (last-msg (workbench-shell path "git" "log" "-1" "--format=%s"))
-         (stash-output (workbench-shell path "git" "stash" "list"))
-         (dirty-lines (when porcelain (split-string porcelain "\n" t)))
-         (dirty-count (length (or dirty-lines '())))
-         (state (if (> dirty-count 0) 'dirty 'clean))
-         (ahead 0) (behind 0))
-    (when (and ab (string-match "\\([0-9]+\\)\t\\([0-9]+\\)" ab))
-      (setq ahead (string-to-number (match-string 1 ab))
-            behind (string-to-number (match-string 2 ab))))
-    (list :name name
-          :path path
-          :branch (if (string-empty-p branch) "(detached)" branch)
-          :state state
-          :dirty dirty-count
-          :ahead ahead
-          :behind behind
-          :last-commit (or last-commit "")
-          :last-msg (or last-msg "")
-          :stash (if stash-output (length (split-string stash-output "\n" t)) 0))))
+  "Get Git status and the latest commit for PATH."
+  (let* ((state (workbench-repos--working-state path))
+         (log-line (workbench-shell path "git" "log" "-1" "--format=%ar%x09%s"))
+         (separator (and log-line (string-search "\t" log-line))))
+    (append (list :name (file-name-nondirectory (directory-file-name path))
+                  :path path
+                  :last-commit (if separator (substring log-line 0 separator) (or log-line ""))
+                  :last-msg (if separator (substring log-line (1+ separator)) ""))
+            state)))
 
 (defun workbench-repos--get-all-statuses (paths)
   "Get status for all PATHS. Returns list of status plists."
@@ -129,6 +146,7 @@ SORT-TYPE is one of: name, status, dirty."
   (let ((state (plist-get repo :state))
         (behind (plist-get repo :behind)))
     (cond
+     ((eq state 'unknown) 40)
      ((eq state 'dirty) 30)
      ((> behind 0) 20)
      (t 10))))
@@ -161,16 +179,21 @@ SORT-TYPE is one of: name, status, dirty."
 
 (defun workbench-repos--fetch (path)
   "Run git fetch on repo at PATH. Returns t on success, nil on failure."
-  (not (null (workbench-shell path "git" "fetch" "--quiet"))))
+  (eq :ok (car (workbench-shell-or-error path "git" "fetch" "--quiet"))))
 
 (defun workbench-repos--pull (path)
   "Run git pull --ff-only on repo at PATH. Returns (t) or (nil . error-msg)."
-  (let ((default-directory (expand-file-name path)))
-    (with-temp-buffer
-      (let ((exit (call-process "git" nil t nil "pull" "--ff-only")))
-        (if (zerop exit)
-            '(t)
-          (cons nil (string-trim (buffer-string))))))))
+  ;; Do not rely on a cached clean row when changing the working tree.
+  (if (not (eq 'clean (plist-get (workbench-repos--working-state path) :state)))
+      (cons nil "Working tree is dirty or unavailable")
+    (let ((default-directory (file-name-as-directory (expand-file-name path))))
+      (condition-case err
+          (with-temp-buffer
+            (let ((exit (call-process "git" nil t nil "pull" "--ff-only")))
+              (if (eq exit 0)
+                  '(t)
+                (cons nil (if (stringp exit) exit (string-trim (buffer-string)))))))
+        (file-error (cons nil (error-message-string err)))))))
 
 (provide 'workbench-repos-data)
 ;;; repos-data.el ends here

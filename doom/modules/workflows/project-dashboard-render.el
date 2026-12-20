@@ -135,8 +135,11 @@
   "Render the git section from DATA plist."
   (workbench--dashboard-separator)
   (workbench--dashboard-render-heading (workbench--dashboard-icon 'nerd-icons-devicon "nf-dev-git_branch") "Git")
-  (if (not data)
-      (insert "    " (propertize "not a git repository" 'face 'shadow) "\n\n")
+  (cond
+   ((not data) (insert "    " (propertize "not a git repository" 'face 'shadow) "\n\n"))
+   ((eq (plist-get data :state) 'unknown)
+    (insert "    " (propertize "Git status unavailable" 'face 'warning) "\n\n"))
+   (t
     (insert "    " (workbench--dashboard-icon 'nerd-icons-octicon "nf-oct-git_branch")
             " " (propertize (plist-get data :branch) 'face 'workbench-dashboard-branch))
     (let ((mod (plist-get data :modified))
@@ -164,7 +167,7 @@
                           " " (propertize (concat "(" (match-string 3 commit) ")") 'face 'workbench-dashboard-commit-time))
                 commit)
               "\n"))
-    (insert "\n")))
+    (insert "\n"))))
 
 (defun workbench--dashboard-render-languages (data)
   "Render language breakdown from DATA alist."

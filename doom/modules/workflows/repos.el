@@ -104,7 +104,8 @@
   "Render the summary header for REPOS."
   (let* ((total (length repos))
          (dirty (cl-count-if (lambda (r) (eq (plist-get r :state) 'dirty)) repos))
-         (clean (- total dirty))
+         (clean (cl-count-if (lambda (r) (eq (plist-get r :state) 'clean)) repos))
+         (unknown (- total dirty clean))
          (behind (cl-count-if (lambda (r) (> (plist-get r :behind) 0)) repos))
          (ahead (cl-count-if (lambda (r) (> (plist-get r :ahead) 0)) repos))
          (stashed (cl-count-if (lambda (r) (> (or (plist-get r :stash) 0) 0)) repos)))
@@ -121,6 +122,8 @@
             "   "
             (workbench-repos--icon 'nerd-icons-octicon "nf-oct-check" 'workbench-repos-clean)
             " " (propertize (format "%d clean" clean) 'face 'workbench-repos-clean))
+    (when (> unknown 0)
+      (insert "   " (propertize (format "%d unknown" unknown) 'face 'warning)))
     (when (> dirty 0)
       (insert "   "
               (workbench-repos--icon 'nerd-icons-octicon "nf-oct-dot_fill" 'workbench-repos-dirty)
@@ -195,7 +198,10 @@
           :getter (lambda (repo _table)
                     (let ((state (plist-get repo :state))
                           (dirty (plist-get repo :dirty)))
-                      (if (eq state 'clean) "✓ clean" (format "%d changed" dirty))))
+                      (pcase state
+                        ('clean "✓ clean")
+                        ('dirty (format "%d changed" dirty))
+                        (_ "unknown"))))
           :formatter (lambda (status)
                        (if (string-prefix-p "✓" status)
                            (propertize status 'face 'workbench-repos-clean)
@@ -484,6 +490,8 @@ blocking the UI. CALLBACK receives the list of status plists, or nil on failure.
          ((not repo) (user-error "Repo not found"))
          ((eq (plist-get repo :state) 'dirty)
           (user-error "Cannot pull — repo is dirty"))
+         ((not (eq (plist-get repo :state) 'clean))
+          (user-error "Cannot pull — Git status unavailable"))
          ((= (plist-get repo :behind) 0)
           (message "Already up to date"))
          (t

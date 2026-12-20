@@ -93,30 +93,14 @@
 
 ;;; ── Git ────────────────────────────────────────────────────────────────────
 
+(declare-function workbench-repos--working-state "repos-data")
+
 (defun workbench--dashboard-git (directory)
-  "Collect git state for DIRECTORY. Returns plist or nil if not a git repo."
+  "Collect the same working tree state shown by the Repos dashboard."
   (when (workbench--dashboard-git-p directory)
-    (let ((branch (workbench-shell directory "git" "branch" "--show-current"))
-          (status-lines (workbench-shell-lines directory "git" "status" "--porcelain"))
-          (ahead-behind (workbench-shell directory
-                          "git" "rev-list" "--left-right" "--count" "HEAD...@{upstream}"))
-          (last-commit (workbench-shell directory
-                         "git" "log" "-1" "--format=%h %s (%ar)")))
-      (let ((modified 0) (untracked 0))
-        (dolist (line (or status-lines '()))
-          (if (string-prefix-p "?" line)
-              (cl-incf untracked)
-            (cl-incf modified)))
-        (let (ahead behind)
-          (when (and ahead-behind (string-match "\\([0-9]+\\)\t\\([0-9]+\\)" ahead-behind))
-            (setq ahead (string-to-number (match-string 1 ahead-behind))
-                  behind (string-to-number (match-string 2 ahead-behind))))
-          (list :branch (or branch "(detached)")
-                :modified modified
-                :untracked untracked
-                :ahead (or ahead 0)
-                :behind (or behind 0)
-                :last-commit last-commit))))))
+    (append (workbench-repos--working-state directory)
+            (list :last-commit (workbench-shell directory "git" "log" "-1"
+                                                "--format=%h %s (%ar)")))))
 
 ;;; ── Languages ──────────────────────────────────────────────────────────────
 

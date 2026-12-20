@@ -288,7 +288,8 @@
              (behind (plist-get repo :behind))
              (last-commit (plist-get repo :last-commit))
              (last-msg (plist-get repo :last-msg))
-             (clean (zerop dirty))
+             (unknown (eq (plist-get repo :state) 'unknown))
+             (clean (and (not unknown) (zerop dirty)))
              (col (if clean green yellow)))
         ;; Status block
         (svg-rectangle svg pad (- y (funcall s 10)) (funcall s 6) (funcall s 28)
@@ -299,7 +300,7 @@
         (svg-text svg branch
                   :x (+ pad (funcall s 180)) :y y :font-size font-sm
                   :fill dim :font-family "monospace")
-        (svg-text svg (if clean "✓" (format "%d changed" dirty))
+        (svg-text svg (cond (unknown "unknown") (clean "✓") (t (format "%d changed" dirty)))
                   :x (+ pad (funcall s 330)) :y y :font-size font-xs
                   :fill col :font-family "monospace")
         (when (or (> ahead 0) (> behind 0))

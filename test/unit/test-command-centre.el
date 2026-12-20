@@ -5,7 +5,18 @@
 (require 'test-helper)
 
 (workbench-test-load-module "modules/tools/jira.el")
+(workbench-test-load-module "modules/workflows/repos-data.el")
 (workbench-test-load-module "modules/workflows/command-centre-data.el")
+
+(ert-deftest cc-data/recent-repos-handle-absent-roots-and-gitfiles ()
+  (workbench-test-with-temp-dir root
+    (let* ((workbench-jira-code-root (expand-file-name "code" root))
+           (repo (expand-file-name "linked" workbench-jira-code-root)))
+      (should-not (workbench-cc--recent-repos))
+      (make-directory repo t)
+      (with-temp-file (expand-file-name ".git" repo) (insert "gitdir: fixture"))
+      (cl-letf (((symbol-function 'workbench-shell) (lambda (&rest _) "123")))
+        (should (equal (list repo) (workbench-cc--recent-repos)))))))
 (workbench-test-load-module "modules/workflows/command-centre-svg.el")
 
 ;; The test load! macro resolves relative to doom-user-dir; use the workflows
@@ -48,7 +59,7 @@
       (let* ((data (workbench-async--extract-result (buffer-string)))
              (attention (plist-get data :attention)))
         (should (= (length attention) 1))
-        (should (equal (plist-get (car attention) :reason) "two-week rule"))))))
+        (should (equal (plist-get (car attention) :reason) "over 7 days without update"))))))
 
 ;;; ── Shared personal Jira cache ────────────────────────────────────────────
 

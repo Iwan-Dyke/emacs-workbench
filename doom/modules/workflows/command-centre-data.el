@@ -4,7 +4,9 @@
 ;; team data collection. Jira data comes from modules/tools/jira.el (ADR 0064).
 
 (require 'seq)
+(require 'cl-lib)
 
+(declare-function workbench-repos--checkout-p "modules/workflows/repos-data")
 (declare-function workbench-repos--repo-status "modules/workflows/repos-data")
 
 ;;; ── Jira (delegated to shared module) ──────────────────────────────────────
@@ -29,10 +31,10 @@
 
 (defun workbench-cc--recent-repos ()
   "Get repos you committed to recently, ordered by last commit date."
-  (let* ((dirs (directory-files (expand-file-name workbench-jira-code-root) t "^[^.]" t))
-         (git-dirs (seq-filter (lambda (d)
-                                 (file-directory-p (expand-file-name ".git" d)))
-                               dirs))
+  (let* ((dirs (condition-case nil
+                   (directory-files (expand-file-name workbench-jira-code-root) t "^[^.]" t)
+                 (file-error nil)))
+         (git-dirs (seq-filter #'workbench-repos--checkout-p dirs))
          (with-commit (seq-filter #'identity
                         (mapcar (lambda (d)
                                   (when-let* ((date (workbench-shell
@@ -45,10 +47,9 @@
 
 ;;; ── Git / Repos ────────────────────────────────────────────────────────────
 
-(defun workbench-cc--recent-commits ()
-  "Get last 5 commits across all repos from the past 3 days, most recent first."
-  (let* ((dirs (workbench-cc--recent-repos))
-         (all nil))
+(cl-defun workbench-cc--recent-commits (&optional (dirs (workbench-cc--recent-repos)))
+  "Get the last five commits across DIRS from the past three days."
+  (let ((all nil))
     (dolist (dir dirs)
       (when-let* ((lines (workbench-shell-lines
                           dir "git" "log" "-5"
@@ -109,12 +110,13 @@ Jira fields may contain (:error REASON) instead of a list when fetch fails."
                                               :days-stale days
                                               :parent (plist-get details :parent)
                                               :comment (plist-get details :comment)))))
-                            tickets-raw))))
+                            tickets-raw)))
+         (dirs (workbench-cc--recent-repos)))
     (list :tickets tickets
           :done (workbench-cc--jira-done)
           :next (workbench-cc--jira-next)
-          :repos (mapcar #'workbench-repos--repo-status (workbench-cc--recent-repos))
-          :commits (workbench-cc--recent-commits)
+          :repos (mapcar #'workbench-repos--repo-status dirs)
+          :commits (workbench-cc--recent-commits dirs)
           :infra (workbench-cc--infra-status)
           :time (format-time-string "%A %d %B, %H:%M"))))
 
@@ -143,7 +145,8 @@ Returns items sorted by urgency: stale first, then no-recent-comment."
          ((null days) nil)
          ((> days stale)
           (push (list :key key :assignee assignee :days days
-                      :reason "two-week rule") items))
+                      :reason (if (= stale 14) "two-week rule"
+                                (format "over %d days without update" stale))) items))
          ((> days (/ stale 2))
           (push (list :key key :assignee assignee :days days
                       :reason (format "no update %d+ days" (/ stale 2))) items))
