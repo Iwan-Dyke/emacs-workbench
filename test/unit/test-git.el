@@ -2,9 +2,8 @@
 
 (require 'test-helper)
 
-;; Stub workbench--project-root before loading the module
-(unless (fboundp 'workbench--project-root)
-  (defun workbench--project-root () default-directory))
+(require 'project)
+(workbench-test-load-module "modules/tools/files")
 
 ;; Magit stubs
 (unless (fboundp 'magit-status)
@@ -212,25 +211,33 @@
 ;;; ── Buffer reuse on re-toggle ──────────────────────────────────────────────
 
 (ert-deftest popup-magit/toggle-on-reuses-existing-buffer ()
-  "Toggling on when buffer exists reuses it and calls magit-refresh."
-  (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
-        (workbench--popup-magit-buffers (make-hash-table :test 'equal))
-        (workbench-test--current-workspace "alpha")
-        (refreshed nil)
-        (buf (get-buffer-create "*workbench-magit:alpha*")))
-    (unwind-protect
-        (progn
-          (with-current-buffer buf
-            (magit-status-mode))
-          ;; Pre-store the buffer as if a previous toggle created it
-          (puthash (workbench-popup-key "alpha") buf workbench--popup-magit-buffers)
-          (cl-letf (((symbol-function 'delete-other-windows) #'ignore)
-                    ((symbol-function 'magit-refresh)
-                     (lambda () (setq refreshed t))))
-            (workbench/toggle-popup-magit)
-            (should refreshed)
-            (should (eq (gethash (workbench-popup-key "alpha") workbench--popup-magit-buffers) buf))))
-      (kill-buffer buf))))
+  "Refresh the checkout's status buffer from an editor in a subdirectory."
+  (workbench-test-with-temp-dir root
+    (should (zerop (call-process "git" nil nil nil "init" "--quiet" root)))
+    (make-directory (expand-file-name "src" root))
+    (save-window-excursion
+      (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
+            (workbench--popup-magit-buffers (make-hash-table :test 'equal))
+            (workbench-test--current-workspace "alpha")
+            (buf (generate-new-buffer " *existing-magit*"))
+            refreshed)
+        (unwind-protect
+            (with-temp-buffer
+              (setq default-directory (expand-file-name "src/" root))
+              (switch-to-buffer (current-buffer))
+              (with-current-buffer buf
+                (magit-status-mode)
+                (setq default-directory (file-name-as-directory root)))
+              (puthash (workbench-popup-key) buf workbench--popup-magit-buffers)
+              (cl-letf (((symbol-function 'magit-refresh)
+                         (lambda () (setq refreshed (current-buffer))))
+                        ((symbol-function 'magit-status)
+                         (lambda (&rest _) (ert-fail "Unexpected second status buffer"))))
+                (workbench/toggle-popup-magit)
+                (should (eq refreshed buf))
+                (should (eq (window-buffer) buf))
+                (should (eq (workbench--popup-magit-buffer) buf))))
+          (kill-buffer buf))))))
 
 ;;; ── Cross-workspace isolation ──────────────────────────────────────────────
 
