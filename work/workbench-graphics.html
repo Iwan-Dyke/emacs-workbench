@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workbench workspace previews</title>
+<div id="wb-concept" aria-label="Workbench workspace previews">
+<style>
+#wb-concept{--bg:#0a0e14;--bar:#12161f;--line:#2d3340;--txt:#d4d7e0;--mut:#9aa0b0;--blue:#4fa6ed;--ok:#7ec49c;--warn:#e5c07b;--bad:#e06c75;--other:#a9a1e1;background:var(--bg);color:var(--txt);font:13px/1.55 ui-monospace,Consolas,monospace;container-type:inline-size}
+#wb-concept.matrix{--bg:#000;--bar:#021a02;--line:#1a4a1a;--txt:#b0ffb0;--mut:#79c779;--blue:#00ff99;--ok:#00ff41;--warn:#b1ff56;--bad:#ff6868;--other:#33ffcc}
+#wb-concept *{box-sizing:border-box}
+#wb-concept header,#wb-concept footer,#wb-concept .line{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+#wb-concept header,#wb-concept footer{background:var(--bar);padding:0 14px}
+#wb-concept footer{padding-block:7px;color:var(--mut);font-size:12px}
+#wb-concept button{color:var(--mut);background:none;font:inherit;cursor:pointer;padding:10px 2px;border:0;border-bottom:2px solid transparent}
+#wb-concept button[aria-pressed=true]{color:var(--blue);border-color:currentColor;font-weight:bold}
+#wb-concept button:last-child{margin-left:auto}
+#wb-concept button:hover{color:var(--txt)}
+#wb-concept main{padding:20px clamp(12px,4cqw,36px);min-height:335px}
+#wb-concept h2{font:600 18px/1.4 ui-monospace,monospace;color:var(--txt);margin:0}
+#wb-concept .line{justify-content:space-between}
+#wb-concept .mut{color:var(--mut);font-size:12px}
+#wb-concept .label{font-size:11px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase;margin:20px 0 8px}
+#wb-concept .blue{color:var(--blue)}
+#wb-concept .split{display:flex;gap:3px;margin:8px 0 10px;height:11px}
+#wb-concept i{display:block;height:100%;background:var(--blue)}
+#wb-concept .row{display:grid;grid-template-columns:minmax(180px,38%) 1fr 5ch;align-items:center;gap:12px;min-height:38px}
+#wb-concept .track{height:9px;background:var(--line);position:relative}
+#wb-concept .limit:after{content:"";position:absolute;left:70%;height:19px;top:-5px;border-left:1px dashed var(--txt)}
+#wb-concept .both{display:flex;justify-content:center;background:transparent}
+#wb-concept .both span{width:50%;background:var(--bar)}
+#wb-concept .both span:first-child i{margin-left:auto;background:var(--other)}
+#wb-concept .both:after{content:"";position:absolute;height:18px;top:-4px;border-left:1px solid var(--mut)}
+#wb-concept .warn{color:var(--warn)}
+#wb-concept .bad{color:var(--bad)}
+#wb-concept .ok{color:var(--ok)}
+#wb-concept .last{text-align:right}
+#wb-concept .run{display:flex;align-items:end;gap:4px;height:55px;margin:8px 0}
+#wb-concept .run i{flex:1;background:var(--ok)}
+#wb-concept .run i.failed{background:var(--bad)}
+@container(max-width:540px){#wb-concept .row{grid-template-columns:1fr 6ch;gap:3px 10px;padding:5px 0}#wb-concept .row>span:first-child{grid-column:1/-1}#wb-concept header{gap:0 10px}#wb-concept button:last-child{margin-left:0}#wb-concept main{min-height:402px}}
+</style>
+<header>
+<button type="button" aria-pressed="true" data-view="team">Team</button>
+<button type="button" aria-pressed="false" data-view="repos">Repos</button>
+<button type="button" aria-pressed="false" data-view="project">Project</button>
+<button type="button" aria-label="Switch workbench theme" id="wb-theme">◐ Wayne Tech</button>
+</header>
+<main aria-live="polite">
+<section id="wb-team">
+<div class="line"><h2>Command centre</h2><span class="mut">Team lead · 09:14</span></div>
+<div class="line label"><span>Work in progress</span><span>4 of 5 slots used</span></div>
+<div class="split" aria-hidden="true"><i style="flex:1"></i><i style="flex:1"></i><i style="flex:1"></i><i style="flex:1"></i><i style="flex:1;background:var(--line)"></i></div>
+<div class="line label"><span>Time in progress</span><span>┆ 14-day limit</span></div>
+<div class="row"><span><b class="blue">ETL-42</b> Schema migration</span><div class="track limit"><i style="width:90%;background:var(--bad)"></i></div><span class="bad last">18d</span></div>
+<div class="row"><span><b class="blue">ETL-58</b> Backfill checks</span><div class="track limit"><i style="width:60%;background:var(--warn)"></i></div><span class="warn last">12d</span></div>
+<div class="row"><span><b class="blue">ETL-61</b> Metric definitions</span><div class="track limit"><i style="width:30%"></i></div><span class="last">6d</span></div>
+<div class="row"><span><b class="blue">ETL-74</b> Export tests</span><div class="track limit"><i style="width:10%"></i></div><span class="last">2d</span></div>
+<div class="line" style="margin-top:13px"><span class="bad">! ETL-42 over limit by 4 days</span><span class="mut">Last comment today</span></div>
+</section>
+<section id="wb-repos" hidden>
+<div class="line"><h2>Repositories</h2><span class="mut">5 checkouts · 1 diverged</span></div>
+<div class="line label"><span>Fetch in progress</span><span>3 / 5 complete</span></div>
+<div class="split"><i style="width:60%;background:var(--ok)"></i><i style="flex:1;background:var(--line)"></i></div>
+<div class="line label"><span>Upstream comparison</span><span>← Behind &nbsp; Ahead →</span></div>
+<div class="row"><span>ingestion</span><div class="track both"><span><i style="width:100%"></i></span><span><i style="width:37.5%"></i></span></div><span class="last warn">↓8 ↑3</span></div>
+<div class="row"><span>warehouse</span><div class="track both"><span><i style="width:62.5%"></i></span><span></span></div><span class="last">↓5</span></div>
+<div class="row"><span>catalogue</span><div class="track both"><span></span><span><i style="width:75%"></i></span></div><span class="last">↑6</span></div>
+<div class="row"><span>observability</span><div class="track both"><span></span><span><i style="width:25%"></i></span></div><span class="last">↑2</span></div>
+<div class="row"><span>infrastructure</span><div class="track both"><span></span><span></span></div><span class="ok last">Sync</span></div>
+<div class="mut" style="margin-top:10px">Showing last completed scan</div>
+</section>
+<section id="wb-project" hidden>
+<div class="line"><h2>ingestion</h2><span class="mut">⑂ main · 2 modified</span></div>
+<div class="label">Tracked files by language</div>
+<div class="split"><i style="width:62%"></i><i style="width:28%;background:var(--other)"></i><i style="width:10%;background:var(--warn)"></i></div>
+<div class="line"><span class="blue">Python 62%</span><span style="color:var(--other)">SQL 28%</span><span class="warn">Shell 10%</span></div>
+<div class="line label"><span>just test · duration</span><span>Last 12 runs</span></div>
+<div class="run" role="img" aria-label="12 test runs. Runs 4 and 9 failed. The latest run passed in 8 seconds.">
+<i style="height:85%"></i><i style="height:80%"></i><i style="height:95%"></i><i class="failed" style="height:27%"></i><i style="height:90%"></i><i style="height:85%"></i><i style="height:80%"></i><i style="height:75%"></i><i class="failed" style="height:40%"></i><i style="height:72%"></i><i style="height:70%"></i><i style="height:65%"></i>
+</div>
+<div class="line"><span class="ok">✓ Latest passed in 8s</span><span class="bad">× 2 earlier failures</span></div>
+<div class="label">Current run · just check</div>
+<div class="line"><span class="ok">✓ Format</span><span class="ok">✓ Lint</span><span class="blue">◉ Tests running</span><span class="mut">○ Build</span></div>
+</section>
+</main>
+<footer><span class="blue">NORMAL</span><span id="wb-mode">*command-centre*</span><span style="margin-left:auto">Preview · sample data</span></footer>
+<script>
+(()=>{
+ const root=document.getElementById('wb-concept');
+ const tabs=Array.from(root.querySelectorAll('[data-view]'));
+ const theme=root.querySelector('#wb-theme');
+ const modes={team:'*command-centre*',repos:'*repos*',project:'*workbench:ingestion*'};
+ function show(s){
+   const view=tabs.some(t=>t.dataset.view===s?.view)?s.view:'team';
+   const matrix=s?.matrix===true;
+   tabs.forEach(t=>{
+     const active=t.dataset.view===view;
+     t.setAttribute('aria-pressed',String(active));
+     root.querySelector('#wb-'+t.dataset.view).hidden=!active;
+   });
+   root.querySelector('#wb-mode').textContent=modes[view];
+   root.classList.toggle('matrix',matrix);
+   theme.textContent=matrix?'◐ Matrix':'◐ Wayne Tech';
+   root.dataset.view=view;
+ }
+ function select(view,matrix){
+   const state={view,matrix};
+   show(state);
+   window.openai?.setWidgetState?.({modelContent:state,privateContent:null})?.catch?.(()=>{});
+ }
+ tabs.forEach(t=>t.onclick=()=>select(t.dataset.view,root.classList.contains('matrix')));
+ theme.onclick=()=>select(root.dataset.view,!root.classList.contains('matrix'));
+ show(window.openai?.widgetState?.modelContent);
+ window.addEventListener('openai:set_globals',e=>{const state=e.detail?.globals?.widgetState;if(state)show(state.modelContent)});
+})();
+</script>
+</div>
+</html>
