@@ -1027,9 +1027,28 @@ test_ai_workspace() {
     fi
 }
 
+assert_shared_selection() {
+    local label=$1 client=$2 context_bin=$3 reply
+    if reply=$(cd "$WORKBENCH_TEST_ROOT" && PATH="$context_bin:$PATH" \
+            TEST_CLIENT="$client" TEST_SOCKET="$SOCKET" "$REPO_ROOT/bin/workbench" context) &&
+       python3 -I -c '
+import json, sys
+view = json.load(sys.stdin)
+assert view["profile"] == sys.argv[1]
+editor = view["editor"]
+assert editor["modified"] and editor["path"] == "context-test.el"
+assert editor["excerpt"]["kind"] == "selection"
+assert editor["excerpt"]["text"] == "unsaved-λ"
+' "$PROFILE" <<<"$reply"; then
+        pass "$label"
+    else
+        fail "$label"
+    fi
+}
+
 test_ai_context() {
     info "── Live project context ──"
-    local client context_bin="$RUN_DIR/context-bin" reply
+    local client context_bin="$RUN_DIR/context-bin"
     client=$(command -v emacsclient) || die "Missing test client"
     mkdir -p "$context_bin" || die "Cannot isolate the context client"
     # Keep the production command and profile validation. Redirect only its
@@ -1049,7 +1068,7 @@ CLIENT
               (eq (lookup-key doom-leader-map "ar") (quote workbench/copy-ai-review-prompt))
               (eq (workbench-context-query workbench/profile) (quote disabled)))'
 
-    assert_true "preview and sharing respect a real Evil selection" \
+    assert_true "preview shows exactly the Evil selection and leaves sharing off" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (+workspace-switch "context-test" t)
            (find-file (expand-file-name "context-test.el" (getenv "WORKBENCH_TEST_ROOT")))
@@ -1066,11 +1085,15 @@ CLIENT
              (and (not workbench-context--share)
                   readable (not (workbench-context--preview-buffer))
                   (equal "unsaved-λ" (plist-get (plist-get (plist-get preview :editor)
-                                                           :excerpt) :text))
-                  (progn (execute-kbd-macro (kbd "SPC a s")) workbench-context--share)
-                  (string-match-p "AI shared" (format-mode-line mode-line-format))
-                  (equal (getenv "WORKBENCH_PROFILE") workbench/profile)
-                  t)))'
+                                                           :excerpt) :text)))))'
+
+    assert_true "sharing starts explicitly in the current profile" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (set-buffer (window-buffer))
+           (execute-kbd-macro (kbd "SPC a s"))
+           (and workbench-context--share
+                (string-match-p "AI shared" (format-mode-line mode-line-format))
+                (equal (getenv "WORKBENCH_PROFILE") workbench/profile)))'
 
     assert_true "the sharing label precedes the filename and pauses on both sides of a preview" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
@@ -1091,21 +1114,7 @@ CLIENT
                           (string-match-p "AI paused" (format-mode-line mode-line-format))) t))
                (execute-kbd-macro (kbd "q")))))'
 
-    if reply=$(cd "$WORKBENCH_TEST_ROOT" && PATH="$context_bin:$PATH" \
-            TEST_CLIENT="$client" TEST_SOCKET="$SOCKET" "$REPO_ROOT/bin/workbench" context) &&
-       python3 -I -c '
-import json, sys
-view = json.load(sys.stdin)
-assert view["profile"] == sys.argv[1]
-editor = view["editor"]
-assert editor["modified"] and editor["path"] == "context-test.el"
-assert editor["excerpt"]["kind"] == "selection"
-assert editor["excerpt"]["text"] == "unsaved-λ"
-' "$PROFILE" <<<"$reply"; then
-        pass "launcher reads unsaved Unicode from the shared editor"
-    else
-        fail "launcher could not read the active selection"
-    fi
+    assert_shared_selection "launcher reads unsaved Unicode from the shared editor" "$client" "$context_bin"
     if (cd "$HOME" && PATH="$context_bin:$PATH" TEST_CLIENT="$client" \
             TEST_SOCKET="$SOCKET" "$REPO_ROOT/bin/workbench" context) \
             >"$RUN_DIR/outside.json" 2>"$RUN_DIR/outside.log" ||
@@ -1127,7 +1136,7 @@ assert editor["excerpt"]["text"] == "unsaved-λ"
                     (items (plist-get (workbench-context--diagnostics) :items)))
                (and (= 1 (length items)) (equal "example" (plist-get (aref items 0) :message))))))'
 
-    assert_true "copying the review prompt and focusing the agent keeps the selected source" \
+    assert_true "copying the review prompt and focusing the agent keeps the source editor" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (set-buffer (window-buffer))
            (let ((editor (selected-window)) (kill-ring nil)
@@ -1136,11 +1145,9 @@ assert editor["excerpt"]["text"] == "unsaved-λ"
              (and (eq (selected-window) (workbench--project-ai-window))
                   (string-match-p "workbench_context" (car kill-ring))
                   (not (string-match-p "unsaved-λ" (car kill-ring)))
-                  (eq editor (workbench-context--editor))
-                  (let* ((view (workbench-context--snapshot workbench-context--share))
-                         (source (plist-get view :editor)))
-                    (and (equal "context-test.el" (plist-get source :path))
-                         (equal "unsaved-λ" (plist-get (plist-get source :excerpt) :text)))))))'
+                  (eq editor (workbench-context--editor)))))'
+
+    assert_shared_selection "launcher still reads the selection with the agent focused" "$client" "$context_bin"
 
     assert_true "switching projects pauses access and closing the workspace revokes it" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))

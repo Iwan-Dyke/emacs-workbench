@@ -311,6 +311,13 @@
         (should (eq (workbench-context-query "personal") 'no-editor))
         (set-buffer-modified-p nil)))))
 
+(ert-deftest ai-context/revocation-is-wired-to-both-lifecycle-hooks ()
+  ;; Calling a handler directly still passes if its registration disappears.
+  (should (memq #'workbench-context--frame-deleted
+                (default-value 'delete-frame-functions)))
+  (should (memq #'workbench-context--workspace-killed
+                (default-value 'persp-before-kill-functions))))
+
 (ert-deftest ai-context/closing-owner-revokes-access ()
   (workbench-test-with-context
     (workbench/toggle-ai-context)
@@ -390,5 +397,8 @@
     (let ((workbench/profile "work") (kill-ring nil) (interprogram-cut-function nil))
       (workbench/copy-ai-review-prompt)
       (should (string-match-p "workbench context work" (car kill-ring)))
+      (dolist (instruction '("entry point" "hooks" "regression test"
+                             "path and revision" "Do not edit files"))
+        (should (string-match-p instruction (car kill-ring))))
       (should-not (string-match-p "hello" (car kill-ring)))
       (should-not workbench-context--share))))
