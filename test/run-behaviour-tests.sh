@@ -184,6 +184,10 @@ case "$*" in
     *KEY,SUMMARY,TYPE,UPDATED*) printf 'WB-12\tReview dashboard navigation\tTask\t\n' ;;
 esac
 SH
+    # Retain the invoking Just binary even if the login shell drops local tools.
+    if command -v just >/dev/null 2>&1; then
+        ln -s "$(command -v just)" "$HOME/bin/just" || die "Cannot expose just to the test daemon"
+    fi
     # Login shells may rebuild PATH, even when the parent has our fixtures.
     export SHELL=/bin/bash
     cat > "$HOME/.bash_profile" <<'SH'
@@ -1142,6 +1146,16 @@ test_project_dashboard() {
     assert_true "dashboard buffer exists" \
         '(buffer-live-p (get-buffer "*workbench:dashboard-test*"))'
 
+    if command -v just >/dev/null 2>&1; then
+        assert_true "the project dashboard lists recipes from its own justfile" \
+            '(with-current-buffer "*workbench:dashboard-test*"
+               (save-excursion
+                 (goto-char (point-min))
+                 (and (search-forward "Commands (justfile)" nil t)
+                      (search-forward "test-behaviour" nil t)
+                      (search-forward "Recent" nil t) t)))'
+    fi
+
     # Dashboard starts in Evil normal state
     assert_equal "dashboard evil state is normal" \
         '(with-current-buffer "*workbench:dashboard-test*" evil-state)' \
@@ -1501,9 +1515,24 @@ test_visual_enhancements() {
     assert_true "org-modern is available" \
         '(fboundp #'"'"'global-org-modern-mode)'
 
-    # org-modern-star is configured
-    assert_not_nil "org-modern-star set" \
-        '(bound-and-true-p org-modern-star)'
+    assert_true "Org displays Workbench heading markers, progress and checkboxes without editing text" \
+        '(with-temp-buffer
+           (rename-buffer "Workbench Org sample" t)
+           (let ((sample "***** Plant fruit [2/4]\n- [X] Order seeds\n- [ ] Choose pots\n"))
+             (insert sample)
+             (org-mode)
+             (font-lock-ensure)
+             (and (bound-and-true-p org-modern-mode)
+                  (equal (get-text-property 5 (quote display)) "▸")
+                  (get-text-property 19 (quote display))
+                  (equal (get-text-property 27 (quote display)) "☑")
+                  (equal sample (buffer-substring-no-properties (point-min) (point-max))))))'
+
+    assert_true "Lin highlights the current row in Dired and Agenda" \
+        '(and (with-temp-buffer (dired-mode default-directory)
+                                (bound-and-true-p lin-mode))
+              (with-temp-buffer (org-agenda-mode)
+                                (bound-and-true-p lin-mode)))'
 
     # Agenda block separator is configured
     assert_not_nil "agenda block separator configured" \

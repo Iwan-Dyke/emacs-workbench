@@ -22,6 +22,23 @@
                 (and (file-regular-p path) (file-readable-p path) path)))
             '("README.md" "README.org" "README")))
 
+(defun workbench--dashboard-readme-description (readme)
+  "Join the first prose paragraph of README, allowing for hard-wrapped text."
+  (with-temp-buffer
+    (insert-file-contents readme nil 0 2000)
+    (let (lines finished)
+      (while (not (or finished (eobp)))
+        (let ((line (string-trim (buffer-substring-no-properties
+                                  (point) (line-end-position)))))
+          (if (or (string-empty-p line)
+                  (memq (aref line 0) '(?# ?= ?* ?\[ ?! ?< ?`))
+                  (string-match-p "\\`\\(?:---+\\|[-+] \\)" line))
+              (setq finished lines)
+            (push line lines)))
+        (forward-line 1))
+      (when lines
+        (truncate-string-to-width (string-join (nreverse lines) " ") 160 nil nil "…")))))
+
 (defun workbench--dashboard-description (directory)
   "Extract a one-line description from README or project config in DIRECTORY."
   (or
@@ -43,25 +60,8 @@
                (when (and (stringp description) (not (string-empty-p description)))
                  (string-trim (replace-regexp-in-string "[\n\r]+" " " description))))
            (json-error nil)))))
-   ;; First meaningful line from README
-   (let ((readme (workbench--dashboard-readme directory)))
-     (when readme
-       (with-temp-buffer
-         (insert-file-contents readme nil 0 2000)
-         (goto-char (point-min))
-         (let (found)
-           (while (and (not found) (not (eobp)))
-             (when-let* ((raw (thing-at-point 'line t)))
-               (let ((line (string-trim raw)))
-                 (when (and (not (string-empty-p line))
-                            (not (string-prefix-p "#" line))
-                            (not (string-prefix-p "=" line))
-                            (not (string-prefix-p "*" line))
-                            (not (string-prefix-p "[" line))
-                            (not (string-prefix-p "!" line)))
-                   (setq found (truncate-string-to-width line 80)))))
-             (forward-line 1))
-           found))))))
+   (when-let* ((readme (workbench--dashboard-readme directory)))
+     (workbench--dashboard-readme-description readme))))
 
 (defun workbench--dashboard-files (directory)
   "Return unquoted tracked names, preserving whitespace and non-ASCII paths."
@@ -158,7 +158,8 @@ Even make -q can execute shell functions during Makefile expansion."
       (delete-dups (nreverse names)))))
 
 (defun workbench--dashboard-detect-task-runner (directory)
-  "Detect the task runner in DIRECTORY. Returns (name . recipes) or nil."
+  "Return the task file and public recipes in DIRECTORY, or nil if absent.
+On a Just error, return (NAME :error REASON) to distinguish empty results."
   (when-let* ((name (seq-find
                      (lambda (name)
                        (let ((file (expand-file-name name directory)))
@@ -167,7 +168,9 @@ Even make -q can execute shell functions during Makefile expansion."
                        "GNUmakefile" "makefile" "Makefile"))))
     (cons name
           (if (string-suffix-p "justfile" name t)
-              (workbench-shell-lines directory "just" "--justfile" name "--summary")
+              (pcase (workbench-shell-or-error directory "just" "--justfile" name "--summary")
+                (`(:ok ,summary) (split-string summary nil t))
+                (`(:error ,reason) (list :error reason)))
             (workbench--dashboard-make-targets (expand-file-name name directory))))))
 
 ;;; ── Dependencies ───────────────────────────────────────────────────────────

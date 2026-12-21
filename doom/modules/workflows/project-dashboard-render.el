@@ -203,14 +203,22 @@
 
 (defun workbench--dashboard-render-commands (detected)
   "Render the cached task runner and recipes in DETECTED."
-  (when (cdr detected)
+  (when detected
     (workbench--dashboard-separator)
     (workbench--dashboard-render-heading
      (workbench--dashboard-icon 'nerd-icons-codicon "nf-cod-terminal")
      (format "Commands (%s)" (car detected)))
-    (workbench--dashboard-insert-items
-     (mapcar (lambda (recipe) (propertize recipe 'face 'font-lock-function-name-face))
-             (split-string (string-join (cdr detected) " ") " " t)))))
+    (pcase (cdr detected)
+      (`(:error ,reason)
+       (insert "    " (propertize reason 'face 'warning) ". Press [R] to retry.\n\n"))
+      ('nil
+       (insert "    " (propertize (if (string-suffix-p "justfile" (car detected) t)
+                                    "No public recipes." "No literal Make targets.")
+                                  'face 'shadow) "\n\n"))
+      (commands
+       (workbench--dashboard-insert-items
+        (mapcar (lambda (recipe) (propertize recipe 'face 'font-lock-function-name-face))
+                commands))))))
 
 (defun workbench--dashboard-render-dependencies (data)
   "Render dependencies status from DATA list."

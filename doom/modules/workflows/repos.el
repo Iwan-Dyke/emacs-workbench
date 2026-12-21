@@ -311,7 +311,7 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
   "Maximum simultaneous Git fetches when updating the Repos dashboard.")
 
 (defun workbench-repos--fetch-batch (repos done)
-  "Fetch REPOS with bounded concurrency and call DONE with success and failure counts."
+  "Fetch REPOS in batches. Call DONE with success and failure counts."
   (let ((limit workbench-repos-fetch-concurrency)
         (active 0) (succeeded 0) (failed 0) dispatching)
     (cl-labels

@@ -9,18 +9,12 @@
 
 ;;; ── Lin (enhanced hl-line for list buffers) ────────────────────────────────
 
-(after! lin
-  ;; Lin remaps hl-line-face buffer-locally for selection-oriented modes.
-  ;; These are our custom modes where line-based navigation is primary.
-  (setq lin-mode-hooks
-        '(workbench-repos-mode-hook
-          workbench-cc-mode-hook
-          org-agenda-mode-hook
-          dired-mode-hook)))
-
-;; Enable lin in our custom modes
-(add-hook 'workbench-repos-mode-hook #'lin-mode)
-(add-hook 'workbench-cc-mode-hook #'lin-mode)
+(declare-function lin-mode "ext:lin")
+;; Configure the four modes directly. Setting lin-mode-hooks alone only
+;; registers them when lin-global-mode is enabled.
+(dolist (hook '(workbench-repos-mode-hook workbench-cc-mode-hook
+                org-agenda-mode-hook dired-mode-hook))
+  (add-hook hook #'lin-mode))
 
 ;; Enable hl-line in project dashboard (not a lin candidate since it's
 ;; not strictly line-selection, but the highlight helps readability)
@@ -35,7 +29,8 @@
 
 (after! org
   (when (fboundp 'global-org-modern-mode)
-    (setq org-modern-star '("◉" "○" "◈" "◇" "▸")
+    (setq org-modern-star 'replace
+          org-modern-replace-stars "◉○◈◇▸"
           org-modern-table nil            ; keep org tables as-is
           org-modern-list '((?- . "•")
                             (?+ . "◦"))
@@ -45,7 +40,7 @@
           org-modern-tag t
           org-modern-timestamp t
           org-modern-priority t
-          org-modern-progress t
+          org-modern-progress 12
           org-modern-keyword t
           org-modern-block-fringe t)
     (global-org-modern-mode 1)))

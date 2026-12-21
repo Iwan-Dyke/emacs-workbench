@@ -6,6 +6,7 @@
 (require 'button)
 (require 'text-property-search)
 (declare-function workbench-view-buffer "../tools/display")
+(declare-function workbench-icon "../tools/display")
 (declare-function workbench-insert-groups "../tools/display")
 (declare-function workbench-jira-valid-key-p "../tools/jira")
 

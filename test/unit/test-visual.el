@@ -7,8 +7,6 @@
 ;; Stub lin-mode since the package won't be installed in batch
 (unless (fboundp 'lin-mode)
   (defun lin-mode (&optional _arg) nil))
-(unless (boundp 'lin-mode-hooks)
-  (defvar lin-mode-hooks nil))
 (unless (fboundp 'global-org-modern-mode)
   (defun global-org-modern-mode (&optional _arg) nil))
 
@@ -16,10 +14,9 @@
 
 ;;; ── Lin configuration ──────────────────────────────────────────────────────
 
-(ert-deftest visual/lin-hooks-configured ()
-  "Lin mode hooks include workbench custom modes."
-  (should (memq 'workbench-repos-mode-hook lin-mode-hooks))
-  (should (memq 'workbench-cc-mode-hook lin-mode-hooks)))
+(ert-deftest visual/lin-on-files-and-agenda-without-global-mode ()
+  (dolist (hook '(org-agenda-mode-hook dired-mode-hook))
+    (should (memq #'lin-mode (default-value hook)))))
 
 (ert-deftest visual/lin-on-repos-mode-hook ()
   "lin-mode is added to workbench-repos-mode-hook."
@@ -40,10 +37,12 @@
 ;;; ── Org-modern configuration ───────────────────────────────────────────────
 
 (ert-deftest visual/org-modern-stars-configured ()
-  "org-modern-star is set to custom bullet list."
-  (should (bound-and-true-p org-modern-star))
-  (should (listp org-modern-star))
-  (should (= (length org-modern-star) 5)))
+  (should (eq org-modern-star 'replace))
+  (should (equal org-modern-replace-stars "◉○◈◇▸")))
+
+(ert-deftest visual/org-modern-progress-has-numeric-width ()
+  (should (integerp org-modern-progress))
+  (should (> org-modern-progress 0)))
 
 (ert-deftest visual/org-modern-checkbox-configured ()
   "org-modern-checkbox is configured with unicode checkboxes."

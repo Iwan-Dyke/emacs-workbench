@@ -28,6 +28,20 @@
     (should (equal (workbench--dashboard-description dir)
                    "A powerful framework for building web apps."))))
 
+(ert-deftest dashboard-description/joins-a-wrapped-first-paragraph ()
+  (workbench-test-with-temp-dir dir
+    (let ((file (expand-file-name "README.md" dir)))
+      (with-temp-file file
+        (insert "# Dashboard\n\n[![Build](status.png)](ci)\n\n"
+                "A project for editing,\nfiles and terminals.\n\nMore text.\n"))
+      (should (equal (workbench--dashboard-description dir)
+                     "A project for editing, files and terminals."))
+      (with-temp-file file
+        (insert (make-string 240 ?x) "\n"))
+      (let ((description (workbench--dashboard-description dir)))
+        (should (string-suffix-p "…" description))
+        (should (<= (string-width description) 160))))))
+
 (ert-deftest dashboard-description/prefers-pyproject-over-readme ()
   (workbench-test-with-temp-dir dir
     (with-temp-file (expand-file-name "pyproject.toml" dir)
@@ -214,6 +228,24 @@
           (should (string-search "First" (car (plist-get recent :commits))))
           (dolist (cmd '("rev-parse" "ls-files" "log" "status" "grep" "shortlog" "diff"))
             (should (= (cl-count-if (lambda (args) (member cmd args)) calls) 1))))))))
+
+(ert-deftest dashboard/justfile-reports-missing-tool-and-empty-results ()
+  (workbench-test-with-temp-dir dir
+    (with-temp-file (expand-file-name "Justfile" dir) (insert "# no commands\n"))
+    (dolist (result '((:error "just not found") (:error "just exited 1")
+                      (:ok "") (:ok "build run\ntest")))
+      (with-temp-buffer
+        (cl-letf (((symbol-function 'workbench-shell-or-error)
+                   (lambda (&rest _) result)))
+          (workbench--dashboard-render-commands (workbench--dashboard-detect-task-runner dir)))
+        (should (string-search "Commands (Justfile)" (buffer-string)))
+        (cond
+         ((eq (car result) :error)
+          (should (string-search (cadr result) (buffer-string))))
+         ((string-empty-p (cadr result))
+          (should (string-search "No public recipes" (buffer-string))))
+         (t (dolist (word '("build" "run" "test"))
+              (should (string-search word (buffer-string))))))))))
 
 (ert-deftest dashboard/task-file-variants-stay-inside-the-project ()
   (workbench-test-with-temp-dir dir
