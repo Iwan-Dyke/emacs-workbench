@@ -1,6 +1,7 @@
 ;;; workflows/ai.el -*- lexical-binding: t; -*-
 
 (require 'seq)
+(declare-function workbench--vterm-resize "../tools/terminals")
 (declare-function workbench--terminal-for-reuse "../tools/terminals")
 (declare-function workbench--project-root "../tools/files")
 (declare-function workbench--treemacs-window "../system/interface")
@@ -201,45 +202,3 @@ Skip the first resize if the new terminal is ALREADY-SIZED."
   "Toggle the profile default AI as the project pane (ADR 0034, ADR 0048)."
   (interactive)
   (workbench--toggle-project-ai workbench/default-ai-tool))
-
-;; Vterm buffers are read-only, so resizing the libvterm grid requires
-;; inhibit-read-only. Without this, vterm--set-size silently fails and the
-;; pty keeps its stale column count.
-(defun workbench--vterm-resize (buffer window)
-  "Resize vterm BUFFER to match WINDOW dimensions."
-  (with-current-buffer buffer
-    (when (and (boundp 'vterm--term) vterm--term)
-      (let ((inhibit-read-only t)
-            (h (window-body-height window))
-            (w (window-body-width window)))
-        (vterm--set-size vterm--term h w)
-        (when-let* ((proc (get-buffer-process buffer)))
-          (set-process-window-size proc h w))))))
-
-(defvar workbench--vterm-resize-timer nil
-  "Debounce timer for vterm resize sync.")
-
-(defun workbench--sync-vterm-size (&optional frame)
-  "Resize all visible vterm buffers to match their current window.
-Debounced: schedules the actual resize after 0.05s idle to avoid excessive
-calls during interactive window dragging."
-  (when (timerp workbench--vterm-resize-timer)
-    (cancel-timer workbench--vterm-resize-timer))
-  (let ((f (or frame (selected-frame))))
-    (setq workbench--vterm-resize-timer
-          (run-with-idle-timer
-           0.05 nil
-           (lambda ()
-             (setq workbench--vterm-resize-timer nil)
-             (when (frame-live-p f)
-               (dolist (window (window-list f))
-                 (let ((buf (window-buffer window)))
-                   (when (and (buffer-live-p buf)
-                              (window-live-p window)
-                              (with-current-buffer buf
-                                (and (derived-mode-p 'vterm-mode)
-                                     (boundp 'vterm--term)
-                                     vterm--term)))
-                     (workbench--vterm-resize buf window))))))))))
-
-(add-hook 'window-size-change-functions #'workbench--sync-vterm-size)

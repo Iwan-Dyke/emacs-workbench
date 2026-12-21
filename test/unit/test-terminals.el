@@ -9,7 +9,66 @@
 (workbench-test-load-module "modules/tools/terminals")
 (workbench-test-load-module "modules/workflows/coding")
 
-;;; ── Buffer naming ──────────────────────────────────────────────────────────
+;;; Terminal sizing
+
+(ert-deftest popup-terminal/resize-honours-the-process-sizing-function ()
+  "Use the terminal's settings and all windows showing a shared pty."
+  (save-window-excursion
+    (with-temp-buffer
+      (let* ((buffer (current-buffer))
+             (proc (make-pipe-process :name "shared-pty" :buffer buffer :noquery t))
+             (a (selected-window))
+             (b (split-window-below))
+             seen applied)
+        (set-window-buffer a buffer)
+        (set-window-buffer b buffer)
+        (process-put proc 'adjust-window-size-function
+                     (lambda (process windows)
+                       (should (eq process proc))
+                       (should (eq (current-buffer) buffer))
+                       (setq seen windows)
+                       (cons 31 12)))
+        (cl-letf (((symbol-function 'set-process-window-size)
+                   (lambda (process height width)
+                     (setq applied (list process height width)))))
+          (workbench--vterm-resize buffer b)
+          (should (memq a seen))
+          (should (memq b seen))
+          (should (equal applied (list proc 12 31)))
+          ;; vterm declines the resize in copy mode.
+          (setq applied nil)
+          (process-put proc 'adjust-window-size-function #'ignore)
+          (workbench--vterm-resize buffer a)
+          (should-not applied)
+          (set-window-buffer b (get-buffer-create "*scratch*"))
+          (process-put proc 'adjust-window-size-function
+                       (lambda (&rest _) (ert-fail "Window already reassigned")))
+          (workbench--vterm-resize buffer b))))))
+
+(ert-deftest popup-terminal/resize-debounces-per-frame ()
+  (let ((pending (make-hash-table))
+        cancelled)
+    (cl-letf (((symbol-function 'run-with-idle-timer)
+               (lambda (delay _repeat _callback &rest _args)
+                 (should (= delay 0.05))
+                 (timer-create)))
+              ((symbol-function 'frame-parameter)
+               (lambda (frame _) (gethash frame pending)))
+              ((symbol-function 'set-frame-parameter)
+               (lambda (frame _ value) (puthash frame value pending)))
+              ((symbol-function 'cancel-timer)
+               (lambda (timer) (push timer cancelled))))
+      (workbench--sync-vterm-size 'a)
+      (let ((first (gethash 'a pending)))
+        (should (timerp first))
+        (workbench--sync-vterm-size 'b)
+        (should-not cancelled)
+        (workbench--sync-vterm-size 'a)
+        (should (equal cancelled (list first)))
+        (should (timerp (gethash 'b pending)))
+        (should-not (eq (gethash 'a pending) first))))))
+
+;;; Buffer naming
 
 (ert-deftest popup-terminal/buffer-name-includes-workspace ()
   "Buffer name includes the current workspace name."

@@ -337,31 +337,6 @@ This is correct behaviour (ensures full-frame), documenting it."
           (should-not send-called))
       (kill-buffer buf))))
 
-;;; ── Debounced vterm resize ─────────────────────────────────────────────────
-
-(ert-deftest ai/sync-vterm-size-uses-idle-timer ()
-  "workbench--sync-vterm-size schedules an idle timer rather than resizing immediately."
-  (let ((workbench--vterm-resize-timer nil)
-        (timer-created nil))
-    (cl-letf (((symbol-function 'run-with-idle-timer)
-               (lambda (secs _repeat fn &rest _args)
-                 (setq timer-created secs)
-                 (timer-create))))
-      (workbench--sync-vterm-size)
-      (should timer-created)
-      (should (= timer-created 0.05)))))
-
-(ert-deftest ai/sync-vterm-size-cancels-previous-timer ()
-  "Rapid calls to workbench--sync-vterm-size cancel the previous timer."
-  (let* ((workbench--vterm-resize-timer (timer-create))
-         (cancelled nil))
-    (cl-letf (((symbol-function 'cancel-timer)
-               (lambda (_timer) (setq cancelled t)))
-              ((symbol-function 'run-with-idle-timer)
-               (lambda (_secs _repeat _fn &rest _args) (timer-create))))
-      (workbench--sync-vterm-size)
-      (should cancelled))))
-
 ;;; ── AI tool list derivation ────────────────────────────────────────────────
 
 (ert-deftest ai/project-ai-window-checks-all-configured-tools ()

@@ -835,6 +835,21 @@ test_ai_workspace() {
     if [[ "$ai_result" == '"ok"' ]]; then
         pass "AI pane re-open succeeds"
         assert_ai_escape "Reopened project AI pane"
+        if command -v stty >/dev/null; then
+            assert_true "reopened shell reports vterm's configured column minimum" \
+                '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+                   (let* ((pane (workbench--project-ai-window))
+                          (buffer (window-buffer pane))
+                          (tty (process-tty-name (get-buffer-process buffer))))
+                     (unwind-protect
+                         (let ((vterm-min-window-width (+ 5 (window-body-width pane))))
+                           (workbench--vterm-resize buffer pane)
+                           (with-temp-buffer
+                             (and tty (zerop (call-process "stty" tty t nil "size"))
+                                  (= (string-to-number (cadr (split-string (buffer-string))))
+                                     vterm-min-window-width))))
+                       (workbench--vterm-resize buffer pane))))'
+        fi
         assert_true "switching AI tools reuses the pane and hiding it still starts the tool" \
             '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
                (set-buffer (window-buffer))

@@ -136,4 +136,39 @@ was focused when the popup was opened."
 (add-hook 'persp-activated-functions #'workbench--popup-terminal-clear-stale)
 (add-hook 'delete-frame-functions #'workbench--popup-terminal-clear-frame)
 
+(defun workbench--vterm-resize (buffer window)
+  "Apply the terminal's sizing policy while WINDOW still displays BUFFER.
+Use the same callback as Emacs on window changes.  It accounts for other
+windows showing this process, the minimum width and vterm copy mode."
+  (when (and (window-live-p window) (eq (window-buffer window) buffer))
+    (with-current-buffer buffer
+      (when-let* ((process (get-buffer-process buffer))
+                  ((process-live-p process))
+                  (adjust (or (process-get process 'adjust-window-size-function)
+                              window-adjust-process-window-size-function))
+                  (size (funcall adjust process (get-buffer-window-list buffer nil t))))
+        (set-process-window-size process (cdr size) (car size))))))
+
+(defun workbench--sync-vterm-size (&optional frame)
+  "Coalesce terminal resize events independently for each client FRAME."
+  (let ((target (or frame (selected-frame))))
+    (when-let* ((timer (frame-parameter target 'workbench-vterm-resize-timer)))
+      (cancel-timer timer))
+    (set-frame-parameter
+     target 'workbench-vterm-resize-timer
+     (run-with-idle-timer
+      0.05 nil
+      (lambda ()
+        (when (frame-live-p target)
+          (set-frame-parameter target 'workbench-vterm-resize-timer nil)
+          (let (seen)
+            (dolist (window (window-list target 'no-minibuf))
+              (let ((buffer (window-buffer window)))
+                (when (and (not (memq buffer seen))
+                           (with-current-buffer buffer (derived-mode-p 'vterm-mode)))
+                  (push buffer seen)
+                  (workbench--vterm-resize buffer window)))))))))))
+
+(add-hook 'window-size-change-functions #'workbench--sync-vterm-size)
+
 (provide 'workbench-terminals)
