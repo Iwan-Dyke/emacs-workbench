@@ -25,7 +25,9 @@ callback. Keep collection separate from display and file writes.
 Use the same update function for Jira and decision indexes. Skip modified
 buffers. Check the stored digest against the saved text, including its
 header. Recognise earlier formats conservatively. Write changed content
-beside the destination, preserve permissions and rename into place.
+beside the destination. Recheck the resolved filename, published Emacs
+locks, visiting buffer and previous text. Preserve permissions and rename
+into place.
 
 ## Consequences
 

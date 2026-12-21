@@ -1,5 +1,10 @@
 # Engineering programme
 
+The [21 December 2026 review](workbench-review.md) of `cb888d5` records
+the current architecture decisions, test matrix, measured Git timings
+and remaining integration risks. Earlier records describe the state at
+the time of each investigation.
+
 ## Scope and working rules
 
 This is a personal Doom application layer, not an editor distribution. Preserve
@@ -96,10 +101,10 @@ weighs user value, evidence, effort, regression risk, and reversibility.
 | Done (1) | Consistent Jira cache merge | Empty CC tickets retain old agenda items; async total failures mark data fresh; IC error fields can enter cache. Small shared merge, real-path ERT. |
 | Done (2) | Command-centre refresh ownership | Startup bypasses timer setup; killing CC does not restore Jira timer; hidden CC cannot refresh shared data. Test startup/open/kill/late callbacks. |
 | Done (3) | Discover linked worktrees | Scanner accepts only `.git` directories. Git also uses gitfiles. Test real temporary worktrees and preserve scan boundaries. |
-| Done (4), timeout deferred | Repos fetch lifecycle | Handle launch errors/nonterminal sentinels. Hung-process cancellation still needs a separate policy. |
+| Done (4 and December review) | Repos fetch lifecycle | Bound concurrency, time out stalled children and release state on completion or launch failure. |
 | Done (3, 6) | Child configuration fidelity | Forward custom stale threshold and repo ignore settings. Validate in fresh child contexts. |
 | Done (5) | ISO weeknote year | `%Y-W%V` splits one ISO week across calendar years. Validate actual New Year dates; use matching ISO year if confirmed. |
-| 7 | Shell error contracts | Signal statuses and missing commands may escape nil/error return contract. Establish intended callers before changing. |
+| Done (December review) | Shell error contracts | Distinguish silent success, missing commands, exit codes and signals. |
 | Done (handoff) | Validation documentation | Replaced obsolete migration instructions with current commands, isolation rules, and validation boundaries. |
 
 ## Decisions and open questions

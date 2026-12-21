@@ -15,7 +15,10 @@ Keep the project directory and terminal identity with the workspace. Save
 popup layouts and their displayed buffers by frame and workspace together.
 Use frame-local Files positions and an explicit fallback after the last
 client closes. Handle Dirvish updates in the frame that owns the changed
-window.
+window. Allow one pending resize per Repos or Command Centre buffer.
+Restore each window’s checkout, ticket or image position independently.
+Recheck the available width after a window changes buffers or a client
+closes.
 
 Track Workbench-owned project buffers by role. Use persp-mode’s rename
 and close hooks to move or release their names and registry entries.

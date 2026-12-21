@@ -35,9 +35,15 @@ fetch-order test must not invoke an unrelated consumer that writes `~/org`.
 Do not run the installer to provision unit tests.
 
 When fixing a bug, first demonstrate a failing assertion against the old source,
-then verify the focused case and the full recipe. Keep expected failures visible;
-they record unresolved behaviour, not successful validation of that behaviour.
-The programme record tracks current known failures and validation limits.
+then verify the focused case and the full recipe. Keep expected failures
+and skips visible. For example, Emacs 30 lacks `dired--ls-error-buffer`.
+The Dired retry regression runs on 31 and 32. See the
+[review](workbench-review.md) for version-specific results.
+
+The installer tests restrict package managers to disposable fixtures.
+The async tests send a large multilingual form through a real batch child.
+They also replace a request during transmission, force a write failure and
+check that a timeout delivers once and removes the process and buffer.
 
 ## Doom behaviour tests
 
@@ -62,10 +68,20 @@ the suite renders a themed HTML document in memory.
 
 The runner copies Doom and its packages, stages tracked profile defaults,
 sets up fake CLI tools and a local Git remote, and cleans up after each run.
-It checks terminal launch directories, Jira export, frame layouts and a real
-local fast-forward. Live services, private settings and host-specific keyboard
-behaviour need separate checks. When adding a command through emacsclient,
-switch to the window buffer if the command relies on its directory or point.
+It checks terminal launch directories and sizes, Jira export with a second
+Emacs holding the file lock, Org-roam, compact and scrollable dashboards,
+a local fast-forward and the stale project warning. The Mermaid check runs
+the installed Org and ob-mermaid code and intercepts the command sent to
+`mmdc`. It needs no browser or live diagram service.
+
+The `files-frames` suite gives two clients different folders and selections.
+It changes focus during a Dirvish update, removes a remembered folder and
+restores distinct popup layouts in a shared workspace. It then closes
+the smaller client to check that the remaining Repos table expands.
+Use a fresh daemon for that suite. Live services, private settings and
+host-specific keyboard behaviour need separate checks. When adding a
+command through emacsclient, switch to the window buffer if the command
+relies on its directory or point.
 
 ## Shell and compilation checks
 
@@ -74,13 +90,13 @@ just check
 ```
 
 This runs shell syntax checks, shellcheck when installed, and read-only doctor.
-Doctor checks the host installation: its failure in an unprovisioned development
-container is not necessarily a source regression. Report syntax/static checks
+Doctor checks the host installation and can fail in an unprovisioned
+development container. Report syntax/static checks
 separately from doctor, and report when optional shellcheck was unavailable.
 
 For changed Elisp, inspect byte-compilation warnings and compare them with the
 same check on the baseline. Doom macros and cross-module declarations may need
-an appropriate loading context; compilation under test stubs does not validate
+an appropriate loading context. Compilation under test stubs cannot validate
 Doom's macro expansion. Compile temporary copies to avoid stale `.elc` files
 changing later source tests. Use `git diff --check` for whitespace errors.
 

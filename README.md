@@ -19,8 +19,11 @@ notes, AI tools, and compatibility workflows.
 - `design_decisions/` contains ADRs explaining project decisions.
 - `test/` contains unit and behaviour tests.
 
-See [the engineering programme](docs/engineering-programme.md) for the current
-architecture, validation limits, completed improvements, and prioritised backlog.
+Start with the [workflow guide](docs/workflows.md), [keybindings](docs/keybindings.md)
+and [profiles](docs/profiles.md). See [Knowledge](docs/knowledge.md) for
+Jira, Org and decision indexes. The [review](docs/workbench-review.md)
+records the recent fixes and evidence. The [engineering programme](docs/engineering-programme.md)
+keeps the earlier architecture and validation history.
 
 ## Current Status
 
@@ -34,16 +37,16 @@ Working:
 - profile-specific personal/work daemons
 - Doom workspaces
 - startup workspaces (agenda, AI agent, files, repos)
-- command centre dashboard (SVG for IC view, rich text for team-lead)
+- Command Centre with a team board, scrollable individual view and compact text layout
 - project coding workspace with full layout (Treemacs | Dashboard | AI)
 - project intelligence dashboard (overview, git, languages, deps, CI/CD)
 - multi-repo operations dashboard (repos workspace, vtable-based)
 - Treemacs project tree on demand
-- popup Magit (workspace-scoped, toggle)
-- popup terminal (workspace-scoped, toggle)
+- popup Magit with frame-specific workspace restoration
+- popup terminal with frame-specific workspace restoration
 - Dirvish/Dired file-manager with full-frame layout and cursor memory
 - tmux-like terminal workspaces
-- tmux-style window navigation (C-h/j/k/l in all states including vterm)
+- tmux-style window navigation in editors, trees and vterm
 - profile-aware AI: full-window agent workspace and toggled project panes
 - org-roam knowledge graph, Jira-to-org sync, ADR discovery
 - custom agenda views (today, stale, weeknotes, inbox)
@@ -65,7 +68,9 @@ Treemacs | Project Dashboard | AI Pane (kiro/claude/codex)
 ```
 
 The repos workspace (`SPC w g`) shows all repos under `~/code/` with
-branch, status, ahead/behind, and supports fetch/pull/filter/sort.
+branch, status and ahead/behind counts. Use `i` for details, `c` to reset
+filters and `u` to fetch. `P` considers all eligible checkouts, including
+rows hidden by your filter.
 
 Startup workspaces (auto-created on first frame):
 
@@ -102,7 +107,7 @@ bin/install.d/language-tools
 ```
 
 AI CLIs are intentionally user-managed. The installer does not install Codex,
-Claude, or Kiro; `doctor` only reports whether they are available.
+Claude or Kiro. `doctor` reports whether they are available.
 
 ### Upgrade Emacs on Linux or WSL
 
@@ -155,10 +160,19 @@ just check
 Run tests:
 
 ```bash
-just test           # unit tests (batch Emacs)
-just test-behaviour # daemon behaviour tests (requires synced Doom + display)
-just test-all       # both
+just test                           # shell checks and ERT tests
+just test-isolated                  # fresh Emacs process per test file
+just test-daemon                    # real local daemon, no display needed
+just test-behaviour work            # synced Doom and a graphical display
+just test-behaviour personal
+just test-behaviour personal files-frames
+just test-all                       # test, test-daemon and the three graphical suites
 ```
+
+The [testing strategy](docs/testing-strategy.md) explains isolation and
+dependencies. Markdown previews use Pandoc when available. A readable
+`$XDG_CONFIG_HOME/pandoc/mermaid.lua` is optional. The configuration
+directory defaults to `~/.config`.
 
 Launch the personal workbench:
 
@@ -194,75 +208,19 @@ just stop work
 
 ## Keybindings
 
-Custom workbench keybindings use Doom's Space leader.
+| Action | Keys |
+| --- | --- |
+| Open Files or toggle the tree | `SPC f m` or `SPC e` |
+| Open a full or lightweight project workspace | `SPC p o` or `SPC p O` |
+| Find a project file or search | `SPC p f` or `SPC p s` |
+| Toggle Magit or the popup terminal | `SPC g g` or `C-t` |
+| Open Repos or switch workspaces | `SPC w g` or `SPC TAB TAB` |
+| Resize windows or switch theme | `SPC w r` or `SPC w t` |
+| Open the default AI workspace or project pane | `SPC a a` or `SPC a p` |
+| Open Today or the current weeknote | `SPC n a` or `SPC n w` |
 
-```text
-SPC e     toggle project tree
-SPC f f   find file in project
-SPC f m   open file manager (Dirvish)
-SPC g g   toggle popup magit (full-frame, workspace-scoped)
-SPC p o   open project workspace (full layout: Treemacs | Dashboard | AI)
-SPC p O   open project workspace (lightweight, no layout)
-SPC p p   switch project
-SPC p f   find project file
-SPC p s   search project
-SPC w g   repos dashboard
-SPC w p   show active profile
-SPC w a   show default AI tool
-SPC w s   open startup workspaces
-SPC w r   enter window resize mode
-SPC w t   switch theme
-SPC t t   new terminal workspace
-SPC t p   toggle popup terminal
-SPC t c   toggle Claude project pane
-SPC t k   toggle Kiro project pane
-SPC t x   toggle Codex project pane
-SPC a a   open profile default AI workspace
-SPC a p   toggle profile default AI project pane
-SPC n a   org agenda
-SPC n w   weeknote
-SPC n f   org-roam find node
-SPC n d   discover ADRs
-SPC n j   open jira.org
-SPC q f   close frame
-SPC q q   stop daemon
-```
-
-Window navigation mirrors the Neovim motions and works inside vterm too:
-
-```text
-C-h   window left (into the Treemacs tree when there is none on the left)
-C-j   window down
-C-k   window up
-C-l   window right (out of the Treemacs tree back to the editor)
-C-t   toggle popup terminal
-```
-
-Repos workspace keybindings:
-
-```text
-j/k   navigate
-RET   open repo as project workspace
-g     magit on selected repo
-r     refresh statuses
-f     cycle filter (all/dirty/clean/behind/ahead)
-s     cycle sort (name/status/dirty)
-S     sort by clicked column (vtable built-in)
-/     search by name
-u     fetch all remotes
-p     pull selected (clean + behind only)
-P     pull all eligible
-q     quit
-```
-
-Doom workspace controls use Doom's defaults:
-
-```text
-SPC TAB n     new workspace
-SPC TAB TAB   switch workspace
-SPC TAB r     rename workspace
-SPC TAB d     delete workspace
-```
+See the [complete keybinding reference](docs/keybindings.md) for dashboard,
+ticket, terminal and notes controls.
 
 ## Not Yet Done
 

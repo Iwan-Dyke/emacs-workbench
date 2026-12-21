@@ -13,7 +13,8 @@ Use `SPC TAB TAB` to switch workspaces and `SPC w s` to retry startup.
    full-frame preview when Dirvish is active.
 2. Select a directory, or a file inside it, and press `SPC p o`. Workbench
    uses that directory as the workspace root, including folders inside a
-   repository. The agent starts at the detected project root. Elsewhere the same command prompts for a directory.
+   repository. The agent starts at the detected project root. Elsewhere
+   the same command prompts for a directory.
 3. Use `SPC p O` for a lightweight project workspace. A new one starts on
    the project dashboard. Press `Tab` to step through actions, `RET` to use
    one, `r` for the README and `R` to recollect project data.
@@ -40,6 +41,8 @@ change roots, timeouts or concurrency.
   clear the search and filter while keeping your sort.
 - Use `j` and `k` to move. `i` shows details even in a narrow window. `g`
   opens Magit for that checkout. `RET` opens its project workspace.
+  The active row stays highlighted after a background refresh. If you
+  have two windows on Repos, each can follow a different checkout.
 - `r` rescans local checkouts. `u` fetches in the background and updates
   existing rows. A failed scan keeps the last rows with a warning. Press `r`
   to retry. A question mark means Git could not establish the working state.
@@ -48,6 +51,9 @@ change roots, timeouts or concurrency.
   Workbench checks the live branch, commit, upstream and working tree first.
   Fetch before pulling to update incoming counts. Inspect diverged branches
   in Magit. Pulling runs synchronously and may take time on slow remotes.
+- After a successful pull, project dashboards inside that checkout display
+  a warning until you press `R`. This also refreshes the cached project data.
+  Changes made outside Repos still need a manual refresh.
 
 ## Read and refresh Command Centre
 
@@ -55,12 +61,30 @@ Use `M-x workbench-cc-open` in either profile. The team view keeps the
 ticket, age and owner together and stacks fields in narrow windows. The
 individual view uses a scrollable SVG on a wide graphical display and a
 text view on small displays or when SVG is unavailable. Shared views fit
-the narrowest visible window.
+the narrowest visible window. Each text view remembers the selected
+ticket in each window. Closing a narrow copy lets the others expand.
+
+The individual board dates the latest comment in local calendar days.
+It highlights comments at least two days old. “No comment” means the
+issue view had no comment. “Comment unknown” means the lookup failed
+or the date could not be read. Team and agenda rules use the ticket’s
+update time and the thresholds in your profile.
+
+Service labels show `up`, `down` or `n/a`. An idle Docker daemon counts
+as up. A missing tool or an unconfigured Spark URL shows `n/a`.
 
 Press `Tab` or `Shift-Tab` to move between text ticket rows. Press `RET`
 on a row to open it with Jira CLI. Away from a ticket, including in an SVG,
 `RET` offers a ticket chooser. `r` redraws cached data and `R` requests a
 new collection. Check [Knowledge](knowledge.md) for agenda and export behaviour.
+
+## Diagrams and Markdown
+
+Doom can render Markdown with Pandoc and a stylesheet derived from the
+active theme. The Mermaid Lua filter is optional. In Org, a named Mermaid
+block such as `#+name: checkout` defaults to `checkout.png`. Supply
+`:file checkout.svg` to choose a different destination. Unnamed blocks
+need an explicit `:file`. Rendering a diagram requires `mmdc`.
 
 ## Terminals and AI
 

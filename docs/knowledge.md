@@ -52,8 +52,15 @@ Treat `jira.org` and `projects/*-adrs.org` as generated indexes. Keep
 personal notes in separate files and link to the generated nodes.
 Workbench skips modified visiting buffers and recognises saved changes
 to its current export format across restarts. It stages a replacement in
-the destination directory, preserves the file mode and follows a symlink
-to its target.
+the destination directory, preserves file permissions and follows stable
+symlinks. Workbench rechecks the target, existing Emacs locks and saved
+text just before replacement.
+
+If another editor holds a lock, finish that edit and retry the sync.
+Doom normally disables file lock creation. Other editors’ unpublished
+changes are invisible when there is no lock. Use separate `org-directory`
+values for profiles with different Jira accounts, and avoid simultaneous
+writers to the same export.
 
 If Workbench reports local edits, save the content you need in a separate
 file. Move the edited export aside and close its visiting buffer. Then
