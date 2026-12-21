@@ -137,6 +137,10 @@ before selecting the terminal, which may have its own directory."
               (with-current-buffer buffer
                 (setq default-directory root)
                 (vterm-mode)
+                ;; vterm defaults to at least 80 columns.  A docked agent
+                ;; must wrap at the pane edge.  Honour explicit mode hooks.
+                (unless (local-variable-p 'vterm-min-window-width)
+                  (setq-local vterm-min-window-width 1))
                 (setq-local workbench--workspace-buffer-role (concat "project-" tool))
                 (workbench--start-ai-terminal buffer window command)))
             (workbench--ai-pane-ensure-resize buffer window (not running))

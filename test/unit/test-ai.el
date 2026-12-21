@@ -5,6 +5,7 @@
 ;; Load the module under test
 (workbench-test-load-module "modules/tools/terminals")
 (workbench-test-load-module "modules/workflows/ai")
+(defvar vterm-min-window-width 80)
 
 ;;; ── workbench--ai-command ──────────────────────────────────────────────────
 
@@ -369,6 +370,24 @@ This is correct behaviour (ensures full-frame), documenting it."
       (should (equal vterm-buffer-name "*test-agent*"))
       (should resize-called)
       (should timer-scheduled))))
+
+(ert-deftest ai-pane-width/docked-width-is-local-and-respects-mode-hooks ()
+  (let* ((workbench-test--current-workspace "agent-sizing")
+         (name (workbench--project-ai-buffer-name "codex"))
+         (ordinary (default-value 'vterm-min-window-width)))
+    (dolist (custom '(nil 42))
+      (unwind-protect
+          (cl-letf (((symbol-function 'workbench--project-root) (lambda () temporary-file-directory))
+                    ((symbol-function 'workbench--project-ai-display-buffer) (lambda (_) (selected-window)))
+                    ((symbol-function 'workbench--start-ai-terminal) #'ignore)
+                    ((symbol-function 'workbench--ai-pane-ensure-resize) #'ignore)
+                    ((symbol-function 'vterm-mode)
+                     (lambda () (when custom (setq-local vterm-min-window-width custom)))))
+            (workbench--show-project-ai "codex")
+            (should (= (buffer-local-value 'vterm-min-window-width (get-buffer name))
+                       (or custom 1)))
+            (should (equal (default-value 'vterm-min-window-width) ordinary)))
+        (when (get-buffer name) (kill-buffer name))))))
 
 (ert-deftest ai-pane-width/leaves-editing-room-on-small-frames ()
   (cl-letf (((symbol-function 'frame-width) (lambda () 80))
