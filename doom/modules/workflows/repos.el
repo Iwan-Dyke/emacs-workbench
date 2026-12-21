@@ -12,6 +12,7 @@
 
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-view-highlight-rows "../tools/display")
+(declare-function workbench-view-resize "../tools/display")
 (declare-function workbench-repos--checkout-p "repos-data")
 (declare-function workbench-repos--filter "repos-data")
 (declare-function workbench-repos--git-environment "repos-data")
@@ -52,9 +53,6 @@
 (defvar-local workbench-repos--rendered-width nil
   "Usable width for the last table, capped at the full layout width.")
 
-(defvar-local workbench-repos--resize-timer nil
-  "Pending resize update for this dashboard.")
-
 (defvar workbench-repos--current-filter 'all
   "Current filter applied to the repos view.")
 
@@ -66,33 +64,19 @@
 
 ;;; ── Resize and row actions ─────────────────────────────────────────────────
 
-(defun workbench-repos--cancel-resize ()
-  "Cancel any pending table redraw before this dashboard disappears."
-  (when (timerp workbench-repos--resize-timer)
-    (cancel-timer workbench-repos--resize-timer)
-    (setq workbench-repos--resize-timer nil)))
-
 (defun workbench-repos--needs-resize-p (window)
   "Return non-nil if WINDOW shows a cached table at an obsolete width."
   (and (window-live-p window) (eq (current-buffer) (window-buffer window))
        workbench-repos--statuses workbench-repos--rendered-width
        (/= workbench-repos--rendered-width (workbench-repos--width window))))
 
-(defun workbench-repos--on-resize (window)
-  "Reflow the cached table only when WINDOW has changed usable width."
-  (let ((buffer (window-buffer window)))
-    (with-current-buffer buffer
-      (when (workbench-repos--needs-resize-p window)
-        (workbench-repos--cancel-resize)
-        (setq workbench-repos--resize-timer
-              (run-at-time
-               0.15 nil
-               (lambda ()
-                 (when (buffer-live-p buffer)
-                   (with-current-buffer buffer
-                     (setq workbench-repos--resize-timer nil)
-                     (when (workbench-repos--needs-resize-p window)
-                       (with-selected-window window (workbench-repos--redraw))))))))))))
+(defun workbench-repos--on-resize (&optional _frame)
+  "Fit the cached table to the windows that still show Repos."
+  (workbench-view-resize workbench-repos--buffer-name 'workbench-repos-mode 0.15
+                         #'workbench-repos--needs-resize-p #'workbench-repos--redraw))
+
+(add-hook 'window-size-change-functions #'workbench-repos--on-resize)
+(add-hook 'after-delete-frame-functions #'workbench-repos--on-resize)
 
 (defun workbench-repos-info ()
   "Show the full path, branch, sync counts and last commit of the current row."
@@ -148,9 +132,7 @@
   (setq-local truncate-lines nil
               truncate-partial-width-windows nil
               word-wrap t
-              buffer-read-only t)
-  (add-hook 'window-size-change-functions #'workbench-repos--on-resize nil t)
-  (add-hook 'kill-buffer-hook #'workbench-repos--cancel-resize nil t))
+              buffer-read-only t))
 
 (after! evil
   (evil-set-initial-state 'workbench-repos-mode 'normal)

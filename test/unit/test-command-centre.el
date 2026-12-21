@@ -170,7 +170,6 @@
   (declare (indent 0))
   `(let ((workbench-cc--buffer-name (generate-new-buffer-name " *test-cc*"))
          (workbench-cc--timer nil)
-         (workbench-cc--resize-timer nil)
          (workbench-cc--latest-refresh nil)
          (workbench-jira--field-updates nil)
          (workbench-cc--data nil)
@@ -186,8 +185,7 @@
          (save-window-excursion ,@body)
        (when-let* ((buffer (get-buffer workbench-cc--buffer-name)))
          (kill-buffer buffer))
-       (dolist (timer (list workbench-cc--timer workbench-cc--resize-timer
-                            workbench-jira--timer))
+       (dolist (timer (list workbench-cc--timer workbench-jira--timer))
          (when (timerp timer) (cancel-timer timer))))))
 
 (ert-deftest cc-cache/older-board-result-cannot-restore-finished-tickets ()
@@ -282,14 +280,15 @@
 (ert-deftest cc-lifecycle/killing-owner-cleans-timers-and-restores-jira ()
   "Killing the canonical CC buffer cancels its timers and returns Jira ownership."
   (workbench-test-with-command-centre
-   (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
-     (workbench-cc-mode))
-   (setq workbench-cc--resize-timer (run-at-time 300 nil #'ignore))
+   (switch-to-buffer (get-buffer-create workbench-cc--buffer-name))
+   (workbench-cc-mode)
+   (setq workbench-cc--data '(:time "now"))
+   (workbench-cc--on-resize)
    (let ((refresh-timer workbench-cc--timer)
-         (resize-timer workbench-cc--resize-timer))
+         (resize-timer workbench-view--resize-timer))
+     (should (timerp resize-timer))
      (kill-buffer workbench-cc--buffer-name)
      (should-not workbench-cc--timer)
-     (should-not workbench-cc--resize-timer)
      (should-not (memq refresh-timer timer-list))
      (should-not (memq resize-timer timer-list))
      (should-not workbench-jira-external-refresh-p)
@@ -617,6 +616,28 @@
       (should (string-search token (buffer-string))))
     (dolist (line (split-string (buffer-string) "\n"))
       (should (<= (string-width line) 30)))))
+
+(ert-deftest cc-ui/resize-uses-the-remaining-window-after-a-client-leaves ()
+  (workbench-test-with-command-centre
+    (delete-other-windows)
+    (let ((workbench/command-centre-view 'team-lead)
+          (workbench-cc--data '(:time "now" :wip ((:key "WB-2" :summary "Review"))))
+          redraw)
+      (switch-to-buffer (get-buffer-create workbench-cc--buffer-name))
+      (workbench-cc--render-current)
+      (let ((small (split-window-right -30)))
+        (set-window-buffer small (current-buffer))
+        (workbench-cc--render-current)
+        (should (= workbench-cc--last-viewport (window-body-width small)))
+        (delete-window small)
+        ;; The argument to after-delete-frame-functions is already dead.
+        (should (memq #'workbench-cc--on-resize after-delete-frame-functions))
+        (cl-letf (((symbol-function 'run-at-time)
+                   (lambda (_delay _repeat fn) (setq redraw fn) (timer-create))))
+          (workbench-cc--on-resize 'deleted-frame))
+        (should redraw)
+        (funcall redraw)
+        (should (= workbench-cc--last-viewport (window-body-width)))))))
 
 (ert-deftest cc-ui/narrow-team-board-adjusts-to-window-width ()
   (workbench-test-with-command-centre

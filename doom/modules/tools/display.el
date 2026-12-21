@@ -42,6 +42,43 @@ Fall back to the selected window while preparing a hidden view."
         (setq smallest window)))
     (or smallest (selected-window))))
 
+(defvar-local workbench-view--resize-timer nil
+  "Pending resize of this view, shared by all windows showing it.")
+
+(defun workbench-view--cancel-resize ()
+  "Release the current view's pending resize."
+  (when (timerp workbench-view--resize-timer)
+    (cancel-timer workbench-view--resize-timer)
+    (setq workbench-view--resize-timer nil)))
+
+(defun workbench-view--finish-resize (name buffer check redraw)
+  "Redraw BUFFER if it still owns NAME and CHECK warrants REDRAW.
+The original window may have closed or switched buffers in the meantime."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (setq workbench-view--resize-timer nil)
+      (when-let* (((eq buffer (get-buffer name)))
+                  (window (get-buffer-window buffer 'visible))
+                  ((funcall check window)))
+        (with-selected-window window (funcall redraw))))))
+
+(defun workbench-view-resize (name mode delay check redraw)
+  "Debounce REDRAW of the visible view NAME in MODE by DELAY seconds.
+Call CHECK with a live window before scheduling and again before drawing.
+The event can come from a different frame, including a deleted frame."
+  (when-let* ((window (get-buffer-window name 'visible))
+              (buffer (window-buffer window)))
+    (with-current-buffer buffer
+      (when (and (or (derived-mode-p mode) (eq workbench--view-mode mode))
+                 (funcall check window))
+        (workbench-view--cancel-resize)
+        (add-hook 'kill-buffer-hook #'workbench-view--cancel-resize nil t)
+        (add-hook 'change-major-mode-hook #'workbench-view--cancel-resize nil t)
+        (setq workbench-view--resize-timer
+              (run-at-time delay nil
+                           (lambda ()
+                             (workbench-view--finish-resize name buffer check redraw))))))))
+
 (defface workbench-dashboard-line
   '((t :inherit hl-line))
   "Face Lin remaps on a dashboard, independent of Solaire's hl-line."

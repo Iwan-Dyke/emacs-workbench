@@ -41,7 +41,6 @@
 (ert-deftest workflow-bug/6-command-centre-takes-over-the-jira-timer ()
   (let ((workbench-jira--timer nil)
         (workbench-cc--timer nil)
-        (workbench-cc--resize-timer nil)
         (workbench-cc--buffer-name " *test-refresh-owner*")
         (workbench-jira-external-refresh-p nil)
         (workbench-jira-project "TEST")

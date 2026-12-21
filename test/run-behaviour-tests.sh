@@ -1771,6 +1771,25 @@ test_repos_workspace() {
                       (equal (workbench-repos--path-at-point)
                              (getenv "WORKBENCH_TEST_ROOT")))))))'
 
+    assert_true "Repos expands when the narrow copy switches buffers" \
+        '(with-selected-window (get-buffer-window "*repos*" t)
+           (save-window-excursion
+             (let ((other (split-window-right -36))
+                   (deadline (+ (float-time) 2)))
+               (set-window-buffer other (current-buffer))
+               (workbench-repos--redraw)
+               (redisplay t)
+               (let ((narrow workbench-repos--rendered-width))
+                 (set-window-buffer other (get-buffer-create "*scratch*"))
+                 (while (and (= workbench-repos--rendered-width narrow)
+                             (< (float-time) deadline))
+                   (redisplay t)
+                   (accept-process-output nil 0.05))
+                 (and (> workbench-repos--rendered-width narrow)
+                      (not (workbench-repos--needs-resize-p (selected-window)))
+                      (equal (workbench-repos--path-at-point)
+                             (getenv "WORKBENCH_TEST_ROOT")))))))'
+
     assert_true "the selected Repos row opens Magit and restores the same checkout" \
         '(with-selected-window (get-buffer-window "*repos*" t)
            (let ((path (workbench-repos--path-at-point)))
@@ -2058,6 +2077,34 @@ test_files_frames() {
                  (toggle b)
                  (list opened-a opened-b (restored a "editor A") (restored b "editor B"))))))' \
         "(t t t t)"
+
+    assert_true "Repos expands after the narrower client closes" \
+        '(let* ((b (seq-find (lambda (frame)
+                               (equal (frame-parameter frame (quote name)) "Files test frame"))
+                             (frame-list)))
+                (a (seq-find (lambda (frame) (and (display-graphic-p frame) (not (eq frame b))))
+                             (frame-list))))
+           (and a b
+                (progn
+                  (with-selected-frame a
+                    (delete-other-windows)
+                    (switch-to-buffer "*repos*"))
+                  (with-selected-frame b
+                    (delete-other-windows)
+                    (set-window-buffer (split-window-right -36) (get-buffer "*repos*")))
+                  (with-selected-window (frame-selected-window a)
+                    (workbench-repos--redraw)
+                    (let ((narrow workbench-repos--rendered-width)
+                          (deadline (+ (float-time) 2)))
+                      (delete-frame b)
+                      (while (and (= narrow workbench-repos--rendered-width)
+                                  (< (float-time) deadline))
+                        (redisplay t)
+                        (accept-process-output nil 0.05))
+                      (and (> workbench-repos--rendered-width narrow)
+                           (not (workbench-repos--needs-resize-p (selected-window)))
+                           (equal (workbench-repos--path-at-point)
+                                  (getenv "WORKBENCH_TEST_ROOT"))))))))'
 }
 
 # ── Main ─────────────────────────────────────────────────────────────────────

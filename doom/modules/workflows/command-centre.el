@@ -7,6 +7,7 @@
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-view-highlight-rows "../tools/display")
+(declare-function workbench-view-resize "../tools/display")
 (declare-function workbench-cc--ticket-on-line "command-centre-text")
 (declare-function workbench-cc--collect-all "command-centre-data")
 (declare-function workbench-cc--collect-team-lead "command-centre-data")
@@ -47,7 +48,6 @@
 
 (defvar workbench-cc--buffer-name "*command-centre*")
 (defvar workbench-cc--timer nil "Auto-refresh timer.")
-(defvar workbench-cc--resize-timer nil "Debounce timer for resize re-render.")
 (defvar workbench-cc--data nil "Cached dashboard data.")
 
 (defvar-local workbench-cc--last-viewport nil
@@ -277,10 +277,7 @@ Continue when hidden so Org consumers receive current personal tickets."
   "Clean up command centre timers and return refresh ownership to Jira."
   (when (timerp workbench-cc--timer)
     (cancel-timer workbench-cc--timer))
-  (when (timerp workbench-cc--resize-timer)
-    (cancel-timer workbench-cc--resize-timer))
   (setq workbench-cc--timer nil
-        workbench-cc--resize-timer nil
         workbench-jira-external-refresh-p nil)
   (workbench-jira--maybe-start-timer))
 
@@ -347,21 +344,13 @@ happens to be current."
                           (workbench-cc--viewport target))))
          (not (equal viewport (buffer-local-value 'workbench-cc--last-viewport buffer))))))
 
-(defun workbench-cc--on-resize (&optional frame)
-  "Debounce actual changes to the command centre's own window in FRAME."
-  (when-let* ((window (get-buffer-window workbench-cc--buffer-name frame))
-              ((workbench-cc--needs-resize-p window)))
-    (when (timerp workbench-cc--resize-timer)
-      (cancel-timer workbench-cc--resize-timer))
-    (setq workbench-cc--resize-timer
-          (run-at-time 0.3 nil
-                       (lambda ()
-                         (setq workbench-cc--resize-timer nil)
-                         (when (workbench-cc--needs-resize-p window)
-                           (with-selected-window window
-                             (workbench-cc--render-current))))))))
+(defun workbench-cc--on-resize (&optional _frame)
+  "Fit cached data to the windows that still show Command Centre."
+  (workbench-view-resize workbench-cc--buffer-name 'workbench-cc-mode 0.3
+                         #'workbench-cc--needs-resize-p #'workbench-cc--render-current))
 
 (add-hook 'window-size-change-functions #'workbench-cc--on-resize)
+(add-hook 'after-delete-frame-functions #'workbench-cc--on-resize)
 
 (provide 'workbench-command-centre)
 ;;; workflows/command-centre.el ends here
