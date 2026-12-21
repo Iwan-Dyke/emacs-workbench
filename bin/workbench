@@ -29,15 +29,15 @@ fi
 profile="${1:-personal}"
 server_name="workbench-$profile"
 
-case "$profile" in
-personal | work)
-    ;;
-*)
-    printf "fail unknown profile: %s\n" "$profile"
-    printf "usage: %s [personal|work] | stop [personal|work] | restart [personal|work]\n" "$0"
+if [[ $# -gt 1 || ( "$profile" != personal && "$profile" != work ) ]]; then
+    if [[ $# -gt 1 ]]; then
+        printf "fail unexpected argument: %s\n" "$2" >&2
+    else
+        printf "fail unknown profile: %s\n" "$profile" >&2
+    fi
+    printf "usage: %s [personal|work] | stop [personal|work] | restart [personal|work]\n" "$0" >&2
     exit 1
-    ;;
-esac
+fi
 
 export WORKBENCH_PROFILE="$profile"
 

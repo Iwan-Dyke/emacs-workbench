@@ -71,6 +71,20 @@ check_lifecycle() {
     fi
 }
 
+# A misspelt profile must not silently restart a different daemon.
+if WORKBENCH_TEST_REPLY=clean "$fixture_dir/bin/workbench" restart personal extra \
+        > "$fixture_dir/output" 2>&1; then exit 1; fi
+grep -q usage "$fixture_dir/output"
+[[ ! -e "$fixture_dir/attached" ]]
+
+if command -v just >/dev/null; then
+    cp "$repo_root/justfile" "$fixture_dir/justfile"
+    if WORKBENCH_TEST_REPLY=clean just --justfile "$fixture_dir/justfile" workbench 'work team' \
+            > "$fixture_dir/output" 2>&1; then exit 1; fi
+    grep -q 'unknown profile: work team' "$fixture_dir/output"
+    [[ ! -e "$fixture_dir/attached" ]]
+fi
+
 for command_name in stop restart; do
     check_lifecycle "$command_name" absent 0 ''
     check_lifecycle "$command_name" clean 0 ''

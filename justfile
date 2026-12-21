@@ -54,8 +54,8 @@ test-isolated:
         -f ert-run-tests-batch-and-exit || exit; \
     done
 
-test-behaviour profile="work" suite="all":
-    ./test/run-behaviour-tests.sh {{profile}} {{suite}}
+test-behaviour $profile="work" $suite="all":
+    ./test/run-behaviour-tests.sh "$profile" "$suite"
 
 test-daemon:
     bash ./test/test-daemon.sh
@@ -67,8 +67,8 @@ test-all:
     just test-behaviour personal
     just test-behaviour personal files-frames
 
-workbench profile="personal":
-    ./bin/workbench {{profile}}
+workbench $profile="personal":
+    ./bin/workbench "$profile"
 
 personal:
     ./bin/workbench personal
@@ -76,11 +76,11 @@ personal:
 work:
     ./bin/workbench work
 
-stop profile="personal":
-    ./bin/workbench stop {{profile}}
+stop $profile="personal":
+    ./bin/workbench stop "$profile"
 
-restart profile="personal":
-    ./bin/workbench restart {{profile}}
+restart $profile="personal":
+    ./bin/workbench restart "$profile"
 
 stop-all:
     ./bin/workbench stop personal

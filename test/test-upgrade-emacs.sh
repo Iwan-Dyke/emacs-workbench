@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ $(uname -s) != Linux ]]; then
+    printf 'Skipping Linux/WSL-only Emacs upgrade checks on %s\n' "$(uname -s)"
+    exit 0
+fi
+
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
@@ -30,7 +35,7 @@ SH
 chmod +x "$user_dir/.emacs.d/bin/doom" "$fixture/tools/just"
 
 upgrade() {
-    env -u EMACSDIR -u DOOMLOCALDIR HOME="$user_dir" XDG_CONFIG_HOME="$user_dir/.config" PATH="$bin:$fixture/tools:$PATH" \
+    env -u EMACSDIR -u DOOMDIR -u DOOMLOCALDIR HOME="$user_dir" XDG_CONFIG_HOME="$user_dir/.config" PATH="$bin:$fixture/tools:$PATH" \
         "$repo_root/bin/upgrade-emacs" "$opt/emacs-$1"
 }
 
@@ -39,6 +44,12 @@ assert_active() {
         [[ $(readlink -f "$bin/$cmd") == "$opt/emacs-$1/bin/$cmd" ]]
     done
 }
+
+# The active emacs may still match even if only the client link was lost.
+# A PATH fallback must not mask a missing local launcher.
+mv "$bin/emacsclient" "$fixture/old-client"
+PATH="$opt/emacs-31.1/bin:$PATH" upgrade 31.1
+assert_active 31.1
 
 if TEST_SUITE_STATUS=1 upgrade 32.0.50 > "$fixture/log" 2>&1; then exit 1; fi
 assert_active 31.1

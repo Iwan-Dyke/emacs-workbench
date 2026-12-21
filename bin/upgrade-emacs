@@ -59,7 +59,9 @@ else
 fi
 
 [[ -x "$prefix/bin/emacs" && -x "$prefix/bin/emacsclient" ]] || die "incomplete Emacs installation at $prefix"
-if [[ "$prefix/bin/emacs" -ef "$previous/emacs" && "$bin/emacs" -ef "$prefix/bin/emacs" ]]; then
+if [[ "$prefix/bin/emacs" -ef "$previous/emacs" &&
+      "$bin/emacs" -ef "$prefix/bin/emacs" &&
+      "$bin/emacsclient" -ef "$prefix/bin/emacsclient" ]]; then
     printf '%s is already active.\n' "$prefix"
     exit 0
 fi
