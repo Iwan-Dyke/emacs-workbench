@@ -237,4 +237,64 @@
             (should (equal (with-current-buffer notes (buffer-string)) "A draft")))
         (kill-buffer notes)))))
 
+(ert-deftest dashboard/render-refresh-and-activate-a-project ()
+  "Exercise all sections with real files and invoke the actions they advertise."
+  (workbench-test-with-temp-dir dir
+    (let* ((workbench-test--current-workspace "dashboard-fixture")
+           (case-fold-search nil)
+           (workbench--dashboard-cache (make-hash-table :test 'equal))
+           (name (workbench--workspace-buffer-name "workbench"))
+           (readme (expand-file-name "README" dir))
+           (key (file-name-as-directory (file-truename dir)))
+           opened)
+      (unwind-protect
+          (save-window-excursion
+            (should (zerop (call-process "git" nil nil nil "init" "-q" dir)))
+            (with-temp-file readme (insert "Example project.\n"))
+            (with-temp-file (expand-file-name "pyproject.toml" dir)
+              (insert "[project]\ndescription = \"First description\"\n"))
+            (with-temp-file (expand-file-name "Makefile" dir) (insert "test:\n"))
+            (with-temp-file (expand-file-name ".drone.yml" dir)
+              (insert "name: validation\nsteps:\n  - name: check\n"))
+            (should (zerop (call-process "git" nil nil nil "-C" dir "add" ".")))
+            (should (zerop (call-process "git" nil nil nil "-C" dir "-c" "user.name=Taylor"
+                                         "-c" "user.email=fixture@example.invalid" "commit" "-qm" "Initial setup")))
+            (workbench/open-project-dashboard dir)
+            (should (derived-mode-p 'workbench-project-dashboard-mode))
+            (should buffer-read-only)
+            (should-not truncate-partial-width-windows)
+            (should (equal default-directory key))
+            (should (gethash key workbench--dashboard-cache))
+            (dolist (text '("First description" "4 files" "Taylor" "clean" "Initial setup"
+                            "Languages" ".toml" "Commands (Makefile)" "test" "Dependencies"
+                            "uv sync" "CI/CD" "validation" "check" "Recent" "Example project."))
+              (should (string-search text (buffer-string))))
+            (should-not (string-search "[error:" (buffer-string)))
+            (dolist (entry workbench--dashboard-actions)
+              (should (eq (lookup-key (current-local-map) (kbd (car entry))) (nth 2 entry)))
+              (goto-char (point-min))
+              (search-forward (format "[%s]" (car entry)))
+              (let ((button (button-at (1- (point)))))
+                (should button)
+                (should (eq (button-get button 'button-data) (nth 2 entry)))))
+            (cl-letf (((symbol-function 'find-file) (lambda (file) (setq opened file))))
+              (goto-char (point-min))
+              (search-forward "[r] readme")
+              (button-activate (button-at (1- (point)))))
+            (should (equal opened readme))
+            (with-temp-file (expand-file-name "pyproject.toml" dir)
+              (insert "[project]\ndescription = \"New description\"\n"))
+            (call-interactively (key-binding "R"))
+            (should (string-search "New description" (buffer-string)))
+            (should (string-search "1 modified" (buffer-string)))
+            (kill-buffer (current-buffer))
+            (should-not (gethash key workbench--dashboard-cache)))
+        (when (get-buffer name) (kill-buffer name))))))
+
+(ert-deftest dashboard/no-readme-means-no-readme-action ()
+  (with-temp-buffer
+    (workbench--dashboard-render-actions default-directory nil)
+    (should-not (string-search "[r] readme" (buffer-string)))
+    (should (string-search "[R] refresh" (buffer-string)))))
+
 ;;; test-dashboard.el ends here

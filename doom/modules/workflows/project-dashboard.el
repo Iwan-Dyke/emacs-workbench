@@ -58,27 +58,51 @@ re-collection."
 
 ;;; ── Keymap ─────────────────────────────────────────────────────────────────
 
+(defconst workbench--dashboard-actions
+  '(("f" "files" project-find-file)
+    ("s" "search" project-find-regexp)
+    ("g" "git" magit-status)
+    ("t" "term" workbench/toggle-popup-terminal)
+    ("a" "ai" workbench/toggle-project-ai)
+    ("e" "explorer" workbench/open-project-tree)
+    ("R" "refresh" workbench/refresh-project-dashboard)
+    ("r" "readme" workbench--dashboard-open-readme :has-readme))
+  "Key, label, command and optional overview property for each action.")
+
 (defvar workbench-project-dashboard-mode-map
-  (make-sparse-keymap)
+  (let ((map (make-sparse-keymap)))
+    (dolist (action workbench--dashboard-actions)
+      (define-key map (kbd (car action)) (nth 2 action)))
+    (define-key map (kbd "TAB") #'forward-button)
+    (define-key map [backtab] #'backward-button)
+    map)
   "Keymap for the project dashboard buffer.")
 
+(defvar-local workbench--dashboard-directory nil
+  "Canonical directory of the displayed project.")
+
+(defun workbench--dashboard-release-cache ()
+  "Discard this project's data when its dashboard closes or changes projects."
+  (when workbench--dashboard-directory
+    (remhash workbench--dashboard-directory workbench--dashboard-cache)))
+
 (define-derived-mode workbench-project-dashboard-mode special-mode "Project Dashboard"
-  "Major mode for the workbench project dashboard.")
+  "Major mode for the workbench project dashboard."
+  (setq-local truncate-lines nil truncate-partial-width-windows nil word-wrap t)
+  (add-hook 'kill-buffer-hook #'workbench--dashboard-release-cache nil t))
 
 (with-eval-after-load 'evil-snipe
   (add-to-list 'evil-snipe-disabled-modes 'workbench-project-dashboard-mode))
 
 (after! evil
   (evil-set-initial-state 'workbench-project-dashboard-mode 'normal)
+  (dolist (action workbench--dashboard-actions)
+    (evil-define-key 'normal workbench-project-dashboard-mode-map
+      (kbd (car action)) (nth 2 action)))
   (evil-define-key 'normal workbench-project-dashboard-mode-map
-    "f" #'project-find-file
-    "s" #'project-find-regexp
-    "g" #'magit-status
-    "t" #'workbench/toggle-popup-terminal
-    "a" #'workbench/toggle-project-ai
-    "e" #'workbench/open-project-tree
-    "R" #'workbench/refresh-project-dashboard
-    "r" #'workbench--dashboard-open-readme))
+    (kbd "TAB") #'forward-button
+    [tab] #'forward-button
+    [backtab] #'backward-button))
 
 ;;; ── Entry Points ───────────────────────────────────────────────────────────
 
@@ -119,6 +143,8 @@ re-collection."
          (cicd (plist-get data :cicd))
          (recent (plist-get data :recent)))
     (switch-to-buffer buffer)
+    (unless (equal workbench--dashboard-directory project-directory)
+      (workbench--dashboard-release-cache))
     (let ((inhibit-read-only t))
       (erase-buffer)
       (workbench--dashboard-render-section #'workbench--dashboard-render-overview overview)

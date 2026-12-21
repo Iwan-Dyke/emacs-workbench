@@ -1129,6 +1129,28 @@ test_project_dashboard() {
     assert_equal "dashboard s searches project files" \
         '(with-current-buffer "*workbench:dashboard-test*" (key-binding "s"))' \
         "project-find-regexp"
+
+    assert_true "dashboard buttons match live keys and open the project README" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (save-window-excursion
+             (switch-to-buffer "*workbench:dashboard-test*")
+             (let ((case-fold-search nil)
+                   (readme (workbench--dashboard-readme default-directory)))
+               (call-interactively (key-binding "R"))
+               (and (not (string-search "[error:" (buffer-string)))
+                    (seq-every-p
+                     (lambda (entry)
+                       (goto-char (point-min))
+                       (and (search-forward (format "[%s]" (car entry)) nil t)
+                            (eq (key-binding (kbd (car entry))) (nth 2 entry))
+                            (eq (button-get (button-at (1- (point))) (quote button-data))
+                                (nth 2 entry))))
+                     workbench--dashboard-actions)
+                    (progn
+                      (goto-char (point-min))
+                      (search-forward "[r] readme")
+                      (button-activate (button-at (1- (point))))
+                      (file-equal-p buffer-file-name readme))))))'
 }
 
 test_persp_config() {

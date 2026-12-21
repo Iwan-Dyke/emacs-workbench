@@ -4,6 +4,8 @@
 
 (require 'nerd-icons nil t)
 (require 'cl-lib)
+(require 'button)
+(defvar workbench--dashboard-actions)
 
 (declare-function workbench-insert-groups "../tools/display")
 (declare-function workbench--dashboard-readme "project-dashboard-data")
@@ -90,10 +92,12 @@
 (defvar workbench--dashboard-bar-width 20
   "Character width of language percentage bars.")
 
-(defun workbench--dashboard-separator ()
-  "Insert a visual separator."
-  (insert (propertize "  ─────────────────────────────────────────\n"
-                      'face 'workbench-dashboard-separator)))
+(defun workbench--dashboard-separator (&optional character)
+  "Insert a rule of CHARACTER that fits the project pane."
+  (insert "  " (propertize (make-string (max 1 (min 41 (- (window-body-width) 5)))
+                                         (or character ?─))
+                           'face 'workbench-dashboard-separator)
+          "\n"))
 
 (defun workbench--dashboard-render-heading (icon text)
   "Insert ICON and TEXT as a section heading."
@@ -178,12 +182,13 @@
   (when data
     (workbench--dashboard-separator)
     (workbench--dashboard-render-heading (workbench--dashboard-icon 'nerd-icons-faicon "nf-fa-code") "Languages")
-    (let ((total (float (apply #'+ (mapcar #'cdr data)))))
+    (let ((total (float (apply #'+ (mapcar #'cdr data))))
+          (width (max 3 (min workbench--dashboard-bar-width (- (window-body-width) 23)))))
       (when (> total 0)
         (dolist (pair data)
           (let* ((pct (round (* 100.0 (/ (cdr pair) total))))
-                 (filled (max 1 (round (* workbench--dashboard-bar-width (/ (cdr pair) total)))))
-                 (empty (max 0 (- workbench--dashboard-bar-width filled))))
+                 (filled (max 1 (round (* width (/ (cdr pair) total)))))
+                 (empty (max 0 (- width filled))))
             (insert (format "    %-9s " (if (equal (car pair) "Other") "Other"
                                            (concat "." (car pair))))
                     (propertize (make-string filled ?█) 'face 'workbench-dashboard-bar)
@@ -269,30 +274,26 @@
                 (propertize f 'face 'font-lock-string-face) "\n")))
     (insert "\n")))
 
+(define-button-type 'workbench-dashboard-action
+  'face nil 'follow-link t 'action #'call-interactively)
+
 (defun workbench--dashboard-render-actions (_directory overview)
-  "Show dashboard shortcuts near the project name."
-  (let ((actions `(("f" . "files")
-                   ("s" . "search")
-                   ("g" . "git")
-                   ("t" . "term")
-                   ("a" . "ai")
-                   ("e" . "explorer")
-                   ("R" . "refresh")
-                   ,@(when (plist-get overview :has-readme)
-                       '(("r" . "readme"))))))
-    (workbench--dashboard-insert-items
-     (mapcar (lambda (action)
-               (concat (propertize (format "[%s] " (car action)) 'face 'workbench-dashboard-key)
-                       (cdr action)))
-             actions))))
+  "Build clickable actions from the project keymap and OVERVIEW."
+  (workbench--dashboard-insert-items
+   (cl-loop for (key label command condition) in workbench--dashboard-actions
+            when (or (not condition) (plist-get overview condition))
+            collect (make-text-button
+                     (concat (propertize (format "[%s] " key) 'face 'workbench-dashboard-key)
+                             label)
+                     nil :type 'workbench-dashboard-action
+                     'button-data command 'help-echo (symbol-name command)))))
 
 (defun workbench--dashboard-render-readme (directory)
   "Render README content below the dashboard with markdown fontification."
   (let ((readme (workbench--dashboard-readme directory)))
     (when readme
       (insert "\n\n")
-      (insert (propertize "  ═════════════════════════════════════════\n"
-                          'face 'workbench-dashboard-separator))
+      (workbench--dashboard-separator ?═)
       (insert "\n")
       (let ((rendered (with-temp-buffer
                         (insert-file-contents readme nil 0 4000)
