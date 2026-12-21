@@ -243,12 +243,12 @@ test("disconnected entry stays disconnected, cycles and repeated calls terminate
     (defun b () (a))
     (defun other () t)
     (ert-deftest t1 () (should (b)))`}]);
-  const result = describe(graph,"b");
+  const result = describe([graph],"b");
   assert.deepEqual(result.flow.map(d => d.name),["entry","a","b"]);
   assert.deepEqual(result.callers.map(d => d.name),["a"]);
   assert.deepEqual(result.callees.map(d => d.name),["a"]);
-  assert.deepEqual(describe(graph,"b","other").flow,[]);
-  assert.deepEqual(describe(graph,"b","t1").flow.map(d => d.name),["test/t1","b"]);
+  assert.deepEqual(describe([graph],"b","other").flow,[]);
+  assert.deepEqual(describe([graph],"b","t1").flow.map(d => d.name),["test/t1","b"]);
 });
 
 test("hook evidence points at the registration for this callback", async () => {
@@ -258,9 +258,9 @@ test("hook evidence points at the registration for this callback", async () => {
       (add-hook 'done-hook #'first)
       (add-hook 'done-hook #'second)` }
   ]);
-  const result = describe(graph,"second");
+  const result = describe([graph],"second");
   assert.deepEqual(result.hooks,[{name:"hook/done-hook", file:"two.el", line:3, callback:"second"}]);
-  assert.deepEqual(describe(graph,"second","hook/done-hook").flow.map(d => d.name),
+  assert.deepEqual(describe([graph],"second","hook/done-hook").flow.map(d => d.name),
                    ["hook/done-hook","second"]);
   assert.deepEqual(result.callers,[]);
   assert.deepEqual(result.indirect,[]);
@@ -275,11 +275,11 @@ test("Doom leader bindings supply distinct evidence without inventing synchronou
           (:prefix ("x" . "Other") "c" #'choose))
     (map! :map local-map "q" #'preview)
     '(map! :leader "fake" #'preview)`}]);
-  const result = describe(graph,"excerpt");
+  const result = describe([graph],"excerpt");
   assert.deepEqual(result.bindings, [{name:"key/SPC a v",file:"keys.el",line:4,callback:"preview"}]);
   assert.deepEqual(result.callers.map(c => c.name),["snapshot"]);
   assert.deepEqual(result.flow.map(d => d.name),["preview","snapshot","excerpt"]);
-  assert.ok(describe(graph,"choose").bindings.some(d => d.name === "key/SPC x c"));
+  assert.ok(describe([graph],"choose").bindings.some(d => d.name === "key/SPC x c"));
 });
 
 test("ERT stubs neither hide real definitions nor introduce callers", async () => {
@@ -287,9 +287,9 @@ test("ERT stubs neither hide real definitions nor introduce callers", async () =
     { path:"a.el", content:"(defun a () (b)) (defun b () t) (defun c () t)" },
     { path:"test/unit/test-a.el", content:"(unless (fboundp 'a) (defun a () (c)))" }
   ]);
-  assert.equal(describe(graph,"a").target.file,"a.el");
-  assert.deepEqual(describe(graph,"c").callers,[]);
-  assert.deepEqual(describe(graph,"b").callers.map(d => d.name),["a"]);
+  assert.equal(describe([graph],"a").target.file,"a.el");
+  assert.deepEqual(describe([graph],"c").callers,[]);
+  assert.deepEqual(describe([graph],"b").callers.map(d => d.name),["a"]);
 });
 
 test("ambiguous bridges cannot connect otherwise unrelated symbols", async () => {
@@ -297,7 +297,7 @@ test("ambiguous bridges cannot connect otherwise unrelated symbols", async () =>
     {path:"one.py", content:"def outer():\n  helper()\ndef helper(): pass\n"},
     {path:"two.py", content:"def helper():\n  inner()\ndef inner(): pass\n"}
   ]);
-  const result = describe(graph,"inner","outer");
+  const result = describe([graph],"inner","outer");
   assert.deepEqual(result.flow,[]);
   assert.deepEqual(result.callers,[]);
   assert.ok(result.ambiguous>0);
@@ -308,7 +308,7 @@ test("a Python review maps the test and one possible continuation", async () => 
     {path:"data.py",content:"def read(): return 1\ndef main(): return read()\n"},
     {path:"test_data.py",content:"def test_read():\n  assert main() == 1\n"}
   ]);
-  const result = describe(graph,"main");
+  const result = describe([graph],"main");
   assert.deepEqual(result.flow.map(d => d.name), ["main","read"]);
   assert.deepEqual(result.relatedTests.map(d => d.name), ["test_read"]);
 });
@@ -316,7 +316,7 @@ test("a Python review maps the test and one possible continuation", async () => 
 test("a busy target reports any results omitted from the view", async () => {
   const graph = await extractGraph([{path:"busy.el",content:"(defun busy () t)\n" +
     Array.from({length:105},(_,i) => "(defun caller-" + i + " () (busy))").join("\n")}]);
-  const result = describe(graph,"busy");
+  const result = describe([graph],"busy");
   assert.equal(result.callers.length,100);
   assert.equal(result.omitted,5);
 });
@@ -357,4 +357,24 @@ test("JavaScript and TypeScript share a scope and preserve cross-file evidence",
   assert.deepEqual(output.scope.sort(),["format.js","page.test.ts","page.ts"]);
   assert.deepEqual(output.flow.map(d => d.name),["page","label"]);
   assert.deepEqual(output.relatedTests.map(d => d.name),["verify"]);
+});
+
+test("an unscoped trace never links unrelated languages by name", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"app.py"),
+    "def main(): return next_step()\ndef ask_price(): return 42\ndef helper(): return ask_price()\n");
+  writeFileSync(join(cwd,"app.el"), "(defun next_step () (ask_price))\n(defun helper () nil)\n");
+  track(cwd);
+  for (const files of [[], ["app.py","app.el"]]) {
+    const result = trace(cwd,"ask_price",...files);
+    assert.equal(result.status,0,result.stderr);
+    const output = JSON.parse(result.stdout);
+    assert.deepEqual(output.callers.map(d => d.name), ["helper"]);
+    assert.deepEqual(output.flow.map(d => d.name), ["helper","ask_price"]);
+    assert.deepEqual(output.indirect, []);
+    assert.equal(output.ambiguous,0);
+  }
+  assert.equal(trace(cwd, "helper").status,1);
+  assert.equal(trace(cwd, "--source=app.py","helper").status,0);
+  assert.equal(trace(cwd, "--source=","ask_price").status,1);
 });

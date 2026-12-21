@@ -64,14 +64,22 @@ function suggestedStart(target, previous, incoming) {
     candidates.at(-1) ?? target;
 }
 
-export function describe(graph, symbol, from) {
+function withoutStubs(graph) {
   // ERT suites define stand-ins for missing features in batch Emacs. When
   // the implementation is present, never jump into one of these stubs.
   const fixture = d => /(^|\/)tests?\/.*\.el$/.test(d.file);
   const implemented = new Set(graph.defines.filter(d => !fixture(d)).map(d => d.name));
   const defines = graph.defines.filter(d => !fixture(d) || !implemented.has(d.name));
-  const target = resolve(defines, symbol);
-  const { incoming, outgoing, uncertain } = index(defines, graph.calls);
+  return { defines, calls: graph.calls };
+}
+
+export function describe(graphs, symbol, from) {
+  // Resolve the requested name across the entire scope, then follow
+  // evidence only within the target's language family.
+  const groups = graphs.map(withoutStubs);
+  const target = resolve(groups.flatMap(g => g.defines), symbol);
+  const { defines, calls } = groups.find(g => g.defines.includes(target));
+  const { incoming, outgoing, uncertain } = index(defines, calls);
   const previous = walk(target, incoming);
   const start = from?.startsWith("hook/") ? resolve([...previous.keys()], from) :
     from ? resolve(defines, from) : suggestedStart(target, previous, incoming);

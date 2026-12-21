@@ -43,12 +43,16 @@ async function main() {
       (!s || s.length > 200 || /[\s\p{Cc}\p{Cf}]/u.test(s)))) throw new Error(usage);
   // Emacs applies its own additional path regexp in its native syntax.
   const excluded = values["exclude-stdin"] ? readFileSync(0, "utf8").split("\0") : [];
-  const { inputs, modules, skipped } = readSources(values.source, files, new Set(excluded));
-  const graph = await scopedGraph(inputs, modules);
-  const mapped = new Set(graph.files?.map(f => f.path));
-  const missing = inputs.filter(f => !mapped.has(f.path)).map(f => f.path);
+  const { groups, modules, skipped } = readSources(values.source, files, new Set(excluded));
+  const graphs = [], mapped = new Set(), missing = [];
+  for (const inputs of groups.values()) {
+    const graph = await scopedGraph(inputs, modules);
+    graphs.push(graph);
+    for (const file of graph.files) mapped.add(file.path);
+    for (const file of inputs) if (!mapped.has(file.path)) missing.push(file.path);
+  }
   if (missing.length) throw new Error("Files missing from graph: " + missing.join(", "));
-  const result = describe(graph, symbol, values.from);
+  const result = describe(graphs, symbol, values.from);
   console.log(JSON.stringify({
     version: 1, scope: [...mapped], modules: [...modules.keys()], skipped, ...result,
     caution: "Static candidates on disk. Check unsaved changes, callbacks, other languages and process boundaries. Missing links do not imply safety."

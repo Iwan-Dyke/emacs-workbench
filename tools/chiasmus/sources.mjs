@@ -16,9 +16,13 @@ const limit = "Trace at most 400 files and 8 MiB. Run from a package directory o
 const excluded = /(^|\/)(\.|id_(rsa|ed25519|ecdsa|dsa)|(secret|secrets|credentials|passwords|authinfo|kubeconfig|local\.el|private)([./_-]|$)|(node_modules|vendor|dist|build|target)\/)/i;
 const unsafe = /[\p{Cc}\p{Cf}\uFFFD]/u;
 
+function family(path) {
+  const ext = extname(path).slice(1).toLowerCase();
+  return families.find(group => group.includes(ext));
+}
+
 function tracked(source) {
-  const extensions = source
-    ? families.find(group => group.includes(extname(source).slice(1))) : families.flat();
+  const extensions = source ? family(source) : families.flat();
   if (!extensions) throw new Error("Unsupported source type. Try a supported code file.");
   try {
     const paths = execFileSync("git", [
@@ -62,6 +66,7 @@ function readSource(name, remaining) {
 }
 
 export function readSources(source, files, blocked) {
+  if (source === "") throw new Error("Specify a non-empty --source file.");
   if (source && files.length) throw new Error("Choose --source or an explicit list of files.");
   const explicit = files.length > 0;
   const active = source && checkedPath(source);
@@ -91,5 +96,8 @@ export function readSources(source, files, blocked) {
     }
   }
   if (!inputs.length) throw new Error("No eligible tracked source files in this directory.");
-  return { inputs, modules, skipped };
+  // Chiasmus call facts can contain only bare names, without the file
+  // that made the call. Keep unrelated languages apart before extraction.
+  const groups = Map.groupBy(inputs, file => family(file.path));
+  return { groups, modules, skipped };
 }
