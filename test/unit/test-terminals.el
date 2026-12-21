@@ -147,6 +147,20 @@ takes the hide branch and clears the entry (not the show branch)."
       (workbench/toggle-popup-terminal)
       (should (eq restored saved-config)))))
 
+(ert-deftest popup-terminal/toggle-off-with-lost-layout-really-hides-the-window ()
+  (save-window-excursion
+    (let* ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
+           (workbench-test--current-workspace "orphan")
+           (buffer (get-buffer-create (workbench--popup-terminal-buffer-name))))
+      (unwind-protect
+          (progn
+            (switch-to-buffer buffer)
+            (should (workbench--popup-terminal-showing-p))
+            (workbench/toggle-popup-terminal)
+            (should-not (get-buffer-window buffer))
+            (should (buffer-live-p buffer)))
+        (kill-buffer buffer)))))
+
 (ert-deftest popup-terminal/toggle-off-with-nil-config-buries-buffer ()
   "If hash entry is nil (cleared by stale check), toggle-off falls through
 to bury-buffer path."

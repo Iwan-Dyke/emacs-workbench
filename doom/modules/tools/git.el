@@ -27,10 +27,10 @@ Non-nil entry means the popup magit is active in that workspace.")
       buf)))
 
 (defun workbench--popup-magit-showing-p ()
-  "Return non-nil if a magit-status buffer is visible in the current frame."
+  "Return the visible Magit status buffer in this frame, or nil."
   (seq-some (lambda (win)
               (with-current-buffer (window-buffer win)
-                (derived-mode-p 'magit-status-mode)))
+                (and (derived-mode-p 'magit-status-mode) (current-buffer))))
             (window-list)))
 
 (defun workbench/toggle-popup-magit ()
@@ -40,12 +40,12 @@ On dismiss, selects the primary editing window."
   (interactive)
   (unless (fboundp 'magit-status)
     (user-error "Magit is not available"))
-  (let ((key (workbench-popup-key)))
-    (if (or (gethash key workbench--popup-magit-configs)
-            (workbench--popup-magit-showing-p))
+  (let ((key (workbench-popup-key))
+        (visible (workbench--popup-magit-showing-p)))
+    (if (or (gethash key workbench--popup-magit-configs) visible)
         ;; Hide — delegate to shared popup infrastructure
         (workbench-popup-hide workbench--popup-magit-configs
-                              (workbench--popup-magit-buffer))
+                              (or visible (workbench--popup-magit-buffer)))
       (let ((root (workbench--project-root))
             (existing (workbench--popup-magit-buffer)))
         (workbench-popup-show

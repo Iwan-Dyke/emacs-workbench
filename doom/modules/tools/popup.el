@@ -40,7 +40,7 @@ Prefers a window showing a file-visiting or code buffer."
 
 (defun workbench-popup-hide (configs &optional buffer-to-bury)
   "Hide a popup: restore saved layout from CONFIGS hash table.
-Optionally buries BUFFER-TO-BURY if the config is stale.
+Dismiss a visible BUFFER-TO-BURY in this frame if the config is stale.
 Selects the primary editing window after restoration."
   (let* ((key (workbench-popup-key))
          (config (gethash key configs)))
@@ -53,9 +53,11 @@ Selects the primary editing window after restoration."
           (unless (buffer-live-p (window-buffer))
             (switch-to-buffer (other-buffer)))
           (select-window (workbench-popup-primary-window)))
-      ;; Config is stale — bury and select primary
-      (when (and buffer-to-bury (buffer-live-p buffer-to-bury))
-        (bury-buffer buffer-to-bury))
+      ;; Explicitly burying a buffer only moves it down the buffer list.
+      (when (buffer-live-p buffer-to-bury)
+        (if-let* ((window (get-buffer-window buffer-to-bury (selected-frame))))
+            (quit-window nil window)
+          (bury-buffer buffer-to-bury)))
       (select-window (workbench-popup-primary-window)))))
 
 ;;; ── Show (prepare frame) ───────────────────────────────────────────────────

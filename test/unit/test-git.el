@@ -268,25 +268,25 @@
 ;;; ── Regression tests ────────────────────────────────────────────────────────
 
 (ert-deftest popup-magit/regression-clear-stale-while-visible-breaks-toggle ()
-  "FIXED: toggle now checks showing-p OR hash entry to decide hide vs show."
-  (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
-        (workbench--popup-magit-buffers (make-hash-table :test 'equal))
-        (workbench-test--current-workspace "test")
-        (magit-called nil))
-    ;; Magit IS showing (window has magit buffer)
-    (cl-letf (((symbol-function 'workbench--popup-magit-showing-p) (lambda () t))
-              ((symbol-function 'magit-status) (lambda (&rest _) (setq magit-called t)))
-              ((symbol-function 'magit-refresh) #'ignore)
-              ((symbol-function 'delete-other-windows) #'ignore)
-              ((symbol-function 'switch-to-buffer) #'ignore)
-              ((symbol-function 'workbench--project-root) (lambda () "/tmp/")))
-      ;; Hash entry was cleared by clear-stale (persp hook timing)
-      ;; but magit is still visible
-      (should-not (gethash (workbench-popup-key "test") workbench--popup-magit-configs))
-      ;; Toggle should HIDE magit (it's visible), not show it
-      (workbench/toggle-popup-magit)
-      ;; It SHOULD detect magit is visible and hide it
-      (should-not magit-called))))
+  "Dismiss the visible status window even after its saved layout was lost."
+  (save-window-excursion
+    (delete-other-windows)
+    (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
+          (workbench--popup-magit-buffers (make-hash-table :test 'equal))
+          (visible (generate-new-buffer "*visible-status*"))
+          (other (generate-new-buffer "*cached-status*")))
+      (unwind-protect
+          (progn
+            (with-current-buffer visible (magit-status-mode))
+            (with-current-buffer other (magit-status-mode))
+            (puthash (workbench-popup-key) other workbench--popup-magit-buffers)
+            (set-window-buffer (split-window-below) visible)
+            (should (workbench--popup-magit-showing-p))
+            (workbench/toggle-popup-magit)
+            (should-not (get-buffer-window visible))
+            (should (buffer-live-p visible))
+            (should (buffer-live-p other)))
+        (mapc #'kill-buffer (list visible other))))))
 
 (ert-deftest popup-magit/regression-toggle-on-does-not-overwrite-when-showing ()
   "FIXED: When magit is showing and hash entry exists, toggle hides (doesn't overwrite)."
