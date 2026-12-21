@@ -4,6 +4,7 @@
 
 (require 'nerd-icons nil t)
 
+(declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-cc--queue-label "command-centre-text")
 (declare-function workbench-insert-groups "../tools/display")
@@ -138,7 +139,7 @@
 (defun workbench-cc--render-team-lead (data)
   "Display a navigable team board for DATA in the command centre."
   (let* ((buffer (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode))
-         (available (window-body-width (get-buffer-window buffer t)))
+         (available (window-body-width (workbench-view-window buffer)))
          (width (min 116 available)))
     (with-current-buffer buffer
       (let ((inhibit-read-only t)

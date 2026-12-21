@@ -1576,6 +1576,37 @@ test_repos_workspace() {
                       (not (null (string-match-p "emacs-workbench"
                                                  (call-interactively (key-binding "i"))))))))))'
 
+    assert_true "one Repos buffer fits both windows without competing resizes" \
+        '(with-selected-window (get-buffer-window "*repos*" t)
+           (save-window-excursion
+             (let ((other (split-window-right -36)))
+               (set-window-buffer other (current-buffer))
+               (workbench-repos--redraw)
+               (and (= workbench-repos--rendered-width
+                       (min (window-body-width other) (window-body-width)))
+                    (not (workbench-repos--needs-resize-p other))
+                    (not (workbench-repos--needs-resize-p (selected-window)))))))'
+
+    assert_true "the selected Repos row opens Magit and restores the same checkout" \
+        '(with-selected-window (get-buffer-window "*repos*" t)
+           (let ((path (workbench-repos--path-at-point)))
+             (call-interactively (key-binding "g"))
+             (and (derived-mode-p (quote magit-status-mode))
+                  (file-equal-p default-directory path)
+                  (progn
+                    (workbench/toggle-popup-magit)
+                    (equal (workbench-repos--path-at-point) path)))))'
+
+    assert_true "Return opens the selected project and Repos remembers it" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (set-buffer (window-buffer))
+           (let ((path (workbench-repos--path-at-point)))
+             (call-interactively (key-binding (kbd "RET")))
+             (let ((opened (file-equal-p (gethash (+workspace-current-name)
+                                                  workbench--workspace-directories) path)))
+               (workbench/open-repos)
+               (and opened (equal (workbench-repos--path-at-point) path)))))'
+
     # Filter cycle works
     assert_equal "filter cycles to dirty" \
         '(with-current-buffer "*repos*"

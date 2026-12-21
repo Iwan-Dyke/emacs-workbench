@@ -4,6 +4,7 @@
 ;; Shows: Jira tickets, git repo status, recent commits, infrastructure health.
 ;; ADR 0058.
 
+(declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-cc--collect-all "command-centre-data")
 (declare-function workbench-cc--collect-team-lead "command-centre-data")
@@ -62,7 +63,7 @@ The wide layout needs room for its repository status and timestamp columns."
 (defun workbench-cc--render (data)
   "Render individual DATA for the actual window displaying the dashboard."
   (let* ((buffer (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode))
-         (window (or (get-buffer-window buffer t) (selected-window)))
+         (window (workbench-view-window buffer))
          (viewport (workbench-cc--viewport window)))
     (with-current-buffer buffer
       (if (nth 2 viewport)
@@ -336,10 +337,12 @@ happens to be current."
   (and workbench-cc--data
        (window-live-p window)
        (eq (window-buffer window) (get-buffer workbench-cc--buffer-name))
-       (not (equal (if (eq workbench/command-centre-view 'team-lead)
-                       (window-body-width window)
-                     (workbench-cc--viewport window))
-                   (buffer-local-value 'workbench-cc--last-viewport (window-buffer window))))))
+       (let* ((buffer (window-buffer window))
+              (target (workbench-view-window buffer))
+              (viewport (if (eq workbench/command-centre-view 'team-lead)
+                            (window-body-width target)
+                          (workbench-cc--viewport target))))
+         (not (equal viewport (buffer-local-value 'workbench-cc--last-viewport buffer))))))
 
 (defun workbench-cc--on-resize (&optional frame)
   "Debounce actual changes to the command centre's own window in FRAME."

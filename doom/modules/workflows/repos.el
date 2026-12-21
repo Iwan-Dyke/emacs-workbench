@@ -11,6 +11,7 @@
   (load! "repos-data"))
 
 (declare-function workbench-view-buffer "../tools/display")
+(declare-function workbench-repos--checkout-p "repos-data")
 (declare-function workbench-repos--filter "repos-data")
 (declare-function workbench-repos--path-at-point "repos-render")
 (declare-function workbench-repos--pull "repos-data")
@@ -104,14 +105,13 @@
                 "  "))
     (user-error "No repo at point")))
 
-(defun workbench-repos--action-open (repo)
-  "Open REPO as a project workspace."
-  (workbench/open-project-workspace (plist-get repo :path)))
-
-(defun workbench-repos--action-magit (repo)
-  "Open magit for REPO."
-  (let ((default-directory (plist-get repo :path)))
-    (workbench/toggle-popup-magit)))
+(defun workbench-repos--selected-checkout (repo)
+  "Resolve a vtable REPO or the current row and reject stale paths."
+  (let ((path (or (plist-get repo :path) (workbench-repos--path-at-point))))
+    (unless path (user-error "No repo at point"))
+    (unless (workbench-repos--checkout-p path)
+      (user-error "Checkout is no longer available. Press [r] to refresh"))
+    path))
 
 (defconst workbench-repos--commands
   '(("r" "refresh" workbench-repos-refresh)
@@ -252,20 +252,16 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
     (setq workbench-repos--current-search query)
     (workbench-repos--redraw)))
 
-(defun workbench-repos-open-project ()
-  "Open the repo at point as a project workspace."
+(defun workbench-repos-open-project (&optional repo)
+  "Open REPO or the checkout at point as a project workspace."
   (interactive)
-  (if-let* ((path (workbench-repos--path-at-point)))
-      (workbench/open-project-workspace path)
-    (user-error "No repo at point")))
+  (workbench/open-project-workspace (workbench-repos--selected-checkout repo)))
 
-(defun workbench-repos-magit ()
-  "Open magit for the repo at point."
+(defun workbench-repos-magit (&optional repo)
+  "Open Magit for REPO or the checkout at point."
   (interactive)
-  (if-let* ((path (workbench-repos--path-at-point)))
-      (let ((default-directory path))
-        (workbench/toggle-popup-magit))
-    (user-error "No repo at point")))
+  (let ((default-directory (file-name-as-directory (workbench-repos--selected-checkout repo))))
+    (workbench/toggle-popup-magit)))
 
 (defvar workbench-repos--fetch-in-progress nil
   "Non-nil when an async fetch-all operation is running.")

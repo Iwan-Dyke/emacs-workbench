@@ -19,6 +19,17 @@ share a Workbench name."
     (setq workbench--view-mode mode)
     (current-buffer)))
 
+(defun workbench-view-window (buffer)
+  "Return the narrowest visible window displaying BUFFER.
+A single rendered buffer can be on screen in multiple client frames.
+Fall back to the selected window while preparing a hidden view."
+  (let (smallest)
+    (dolist (window (get-buffer-window-list buffer nil 'visible))
+      (when (or (not smallest)
+                (< (window-body-width window t) (window-body-width smallest t)))
+        (setq smallest window)))
+    (or smallest (selected-window))))
+
 (defun workbench-icon (fn name &optional face)
   "Call nerd-icons FN with NAME and FACE, or return an empty string.
 FACE is applied via `propertize' after the icon is generated."

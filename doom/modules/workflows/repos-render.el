@@ -5,6 +5,7 @@
 
 (require 'cl-lib)
 (require 'seq)
+(declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function make-vtable "vtable")
 (declare-function workbench-repos-mode "repos")
@@ -59,8 +60,9 @@
 ;;; ── Rendering ──────────────────────────────────────────────────────────────
 
 (defun workbench-repos--width (&optional window)
-  "Return the useful number of columns for WINDOW, up to the full layout."
-  (min 106 (window-body-width (or window (get-buffer-window (current-buffer) t)))))
+  "Fit the table to all visible copies of the buffer displayed by WINDOW."
+  (let ((buffer (if window (window-buffer window) (current-buffer))))
+    (min 106 (window-body-width (workbench-view-window buffer)))))
 
 (defun workbench-repos--path-at-point ()
   "Return the repo path at point, or nil."
@@ -212,8 +214,8 @@
      :face 'default
      :separator-width (if wide 2 1)
      :objects repos
-     :actions '("RET" workbench-repos--action-open
-                "g" workbench-repos--action-magit)
+     :actions '("RET" workbench-repos-open-project
+                "g" workbench-repos-magit)
      :columns
      (delq nil
            (list
