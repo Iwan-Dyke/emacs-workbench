@@ -100,40 +100,56 @@
                          ":STATUS: In Progress\n:UPDATED: [^\n]*\n:END:\n\\)+\\'")
                  rest)))))))
 
-(defun workbench-org--replace-file (file content)
-  "Stage CONTENT beside FILE, preserving permissions and symlink targets."
-  (let ((target (file-truename file)))
-    (make-directory (file-name-directory target) t)
-    (let ((stage (make-nearby-temp-file (concat target "."))))
-      (unwind-protect
-          (progn
-            (let ((coding-system-for-write 'utf-8-unix))
-              (with-temp-file stage (insert content)))
-            (when-let* ((modes (file-modes target)))
-              (set-file-modes stage modes))
-            (rename-file stage target t))
-        (when (file-exists-p stage) (delete-file stage))))))
+(defun workbench-org--export-text (target)
+  "Read TARGET as text, or return nil if it does not exist."
+  (when (file-exists-p target)
+    (with-temp-buffer (insert-file-contents target) (buffer-string))))
+
+(defun workbench-org--export-busy-p (file target)
+  "Detect a modified visiting buffer or an existing lock on FILE or TARGET."
+  (let ((buffer (find-buffer-visiting file)))
+    (or (and buffer (buffer-modified-p buffer))
+        (file-locked-p target)
+        (and (not (equal file target)) (file-locked-p file)))))
+
+(defun workbench-org--replace-file (file target previous content)
+  "Stage CONTENT beside TARGET. Publish only if FILE still holds PREVIOUS.
+Return non-nil after renaming.  A concurrent edit or retargeted symlink
+leaves the current file alone and discards the staged copy."
+  (make-directory (file-name-directory target) t)
+  (let ((stage (make-nearby-temp-file (concat target "."))))
+    (unwind-protect
+        (progn
+          (let ((coding-system-for-write 'utf-8-unix))
+            (with-temp-file stage (insert content)))
+          (when-let* ((modes (file-modes target)))
+            (set-file-modes stage modes))
+          (when (and (equal target (file-truename file))
+                     (not (workbench-org--export-busy-p file target))
+                     (equal previous (workbench-org--export-text target)))
+            (rename-file stage target (and previous t))
+            t))
+      (when (file-exists-p stage) (delete-file stage)))))
 
 (defun workbench-org--update-export (file render)
   "Update FILE using RENDER, protecting local changes in memory and on disk.
 RENDER takes the existing nonempty text or nil and returns new text, or nil
 if it cannot safely regenerate the file.  Return written, edited or unchanged."
-  (let* ((buf (find-buffer-visiting file))
-         (existing (when (file-exists-p file)
-                     (with-temp-buffer (insert-file-contents file) (buffer-string))))
-         (content (unless (and buf (buffer-modified-p buf))
+  (let* ((target (file-truename file))
+         (existing (workbench-org--export-text target))
+         (content (unless (workbench-org--export-busy-p file target)
                     (funcall render (unless (string-empty-p (or existing "")) existing)))))
     (cond
-     ((null content)
-      (message "Workbench: %s has local edits. Move them aside before syncing."
-               (file-name-nondirectory file))
-      'edited)
-     ((equal content existing) 'unchanged)
-     (t
-      (workbench-org--replace-file file content)
-      (when (buffer-live-p buf)
+     ((and content (equal content existing)) 'unchanged)
+     ((and content (workbench-org--replace-file file target existing content))
+      (when-let* ((buf (find-buffer-visiting file))
+                  ((not (buffer-modified-p buf))))
         (with-current-buffer buf (revert-buffer t t t)))
-      'written))))
+      'written)
+     (t
+      (message "Workbench: %s is edited, locked or changed during refresh. Skipping."
+               (file-name-nondirectory file))
+      'edited))))
 
 (defun workbench-org--write-jira-file (tickets)
   "Update jira.org only for successful TICKETS and an unedited export."

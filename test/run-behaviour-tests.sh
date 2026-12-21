@@ -1018,6 +1018,33 @@ test_org_integration() {
              (when (file-exists-p workbench-org--jira-file)
                (delete-file workbench-org--jira-file))))'
 
+    # Keep a real lock in a second Emacs while the Doom server attempts a refresh.
+    local lock_check="Jira sync honours a lock held by a second Emacs process"
+    if TEST_SOCKET="$SOCKET" timeout 12 emacs -Q --batch --eval '
+        (let ((file (expand-file-name "~/org/locked.org"))
+              (create-lockfiles t))
+          (with-temp-file file)
+          (unwind-protect
+              (progn
+                (lock-file file)
+                (with-temp-buffer
+                  (unless
+                      (and (eq 0 (call-process
+                                  "emacsclient" nil t nil "--socket-name" (getenv "TEST_SOCKET")
+                                  "--eval" "(let ((workbench-org--jira-file (expand-file-name \"~/org/locked.org\")))
+                                              (and (stringp (file-locked-p workbench-org--jira-file))
+                                                   (eq (workbench-org--write-jira-file nil) (quote edited))))"))
+                           (equal (string-trim (buffer-string)) "t")
+                           (eq t (file-locked-p file))
+                           (zerop (file-attribute-size (file-attributes file))))
+                    (error "Locked export changed or server response was %S" (buffer-string)))))
+            (unlock-file file)
+            (delete-file file)))'; then
+        pass "$lock_check"
+    else
+        fail "$lock_check"
+    fi
+
     # Capture templates should be defined
     assert_not_nil "org-capture-templates defined" \
         '(bound-and-true-p org-capture-templates)'

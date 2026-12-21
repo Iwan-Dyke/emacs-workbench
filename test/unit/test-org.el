@@ -240,6 +240,54 @@
           (with-current-buffer buffer (set-buffer-modified-p nil))
           (kill-buffer buffer))))))
 
+(ert-deftest org-sync/preserve-content-changed-by-a-different-writer ()
+  (workbench-test-with-temp-dir dir
+    (let ((file (expand-file-name "jira.org" dir)))
+      (with-temp-file file (insert "original"))
+      (should (eq 'edited
+                  (workbench-org--update-export
+                   file (lambda (_)
+                          (with-temp-file file (insert "new notes"))
+                          "worker result"))))
+      (should (equal "new notes" (with-temp-buffer (insert-file-contents file) (buffer-string))))
+      (should (equal (directory-files dir nil directory-files-no-dot-files-regexp)
+                     '("jira.org"))))))
+
+(ert-deftest org-sync/do-not-follow-a-link-retargeted-during-refresh ()
+  (workbench-test-with-temp-dir dir
+    (let ((file (expand-file-name "jira.org" dir))
+          (target (expand-file-name "export.org" dir))
+          (notes (expand-file-name "personal.org" dir)))
+      (with-temp-file target (insert "original"))
+      (with-temp-file notes (insert "notes to keep"))
+      (make-symbolic-link target file)
+      (should (eq 'edited
+                  (workbench-org--update-export
+                   file (lambda (_)
+                          (make-symbolic-link notes file t)
+                          "worker result"))))
+      (should (file-equal-p file notes))
+      (should (equal "notes to keep" (with-temp-buffer (insert-file-contents file) (buffer-string))))
+      (should (equal "original" (with-temp-buffer (insert-file-contents target) (buffer-string)))))))
+
+(ert-deftest org-sync/honour-existing-file-locks-even-when-creation-is-disabled ()
+  (workbench-test-with-temp-dir dir
+    (let ((workbench-org--jira-file (expand-file-name "jira.org" dir))
+          (create-lockfiles t))
+      (workbench-org--write-jira-file nil)
+      (unwind-protect
+          (progn
+            (lock-file workbench-org--jira-file)
+            (should (file-locked-p workbench-org--jira-file))
+            (let ((create-lockfiles nil))
+              (should (eq 'edited (workbench-org--write-jira-file
+                                   '((:key "WB-3" :summary "new"))))))
+            (should (file-locked-p workbench-org--jira-file)))
+        (unlock-file workbench-org--jira-file))
+      (should (with-temp-buffer
+                (insert-file-contents workbench-org--jira-file)
+                (search-forward "No tickets loaded" nil t))))))
+
 (ert-deftest org-sync/failed-replacement-keeps-previous-file ()
   (workbench-test-with-temp-dir dir
     (let ((workbench-org--jira-file (expand-file-name "jira.org" dir)))
