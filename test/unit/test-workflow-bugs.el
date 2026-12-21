@@ -26,20 +26,18 @@
 ;;; ════════════════════════════════════════════════════════════════════════════
 (ert-deftest workflow-bug/4-dirvish-layout-toggle-called-without-session ()
   "Do not toggle a layout without an active Dirvish session."
-  (let ((toggle-called nil))
-    (cl-letf (((symbol-function 'delete-other-windows) #'ignore)
-              ((symbol-function 'dired) #'ignore)
-              ((symbol-function 'workbench--project-root) (lambda () "/tmp/"))
-              ;; dirvish-layout-toggle is available (fboundp = t)
-              ((symbol-function 'dirvish-layout-toggle)
-               (lambda () (setq toggle-called t)))
-              ;; No active Dirvish session
-              ((symbol-function 'dirvish-curr) (lambda () nil)))
-      ;; Make dirvish-curr available via fboundp too
-      (workbench/open-files-full-frame "/tmp/" nil)
-      (should-not toggle-called))))
+  (workbench-test-with-temp-dir root
+    (let (toggle-called buffer)
+      (unwind-protect
+          (save-window-excursion
+            (cl-letf (((symbol-function 'dirvish-layout-toggle)
+                       (lambda () (setq toggle-called t)))
+                      ((symbol-function 'dirvish-curr) (lambda () nil)))
+              (workbench/open-files-full-frame root)
+              (setq buffer (current-buffer))
+              (should-not toggle-called)))
+        (when (buffer-live-p buffer) (kill-buffer buffer))))))
 
-;;; ════════════════════════════════════════════════════════════════════════════
 (ert-deftest workflow-bug/6-command-centre-takes-over-the-jira-timer ()
   (let ((workbench-jira--timer nil)
         (workbench-cc--timer nil)

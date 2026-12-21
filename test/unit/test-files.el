@@ -184,12 +184,37 @@
 
 (ert-deftest files/regression-open-files-full-frame-nil-directory-uses-project-root ()
   "When called with nil directory, falls back to project root."
-  (let ((dired-dir nil))
-    (cl-letf (((symbol-function 'delete-other-windows) #'ignore)
-              ((symbol-function 'dired) (lambda (dir) (setq dired-dir dir)))
-              ((symbol-function 'workbench--project-root) (lambda () "/tmp/project/"))
-              ((symbol-function 'dirvish-layout-toggle) #'ignore))
-      (workbench/open-files-full-frame nil nil)
-      (should (equal dired-dir "/tmp/project/")))))
+  (workbench-test-with-temp-dir project
+    (let (buffer)
+      (unwind-protect
+          (save-window-excursion
+            (cl-letf (((symbol-function 'workbench--project-root) (lambda () project)))
+              (workbench/open-files-full-frame)
+              (setq buffer (current-buffer))
+              (should (file-equal-p default-directory project))))
+        (when (buffer-live-p buffer) (kill-buffer buffer))))))
+
+(ert-deftest files/reopen-removed-directory-at-existing-parent ()
+  (workbench-test-with-temp-dir parent
+    (let* ((deleted (expand-file-name "moved/child/" parent))
+           (missing (expand-file-name "file.txt" deleted))
+           buffer)
+      (unwind-protect
+          (save-window-excursion
+            (workbench/open-files-full-frame deleted missing)
+            (setq buffer (current-buffer))
+            (should (derived-mode-p 'dired-mode))
+            (should (file-equal-p default-directory parent)))
+        (when (buffer-live-p buffer) (kill-buffer buffer))))))
+
+(ert-deftest files/listing-error-preserves-split-and-focus ()
+  (save-window-excursion
+    (delete-other-windows)
+    (select-window (split-window-below))
+    (let ((selected (selected-window)))
+      (cl-letf (((symbol-function 'dired) (lambda (&rest _) (error "listing failed"))))
+        (should-error (workbench/open-files-full-frame temporary-file-directory))
+        (should (eq (selected-window) selected))
+        (should (= (length (window-list)) 2))))))
 
 ;;; test/unit/test-files.el ends here

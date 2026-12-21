@@ -1784,6 +1784,27 @@ test_files_frames() {
                    (restore frame-b "files-frame-b" dir-b file-b))))' \
         "(t t)"
 
+    assert_equal "Files reopens at the closest parent when a remembered folder is removed" \
+        '(let* ((frame (seq-find (lambda (f) (equal (frame-parameter f (quote name))
+                                                      "Files test frame"))
+                                 (frame-list)))
+                (root (make-temp-file (expand-file-name "files-parent-" (getenv "XDG_RUNTIME_DIR")) t))
+                (moved (expand-file-name "moved/nested/" root))
+                (deadline (+ (float-time) 1.5))
+                restored)
+           (with-selected-frame frame
+             (set-frame-parameter frame (quote workbench-files-position)
+                                  (cons moved (expand-file-name "file.txt" moved)))
+             (+workspace-switch "files")
+             (while (and (not restored) (< (float-time) deadline))
+               (accept-process-output nil 0.05)
+               (with-current-buffer (window-buffer (frame-selected-window frame))
+                 (setq restored (and (derived-mode-p (quote dired-mode))
+                                     (file-equal-p default-directory root)))))
+             (+workspace-switch "files-frame-b"))
+           restored)' \
+        "t"
+
     assert_equal "two clients in the same workspace restore their own popup layouts" \
         '(let ((frames (seq-filter (function display-graphic-p) (frame-list))))
            (cl-labels ((prepare (frame label)

@@ -25,17 +25,24 @@ navigation and sits beside other panes. Toggle the full-frame preview with `F'."
   (interactive)
   (dired (workbench--project-root)))
 
-(defun workbench/open-files-full-frame (&optional directory file)
-  "Open the file manager as full-frame Dirvish: listing plus preview pane.
-Opens at DIRECTORY when given, else the current project root, and moves point
-to FILE when it still exists. Built from a fresh single Dired window, because
-full-frame Dirvish cannot survive being saved and restored across a workspace
-switch (it returns as a blank buffer). The files workspace rebuilds it on
-entry, passing back the directory and file it remembered; see
-`workbench--files-workspace-full-frame'."
-  (interactive)
+(defun workbench--files-accessible-directory (directory)
+  "Find the nearest accessible local ancestor of a saved DIRECTORY.
+Leave remote paths to Dired and its file handler."
+  (if (file-remote-p directory)
+      directory
+    (let ((candidate (expand-file-name directory)))
+      (while (and candidate (not (file-accessible-directory-p candidate)))
+        (setq candidate (file-name-parent-directory candidate)))
+      (or candidate (user-error "Cannot open %s" directory)))))
+
+(defun workbench--files-show-layout (directory file)
+  "Show a single Dired listing of DIRECTORY with a preview and select FILE."
   (delete-other-windows)
-  (dired (or directory (workbench--project-root)))
+  (dired directory)
+  ;; Dired may return the original buffer if the listing failed.
+  (unless (and (derived-mode-p 'dired-mode)
+               (or (file-remote-p directory) (file-equal-p default-directory directory)))
+    (user-error "Could not list %s" directory))
   (when (and (fboundp 'dirvish-layout-toggle)
              (fboundp 'dirvish-curr)
              (dirvish-curr)
@@ -45,6 +52,23 @@ entry, passing back the directory and file it remembered; see
     (dirvish-layout-toggle))
   (when (and file (file-exists-p file))
     (dired-goto-file file)))
+
+(defun workbench/open-files-full-frame (&optional directory file)
+  "Rebuild full-frame Dirvish at DIRECTORY or the current project root.
+The Files workspace reopens the listing because a saved Dirvish layout
+can restore as a blank buffer. If a remembered local folder has gone,
+show the closest accessible parent. Restore FILE when it still exists."
+  (interactive)
+  (let ((target (workbench--files-accessible-directory
+                 (or directory (workbench--project-root))))
+        (original (current-window-configuration))
+        opened)
+    (unwind-protect
+        (progn
+          (workbench--files-show-layout target file)
+          (setq opened t))
+      (unless opened
+        (set-window-configuration original)))))
 
 (defun workbench--selected-path ()
   "Return the path at point in Dired or Dirvish.
