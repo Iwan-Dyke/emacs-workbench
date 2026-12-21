@@ -510,7 +510,11 @@ test_theme() {
                     (quote (workbench-wayne-tech workbench-matrix)))
                  (select-theme original)))))'
 
-    assert_true "a theme switch recolours a scrolled dashboard and keeps terminal rows aligned" \
+    if [[ $(timeout "$TIMEOUT" emacsclient --socket-name "$SOCKET" --eval \
+        '(image-type-available-p (quote svg))' 2>/dev/null) == nil ]]; then
+        info "This Emacs lacks SVG support. Exercising the text dashboard."
+    fi
+    assert_true "a theme switch preserves dashboard position, rendering and terminal spacing" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (with-temp-buffer
              (workbench-cc-mode)
@@ -518,20 +522,27 @@ test_theme() {
                     (alternate (if (eq original (quote workbench-matrix))
                                    (quote workbench-wayne-tech) (quote workbench-matrix)))
                     (workbench-cc--buffer-name (buffer-name))
+                    (svg (image-type-available-p (quote svg)))
                     (workbench/command-centre-view (quote ic))
                     (workbench-cc--data (list :time "today" :infra
                                               (list :containers (make-list 45 "test"))))
                     (terminal (get-buffer (format "*%s*" workbench/default-ai-tool))))
-               (setq workbench-cc--last-viewport (list 900 380 1))
-               (apply (function workbench-cc--render-svg)
-                      workbench-cc--data workbench-cc--last-viewport)
+               (if svg
+                   (progn
+                     (setq workbench-cc--last-viewport (list 900 380 1))
+                     (apply (function workbench-cc--render-svg)
+                            workbench-cc--data workbench-cc--last-viewport))
+                 (workbench-cc--render workbench-cc--data))
                (forward-line 6)
                (let ((before (get-text-property (point-min) (quote display))))
                  (unwind-protect
                      (progn
                        (workbench--load-theme alternate)
-                       (and before
-                            (not (equal before (get-text-property (point-min) (quote display))))
+                       (and (if svg
+                                (and before
+                                     (not (equal before (get-text-property (point-min) (quote display)))))
+                              (and (not before) (not (nth 2 workbench-cc--last-viewport))
+                                   (string-search "Docker" (buffer-string))))
                             (= (line-number-at-pos) 7)
                             (buffer-live-p terminal)
                             (not (buffer-local-value (quote line-spacing) terminal))))
@@ -1720,7 +1731,7 @@ test_cc_refresh() {
                         (equal (workbench-cc--ticket-on-line) "WB-16"))))
              (workbench-cc--render-current)))'
 
-    assert_true "shared boards keep separate tickets and image positions on redraw" \
+    assert_true "shared boards keep separate team and IC selections on redraw" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (save-window-excursion
              (let ((workbench-cc--buffer-name "*test-shared-cc*")
@@ -1738,31 +1749,49 @@ test_cc_refresh() {
                        (and (equal (workbench-cc--ticket-on-line) "WB-12")
                             (with-selected-window other
                               (equal (workbench-cc--ticket-on-line) "WB-16"))
-                            (progn
-                              (workbench-cc--render-svg long 720 320 1)
-                              (with-selected-window other (forward-line 12))
-                              (forward-line 4)
-                              (workbench-cc--render-svg long 720 320 1)
-                              (and (= (line-number-at-pos) 5)
-                                   (= (line-number-at-pos (window-point other)) 13))))))
+                            (if (image-type-available-p (quote svg))
+                                (progn
+                                  (workbench-cc--render-svg long 720 320 1)
+                                  (with-selected-window other (forward-line 12))
+                                  (forward-line 4)
+                                  (workbench-cc--render-svg long 720 320 1)
+                                  (and (= (line-number-at-pos) 5)
+                                       (= (line-number-at-pos (window-point other)) 13)))
+                              (let ((ic (list :time "now" :tickets (plist-get data :wip)
+                                              :done (plist-get data :done))))
+                                (workbench-cc--render ic)
+                                (goto-char 1)
+                                (search-forward "Review")
+                                (with-selected-window other (goto-char 1) (search-forward "Document"))
+                                (workbench-cc--render ic)
+                                (and (equal (workbench-cc--ticket-on-line) "WB-12")
+                                     (with-selected-window other
+                                       (equal (workbench-cc--ticket-on-line) "WB-16"))))))))
                  (when (get-buffer workbench-cc--buffer-name)
                    (kill-buffer workbench-cc--buffer-name))))))'
 
     assert_true "long IC board is navigable beyond one frame" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (save-window-excursion
-             (let ((workbench-cc--buffer-name "*test-tall-cc*"))
+             (let ((workbench-cc--buffer-name "*test-tall-cc*")
+                   (svg (image-type-available-p (quote svg))))
                (unwind-protect
                    (progn
                      (delete-other-windows)
                      (switch-to-buffer (get-buffer-create workbench-cc--buffer-name))
                      ;; Exercise the wide renderer even on small test displays.
-                     (workbench-cc--render-svg
-                      (list :time "today" :infra (list :containers (make-list 90 "fixture")))
-                      (max 680 (window-body-width nil t)) (window-body-height nil t) 1)
+                     (if svg
+                         (workbench-cc--render-svg
+                          (list :time "today" :infra (list :containers (make-list 90 "fixture")))
+                          (max 680 (window-body-width nil t)) (window-body-height nil t) 1)
+                       (workbench-cc--render
+                        (list :time "today" :commits (make-list 90
+                              (quote (:repo "Workbench" :time "now" :msg "Review"))))))
                      (redisplay t)
                      (and (> (count-lines (point-min) (point-max)) 20)
-                          (get-text-property (point-min) (quote display))
+                          (if svg (get-text-property (point-min) (quote display))
+                            (and (not (nth 2 workbench-cc--last-viewport))
+                                 (string-search "Review" (buffer-string))))
                           (progn (scroll-up-command) (redisplay t)
                                  (> (window-start) (point-min)))))
                  (when (get-buffer workbench-cc--buffer-name)

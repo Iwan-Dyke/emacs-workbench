@@ -788,7 +788,7 @@
         (should (> height 900))
         (should (> rows 1))))))
 
-(ert-deftest cc-ui/narrow-windows-and-terminals-get-navigable-text ()
+(ert-deftest cc-ui/narrow-windows-terminals-and-no-svg-get-navigable-text ()
   (workbench-test-with-command-centre
     (let ((workbench-cc--data
            '(:time "today" :tickets ((:key "WB-12" :summary "Testing" :comment "Checked"))
@@ -796,8 +796,9 @@
              :repos ((:name "A long repository" :branch "main" :dirty 0 :ahead 2 :behind 1))
              :commits ((:time "now" :repo "Workbench" :msg "Working"))
              :infra (:docker t :spark unavailable :colima t))))
-      (dolist (settings '((399 t) (1200 nil)))
+      (dolist (settings '((399 t t) (1200 nil t) (1200 t nil)))
         (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) (car settings)))
+                  ((symbol-function 'image-type-available-p) (lambda (&rest _) (nth 2 settings)))
                   ((symbol-function 'display-graphic-p) (lambda (&rest _) (cadr settings))))
           (with-current-buffer (workbench-cc--render workbench-cc--data)
             (should-not truncate-lines)
