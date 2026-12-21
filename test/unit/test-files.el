@@ -14,6 +14,18 @@
 (workbench-test-load-module "modules/workflows/session")
 
 (defvar treemacs-persist-file)
+(defvar treemacs--width-is-locked)
+
+(ert-deftest files/treemacs-lock-follows-the-actual-window-width ()
+  (should (memq #'workbench--sync-tree-width-lock treemacs-mode-hook))
+  (with-temp-buffer
+    (let ((treemacs--width-is-locked t))
+      (setq-local window-size-fixed nil)
+      (workbench--sync-tree-width-lock)
+      (should-not treemacs--width-is-locked)
+      (setq-local window-size-fixed 'width)
+      (workbench--sync-tree-width-lock)
+      (should treemacs--width-is-locked))))
 
 (ert-deftest files/loading-module-preserves-existing-treemacs-state ()
   "Workbench owns its own roots without resetting another session's state."
@@ -206,6 +218,29 @@
             (should (derived-mode-p 'dired-mode))
             (should (file-equal-p default-directory parent)))
         (when (buffer-live-p buffer) (kill-buffer buffer))))))
+
+(ert-deftest files/dirvish-change-uses-the-affected-window-and-restores-focus ()
+  (save-window-excursion
+    (delete-other-windows)
+    (let ((selected (selected-window))
+          (target (split-window-below))
+          visited)
+      (with-temp-buffer
+        (set-window-buffer target (current-buffer))
+        (cl-flet ((update (window)
+                    (should (eq window (selected-window)))
+                    (should (eq (current-buffer) (window-buffer window)))
+                    (setq visited window)))
+          (workbench--dirvish-update-window #'update target)
+          (should (eq target visited))
+          (should (eq (selected-window) selected))
+          (should-error (workbench--dirvish-update-window
+                         (lambda (_) (error "listing disappeared")) target))
+          (should (eq (selected-window) selected))
+          (delete-window target)
+          (setq visited nil)
+          (workbench--dirvish-update-window #'update target)
+          (should-not visited))))))
 
 (ert-deftest files/listing-error-preserves-split-and-focus ()
   (save-window-excursion

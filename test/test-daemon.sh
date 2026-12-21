@@ -15,6 +15,7 @@ cleanup() {
 }
 trap cleanup EXIT
 export HOME="$root" XDG_RUNTIME_DIR="$root"
+unset ALTERNATE_EDITOR EMACS_SERVER_FILE
 export TEST_SOCKET="$root/socket"
 export TEST_CLIENT
 TEST_CLIENT=$(command -v emacsclient)

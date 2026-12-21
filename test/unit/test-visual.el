@@ -59,6 +59,16 @@
   "org-modern-table is nil (keep standard org tables)."
   (should-not org-modern-table))
 
+(defvar dimmer-buffer-exclusion-regexps)
+
+(ert-deftest visual/dimmer-keeps-package-and-user-exclusions ()
+  (let ((dimmer-buffer-exclusion-regexps (list "my-logs" "Echo")))
+    (cl-letf (((symbol-function 'dimmer-mode) #'ignore))
+      (workbench-test-load-module "modules/system/visual.el")
+      (dolist (name '("my-logs" "Echo" "*Treemacs*" "*vterm*" "*which-key*"))
+        (should (seq-some (lambda (re) (string-match-p re name))
+                          dimmer-buffer-exclusion-regexps))))))
+
 ;;; ── Agenda visual tweaks ───────────────────────────────────────────────────
 
 (ert-deftest visual/agenda-block-separator ()

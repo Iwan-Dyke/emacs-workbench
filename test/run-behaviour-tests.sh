@@ -137,6 +137,8 @@ prepare_environment() {
     export XDG_RUNTIME_DIR="$RUN_DIR" WORKBENCH_PROFILE="$PROFILE"
     export EMACSDIR="$HOME/.emacs.d" DOOMDIR="$HOME/.config/doom"
     export GIT_ALLOW_PROTOCOL=file
+    # A socket probe during startup must never launch a fallback editor.
+    unset ALTERNATE_EDITOR EMACS_SERVER_FILE
     unset DOOMLOCALDIR DOOMPROFILE DOOMPROFILELOADFILE DOOMPROFILELOADPATH
     SOCKET="$RUN_DIR/socket"
 
@@ -574,6 +576,13 @@ test_full_layout() {
                 (insert-file-contents
                  (expand-file-name ".local/cache/treemacs-persist" (getenv "EMACSDIR")))
                 (equal (buffer-string) "* Saved workspace\n")))'
+
+    assert_true "the first Treemacs width toggle locks and the second unlocks" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (with-current-buffer (window-buffer (workbench--treemacs-window))
+             (and (not window-size-fixed)
+                  (progn (treemacs-toggle-fixed-width) (eq window-size-fixed (quote width)))
+                  (progn (treemacs-toggle-fixed-width) (not window-size-fixed)))))'
 
     # Check dashboard buffer is in a window
     assert_not_nil "project dashboard visible in layout" \
@@ -1846,6 +1855,15 @@ test_files_frames() {
                            (while (and (not (setq restored (restored-p frame directory file)))
                                        (< (float-time) deadline))
                              (accept-process-output nil 0.05))
+                           ;; Redisplay can call the window hook with a different
+                           ;; client selected. Keep the original listing and frame.
+                           (when restored
+                             (let ((window (frame-selected-window frame)))
+                               (with-selected-frame (if (eq frame frame-a) frame-b frame-a)
+                                 (with-current-buffer (window-buffer window)
+                                   (dirvish-winbuf-change-h window)))
+                               (setq restored (and (frame-live-p frame)
+                                                   (restored-p frame directory file)))))
                            (with-selected-frame frame (+workspace-switch home))
                            restored)))
              (dolist (entry (list (cons dir-a file-a) (cons dir-b file-b)))

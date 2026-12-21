@@ -65,12 +65,14 @@
 
 ;;; ── Dimmer (phosphor decay — fade inactive windows) ────────────────────────
 
+(defvar dimmer-buffer-exclusion-regexps)
+
 (after! dimmer
   (when (fboundp 'dimmer-mode)
     (setq dimmer-fraction 0.4)
-    ;; Don't dim certain buffers where visibility matters
-    (setq dimmer-exclusion-regexp-list
-          '("\\*Minibuf" "\\*which-key" "\\*Messages" "\\*vterm" "\\*Treemacs"))
+    ;; Preserve the package's echo area exclusions and user additions.
+    (dolist (pattern '("\\*Minibuf" "\\*which-key" "\\*Messages" "\\*vterm" "\\*Treemacs"))
+      (add-to-list 'dimmer-buffer-exclusion-regexps pattern))
     (when (fboundp 'dimmer-configure-magit)
       (dimmer-configure-magit))
     (dimmer-mode 1)))

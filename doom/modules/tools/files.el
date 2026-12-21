@@ -183,9 +183,33 @@ current project (or `default-directory') and focuses it."
 (after! dired
   (advice-add 'dired-internal-noselect :around #'workbench--dired-retry-listing))
 
+(defun workbench--dirvish-update-window (update window)
+  "Run the Dirvish layout UPDATE in the frame that owns WINDOW.
+Window change hooks also run for unselected frames. Dirvish looks up
+the current session via selected-frame, so using the foreground frame
+can retire the other client's listing and close its dedicated frame."
+  (when (window-live-p window)
+    (with-selected-window window
+      (funcall update window))))
+
+(after! dirvish
+  (when (fboundp 'dirvish-winbuf-change-h)
+    (advice-add 'dirvish-winbuf-change-h :around #'workbench--dirvish-update-window)))
+
 (after! (dired evil)
   (evil-define-key 'normal dired-mode-map
     "r" #'revert-buffer))
+
+(defvar treemacs--width-is-locked)
+
+(defun workbench--sync-tree-width-lock ()
+  "Start the Treemacs toggle in sync with the actual buffer width lock.
+Treemacs initialises window-size-fixed from its public setting, but the
+toggle reads an independent buffer-local flag, initially true."
+  (when (boundp 'treemacs--width-is-locked)
+    (setq-local treemacs--width-is-locked (and (memq window-size-fixed '(t width)) t))))
+
+(add-hook 'treemacs-mode-hook #'workbench--sync-tree-width-lock)
 
 (defvar treemacs-persist-file)
 (defvar treemacs-missing-project-action)
@@ -217,20 +241,11 @@ correct root explicitly after the workspace switch completes."
           (setq ws (car treemacs--workspaces)))
         ws)))
 
-  ;; Unlock the tree's width so it can be resized like any other window
-  ;; (SPC w r). Treemacs has three lock mechanisms:
-  ;;   - `treemacs-width-is-initially-locked': locks on buffer creation
-  ;;   - `treemacs--width-is-locked': internal, re-locks after resize ops
-  ;;   - `treemacs-width-is-locked': public toggle (less reliable)
-  ;; Disable all three; `treemacs-width' still sets the initial size.
+  ;; Allow normal resizing with SPC w r.
   (setq treemacs-position 'left
         treemacs-width 25
         treemacs-width-is-initially-locked nil
-        treemacs-width-is-locked nil
         treemacs-show-hidden-files t)
-  ;; Internal var; may disappear in future treemacs versions.
-  (when (boundp 'treemacs--width-is-locked)
-    (setq treemacs--width-is-locked nil))
   ;; Enable evil-compatible keybindings for file operations (cf, cd, d, R, etc.)
   ;; treemacs-evil lives in treemacs/src/extra/ which straight doesn't auto-add
   ;; to load-path, so ensure it's reachable.
