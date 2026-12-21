@@ -21,10 +21,9 @@ fi
 
 command_name="start"
 
-if [ "${1:-}" = "stop" ] || [ "${1:-}" = "restart" ]; then
-    command_name="$1"
-    shift
-fi
+case "${1:-}" in
+    start | stop | restart) command_name="$1"; shift ;;
+esac
 
 profile="${1:-personal}"
 server_name="workbench-$profile"
@@ -35,7 +34,7 @@ if [[ $# -gt 1 || ( "$profile" != personal && "$profile" != work ) ]]; then
     else
         printf "fail unknown profile: %s\n" "$profile" >&2
     fi
-    printf "usage: %s [personal|work] | stop [personal|work] | restart [personal|work]\n" "$0" >&2
+    printf "usage: %s [start|stop|restart] [personal|work]\n" "$0" >&2
     exit 1
 fi
 

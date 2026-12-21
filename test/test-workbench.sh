@@ -33,7 +33,10 @@ case "$last_arg" in
             exit 1
         fi
         ;;
-    -c) touch "$WORKBENCH_TEST_DIR/attached" ;;
+    -c)
+        [[ $1 == --socket-name && $2 == "workbench-$WORKBENCH_PROFILE" ]] || exit 2
+        printf '%s\n' "$WORKBENCH_PROFILE" > "$WORKBENCH_TEST_DIR/attached"
+        ;;
     *)
         case "$WORKBENCH_TEST_REPLY" in
             clean)
@@ -84,6 +87,15 @@ if command -v just >/dev/null; then
     grep -q 'unknown profile: work team' "$fixture_dir/output"
     [[ ! -e "$fixture_dir/attached" ]]
 fi
+
+for profile in personal work; do
+    "$fixture_dir/bin/workbench" start "$profile"
+    [[ $(<"$fixture_dir/attached") == "$profile" ]]
+    "$fixture_dir/bin/workbench" "$profile"
+    [[ $(<"$fixture_dir/attached") == "$profile" ]]
+done
+"$fixture_dir/bin/workbench" start
+[[ $(<"$fixture_dir/attached") == personal ]]
 
 for command_name in stop restart; do
     check_lifecycle "$command_name" absent 0 ''
