@@ -26,6 +26,7 @@
 (defvar-local workbench-trace--data nil)
 (defvar-local workbench-trace--watched nil)
 (defvar-local workbench-trace--started nil)
+(defvar-local workbench-trace--selection nil)
 
 (load! "trace-view")
 
@@ -153,12 +154,13 @@
          (with-current-buffer view (workbench-trace--result status text))))
      :input exclusions :timeout 20 :limit 2000000 :label "Trace")))
 
-(defun workbench/trace-refresh ()
-  "Rebuild the current trace from saved files without saving any buffers."
-  (interactive)
+(defun workbench/trace-refresh (&optional keep-selection)
+  "Rebuild from disk without saving. Interactive refreshes KEEP-SELECTION."
+  (interactive (list t))
   (workbench-trace--require-owner)
   (workbench-async-cancel (current-buffer))
-  (setq workbench-trace--data nil workbench-trace--watched nil
+  (setq workbench-trace--selection (and keep-selection (get-text-property (point) 'workbench-row))
+        workbench-trace--data nil workbench-trace--watched nil
         workbench-trace--started (current-time))
   (workbench-trace--notice "Reading saved files…" 'shadow)
   (condition-case err

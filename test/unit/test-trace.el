@@ -49,6 +49,8 @@
            (goto-char (point-min))
            (search-forward "defun feat")
            (let ((editor (selected-window)) (source (current-buffer)))
+             ;; Some cases only need the visible buffer, others inspect the transport.
+             (ignore editor command options)
              (unwind-protect (progn ,@body)
                (workbench-trace--discard (selected-frame))
                (workbench-context--stop)
@@ -112,6 +114,12 @@
     (with-current-buffer source
       (should (buffer-narrowed-p))
       (widen)
+      ;; The start of the target line can equal point-max while the
+      ;; entire definition is still outside the visible region.
+      (narrow-to-region 1 (save-excursion (goto-char 1) (forward-line 1) (point))))
+    (should-error (workbench/trace-visit) :type 'user-error)
+    (with-current-buffer source
+      (widen)
       (goto-char (point-max))
       (insert "(defun feature () 1)\n"))
     (should-error (workbench/trace-visit) :type 'user-error)
@@ -140,6 +148,8 @@
     (let ((view (current-buffer)))
       (workbench/trace-preview)
       (should (eq view (current-buffer)))
+      (should (eq (key-binding (kbd "TAB")) #'workbench/trace-section))
+      (should (eq (key-binding (kbd "<tab>")) #'workbench/trace-section))
       (should (equal (buffer-local-value 'buffer-file-name (window-buffer editor)) entry))
       (workbench/trace-next)
       (should (eq 'success (get-text-property (point) 'face)))
@@ -215,6 +225,7 @@
       (should workbench-trace--data)
       (apply #'workbench-trace--result result)
       (should-not workbench-trace--data)
+      (should-not (string-search "RET jump" (workbench-trace--header)))
       (should-not (button-at (point)))
       (should-not (string-match-p "Candidate tests" (buffer-string)))
       (should-error (workbench/trace-copy-review) :type 'user-error))
@@ -228,14 +239,33 @@
     (activate-mark)
     (workbench/trace)
     (should (equal workbench-trace--target "feature"))
-    (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "entry")))
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt choices &rest _)
+                 (should (member "entry" choices))
+                 (should (member "test/works" choices))
+                 "entry")))
       (workbench/trace-from))
     (should (member "--from=entry" command))
-    (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "")))
-      (workbench/trace-from))
-    (should-not workbench-trace--from)
+    (dolist (reset '("" "Automatic path"))
+      (setq workbench-trace--from "entry")
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt choices &rest _)
+                   (should (equal "Automatic path" (car choices)))
+                   reset)))
+        (workbench/trace-from))
+      (should-not workbench-trace--from)
+      (should-not (member "--from=entry" command)))
     (dolist (name (list "" "many words" "(f)" "line\nbreak" (make-string 201 ?x)))
       (should-error (workbench-trace--symbol name) :type 'user-error))))
+
+(ert-deftest trace/refresh-keeps-the-selected-section-even-for-repeated-names ()
+  (workbench-test-with-trace
+    (workbench/trace)
+    (workbench/trace-section)
+    (let ((id (get-text-property (point) 'workbench-row)))
+      (should (eq (car id) :callers))
+      (call-interactively #'workbench/trace-refresh)
+      (should (equal (get-text-property (point) 'workbench-row) id)))))
 
 (ert-deftest trace/handoff-includes-names-and-no-source-or-editor-grant ()
   (workbench-test-with-trace
@@ -247,6 +277,21 @@
       (should (string-match-p "regression test" (car kill-ring)))
       (should-not (string-match-p "PRIVATE-NOTE" (car kill-ring)))
       (should-not workbench-context--share))))
+
+(ert-deftest trace/monorepo-reviews-keep-the-package-boundary ()
+  (workbench-test-with-trace
+    (let ((package (expand-file-name "one package/" root))
+          (kill-ring nil) (interprogram-cut-function nil))
+      (make-directory package)
+      (rename-file file (expand-file-name "source file.el" package))
+      (set-visited-file-name (expand-file-name "source file.el" package) t t)
+      (puthash "trace-test" package workbench--workspace-directories)
+      (workbench/trace)
+      (should (equal default-directory package))
+      (should (member "--source=source file.el" command))
+      (workbench/trace-copy-review)
+      (should (string-search "\"scope\":\"one package/\"" (car kill-ring)))
+      (should (string-search "\"source\":\"one package/source file.el\"" (car kill-ring))))))
 
 (provide 'test-trace)
 ;;; test/unit/test-trace.el ends here

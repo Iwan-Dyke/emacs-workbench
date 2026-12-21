@@ -1201,9 +1201,7 @@ test_trace() {
         assert_true "Trace follows the requested entry, previews a caller and flags unsaved code" \
             '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
                (set-buffer (window-buffer))
-               (cl-letf (((symbol-function (quote read-string))
-                          (lambda (&rest _) "workbench/preview-ai-context")))
-                 (execute-kbd-macro (kbd "f")))
+               (execute-kbd-macro (vconcat (kbd "f") "workbench/preview-ai-context" (kbd "RET")))
                (let ((view (current-buffer)) (deadline (+ 3 (float-time))))
                  (while (and (gethash view workbench-async--processes) (< (float-time) deadline))
                    (accept-process-output nil 0.05))
@@ -1231,6 +1229,49 @@ test_trace() {
                              (eq view (current-buffer)))
                       (eq workbench-test-trace-agent
                           (get-buffer-process (window-buffer (workbench--project-ai-window)))))))'
+
+        assert_true "Tab reaches the tests and refresh keeps the selected row after redisplay" \
+            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+               (set-buffer (window-buffer))
+               (let ((steps 0) (deadline (+ 3 (float-time))))
+                 (while (and (< steps 8)
+                             (not (eq :relatedTests (car (get-text-property (point) (quote workbench-row))))))
+                   (execute-kbd-macro (kbd "<tab>"))
+                   (cl-incf steps))
+                 (execute-kbd-macro (kbd "6 n"))
+                 (redisplay t)
+                 (let ((row (get-text-property (point) (quote workbench-row))))
+                   (execute-kbd-macro (kbd "g"))
+                   (while (and (gethash (current-buffer) workbench-async--processes)
+                               (< (float-time) deadline))
+                     (accept-process-output nil 0.05))
+                   (redisplay t)
+                   (and (eq :relatedTests (car row))
+                        (equal row (get-text-property (point) (quote workbench-row)))
+                        (pos-visible-in-window-p (point))))))'
+
+        assert_true "y copies the scoped review request without code or a live grant" \
+            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+               (set-buffer (window-buffer))
+               (let ((kill-ring nil) (interprogram-cut-function nil))
+                 (execute-kbd-macro (kbd "y"))
+                 (and (string-search "doom/modules/tools/editor-context.el" (car kill-ring))
+                      (string-search "workbench-context--selection" (car kill-ring))
+                      (string-search "workbench/preview-ai-context" (car kill-ring))
+                      (not (string-search "unsaved draft" (car kill-ring)))
+                      (not workbench-context--share))))'
+
+        assert_true "t accepts the selected test as a new target" \
+            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+               (set-buffer (window-buffer))
+               (let ((name (nth 1 (get-text-property (point) (quote workbench-row))))
+                     (deadline (+ 3 (float-time))))
+                 (execute-kbd-macro (kbd "t RET"))
+                 (while (and (gethash (current-buffer) workbench-async--processes)
+                             (< (float-time) deadline))
+                   (accept-process-output nil 0.05))
+                 (and (string-prefix-p "test/" name)
+                      (equal name (plist-get (plist-get workbench-trace--data :target) :name)))))'
     else
         assert_true "an unconfigured Trace explains setup without installing anything" \
             '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
