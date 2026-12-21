@@ -965,6 +965,44 @@ test_ai_workspace() {
                           (insert-file-contents log)
                           (equal (split-string (buffer-string) "\n" t)
                                  (list (getenv "WORKBENCH_TEST_ROOT"))))))))'
+        assert_true "a failed right split leaves the editors and live agent intact" \
+            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+               (save-window-excursion
+                 (let* ((buffer (get-buffer (workbench--project-ai-buffer-name workbench/default-ai-tool)))
+                        (process (get-buffer-process buffer))
+                        (editor (selected-window))
+                        (split (split-window-below))
+                        (windows (window-list))
+                        (buffers (mapcar (function window-buffer) windows))
+                        (window-min-width (frame-width)))
+                   (and (condition-case nil (progn (workbench/toggle-project-ai) nil)
+                          (user-error t))
+                        (eq editor (selected-window))
+                        (window-live-p split)
+                        (equal windows (window-list))
+                        (equal buffers (mapcar (function window-buffer) windows))
+                        (process-live-p process)
+                        (eq process (get-buffer-process buffer))))))'
+        assert_true "project and popup toggles leave a namesake notes window intact" \
+            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+               (save-window-excursion
+                 (let* ((workbench/ai-commands (cons (cons "notes" "notes") workbench/ai-commands))
+                        (other (split-window-below))
+                        (notes (generate-new-buffer " *notes-fixture*")))
+                   (unwind-protect
+                       (with-current-buffer notes
+                         (insert "Meeting notes")
+                         (rename-buffer (workbench--project-ai-buffer-name "notes"))
+                         (set-window-buffer other notes)
+                         (and (condition-case nil (progn (workbench--toggle-project-ai "notes") nil)
+                                (user-error t))
+                              (eq (window-buffer other) notes)
+                              (rename-buffer (workbench--popup-terminal-buffer-name))
+                              (condition-case nil (progn (workbench/toggle-popup-terminal) nil)
+                                (user-error t))
+                              (eq (window-buffer other) notes)
+                              (equal (buffer-string) "Meeting notes")))
+                     (kill-buffer notes)))))'
     else
         fail "AI pane re-open (got: $ai_result)"
     fi

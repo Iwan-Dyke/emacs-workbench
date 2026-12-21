@@ -9,6 +9,11 @@
 (workbench-test-load-module "modules/tools/terminals")
 (workbench-test-load-module "modules/workflows/coding")
 
+(defun workbench-test--popup-vterm (buffer)
+  "Give BUFFER the mode and ownership of a popup terminal."
+  (with-current-buffer buffer
+    (setq major-mode 'vterm-mode workbench--workspace-buffer-role "workbench-popup-term")))
+
 ;;; Terminal sizing
 
 (ert-deftest popup-terminal/resize-honours-the-process-sizing-function ()
@@ -128,9 +133,7 @@
         (buf (get-buffer-create "*workbench-popup-term:alpha*")))
     (unwind-protect
         (progn
-          ;; Mark buffer as having vterm-mode
-          (with-current-buffer buf
-            (setq major-mode 'vterm-mode))
+          (workbench-test--popup-vterm buf)
           (make-pipe-process :name "test-terminal" :buffer buf :noquery t)
           (cl-letf (((symbol-function 'workbench--popup-terminal-showing-p) (lambda () nil))
                     ((symbol-function 'delete-other-windows) #'ignore))
@@ -213,6 +216,7 @@ takes the hide branch and clears the entry (not the show branch)."
            (buffer (get-buffer-create (workbench--popup-terminal-buffer-name))))
       (unwind-protect
           (progn
+            (workbench-test--popup-vterm buffer)
             (switch-to-buffer buffer)
             (should (workbench--popup-terminal-showing-p))
             (workbench/toggle-popup-terminal)
@@ -277,7 +281,7 @@ to bury-buffer path instead of crashing."
     (unwind-protect
         (progn
           (puthash (workbench-popup-key "alpha") (current-window-configuration) workbench--popup-terminal-configs)
-          ;; Display the buffer in a window so get-buffer-window returns non-nil
+          (workbench-test--popup-vterm buf)
           (set-window-buffer (selected-window) buf)
           (workbench--popup-terminal-clear-stale)
           (should (gethash (workbench-popup-key "alpha") workbench--popup-terminal-configs)))
@@ -324,7 +328,7 @@ to bury-buffer path instead of crashing."
     (let ((buf (get-buffer-create "*workbench-popup-term:test*")))
       (unwind-protect
           (progn
-            ;; Display buffer in current window
+            (workbench-test--popup-vterm buf)
             (set-window-buffer (selected-window) buf)
             (workbench--popup-terminal-clear-stale)
             ;; Entry preserved because buffer is visible
@@ -402,9 +406,8 @@ to bury-buffer path instead of crashing."
          replacement)
     (unwind-protect
         (progn
-          (with-current-buffer old
-            (insert "Last command output")
-            (setq major-mode 'vterm-mode))
+          (with-current-buffer old (insert "Last command output"))
+          (workbench-test--popup-vterm old)
           (setq replacement (workbench--popup-terminal-buffer))
           (should (buffer-live-p replacement))
           (should-not (eq replacement old))
@@ -414,6 +417,23 @@ to bury-buffer path instead of crashing."
           (should (equal (with-current-buffer old (buffer-string)) "Last command output")))
       (when (buffer-live-p replacement) (kill-buffer replacement))
       (when (buffer-live-p old) (kill-buffer old)))))
+
+(ert-deftest popup-terminal/a-visible-name-collision-stays-in-its-window ()
+  (let ((workbench-test--current-workspace "writing")
+        (workbench--popup-terminal-configs (make-hash-table :test 'equal)))
+    (with-temp-buffer
+      (rename-buffer (workbench--popup-terminal-buffer-name))
+      (insert "Unrelated notes")
+      (let ((notes (current-buffer)))
+        (save-window-excursion
+          (switch-to-buffer notes)
+          (should-not (workbench--popup-terminal-showing-p))
+          (should-error (workbench/toggle-popup-terminal) :type 'user-error)
+          (should (eq (window-buffer) notes))
+          (with-current-buffer notes (erase-buffer) (set-buffer-modified-p nil))
+          (should-error (workbench/toggle-popup-terminal) :type 'user-error)
+          (should (eq (window-buffer) notes))
+          (should-not (gethash (workbench-popup-key) workbench--popup-terminal-configs)))))))
 
 (ert-deftest popup-terminal/never-discard-a-name-collision ()
   (let* ((workbench-test--current-workspace "notes")
@@ -517,6 +537,7 @@ saved window config and signals user-error so the user sees a clean message."
     (let ((buf (get-buffer-create "*workbench-popup-term:test*")))
       (unwind-protect
           (progn
+            (workbench-test--popup-vterm buf)
             (set-window-buffer (selected-window) buf)
             (should (workbench--popup-terminal-showing-p)))
         (kill-buffer buf)))))
@@ -527,7 +548,7 @@ saved window config and signals user-error so the user sees a clean message."
     (let ((buf (get-buffer-create "*workbench-popup-term:test*")))
       (unwind-protect
           (progn
-            ;; Display the popup buffer in the current window
+            (workbench-test--popup-vterm buf)
             (set-window-buffer (selected-window) buf)
             ;; But switch current-buffer to something else (simulating focus move)
             (with-current-buffer (get-buffer-create "*other*")

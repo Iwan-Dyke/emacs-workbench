@@ -3,8 +3,8 @@
 (require 'seq)
 (declare-function workbench--vterm-resize "../tools/terminals")
 (declare-function workbench--terminal-for-reuse "../tools/terminals")
+(declare-function workbench--terminal-buffer-p "../tools/terminals")
 (declare-function workbench--project-root "../tools/files")
-(declare-function workbench--treemacs-window "../system/interface")
 
 ;; Two AI scopes (ADR 0034). Global/session agents run full-window in the "ai"
 ;; workspace; project AI panes dock on the far right of a coding layout
@@ -78,47 +78,53 @@ This fraction is applied to the frame width minus any side windows (e.g.
 Treemacs), so the code buffer keeps a consistent proportion regardless of
 whether the project tree is open.")
 
-(defun workbench--ai-pane-window-width ()
-  "Compute the AI pane width in columns, accounting for side windows.
-Returns a column count (integer) so `display-buffer' doesn't miscalculate
-when Treemacs is consuming part of the frame."
-  (let* ((frame-cols (frame-width))
-         (tree-cols (if-let* ((tw (workbench--treemacs-window)))
-                        (window-total-width tw)
-                      0))
-         (available (- frame-cols tree-cols)))
+(defun workbench--ai-pane-window-width (&optional available)
+  "Choose the pane width within AVAILABLE columns of the main window."
+  (let ((columns (or available (window-total-width (window-main-window)))))
     ;; A 40-column minimum would crowd out the editor on small frames.
-    (max 1 (min 40 (/ available 2))
-         (round (* available workbench-project-ai-width)))))
+    (max window-min-width (min 40 (/ columns 2))
+         (round (* columns workbench-project-ai-width)))))
+
+(defun workbench--project-ai-role (tool)
+  "Return the workspace role for TOOL in a project pane."
+  (concat "project-" tool))
 
 (defun workbench--project-ai-buffer-name (tool)
   "Return the project AI buffer name for TOOL scoped to the current workspace."
-  (workbench--workspace-buffer-name (concat "project-" tool)))
+  (workbench--workspace-buffer-name (workbench--project-ai-role tool)))
 
-(defun workbench--project-ai-window ()
-  "Return a visible project AI window for this workspace, or nil.
-Only searches the selected frame to avoid affecting panes on other frames."
-  (seq-some (lambda (tool)
-              (when-let* ((buffer (get-buffer (workbench--project-ai-buffer-name tool))))
-                (get-buffer-window buffer (selected-frame))))
-            (mapcar #'car workbench/ai-commands)))
+(defun workbench--project-ai-window (&optional tool)
+  "Find a project agent on the selected frame, optionally only TOOL."
+  (seq-some
+   (lambda (name)
+     (let ((buffer (get-buffer (workbench--project-ai-buffer-name name))))
+       (and (workbench--terminal-buffer-p buffer (workbench--project-ai-role name))
+            (get-buffer-window buffer (selected-frame)))))
+   (if tool (list tool) (mapcar #'car workbench/ai-commands))))
 
 (defvar-local workbench--ai-pane-resize-timer nil
   "Pending resize retry timer for an AI pane buffer.")
 
+(defun workbench--split-project-ai-window ()
+  "Split the editing area on the right, keeping side windows intact.
+An explicit split size bypasses Emacs minimum widths.  Check both
+sides first.  A generic display fallback could replace an editor."
+  (let* ((main (window-main-window))
+         (columns (window-total-width main))
+         (width (min (- columns (window-min-size main t))
+                     (workbench--ai-pane-window-width columns)))
+         (window-combination-limit t))
+    (and (not (frame-parameter nil 'unsplittable))
+         (>= width window-min-width)
+         (split-window-no-error main (- width) 'right))))
+
 (defun workbench--project-ai-display-buffer (buffer)
   "Show BUFFER on the right, reusing the existing AI pane and its width."
-  (if-let* ((pane (workbench--project-ai-window)))
-      (progn (set-window-buffer pane buffer) pane)
-    ;; Split the editor area.  Splitting the frame root can shrink an
-    ;; unlocked Treemacs side window each time the agent reappears.
-    (or (display-buffer
-         buffer
-         `((display-buffer-in-direction)
-           (direction . right)
-           (window . main)
-           (window-width . ,(workbench--ai-pane-window-width))))
-        (user-error "No room for a project AI pane"))))
+  (let ((pane (or (workbench--project-ai-window)
+                  (workbench--split-project-ai-window)
+                  (user-error "No room for a project AI pane. Widen the frame or close a split"))))
+    (set-window-buffer pane buffer)
+    pane))
 
 (defun workbench--show-project-ai (tool)
   "Show TOOL as the far-right AI pane for the current workspace.
@@ -127,7 +133,8 @@ before selecting the terminal, which may have its own directory."
   (let* ((command (workbench--ai-command tool))
          (root (workbench--project-root))
          (name (workbench--project-ai-buffer-name tool))
-         (running (workbench--terminal-for-reuse name))
+         (role (workbench--project-ai-role tool))
+         (running (workbench--terminal-for-reuse name role))
          (original (current-window-configuration))
          buffer shown)
     (unwind-protect
@@ -143,7 +150,7 @@ before selecting the terminal, which may have its own directory."
                 ;; must wrap at the pane edge.  Honour explicit mode hooks.
                 (unless (local-variable-p 'vterm-min-window-width)
                   (setq-local vterm-min-window-width 1))
-                (setq-local workbench--workspace-buffer-role (concat "project-" tool))
+                (setq-local workbench--workspace-buffer-role role)
                 (workbench--start-ai-terminal buffer window command)))
             (workbench--ai-pane-ensure-resize buffer window (not running))
             (setq shown t)))
@@ -182,12 +189,11 @@ Skip the first resize if the new terminal is ALREADY-SIZED."
 
 (defun workbench--toggle-project-ai (tool)
   "Toggle TOOL as the project AI pane for the current workspace."
-  (let* ((buffer-name (workbench--project-ai-buffer-name tool))
-         (window (and (get-buffer buffer-name)
-                      (get-buffer-window buffer-name (selected-frame)))))
-    (if window
-        (delete-window window)
-      (workbench--show-project-ai tool))))
+  (if-let* ((window (workbench--project-ai-window tool)))
+      (if (eq (window-deletable-p window) t)
+          (delete-window window)
+        (switch-to-prev-buffer window t))
+    (workbench--show-project-ai tool)))
 
 (defun workbench/toggle-project-codex ()
   "Toggle Codex as the project AI pane."

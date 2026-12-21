@@ -33,9 +33,11 @@ Non-nil entry means the popup is active in that workspace.")
 (defvar workbench--popup-terminal-buffers (make-hash-table :test 'equal)
   "Hash table mapping a frame and workspace to the popup terminal buffer.")
 
+(defconst workbench--popup-terminal-role "workbench-popup-term")
+
 (defun workbench--popup-terminal-buffer-name ()
   "Return the popup buffer name for the current workspace."
-  (workbench--workspace-buffer-name "workbench-popup-term"))
+  (workbench--workspace-buffer-name workbench--popup-terminal-role))
 
 (defun workbench--popup-terminal-sensible-root ()
   "Find an accessible directory for a shell, including on a new install.
@@ -55,22 +57,31 @@ Prefer the project, then the workspace, code root and finally home."
                workbench-code-root))
         home)))
 
-(defun workbench--terminal-for-reuse (name)
+(defun workbench--terminal-buffer-p (buffer &optional role)
+  "Return non-nil for a vterm BUFFER owned by ROLE when specified."
+  (and (buffer-live-p buffer)
+       (with-current-buffer buffer
+         (and (derived-mode-p 'vterm-mode) (not buffer-file-name)
+              (or (not role) (equal role workbench--workspace-buffer-role))))))
+
+(defun workbench--terminal-for-reuse (name &optional role)
   "Return a live vterm named NAME, or free its name for a fresh shell.
+When ROLE is given, require a Workbench terminal with that role.
 Keep exited transcripts accessible.  Only discard an empty placeholder
 left by an interrupted launch.  Refuse collisions with unrelated buffers."
   (when-let* ((buffer (get-buffer name)))
     (with-current-buffer buffer
       (let ((running (process-live-p (get-buffer-process buffer))))
         (cond
-         ((and (derived-mode-p 'vterm-mode) (not buffer-file-name))
+         ((workbench--terminal-buffer-p buffer role)
           (if running buffer
             (setq workbench--workspace-buffer-role nil)
             (rename-buffer (concat name " (exited)") t)
             nil))
          ((and (not running) (eq major-mode 'fundamental-mode)
                (not buffer-file-name) (not (buffer-modified-p))
-               (zerop (buffer-size)) (kill-buffer buffer))
+               (zerop (buffer-size)) (not (get-buffer-window buffer t))
+               (kill-buffer buffer))
           nil)
          (t (user-error "Buffer %s is in use. Rename it before starting a terminal" name)))))))
 
@@ -78,7 +89,7 @@ left by an interrupted launch.  Refuse collisions with unrelated buffers."
   "Return this workspace's live vterm or prepare a new popup buffer.
 Defer vterm initialization until after display for accurate dimensions."
   (let* ((name (workbench--popup-terminal-buffer-name))
-         (buffer (or (workbench--terminal-for-reuse name)
+         (buffer (or (workbench--terminal-for-reuse name workbench--popup-terminal-role)
                      (let ((root (workbench--popup-terminal-sensible-root)))
                        (with-current-buffer (get-buffer-create name)
                          (setq default-directory root)
@@ -89,8 +100,8 @@ Defer vterm initialization until after display for accurate dimensions."
 (defun workbench--popup-terminal-showing-p ()
   "Return non-nil if the popup terminal buffer is currently displayed."
   (let ((buf (get-buffer (workbench--popup-terminal-buffer-name))))
-    (and (buffer-live-p buf)
-         (get-buffer-window buf))))
+    (and (workbench--terminal-buffer-p buf workbench--popup-terminal-role)
+         (get-buffer-window buf (selected-frame)))))
 
 (defun workbench--popup-terminal-primary-window ()
   "Return the best window to return focus to after dismissing the popup.
@@ -109,16 +120,19 @@ was focused when the popup was opened."
         ;; Hide — delegate to shared popup infrastructure
         (workbench-popup-hide workbench--popup-terminal-configs
                               (get-buffer (workbench--popup-terminal-buffer-name)))
-      (workbench-popup-show
-       workbench--popup-terminal-configs
-       (lambda ()
-         (switch-to-buffer (workbench--popup-terminal-buffer))
-         (unless (derived-mode-p 'vterm-mode)
-           (condition-case err
-               (progn
-                 (vterm-mode)
-                 (setq-local workbench--workspace-buffer-role "workbench-popup-term"))
-             (error (user-error "vterm-mode failed: %s" (error-message-string err))))))))))
+      ;; Check for name collisions before a full-frame popup hides other
+      ;; buffers. A visible empty editor is not a failed launch.
+      (let ((terminal (workbench--popup-terminal-buffer)))
+        (workbench-popup-show
+         workbench--popup-terminal-configs
+         (lambda ()
+           (switch-to-buffer terminal)
+           (unless (derived-mode-p 'vterm-mode)
+             (condition-case err
+                 (progn
+                   (vterm-mode)
+                   (setq-local workbench--workspace-buffer-role workbench--popup-terminal-role))
+               (error (user-error "vterm-mode failed: %s" (error-message-string err)))))))))))
 
 ;; Workspace switch and frame deletion cleanup via shared popup infrastructure.
 (defun workbench--popup-terminal-clear-stale (&rest _)

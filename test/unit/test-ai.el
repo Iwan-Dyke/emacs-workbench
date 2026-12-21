@@ -107,9 +107,8 @@
     (let ((buf (get-buffer-create "*project-claude:test*")))
       (unwind-protect
           (cl-letf (((symbol-function 'workbench--project-root) (lambda () "/tmp/"))
-                    ((symbol-function 'workbench--project-ai-window) (lambda () nil))
-                    ((symbol-function 'workbench--ai-pane-window-width) (lambda () 60))
-                    ((symbol-function 'display-buffer) (lambda (b _) (selected-window)))
+                    ((symbol-function 'workbench--project-ai-display-buffer)
+                     (lambda (_) (selected-window)))
                     ((symbol-function 'select-window) #'ignore)
                     ((symbol-function 'workbench--vterm-resize) #'ignore)
                     ((symbol-function 'vterm-mode) (lambda () (setq vterm-mode-called t)))
@@ -123,17 +122,16 @@
             (should vterm-mode-called))
         (kill-buffer buf)))))
 
-(ert-deftest ai/regression-toggle-finds-window-on-other-frame ()
-  "get-buffer-window searches all frames — may find pane on wrong frame.
-Documents the issue: toggling on frame B could delete the pane on frame A."
-  (let ((workbench-test--current-workspace "test"))
-    (let ((buf (get-buffer-create "*project-claude:test*")))
-      (unwind-protect
-          (progn
-            ;; Verify the function uses get-buffer-window (documenting the issue)
-            (should (equal (workbench--project-ai-buffer-name "claude")
-                           "*project-claude:test*")))
-        (kill-buffer buf)))))
+(ert-deftest ai-pane/lookup-is-confined-to-the-selected-frame ()
+  (let ((workbench-test--current-workspace "lookup"))
+    (with-temp-buffer
+      (rename-buffer (workbench--project-ai-buffer-name "claude"))
+      (setq major-mode 'vterm-mode workbench--workspace-buffer-role "project-claude")
+      (let ((agent (current-buffer)) request)
+        (cl-letf (((symbol-function 'get-buffer-window)
+                   (lambda (buffer &optional frame) (setq request (list buffer frame)) nil)))
+          (should-not (workbench--project-ai-window "claude"))
+          (should (equal request (list agent (selected-frame)))))))))
 
 (ert-deftest ai/regression-open-agent-workspace-deletes-windows-when-already-in-ai ()
   "If already in 'ai' workspace, open-agent-workspace still calls delete-other-windows.
@@ -162,10 +160,8 @@ This is correct behaviour (ensures full-frame), documenting it."
       ;; Simulate: buffer exists, no process (dead CLI)
       (unwind-protect
           (cl-letf (((symbol-function 'workbench--project-root) (lambda () "/tmp/"))
-                    ((symbol-function 'workbench--project-ai-window) (lambda () nil))
-                    ((symbol-function 'workbench--ai-pane-window-width) (lambda () 60))
-                    ((symbol-function 'display-buffer)
-                     (lambda (buf _) (setq displayed-buffer buf) (selected-window)))
+                    ((symbol-function 'workbench--project-ai-display-buffer)
+                     (lambda (buf) (setq displayed-buffer buf) (selected-window)))
                     ((symbol-function 'select-window) #'ignore)
                     ((symbol-function 'workbench--vterm-resize) #'ignore)
                     ((symbol-function 'vterm-mode) #'ignore)
@@ -179,56 +175,40 @@ This is correct behaviour (ensures full-frame), documenting it."
         (when (get-buffer "*project-claude:test*")
           (kill-buffer "*project-claude:test*"))))))
 
-(ert-deftest ai/regression-note-double-toggle-same-tool-hides-pane ()
-  "Toggling the same tool twice hides the pane (delete-window)."
-  (let ((workbench-test--current-workspace "test")
-        (deleted nil))
-    (let ((buf (get-buffer-create "*project-claude:test*")))
-      (unwind-protect
-          (progn
-            ;; Display the buffer in a window
-            (set-window-buffer (selected-window) buf)
-            (cl-letf (((symbol-function 'delete-window) (lambda (_) (setq deleted t)))
-                      ((symbol-function 'get-buffer-window)
-                       (lambda (_buf &optional _frame) (selected-window))))
-              (workbench--toggle-project-ai "claude")
-              (should deleted)))
-        (kill-buffer buf)))))
+(ert-deftest ai-pane/toggle-hides-a-docked-or-maximised-agent ()
+  (let ((workbench-test--current-workspace "toggle"))
+    (with-temp-buffer
+      (rename-buffer (workbench--project-ai-buffer-name "claude"))
+      (setq major-mode 'vterm-mode workbench--workspace-buffer-role "project-claude")
+      (let ((agent (current-buffer)))
+        (save-window-excursion
+          (delete-other-windows)
+          (let ((editor (selected-window))
+                (file (window-buffer))
+                (side (split-window-right)))
+            (set-window-buffer side agent)
+            (workbench--toggle-project-ai "claude")
+            (should-not (window-live-p side))
+            (set-window-buffer editor agent)
+            (workbench--toggle-project-ai "claude")
+            (should (eq file (window-buffer editor)))
+            (should (buffer-live-p agent))))))))
 
 ;;; ── workbench--ai-pane-window-width ─────────────────────────────────────────
 
 (ert-deftest ai-pane-width/uses-full-frame-when-no-treemacs ()
-  "Without Treemacs, AI pane width is 30% of the full frame."
-  (cl-letf (((symbol-function 'frame-width) (lambda () 200))
-            ((symbol-function 'workbench--treemacs-window) (lambda () nil)))
-    (should (equal (workbench--ai-pane-window-width) 60))))
+  (should (= (workbench--ai-pane-window-width 200) 60)))
 
 (ert-deftest ai-pane-width/subtracts-treemacs-width ()
-  "With Treemacs open (25 cols), AI pane is 30% of remaining space."
-  (let ((fake-treemacs-win (selected-window)))
-    (cl-letf (((symbol-function 'frame-width) (lambda () 200))
-              ((symbol-function 'workbench--treemacs-window) (lambda () fake-treemacs-win))
-              ((symbol-function 'window-total-width) (lambda (_w) 25)))
-      ;; 30% of (200 - 25) = 30% of 175 = 52.5, rounded to 52 or 53
-      (let ((width (workbench--ai-pane-window-width)))
-        (should (>= width 52))
-        (should (<= width 53))))))
+  "Use the editing area after the 25-column tree has been excluded."
+  (cl-letf (((symbol-function 'window-total-width) (lambda (_window) 175)))
+    (should (<= 52 (workbench--ai-pane-window-width) 53))))
 
 (ert-deftest ai-pane-width/respects-minimum-40-columns ()
-  "Prefer a 40-column minimum when the editor has at least as much room."
-  (cl-letf (((symbol-function 'frame-width) (lambda () 100))
-            ((symbol-function 'workbench--treemacs-window) (lambda () nil)))
-    ;; 30% of 100 = 30, but minimum is 40
-    (should (equal (workbench--ai-pane-window-width) 40))))
+  (should (= (workbench--ai-pane-window-width 100) 40)))
 
 (ert-deftest ai-pane-width/minimum-even-with-treemacs ()
-  "AI pane hits 40-col minimum when frame is narrow and Treemacs is open."
-  (let ((fake-treemacs-win (selected-window)))
-    (cl-letf (((symbol-function 'frame-width) (lambda () 120))
-              ((symbol-function 'workbench--treemacs-window) (lambda () fake-treemacs-win))
-              ((symbol-function 'window-total-width) (lambda (_w) 25)))
-      ;; 30% of (120 - 25) = 30% of 95 = 28.5, below 40 → clamped to 40
-      (should (equal (workbench--ai-pane-window-width) 40)))))
+  (should (= (workbench--ai-pane-window-width 95) 40)))
 
 ;;; ── Delayed command launch (text cutoff fix) ───────────────────────────────
 
@@ -240,9 +220,8 @@ This is correct behaviour (ensures full-frame), documenting it."
     (let ((buf (get-buffer-create "*project-claude:test*")))
       (unwind-protect
           (cl-letf (((symbol-function 'workbench--project-root) (lambda () "/tmp/"))
-                    ((symbol-function 'workbench--project-ai-window) (lambda () nil))
-                    ((symbol-function 'workbench--ai-pane-window-width) (lambda () 60))
-                    ((symbol-function 'display-buffer) (lambda (b _) (selected-window)))
+                    ((symbol-function 'workbench--project-ai-display-buffer)
+                     (lambda (_) (selected-window)))
                     ((symbol-function 'select-window) #'ignore)
                     ((symbol-function 'workbench--vterm-resize) #'ignore)
                     ((symbol-function 'vterm-mode) #'ignore)
@@ -268,9 +247,8 @@ This is correct behaviour (ensures full-frame), documenting it."
     (let ((buf (get-buffer-create "*project-claude:test*")))
       (unwind-protect
           (cl-letf (((symbol-function 'workbench--project-root) (lambda () "/tmp/"))
-                    ((symbol-function 'workbench--project-ai-window) (lambda () nil))
-                    ((symbol-function 'workbench--ai-pane-window-width) (lambda () 60))
-                    ((symbol-function 'display-buffer) (lambda (b _) (selected-window)))
+                    ((symbol-function 'workbench--project-ai-display-buffer)
+                     (lambda (_) (selected-window)))
                     ((symbol-function 'select-window) #'ignore)
                     ((symbol-function 'workbench--vterm-resize)
                      (lambda (_b _w) (setq resize-called t)))
@@ -291,14 +269,15 @@ This is correct behaviour (ensures full-frame), documenting it."
   (let ((resize-count 0)
         (timer-delays '())
         (buf (get-buffer-create "*project-kiro:main*")))
-    (with-current-buffer buf (setq major-mode 'vterm-mode))
+    (with-current-buffer buf
+      (setq major-mode 'vterm-mode
+            workbench--workspace-buffer-role "project-kiro"))
     (make-pipe-process :name "test-agent" :buffer buf :noquery t)
     (unwind-protect
         (cl-letf (((symbol-function 'window-buffer) (lambda (&optional _) buf))
                   ((symbol-function 'workbench--project-root) (lambda () "/tmp/"))
-                  ((symbol-function 'workbench--project-ai-window) (lambda () nil))
-                  ((symbol-function 'workbench--ai-pane-window-width) (lambda () 60))
-                  ((symbol-function 'display-buffer) (lambda (b _) (selected-window)))
+                  ((symbol-function 'workbench--project-ai-display-buffer)
+                   (lambda (_) (selected-window)))
                   ((symbol-function 'select-window) #'ignore)
                   ((symbol-function 'workbench--vterm-resize)
                    (lambda (_b _w) (cl-incf resize-count)))
@@ -319,14 +298,15 @@ This is correct behaviour (ensures full-frame), documenting it."
   (let ((vterm-mode-called nil)
         (send-called nil)
         (buf (get-buffer-create "*project-claude:main*")))
-    (with-current-buffer buf (setq major-mode 'vterm-mode))
+    (with-current-buffer buf
+      (setq major-mode 'vterm-mode
+            workbench--workspace-buffer-role "project-claude"))
     (make-pipe-process :name "test-agent" :buffer buf :noquery t)
     (unwind-protect
         (cl-letf (((symbol-function 'window-buffer) (lambda (&optional _) buf))
                   ((symbol-function 'workbench--project-root) (lambda () "/tmp/"))
-                  ((symbol-function 'workbench--project-ai-window) (lambda () nil))
-                  ((symbol-function 'workbench--ai-pane-window-width) (lambda () 60))
-                  ((symbol-function 'display-buffer) (lambda (b _) (selected-window)))
+                  ((symbol-function 'workbench--project-ai-display-buffer)
+                   (lambda (_) (selected-window)))
                   ((symbol-function 'select-window) #'ignore)
                   ((symbol-function 'workbench--vterm-resize) #'ignore)
                   ((symbol-function 'run-at-time) (lambda (&rest _) nil))
@@ -374,28 +354,27 @@ This is correct behaviour (ensures full-frame), documenting it."
 (ert-deftest ai-pane-width/preserve-unlocked-tree-and-stacked-editors ()
   "Opening an agent must leave the side window outside the editor split."
   (with-temp-buffer
-    (let ((navigation (current-buffer)))
+    (let ((tree-buffer (current-buffer)))
       (with-temp-buffer
-        (let ((agent (current-buffer)))
-          (save-window-excursion
-            (delete-other-windows)
-            (let* ((editor (selected-window))
-                   (tree (display-buffer
-                          navigation
-                          '((display-buffer-in-side-window)
-                            (side . left) (window-width . 21) (dedicated . t))))
-                   (width (window-total-width tree))
-                   (split (split-window-below)))
-              (cl-letf (((symbol-function 'workbench--treemacs-window) (lambda () tree)))
-                (dotimes (_ 2)
-                  (let ((pane (workbench--project-ai-display-buffer agent)))
-                    (should (= (window-total-width tree) width))
-                    (should (= (window-total-width editor) (window-total-width split)))
-                    (should (eq (window-buffer pane) agent))
-                    (should (>= (window-total-height pane)
-                                (+ (window-total-height editor) (window-total-height split))))
-                    (delete-window pane)
-                    (should (= (window-total-width tree) width))))))))))))
+        (save-window-excursion
+          (delete-other-windows)
+          (let* ((agent (current-buffer))
+                 (editor (selected-window))
+                 (tree (display-buffer
+                        tree-buffer
+                        '((display-buffer-in-side-window)
+                          (side . left) (window-width . 21) (dedicated . t))))
+                 (width (window-total-width tree))
+                 (split (split-window-below)))
+            (dotimes (_ 2)
+              (let ((pane (workbench--project-ai-display-buffer agent)))
+                (should (= (window-total-width tree) width))
+                (should (= (window-total-width editor) (window-total-width split)))
+                (should (eq (window-buffer pane) agent))
+                (should (= (window-total-height pane)
+                           (+ (window-total-height editor) (window-total-height split))))
+                (delete-window pane)
+                (should (= (window-total-width tree) width))))))))))
 
 (ert-deftest ai-pane-width/docked-width-is-local-and-respects-mode-hooks ()
   (let* ((workbench-test--current-workspace "agent-sizing")
@@ -416,10 +395,7 @@ This is correct behaviour (ensures full-frame), documenting it."
         (when (get-buffer name) (kill-buffer name))))))
 
 (ert-deftest ai-pane-width/leaves-editing-room-on-small-frames ()
-  (cl-letf (((symbol-function 'frame-width) (lambda () 80))
-            ((symbol-function 'workbench--treemacs-window) #'selected-window)
-            ((symbol-function 'window-total-width) (lambda (_) 26)))
-    (should (= (workbench--ai-pane-window-width) 27))))
+  (should (= (workbench--ai-pane-window-width 54) 27)))
 
 (ert-deftest ai/invalid-tool-keeps-current-pane-and-workspace ()
   (let (changed)
@@ -468,9 +444,54 @@ This is correct behaviour (ensures full-frame), documenting it."
 (ert-deftest ai/display-failure-does-not-strand-an-empty-buffer ()
   (let ((workbench-test--current-workspace "no-room"))
     (cl-letf (((symbol-function 'workbench--project-root) (lambda () temporary-file-directory))
-              ((symbol-function 'workbench--treemacs-window) #'ignore)
-              ((symbol-function 'display-buffer) #'ignore))
+              ((symbol-function 'workbench--split-project-ai-window) #'ignore))
       (should-error (workbench--show-project-ai "claude") :type 'user-error)
       (should-not (get-buffer (workbench--project-ai-buffer-name "claude"))))))
+
+(ert-deftest ai-pane/no-space-leaves-both-editors-visible ()
+  (save-window-excursion
+    (delete-other-windows)
+    (let* ((workbench-test--current-workspace "no-agent-room")
+           (name (workbench--project-ai-buffer-name "kiro"))
+           (first (selected-window))
+           (second (split-window-below))
+           (original (mapcar #'window-buffer (list first second)))
+           (window-min-width (1+ (/ (frame-width) 2)))
+           launched)
+      (unwind-protect
+          (cl-letf (((symbol-function 'workbench--project-root) (lambda () temporary-file-directory))
+                    ((symbol-function 'vterm-mode) (lambda () (setq launched t)))
+                    ((symbol-function 'workbench--start-ai-terminal) #'ignore)
+                    ((symbol-function 'workbench--ai-pane-ensure-resize) #'ignore))
+            (should-error (workbench--show-project-ai "kiro") :type 'user-error)
+            (should-not launched)
+            (should-not (get-buffer name))
+            (should (eq first (selected-window)))
+            (should (equal (window-list) (list first second)))
+            (should (equal original (mapcar #'window-buffer (window-list)))))
+        (when (get-buffer name) (kill-buffer name))))))
+
+(ert-deftest ai-pane/toggle-does-not-hide-unrelated-windows ()
+  (let ((workbench-test--current-workspace "writing"))
+    (with-temp-buffer
+      (rename-buffer (workbench--project-ai-buffer-name "claude"))
+      (insert "Meeting notes")
+      (let ((notes (current-buffer)))
+        (save-window-excursion
+          (let ((other (split-window-below)))
+            (set-window-buffer other notes)
+            (cl-letf (((symbol-function 'workbench--project-root) (lambda () temporary-file-directory)))
+              (should-not (workbench--project-ai-window))
+              (should-error (workbench--toggle-project-ai "claude") :type 'user-error)
+              (should (eq notes (window-buffer other)))
+              (with-current-buffer notes
+                (erase-buffer)
+                (set-buffer-modified-p nil)
+                (should-error (workbench--toggle-project-ai "claude") :type 'user-error)
+                (should (eq notes (window-buffer other)))
+                (setq major-mode 'vterm-mode)
+                (should-not (workbench--project-ai-window))
+                (should-error (workbench--toggle-project-ai "claude") :type 'user-error)
+                (should (eq notes (window-buffer other)))))))))))
 
 ;;; test-ai.el ends here
