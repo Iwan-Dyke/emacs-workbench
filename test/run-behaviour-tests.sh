@@ -143,6 +143,7 @@ prepare_environment() {
     SOCKET="$RUN_DIR/socket"
 
     export WORKBENCH_TEST_ROOT="$HOME/code/emacs-workbench"
+    export WORKBENCH_TEST_LAUNCHER="$REPO_ROOT/bin/workbench"
     mkdir -p "$DOOMDIR/profiles" "$EMACSDIR/.local/straight" "$HOME/bin" "$HOME/org" "$HOME/code" ||
         die "Cannot create test directories"
     cp -R "$REPO_ROOT/doom/"{init.el,config.el,packages.el,modules,themes} "$DOOMDIR/" ||
@@ -1159,6 +1160,96 @@ CLIENT
                  (set-buffer-modified-p nil))
                (+workspace-kill "context-test" t)
                (and (eq blocked (quote paused)) (not workbench-context--share)))))'
+}
+
+test_trace() {
+    info "── Local feature trace ──"
+    assert_true "SPC a t opens Trace beside the project agent without sharing" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (+workspace-switch "trace-test" t)
+           (find-file (expand-file-name "doom/modules/tools/editor-context.el"
+                                       (getenv "WORKBENCH_TEST_ROOT")))
+           (goto-char (point-min))
+           (search-forward "defun workbench-context--sele")
+           (let ((editor (selected-window)))
+             (workbench/toggle-project-ai)
+             (select-window editor)
+             (setq workbench-test-trace-agent (get-buffer-process
+                                               (window-buffer (workbench--project-ai-window)))
+                   workbench-trace-program (getenv "WORKBENCH_TEST_LAUNCHER"))
+             (save-excursion (goto-char (point-max)) (insert "\n;; unsaved draft\n"))
+             (execute-kbd-macro (kbd "SPC a t"))
+             (and (eq major-mode (quote workbench-trace-mode))
+                  (eq (window-parameter nil (quote window-side)) (quote bottom))
+                  (eq editor workbench-trace--editor)
+                  (equal workbench-trace--target "workbench-context--selection")
+                  (process-live-p workbench-test-trace-agent)
+                  (not workbench-context--share))))'
+
+    if [[ -f "$REPO_ROOT/tools/chiasmus/node_modules/chiasmus/dist/mcp-server.js" ]]; then
+        assert_true "Trace follows the requested entry, previews a caller and flags unsaved code" \
+            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+               (set-buffer (window-buffer))
+               (cl-letf (((symbol-function (quote read-string))
+                          (lambda (&rest _) "workbench/preview-ai-context")))
+                 (execute-kbd-macro (kbd "f")))
+               (let ((view (current-buffer)) (deadline (+ 3 (float-time))))
+                 (while (and (gethash view workbench-async--processes) (< (float-time) deadline))
+                   (accept-process-output nil 0.05))
+                 (let ((source workbench-trace--editor))
+                   (and (equal (plist-get (car (plist-get workbench-trace--data :flow)) :name)
+                               "workbench/preview-ai-context")
+                        (string-match-p "unsaved" (workbench-trace--header))
+                        (plist-get workbench-trace--data :relatedTests)
+                        (progn (execute-kbd-macro (kbd "n o"))
+                               (and (eq (current-buffer) view)
+                                    (with-selected-window source
+                                      (looking-at-p "(defun workbench-context--inspect"))))))))'
+
+        assert_true "RET jumps to source and Magit restores the same Trace and agent" \
+            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+               (set-buffer (window-buffer))
+               (let ((view (current-buffer)) (source workbench-trace--editor))
+                 (execute-kbd-macro (kbd "p RET"))
+                 (and (eq source (selected-window))
+                      (looking-at-p "(defun workbench/preview-ai-context")
+                      (progn (execute-kbd-macro (kbd "SPC g g"))
+                             (derived-mode-p (quote magit-status-mode)))
+                      (progn (execute-kbd-macro (kbd "SPC g g"))
+                             (select-window (get-buffer-window view))
+                             (eq view (current-buffer)))
+                      (eq workbench-test-trace-agent
+                          (get-buffer-process (window-buffer (workbench--project-ai-window)))))))'
+    else
+        assert_true "an unconfigured Trace explains setup without installing anything" \
+            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+               (set-buffer (window-buffer))
+               (let ((deadline (+ 3 (float-time))))
+                 (while (and (gethash (current-buffer) workbench-async--processes)
+                             (< (float-time) deadline))
+                   (accept-process-output nil 0.05)))
+               (and (not workbench-trace--data)
+                    (or (string-search "just setup-trace" (buffer-string))
+                        (string-search "Node.js 22" (buffer-string))) t))'
+    fi
+    assert_true "q cancels a new trace and preserves the source and agent" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (select-window (get-buffer-window (workbench-trace--buffer)))
+           (let ((view (current-buffer)) (source (get-file-buffer
+                 (expand-file-name "doom/modules/tools/editor-context.el" (getenv "WORKBENCH_TEST_ROOT")))))
+             (unwind-protect
+                 (progn
+                   (execute-kbd-macro (kbd "g q"))
+                   (and (not (buffer-live-p view))
+                        (not (gethash view workbench-async--processes))
+                        (not workbench-context--share)
+                        (buffer-modified-p source)
+                        (process-live-p workbench-test-trace-agent) t))
+               (when (buffer-live-p source)
+                 (with-current-buffer source (set-buffer-modified-p nil)))
+               (setq workbench-trace-program nil)
+               (+workspace-switch "ai")
+               (+workspace-kill "trace-test" t))))'
 }
 
 test_org_integration() {
@@ -2310,6 +2401,36 @@ test_files_frames() {
                (dolist (buffer (list first second))
                  (when (buffer-live-p buffer) (kill-buffer buffer))))))'
 
+    assert_true "Trace in one client cannot replace or cancel the other client view" \
+        '(let* ((frames (seq-filter (function display-graphic-p) (frame-list)))
+                (root (getenv "WORKBENCH_TEST_ROOT"))
+                (workbench-trace-program (getenv "WORKBENCH_TEST_LAUNCHER"))
+                (a (car frames)) (b (cadr frames)) first second)
+           (cl-labels ((trace-in (frame name)
+                         (with-selected-frame frame
+                           (find-file (expand-file-name "doom/modules/tools/editor-context.el" root))
+                           (goto-char 1)
+                           (search-forward (concat "(defun " name))
+                           (workbench/trace)
+                           (current-buffer))))
+             (unwind-protect
+                 (progn
+                   (setq first (trace-in a "workbench-context--selection")
+                         second (trace-in b "workbench-context--range"))
+                   (and (not (eq first second))
+                        (eq first (workbench-trace--buffer a))
+                        (eq second (workbench-trace--buffer b))
+                        (with-selected-frame a
+                          (select-window (get-buffer-window first a))
+                          (workbench/trace-quit)
+                          (not (buffer-live-p first)))
+                        (eq second (workbench-trace--buffer b))
+                        (get-buffer-window second b)
+                        (equal (buffer-local-value (quote workbench-trace--target) second)
+                               "workbench-context--range")))
+               (dolist (buffer (list first second))
+                 (when (buffer-live-p buffer) (kill-buffer buffer))))))'
+
     assert_true "only the sharing frame may supply context in a shared workspace" \
         '(let* ((b (seq-find (lambda (frame)
                                (equal (frame-parameter frame (quote name)) "Files test frame"))
@@ -2408,6 +2529,7 @@ else
     test_org_integration
     test_ai_workspace
     test_ai_context
+    test_trace
     test_files_workspace
     test_popup_terminal
     test_popup_magit

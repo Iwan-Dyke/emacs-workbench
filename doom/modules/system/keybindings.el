@@ -37,6 +37,7 @@
        :desc "Toggle default AI project pane" "p" #'workbench/toggle-project-ai
        :desc "Share or stop sharing this project" "s" #'workbench/toggle-ai-context
        :desc "Preview AI context" "v" #'workbench/preview-ai-context
+       :desc "Trace flow and impact" "t" #'workbench/trace
        :desc "Copy code review prompt" "r" #'workbench/copy-ai-review-prompt)
 
       (:prefix ("g" . "git")

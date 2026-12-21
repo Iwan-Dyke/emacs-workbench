@@ -11,7 +11,7 @@
 ;;   6. tools/jira MUST precede workflows/org and workflows/command-centre
 ;;   7. workflows/coding MUST precede workflows/session (workspace ops)
 ;;   8. tools/terminals → workflows/ai → workflows/coding (project AI pane)
-;;   9. tools/editor-context and workflows/ai MUST precede workflows/ai-context
+;;   9. tools/editor-context → workflows/ai-context → workflows/trace
 ;;  10. workflows/repos supplies Git data to both dashboards
 ;;  11. system/keybindings MUST load last (references all other modules)
 ;;
@@ -35,6 +35,7 @@
 (load! "modules/workflows/ai")
 (load! "modules/workflows/coding")
 (load! "modules/workflows/ai-context")
+(load! "modules/workflows/trace")
 (load! "modules/workflows/repos")
 (load! "modules/workflows/project-dashboard")
 (load! "modules/workflows/org")
