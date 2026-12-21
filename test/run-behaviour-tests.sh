@@ -1327,6 +1327,13 @@ test_cc_refresh() {
                 (quote (:parent "WB-1" :author "Taylor" :date "Wed, 24 Nov 21"
                         :comment "Ready for review")))'
 
+    assert_true "the individual view dates comments independently of ticket updates" \
+        '(let* ((data (workbench-cc--collect-all))
+                (ticket (car (plist-get data :tickets))))
+           (and (equal (plist-get ticket :key) "WB-12")
+                (> (plist-get ticket :days-stale) 2)
+                (eq (cdr (workbench-cc--comment-status ticket)) (quote warning))))'
+
     # CC fetch was triggered (data may still be loading)
     assert_not_nil "CC fetch was triggered or has data" \
         '(or workbench-cc--data (gethash (quote cc) workbench-async--processes))'

@@ -165,13 +165,15 @@ Return up to LIMIT tickets, or a single error plist for an invalid response."
                        nil "jira" "issue" "view" key "--comments" "1" "--plain")))
     (workbench-jira--parse-details output)))
 
-(defun workbench-jira--comment-today-p (date)
-  "Whether DATE is today, accepting short and full jira-cli date formats."
-  (and date
-       (condition-case nil
-           (equal (format-time-string "%F" (date-to-time date))
-                  (format-time-string "%F"))
-         (error nil))))
+(defun workbench-jira--comment-age (date)
+  "Count local calendar days since the latest jira-cli comment DATE.
+Return nil for absent, unrecognised or future dates.  The CLI gives a
+calendar date with no time of day, including on daylight-saving changes."
+  (when date
+    (condition-case nil
+        (let ((days (- (time-to-days (current-time)) (time-to-days (date-to-time date)))))
+          (when (>= days 0) days))
+      (error nil))))
 
 (defun workbench-jira--team-ticket-last-comment (key)
   "Get the last comment snippet and author for KEY."

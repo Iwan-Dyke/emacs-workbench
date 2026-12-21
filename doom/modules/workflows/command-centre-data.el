@@ -6,7 +6,7 @@
 (require 'seq)
 (require 'cl-lib)
 
-(declare-function workbench-jira--comment-today-p "../tools/jira")
+(declare-function workbench-jira--comment-age "../tools/jira")
 (declare-function workbench-jira--fetch-done "../tools/jira")
 (declare-function workbench-jira--fetch-next "../tools/jira")
 (declare-function workbench-jira--fetch-team-by-status "../tools/jira")
@@ -121,10 +121,14 @@ Jira fields may contain (:error REASON) instead of a list when fetch fails."
                     (mapcar (lambda (tkt)
                               (let* ((key (plist-get tkt :key))
                                      (details (workbench-cc--ticket-details key))
-                                     (days (workbench-jira-days-since-update (plist-get tkt :updated))))
+                                     (date (plist-get details :date))
+                                     (days (workbench-jira--comment-age date)))
                                 (append tkt
-                                        (list :logged-today
-                                              (workbench-jira--comment-today-p (plist-get details :date))
+                                        (list :logged-today (eq days 0)
+                                              :comment-unavailable
+                                              (or (null details)
+                                                  (and (or date (plist-get details :comment))
+                                                       (null days)))
                                               :days-stale days
                                               :parent (plist-get details :parent)
                                               :comment (plist-get details :comment)))))

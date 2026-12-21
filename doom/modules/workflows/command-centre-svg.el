@@ -3,11 +3,15 @@
 ;; SVG renderer for the IC (individual contributor) command centre view.
 
 (require 'svg)
+(require 'subr-x)
 
 (defvar workbench-cc--buffer-name)
 (defvar workbench-jira-wip-limit)
 
 (declare-function workbench-view-buffer "../tools/display")
+(declare-function workbench-cc--comment-status "command-centre-text")
+(declare-function workbench-cc--repo-sync "command-centre-text")
+(declare-function workbench-cc--service-label "command-centre-text")
 (declare-function workbench-cc--queue-label "command-centre-text")
 (declare-function workbench-cc--greeting "command-centre")
 (declare-function workbench-jira-error-p "../tools/jira")
@@ -73,342 +77,243 @@
                         (stroke-width . ,(number-to-string width))
                         (stroke-linecap . "round"))))))
 
-;;; ── Main SVG Render ────────────────────────────────────────────────────────
+;;; ── Layout in logical pixels ───────────────────────────────────────────────
 
-(defun workbench-cc--render-svg (data width height scale)
-  "Render DATA as a visual dashboard for WIDTH and HEIGHT at SCALE."
-  (let* ((buf (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode))
-         (w (round (* width scale)))
-         (h (round (* height scale)))
+(defun workbench-cc--svg-label (svg text x y width colour &optional size bold)
+  "Draw one label within WIDTH pixels.  Reserve space for monospace glyphs."
+  (let* ((font-size (or size 14))
+         (columns (max 1 (floor width (* 0.65 font-size)))))
+    (svg-text svg (truncate-string-to-width (or text "") columns nil nil "…")
+              :x x :y y :font-size font-size :font-family "monospace"
+              :font-weight (if bold "bold" "normal") :fill colour)))
+
+(defun workbench-cc--svg-section (svg x y width colours)
+  "Separate sections after Y and return the next heading baseline."
+  (svg-line svg x (+ y 20) (+ x width) (+ y 20)
+            :stroke (workbench-cc--darken (plist-get colours :dim) 0.5) :stroke-width 1)
+  (+ y 50))
+
+(defun workbench-cc--svg-gauge (svg x y tickets colours)
+  "Draw the WIP gauge for TICKETS at X, Y.  A failed query has no count."
+  (let* ((count (unless (workbench-jira-error-p tickets) (length tickets)))
+         (limit workbench-jira-wip-limit)
+         (colour (cond ((null count) :dim)
+                       ((>= count limit) :red)
+                       ((>= count (- limit 2)) :yellow)
+                       (t :green)))
+         (cx (+ x 48))
+         (cy (+ y 38)))
+    (svg-circle svg cx cy 41 :fill "none" :stroke-width 9
+                :stroke (workbench-cc--darken (plist-get colours :dim) 0.6))
+    (when (and count (> count 0))
+      (workbench-cc--arc svg cx cy 41 9 -90
+                         (- (min 359.9 (/ (* 360.0 count) (max 1 limit))) 90)
+                         (plist-get colours colour)))
+    (svg-text svg (format "%s/%d" (or count "?") limit)
+              :x cx :y (+ cy 4) :font-size 20 :font-weight "bold"
+              :fill (plist-get colours :fg) :font-family "monospace" :text-anchor "middle")
+    (svg-text svg "WIP" :x cx :y (+ cy 22) :font-size 11
+              :fill (plist-get colours :dim) :font-family "monospace" :text-anchor "middle")))
+
+(defun workbench-cc--svg-ticket (svg ticket x y width colours)
+  "Draw TICKET and return the baseline of the next active ticket."
+  (let* ((activity (workbench-cc--comment-status ticket))
+         (style (cdr activity))
+         (colour (plist-get colours (pcase style ('success :green) ('warning :yellow) (_ :dim))))
+         (type (plist-get ticket :type))
+         (parent (plist-get ticket :parent))
+         (comment (plist-get ticket :comment))
+         (details (string-join (delq nil (list (and parent (concat "↑ " parent)) comment)) "   ·   "))
+         (status-width 157))
+    (svg-rectangle svg x (- y 12) 3 (if (string-empty-p details) 16 34) :fill colour)
+    (workbench-cc--svg-label svg (pcase type ("Bug" "●") ("Feature" "◆") (_ "■"))
+                             (+ x 9) y 20
+                             (plist-get colours (pcase type ("Bug" :red) ("Feature" :accent) (_ :fg))) 12)
+    (workbench-cc--svg-label svg (concat (plist-get ticket :key) "  " (plist-get ticket :summary))
+                             (+ x 26) y (- width status-width 36)
+                             (plist-get colours (if (eq style 'warning) :yellow :fg)))
+    (workbench-cc--svg-label svg (car activity) (- (+ x width) status-width) y status-width colour 12)
+    (if (string-empty-p details)
+        (+ y 28)
+      (workbench-cc--svg-label svg details (+ x 26) (+ y 18) (- width 26) (plist-get colours :dim) 12)
+      (+ y 46))))
+
+(defun workbench-cc--svg-queue (svg queue tickets x y width colours)
+  "Render QUEUE with TICKETS inside WIDTH and return the bottom edge."
+  (let ((failed (workbench-jira-error-p tickets)))
+    (workbench-cc--svg-label svg (workbench-cc--queue-label queue)
+                             x y width (plist-get colours :accent) 15 t)
+    (setq y (+ y 26))
+    (cond
+     ((or failed (null tickets))
+      (workbench-cc--svg-label
+       svg (if failed (concat "⚠ " (workbench-jira-error-reason tickets))
+             (pcase queue (:wip "No active tickets") (:done "Nothing recent") (_ "Queue empty")))
+       x y width (plist-get colours (if failed :red :dim)))
+      (+ y 6))
+     ((eq queue :wip)
+      (dolist (ticket tickets)
+        (setq y (workbench-cc--svg-ticket svg ticket x y width colours)))
+      (- y 18))
+     (t
+      (dolist (ticket tickets)
+        (workbench-cc--svg-label svg (concat (plist-get ticket :key) "  " (plist-get ticket :summary))
+                                 x y width (plist-get colours (if (eq queue :done) :green :fg)))
+        (setq y (+ y 24)))
+      (- y 18)))))
+
+(defun workbench-cc--svg-repositories (svg repos x y width colours)
+  "Draw REPOS, sharing space left by fixed metadata between name and branch."
+  (let* ((time-width (min 190 (max 128 (/ width 6))))
+         (sync-width (min 116 (max 73 (/ width 11))))
+         (state-width (min 145 (max 96 (/ width 8))))
+         (text-width (/ (- width state-width sync-width time-width) 2))
+         (branch-x (+ x text-width))
+         (state-x (+ branch-x text-width))
+         (sync-x (+ state-x state-width))
+         (time-x (+ sync-x sync-width))
+         (dim (plist-get colours :dim)))
+    (workbench-cc--svg-label svg "REPOSITORIES" x y width (plist-get colours :accent) 15 t)
+    (if (null repos)
+        (progn
+          (workbench-cc--svg-label svg "No recent repositories" x (+ y 26) width dim)
+          (+ y 32))
+      (workbench-cc--svg-label svg "BRANCH" branch-x y text-width dim 12 t)
+      (workbench-cc--svg-label svg "STATUS" state-x y state-width dim 12 t)
+      (workbench-cc--svg-label svg "SYNC" sync-x y sync-width dim 12 t)
+      (workbench-cc--svg-label svg "LAST COMMIT" time-x y time-width dim 12 t)
+      (setq y (+ y 26))
+      (dolist (repo repos)
+        (let* ((dirty (plist-get repo :dirty))
+               (unknown (eq (plist-get repo :state) 'unknown))
+               (clean (and (not unknown) (zerop dirty)))
+               (colour (plist-get colours (if clean :green :yellow)))
+               (last-msg (plist-get repo :last-msg)))
+          (svg-rectangle svg x (- y 12) 3 (if (string-empty-p (or last-msg "")) 16 34)
+                         :fill colour)
+          (workbench-cc--svg-label svg (plist-get repo :name) (+ x 12) y (- text-width 24)
+                                   (plist-get colours :fg) 14 t)
+          (workbench-cc--svg-label svg (plist-get repo :branch) branch-x y (- text-width 12) dim)
+          (workbench-cc--svg-label svg (cond (unknown "unknown") (clean "clean")
+                                              (t (format "%d changed" dirty)))
+                                   state-x y (- state-width 6) colour 12)
+          (workbench-cc--svg-label svg (workbench-cc--repo-sync repo)
+                                   sync-x y (- sync-width 6) dim 12)
+          (workbench-cc--svg-label svg (plist-get repo :last-commit) time-x y time-width dim 12)
+          (if (string-empty-p (or last-msg ""))
+              (setq y (+ y 28))
+            (workbench-cc--svg-label svg last-msg (+ x 12) (+ y 18) (- width 12) dim 12)
+            (setq y (+ y 46)))))
+      (- y 18))))
+
+(defun workbench-cc--svg-standup (svg commits x y width colours)
+  "Draw COMMITS with bounded time, repository and message columns."
+  (let* ((time-width 140)
+         (repo-width (min 352 (round (* 0.29 width))))
+         (repo-x (+ x time-width))
+         (message-x (+ repo-x repo-width)))
+    (workbench-cc--svg-label svg "STANDUP" x y width (plist-get colours :accent) 15 t)
+    (setq y (+ y 26))
+    (if (null commits)
+        (progn
+          (workbench-cc--svg-label svg "No recent commits" x y width (plist-get colours :dim))
+          (+ y 6))
+      (dolist (commit commits)
+        (workbench-cc--svg-label svg (plist-get commit :time) x y (- time-width 10)
+                                 (plist-get colours :dim) 12)
+        (workbench-cc--svg-label svg (plist-get commit :repo) repo-x y (- repo-width 10)
+                                 (plist-get colours :accent) 12)
+        (workbench-cc--svg-label svg (plist-get commit :msg) message-x y
+                                 (- width time-width repo-width) (plist-get colours :fg))
+        (setq y (+ y 24)))
+      (- y 18))))
+
+(defun workbench-cc--svg-infrastructure (svg infra x y width colours)
+  "Draw service states from INFRA and wrap container names into two columns."
+  (let ((containers (plist-get infra :containers))
+        (column (/ width 3))
+        (position x))
+    (workbench-cc--svg-label svg "INFRASTRUCTURE" x y width (plist-get colours :accent) 15 t)
+    (setq y (+ y 26))
+    (dolist (service '(("Colima" . :colima) ("Spark" . :spark) ("Docker" . :docker)))
+      (let* ((state (plist-get infra (cdr service)))
+             (label (concat (car service) " " (workbench-cc--service-label state)
+                            (when (and (eq (cdr service) :docker) containers)
+                              (format " (%d)" (length containers))))))
+        (svg-circle svg (+ position 5) (- y 5) 5
+                    :fill (plist-get colours (pcase state ('unavailable :dim) ('nil :red) (_ :green))))
+        (workbench-cc--svg-label svg label (+ position 16) y (- column 20) (plist-get colours :fg)))
+      (setq position (+ position column)))
+    (when containers
+      (let ((first (+ x 124))
+            (span (/ (- width 124) 2)))
+        (workbench-cc--svg-label svg "Containers" x (+ y 24) 120 (plist-get colours :dim) 12 t)
+        (while containers
+          (setq y (+ y 24))
+          (workbench-cc--svg-label svg (pop containers) first y (- span 16) (plist-get colours :dim) 12)
+          (when containers
+            (workbench-cc--svg-label svg (pop containers) (+ first span) y span
+                                     (plist-get colours :dim) 12)))))
+    (+ y 6)))
+
+(defun workbench-cc--svg-document (data width height scale)
+  "Lay out DATA in a logical WIDTH and HEIGHT, rasterised at SCALE."
+  (let* ((svg (svg-create (round (* width scale)) (round (* height scale))))
          (colours (workbench-cc--colours))
          (bg (plist-get colours :bg))
-         (fg (plist-get colours :fg))
-         (dim (plist-get colours :dim))
-         (accent (plist-get colours :accent))
-         (green (plist-get colours :green))
-         (yellow (plist-get colours :yellow))
-         (red (plist-get colours :red))
-         (svg (svg-create w h))
-         (s (lambda (n) (round (* n scale))))
-         (pad (funcall s 40))
-         (y 0)
-         (line-h (funcall s 22))
-         (section-gap (funcall s 30))
-         (font-lg (funcall s 20))
-         (font-md (funcall s 14))
-         (font-sm (funcall s 12))
-         (font-xs (funcall s 10))
-         (half-w (/ w 2)))
+         (inner (min 1260 (- width 64)))
+         (x (/ (- width inner) 2))
+         (half (/ (- inner 40) 2))
+         (y 84)
+         (tickets (plist-get data :tickets)))
+    (svg-rectangle svg 0 0 width "100%" :fill bg)
+    (svg-rectangle svg 0 0 width 50 :fill (workbench-cc--lighten bg 0.05))
+    (workbench-cc--svg-label svg (workbench-cc--greeting) x 32 (- inner 284)
+                             (plist-get colours :fg) 21 t)
+    (workbench-cc--svg-label svg (plist-get data :time) (- (+ x inner) 270) 32 270
+                             (plist-get colours :dim))
 
-    ;; Background
-    (svg-rectangle svg 0 0 w "100%" :fill bg)
+    (workbench-cc--svg-gauge svg x y tickets colours)
+    (setq y (max (+ y 90) (workbench-cc--svg-queue
+                           svg :wip tickets (+ x 120) y (- inner 120) colours)))
+    (setq y (workbench-cc--svg-section svg x y inner colours))
+    (setq y (max (workbench-cc--svg-queue svg :next (plist-get data :next) x y half colours)
+                 (workbench-cc--svg-queue svg :done (plist-get data :done)
+                                           (+ x half 40) y half colours)))
+    (dolist (section '((:repos . workbench-cc--svg-repositories)
+                       (:commits . workbench-cc--svg-standup)
+                       (:infra . workbench-cc--svg-infrastructure)))
+      (setq y (workbench-cc--svg-section svg x y inner colours))
+      (setq y (funcall (cdr section) svg (plist-get data (car section)) x y inner colours)))
+    (setq y (workbench-cc--svg-section svg x y inner colours))
+    (workbench-cc--svg-label svg "[RET] open ticket    [r] redraw    [R] refresh    [q] quit"
+                             x y inner (plist-get colours :accent) 13)
 
-    ;; ── Header bar ──
-    (let ((bar-h (funcall s 44)))
-      (svg-rectangle svg 0 0 w bar-h :fill (workbench-cc--lighten bg 0.05))
-      (svg-text svg (truncate-string-to-width (workbench-cc--greeting)
-                    (max 1 (/ (- width 300) 13)) nil nil "…")
-                :x pad :y (funcall s 28) :font-size font-lg :font-weight "bold"
-                :fill fg :font-family "monospace")
-      (svg-text svg (plist-get data :time)
-                :x (- w pad (funcall s 220)) :y (funcall s 28) :font-size font-md
-                :fill dim :font-family "monospace")
-      (setq y (+ bar-h section-gap)))
+    ;; The viewBox scales every section, including stroke widths, uniformly.
+    (setq height (max height (+ y 30)))
+    (dom-set-attribute svg 'viewBox (format "0 0 %d %d" width height))
+    (dom-set-attribute svg 'height (round (* height scale)))
+    svg))
 
-    ;; ── WIP Gauge + Jira ──
-    (let* ((tickets-raw (plist-get data :tickets))
-           (tickets-error (workbench-jira-error-p tickets-raw))
-           (tickets (if tickets-error '() tickets-raw))
-           (wip-count (length tickets))
-           (wip-limit workbench-jira-wip-limit)
-           (gauge-r (funcall s 42))
-           (gauge-cx (+ pad gauge-r (funcall s 10)))
-           (gauge-cy (+ y gauge-r))
-           (gauge-width (funcall s 10))
-           (angle (min 359.9 (* 360.0 (/ (min (float wip-count) (max 1 wip-limit)) (max 1 wip-limit)))))
-           (gauge-colour (cond ((>= wip-count wip-limit) red)
-                               ((>= wip-count (- wip-limit 2)) yellow)
-                               (t green))))
-      ;; Background ring
-      (svg-circle svg gauge-cx gauge-cy gauge-r
-                  :fill "none" :stroke (workbench-cc--darken dim 0.6)
-                  :stroke-width gauge-width)
-      ;; Filled arc
-      (when (> wip-count 0)
-        (workbench-cc--arc svg gauge-cx gauge-cy gauge-r gauge-width
-                           -90 (+ -90 angle) gauge-colour))
-      ;; Centre text
-      (svg-text svg (format "%s/%d" (if tickets-error "?" wip-count) wip-limit)
-                :x gauge-cx :y (+ gauge-cy (funcall s 6))
-                :font-size font-lg :font-weight "bold"
-                :fill fg :font-family "monospace" :text-anchor "middle")
-      (svg-text svg "WIP"
-                :x gauge-cx :y (+ gauge-cy (funcall s 22))
-                :font-size font-xs :fill dim :font-family "monospace"
-                :text-anchor "middle")
-
-      ;; Tickets list (right of gauge)
-      (let ((tx (+ pad (funcall s 120)))
-            (ty y))
-        (svg-text svg (truncate-string-to-width (workbench-cc--queue-label :wip)
-                                                (/ (- w tx pad) (funcall s 9)) nil nil "…")
-                  :x tx :y ty :font-size font-md :font-weight "bold"
-                  :fill accent :font-family "monospace")
-        (setq ty (+ ty (funcall s 22)))
-        (if (null tickets)
-            (svg-text svg (if tickets-error
-                              (format "⚠ %s" (workbench-jira-error-reason tickets-raw))
-                            "No active tickets")
-                      :x tx :y ty :font-size font-sm
-                      :fill (if tickets-error red dim) :font-family "monospace")
-          (dolist (ticket tickets)
-            (let* ((key (plist-get ticket :key))
-                   (summary (plist-get ticket :summary))
-                   (ttype (plist-get ticket :type))
-                   (days (plist-get ticket :days-stale))
-                   (logged (plist-get ticket :logged-today))
-                   (parent (plist-get ticket :parent))
-                   (comment (plist-get ticket :comment))
-                   (stale (and days (> days 2)))
-                   (bar-colour (cond (logged green) (stale red) (t yellow)))
-                   (type-short (cond ((string= ttype "Bug") "●")
-                                     ((string= ttype "Feature") "◆")
-                                     (t "■")))
-                   (type-col (cond ((string= ttype "Bug") red)
-                                   ((string= ttype "Feature") accent)
-                                   (t fg))))
-              ;; Coloured sidebar
-              (svg-rectangle svg tx (- ty (funcall s 11)) (funcall s 3) (funcall s 32)
-                             :fill bar-colour)
-              ;; Type indicator + Key + Summary (line 1)
-              (svg-text svg type-short
-                        :x (+ tx (funcall s 10)) :y ty :font-size font-sm
-                        :fill type-col :font-family "monospace")
-              (svg-text svg (format "%s  %s" key
-                                    (truncate-string-to-width summary
-                                      (max 1 (/ (- w tx (funcall s 140)) (funcall s 8)))))
-                        :x (+ tx (funcall s 24)) :y ty :font-size font-sm
-                        :fill (if stale yellow fg) :font-family "monospace")
-              ;; Days badge
-              (when days
-                (svg-text svg (format "%.0fd" days)
-                          :x (- w pad (funcall s 40)) :y ty :font-size font-xs
-                          :fill (if stale red dim) :font-family "monospace"))
-              ;; Line 2: parent + last comment
-              (let ((ty2 (+ ty (funcall s 16))))
-                (when parent
-                  (svg-text svg (format "↑%s" parent)
-                            :x (+ tx (funcall s 24)) :y ty2 :font-size font-xs
-                            :fill dim :font-family "monospace"))
-                (when comment
-                  (svg-text svg (truncate-string-to-width comment
-                                  (max 1 (/ (- w tx (funcall s 180)) (funcall s 7))))
-                            :x (+ tx (funcall s (if parent 100 24))) :y ty2 :font-size font-xs
-                            :fill dim :font-family "monospace")))
-              (setq ty (+ ty (funcall s 42))))))
-        (setq y (max (+ gauge-cy gauge-r (funcall s 15)) (+ ty (funcall s 5))))))
-
-    (setq y (+ y section-gap))
-    ;; Separator
-    (svg-line svg pad y (- w pad) y
-              :stroke (workbench-cc--darken dim 0.5) :stroke-width 1)
-    (setq y (+ y section-gap))
-
-    ;; ── Next Up + Recently Done (side by side) ──
-    (let ((col2-x (+ pad half-w)))
-      ;; Next Up (left)
-      (svg-text svg (truncate-string-to-width (workbench-cc--queue-label :next)
-                                              (/ (- half-w pad) (funcall s 9)) nil nil "…")
-                :x pad :y y :font-size font-md :font-weight "bold"
-                :fill accent :font-family "monospace")
-      ;; Recently Done (right)
-      (svg-text svg (truncate-string-to-width (workbench-cc--queue-label :done)
-                                              (/ (- half-w pad) (funcall s 9)) nil nil "…")
-                :x col2-x :y y :font-size font-md :font-weight "bold"
-                :fill accent :font-family "monospace")
-      (let ((ny (+ y (funcall s 22)))
-            (dy (+ y (funcall s 22))))
-        ;; Next tickets
-        (let* ((next-raw (plist-get data :next))
-               (next-err (workbench-jira-error-p next-raw))
-               (next-items (if next-err '() next-raw)))
-          (if (null next-items)
-              (progn
-                (svg-text svg (if next-err
-                                  (format "⚠ %s" (workbench-jira-error-reason next-raw))
-                                "Queue empty")
-                          :x pad :y ny :font-size font-sm
-                          :fill (if next-err red dim) :font-family "monospace")
-                (setq ny (+ ny line-h)))
-            (dolist (item next-items)
-              (svg-text svg (format "%s  %s" (plist-get item :key)
-                                    (truncate-string-to-width (plist-get item :summary)
-                                      (max 1 (/ (- half-w (funcall s 80)) (funcall s 8)))))
-                        :x pad :y ny :font-size font-sm
-                        :fill fg :font-family "monospace")
-              (setq ny (+ ny line-h)))))
-        ;; Done tickets
-        (let* ((done-raw (plist-get data :done))
-               (done-err (workbench-jira-error-p done-raw))
-               (done-items (if done-err '() done-raw)))
-          (if (null done-items)
-              (progn
-                (svg-text svg (if done-err
-                                  (format "⚠ %s" (workbench-jira-error-reason done-raw))
-                                "Nothing recent")
-                          :x col2-x :y dy :font-size font-sm
-                          :fill (if done-err red dim) :font-family "monospace")
-                (setq dy (+ dy line-h)))
-            (dolist (item done-items)
-              (svg-text svg (format "%s  %s" (plist-get item :key)
-                                    (truncate-string-to-width (plist-get item :summary)
-                                      (max 1 (/ (- half-w (funcall s 80)) (funcall s 8)))))
-                        :x col2-x :y dy :font-size font-sm
-                        :fill green :font-family "monospace")
-              (setq dy (+ dy line-h)))))
-        (setq y (max ny dy))))
-
-    (setq y (+ y section-gap))
-    ;; Separator
-    (svg-line svg pad y (- w pad) y
-              :stroke (workbench-cc--darken dim 0.5) :stroke-width 1)
-    (setq y (+ y section-gap))
-
-    ;; ── Repositories ──
-    (svg-text svg "REPOSITORIES"
-              :x pad :y y :font-size font-md :font-weight "bold"
-              :fill accent :font-family "monospace")
-    (setq y (+ y (funcall s 22)))
-
-    (dolist (repo (plist-get data :repos))
-      (let* ((name (plist-get repo :name))
-             (branch (plist-get repo :branch))
-             (dirty (plist-get repo :dirty))
-             (ahead (plist-get repo :ahead))
-             (behind (plist-get repo :behind))
-             (last-commit (plist-get repo :last-commit))
-             (last-msg (plist-get repo :last-msg))
-             (unknown (eq (plist-get repo :state) 'unknown))
-             (clean (and (not unknown) (zerop dirty)))
-             (col (if clean green yellow)))
-        ;; Status block
-        (svg-rectangle svg pad (- y (funcall s 10)) (funcall s 6) (funcall s 28)
-                       :fill col :rx 1)
-        (svg-text svg (truncate-string-to-width name 21 nil nil "…")
-                  :x (+ pad (funcall s 16)) :y y :font-size font-sm
-                  :fill fg :font-family "monospace" :font-weight "bold")
-        (svg-text svg (truncate-string-to-width branch 19 nil nil "…")
-                  :x (+ pad (funcall s 180)) :y y :font-size font-sm
-                  :fill dim :font-family "monospace")
-        (svg-text svg (cond (unknown "unknown") (clean "✓") (t (format "%d changed" dirty)))
-                  :x (+ pad (funcall s 330)) :y y :font-size font-xs
-                  :fill col :font-family "monospace")
-        (when (or (> ahead 0) (> behind 0))
-          (svg-text svg (format "%s%s"
-                                (if (> ahead 0) (format "↑%d " ahead) "")
-                                (if (> behind 0) (format "↓%d" behind) ""))
-                    :x (+ pad (funcall s 420)) :y y :font-size font-xs
-                    :fill dim :font-family "monospace"))
-        (svg-text svg last-commit
-                  :x (+ pad (funcall s 490)) :y y :font-size font-xs
-                  :fill dim :font-family "monospace")
-        ;; Second line: last commit message
-        (when (and last-msg (not (string-empty-p last-msg)))
-          (svg-text svg (truncate-string-to-width last-msg
-                          (max 1 (/ (- w pad (funcall s 60)) (funcall s 7))))
-                    :x (+ pad (funcall s 16)) :y (+ y (funcall s 16)) :font-size font-xs
-                    :fill dim :font-family "monospace"))
-        (setq y (+ y (funcall s 36)))))
-
-    (setq y (+ y section-gap))
-    (svg-line svg pad y (- w pad) y
-              :stroke (workbench-cc--darken dim 0.5) :stroke-width 1)
-    (setq y (+ y section-gap))
-
-    ;; ── Standup — last 5 commits ──
-    (svg-text svg "STANDUP"
-              :x pad :y y :font-size font-md :font-weight "bold"
-              :fill accent :font-family "monospace")
-    (setq y (+ y (funcall s 22)))
-
-    (let ((commits (plist-get data :commits)))
-      (if (null commits)
-          (progn
-            (svg-text svg "No recent commits"
-                      :x pad :y y :font-size font-sm :fill dim :font-family "monospace")
-            (setq y (+ y line-h)))
-        (dolist (c commits)
-          (svg-text svg (plist-get c :time)
-                    :x pad :y y :font-size font-xs
-                    :fill dim :font-family "monospace")
-          (svg-text svg (truncate-string-to-width (plist-get c :repo) 19 nil nil "…")
-                    :x (+ pad (funcall s 110)) :y y :font-size font-xs
-                    :fill accent :font-family "monospace")
-          (svg-text svg (truncate-string-to-width (plist-get c :msg)
-                          (max 1 (/ (- w (funcall s 320)) (funcall s 7))))
-                    :x (+ pad (funcall s 240)) :y y :font-size font-sm
-                    :fill fg :font-family "monospace")
-          (setq y (+ y line-h)))))
-
-    (setq y (+ y section-gap))
-    (svg-line svg pad y (- w pad) y
-              :stroke (workbench-cc--darken dim 0.5) :stroke-width 1)
-    (setq y (+ y section-gap))
-
-    ;; ── Infrastructure ──
-    (svg-text svg "INFRASTRUCTURE"
-              :x pad :y y :font-size font-md :font-weight "bold"
-              :fill accent :font-family "monospace")
-    (setq y (+ y (funcall s 22)))
-
-    (let* ((infra (plist-get data :infra))
-           (containers (plist-get infra :containers))
-           (pip-r (funcall s 5))
-           (services `(("Colima" . ,(plist-get infra :colima))
-                       ("Spark" . ,(plist-get infra :spark))
-                       ("Docker" . ,(plist-get infra :docker))))
-           (indent (funcall s 24)))
-      ;; Service pips vertically
-      (dolist (svc services)
-        (let ((label (car svc))
-              (up (cdr svc)))
-          (svg-circle svg (+ pad pip-r) y pip-r
-                      :fill (pcase up ('unavailable dim) ('nil red) (_ green)))
-          (svg-text svg (if (eq up 'unavailable) (concat label " n/a") label)
-                    :x (+ pad (* pip-r 3)) :y (+ y (funcall s 4))
-                    :font-size font-sm :fill fg :font-family "monospace")
-          (setq y (+ y line-h))
-          ;; Indent containers under Docker
-          (when (and (string= label "Docker") containers)
-            (dolist (name containers)
-              (svg-circle svg (+ pad indent pip-r) y pip-r :fill green)
-              (svg-text svg name
-                        :x (+ pad indent (* pip-r 3)) :y (+ y (funcall s 4))
-                        :font-size font-xs :fill dim :font-family "monospace")
-              (setq y (+ y (funcall s 18))))))))
-
-    (setq y (+ y (funcall s 15)))
-    (svg-text svg "[r] redraw    [R] refresh    [RET] open ticket    [q] quit"
-              :x pad :y y :font-size font-sm :fill accent :font-family "monospace")
-
-    ;; Extend the canvas to include all content. Slicing keeps the lower
-    ;; sections reachable with ordinary line and page navigation.
-    (let ((height (max h (+ y section-gap))))
-      (dom-set-attribute svg 'height height)
-      (with-current-buffer buf
-        (let ((inhibit-read-only t)
-              (row (when (get-text-property (point-min) 'display)
-                     (line-number-at-pos)))
-              (image (svg-image svg :scale (/ 1.0 scale))))
-          (erase-buffer)
-          (setq-local truncate-lines t line-prefix nil wrap-prefix nil)
-          (if (> height h)
-              (insert-sliced-image image nil nil (ceiling height line-h) 1)
-            (insert-image image))
-          (goto-char (point-min))
-          (when (and row (> height h))
-            (forward-line (1- row))
-            (when (eobp) (forward-line -1))))))
+(defun workbench-cc--render-svg (data width height scale)
+  "Display DATA for WIDTH and HEIGHT at SCALE, slicing long boards for scrolling."
+  (let* ((buf (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode))
+         (svg (workbench-cc--svg-document data width height scale))
+         (extent (/ (dom-attr svg 'height) (float scale)))
+         (tall (> extent height)))
+    (with-current-buffer buf
+      (let ((inhibit-read-only t)
+            (row (when (get-text-property (point-min) 'display) (line-number-at-pos)))
+            (image (svg-image svg :scale (/ 1.0 scale))))
+        (erase-buffer)
+        (setq-local truncate-lines t line-prefix nil wrap-prefix nil)
+        (if tall
+            (insert-sliced-image image nil nil (ceiling extent 22) 1)
+          (insert-image image))
+        (goto-char (point-min))
+        (when (and row tall)
+          (forward-line (1- row))
+          (when (eobp) (forward-line -1)))))
     buf))
 
 (provide 'workbench-command-centre-svg)

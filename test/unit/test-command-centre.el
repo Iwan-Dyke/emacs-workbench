@@ -21,6 +21,21 @@
 
 (workbench-test-load-module "modules/workflows/command-centre")
 
+(ert-deftest cc-view/personal-activity-labels-are-explicit-in-text ()
+  (with-temp-buffer
+    (let ((workbench-cc--buffer-name (buffer-name)))
+      (workbench-cc--render-compact
+       '(:tickets ((:key "WB-1" :summary "Current" :days-stale 0 :logged-today t)
+                   (:key "WB-2" :summary "Waiting" :days-stale 4)
+                   (:key "WB-3" :summary "Empty" :days-stale nil)
+                   (:key "WB-4" :summary "Offline" :days-stale nil :comment-unavailable t))))
+      (dolist (label '("comment today" "comment 4d ago" "no comment" "comment unknown"))
+        (should (string-search label (buffer-string))))
+      (goto-char (point-min))
+      (search-forward "comment 4d ago")
+      (should (eq (get-text-property (1- (point)) 'face) 'warning))
+      (should (equal (workbench-cc--ticket-on-line) "WB-2")))))
+
 (ert-deftest cc-view/custom-status-labels-match-the-fetched-columns ()
   (with-temp-buffer
     (let ((workbench-cc--buffer-name (buffer-name))
@@ -652,6 +667,58 @@
           (setq workbench-cc--last-viewport '(412 300 nil))
           (run-hooks 'doom-load-theme-hook)
           (should (= (length draws) 1)))))))
+
+(defun workbench-test--svg (data width scale)
+  "Capture the DOM handed to Emacs without depending on an image library."
+  (workbench-test-with-command-centre
+    (let (document)
+      (cl-letf (((symbol-function 'workbench-cc--theme-colour) (lambda (&rest _) "#123456"))
+                ((symbol-function 'svg-image)
+                 (lambda (svg &rest _) (setq document svg) 'image))
+                ((symbol-function 'insert-image) #'ignore)
+                ((symbol-function 'insert-sliced-image) #'ignore))
+        (workbench-cc--render-svg data width 960 scale)
+        document))))
+
+(ert-deftest cc-svg/wide-views-use-available-width-for-names-and-standup ()
+  (let* ((name "some-extremely-lengthy-repo-name-here")
+         (branch "feature/update-customer-schema")
+         (data (list :time "today"
+                     :repos (list (list :name name :branch branch :dirty 2 :ahead 0
+                                        :behind 1 :last-commit "26 minutes ago"))
+                     :commits (list (list :repo name :time "26 minutes ago" :msg "Changed files")))))
+    (dolist (scale '(1 2))
+      (let* ((svg (workbench-test--svg data 1600 scale))
+             (labels (mapcar #'dom-text (dom-by-tag svg 'text))))
+        (should (= (dom-attr svg 'width) (* 1600 scale)))
+        (should (= 2 (cl-count name labels :test #'equal)))
+        (dolist (label (list branch "2 changed" "Changed files" "26 minutes ago"))
+          (should (member label labels)))))
+    (let ((labels (mapcar #'dom-text (dom-by-tag (workbench-test--svg data 680 1) 'text))))
+      (should-not (member name labels))
+      (should (member "2 changed" labels))
+      (should (member "26 minutes ago" labels)))))
+
+(ert-deftest cc-view/sync-label-distinguishes-local-and-unknown-status ()
+  (should (equal "?" (workbench-cc--repo-sync '(:state unknown :ahead 0 :behind 0))))
+  (should (equal "local" (workbench-cc--repo-sync '(:state clean :ahead 0 :behind 0))))
+  (should (equal "↑0 ↓0" (workbench-cc--repo-sync '(:upstream "origin/dev" :ahead 0 :behind 0)))))
+
+(ert-deftest cc-svg/error-and-activity-labels-preserve-queue-boundaries ()
+  (let* ((error-text (make-string 140 ?E))
+         (data (list :time "today" :next (list :error error-text)
+                     :done '((:key "WB-12" :summary "Done"))
+                     :tickets '((:key "WB-1" :type "Bug" :summary "Test" :days-stale 6))
+                     :infra '(:docker t :colima unavailable :spark nil)))
+         (labels (mapcar #'dom-text (dom-by-tag (workbench-test--svg data 680 1) 'text))))
+    (should (member "comment 6d ago" labels))
+    (should (member "No recent repositories" labels))
+    (should (member "Docker up" labels))
+    (should (member "Spark down" labels))
+    (should (member "Colima n/a" labels))
+    (should (seq-some (lambda (s) (string-search "WB-12" s)) labels))
+    (should (seq-some (lambda (s) (string-search "EEEE" s)) labels))
+    (should-not (seq-some (lambda (s) (string-search error-text s)) labels))))
 
 (ert-deftest cc-ui/tall-svg-covers-all-rows ()
   (workbench-test-with-command-centre

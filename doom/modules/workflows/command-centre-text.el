@@ -35,6 +35,15 @@
      (:done (if (and (not team) (equal workbench-jira-status-done "Done"))
                 "Recently done" workbench-jira-status-done)))))
 
+(defun workbench-cc--comment-status (ticket)
+  "Return a label and face for TICKET's last comment on the individual board."
+  (let ((days (plist-get ticket :days-stale)))
+    (cond
+     ((plist-get ticket :comment-unavailable) '("comment unknown" . shadow))
+     ((plist-get ticket :logged-today) '("comment today" . success))
+     ((null days) '("no comment" . shadow))
+     (t (cons (format "comment %dd ago" days) (if (>= days 2) 'warning 'shadow))))))
+
 (defun workbench-cc--prepare-text (&optional margin)
   "Wrap text, including in narrow side-by-side windows, with optional MARGIN."
   (let ((indent (or margin 0)))
@@ -44,6 +53,18 @@
                 line-prefix (and (> indent 0) (make-string indent ?\s))
                 wrap-prefix (make-string (+ indent 6) ?\s))))
 
+(defun workbench-cc--repo-sync (repo)
+  "Describe the REPO comparison without suggesting an untracked branch is synced."
+  (cond
+   ((eq (plist-get repo :state) 'unknown) "?")
+   ((and (null (plist-get repo :upstream))
+         (zerop (plist-get repo :ahead)) (zerop (plist-get repo :behind))) "local")
+   (t (format "↑%d ↓%d" (plist-get repo :ahead) (plist-get repo :behind)))))
+
+(defun workbench-cc--service-label (state)
+  "Describe STATE independently of the indicator colour."
+  (pcase state ('unavailable "n/a") ('nil "down") (_ "up")))
+
 (defun workbench-cc--infra-pip (label state)
   "Return a status indicator for LABEL, including absent tools."
   (concat (pcase state
@@ -52,7 +73,7 @@
             (_ (propertize "●" 'face 'success)))
           " "
           (propertize label 'face (if (eq state t) 'default 'shadow))
-          (when (eq state 'unavailable) (propertize " n/a" 'face 'shadow))))
+          (propertize (concat " " (workbench-cc--service-label state)) 'face 'shadow)))
 
 (defun workbench-cc--render-fetch-error (reason)
   "Insert an error indicator for a failed Jira fetch with REASON."
@@ -168,8 +189,9 @@ A ticket can appear under both In Progress and Attention."
       (let ((key (plist-get ticket :key))
             (start (point)))
         (insert "    " (propertize key 'face 'link) "  " (plist-get ticket :summary))
-        (when-let* ((days (plist-get ticket :days-stale)))
-          (insert (propertize (format "  %.0fd" days) 'face (if (> days 2) 'warning 'shadow))))
+        (when (plist-member ticket :days-stale)
+          (let ((status (workbench-cc--comment-status ticket)))
+            (insert "  " (propertize (car status) 'face (cdr status)))))
         (insert "\n")
         (dolist (field '(:parent :comment))
           (when-let* ((value (plist-get ticket field))
@@ -203,8 +225,8 @@ A ticket can appear under both In Progress and Attention."
                   (cond ((eq (plist-get repo :state) 'unknown) "unknown")
                         ((zerop (plist-get repo :dirty)) "clean")
                         (t (format "%d changed" (plist-get repo :dirty))))
-                  (format "  ↑%d ↓%d  %s\n" (plist-get repo :ahead) (plist-get repo :behind)
-                          (or (plist-get repo :last-commit) "")))
+                  "  " (workbench-cc--repo-sync repo) "  "
+                  (or (plist-get repo :last-commit) "") "\n")
           (when-let* ((message (plist-get repo :last-msg)))
             (insert "      " (propertize message 'face 'shadow) "\n")))
         (insert "\n"))
