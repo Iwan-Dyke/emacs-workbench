@@ -596,6 +596,26 @@
       (should-not workbench-jira-external-refresh-p)
       (should (equal (plist-get workbench-cc--data :time) "now")))))
 
+(ert-deftest cc-ui/theme-switch-recolours-only-an-existing-image-without-refetch ()
+  (workbench-test-with-command-centre
+    (let ((workbench/command-centre-view 'ic)
+          (workbench-cc--data '(:time "today"))
+          draws)
+      (cl-letf (((symbol-function 'workbench-cc-refresh)
+                 (lambda () (ert-fail "Theme switch started a request")))
+                ((symbol-function 'workbench-cc--render-svg)
+                 (lambda (&rest args) (push args draws))))
+        (run-hooks 'doom-load-theme-hook)
+        (should-not (get-buffer workbench-cc--buffer-name))
+        (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+          (workbench-cc-mode)
+          (setq workbench-cc--last-viewport '(900 300 1))
+          (run-hooks 'doom-load-theme-hook)
+          (should (equal draws (list (list workbench-cc--data 900 300 1))))
+          (setq workbench-cc--last-viewport '(412 300 nil))
+          (run-hooks 'doom-load-theme-hook)
+          (should (= (length draws) 1)))))))
+
 (ert-deftest cc-ui/tall-svg-covers-all-rows ()
   (workbench-test-with-command-centre
     (let (height rows)

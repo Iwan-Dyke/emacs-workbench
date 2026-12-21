@@ -14,22 +14,33 @@
 (defvar workbench/default-theme nil
   "Default theme for the active profile. Set by profile files.")
 
+(defun workbench--load-theme (theme)
+  "Load THEME, restoring the previous theme order on failure or quit."
+  (let ((previous (copy-sequence custom-enabled-themes))
+        loaded)
+    (unwind-protect
+        (progn
+          (mapc #'disable-theme previous)
+          (load-theme theme t)
+          (setq loaded t))
+      (unless loaded
+        (mapc #'disable-theme (copy-sequence custom-enabled-themes))
+        (mapc #'enable-theme (reverse previous))))))
+
 (defun workbench/switch-theme ()
   "Switch between workbench themes interactively."
   (interactive)
   (let ((theme (intern (completing-read "Theme: "
                          (mapcar #'symbol-name workbench/themes)
                          nil t))))
-    (mapc #'disable-theme custom-enabled-themes)
-    (load-theme theme t)
+    (workbench--load-theme theme)
     (setq workbench/default-theme theme)
     (message "Switched to %s" theme)))
 
 (defun workbench--apply-default-theme ()
   "Apply the profile default theme if set."
   (when workbench/default-theme
-    (mapc #'disable-theme custom-enabled-themes)
-    (load-theme workbench/default-theme t)))
+    (workbench--load-theme workbench/default-theme)))
 
 ;; ── Frame ───────────────────────────────────────────────────────────────────
 

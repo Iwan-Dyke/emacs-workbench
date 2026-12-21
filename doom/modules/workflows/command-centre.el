@@ -77,6 +77,19 @@ The wide layout needs room for its repository status and timestamp columns."
       ('team-lead (workbench-cc--render-team-lead workbench-cc--data))
       (_ (workbench-cc--render workbench-cc--data)))))
 
+(defun workbench-cc--theme-changed ()
+  "Rebuild an existing image from cache after its embedded colours change."
+  (when-let* ((data workbench-cc--data)
+              ((eq workbench/command-centre-view 'ic))
+              (buffer (get-buffer workbench-cc--buffer-name)))
+    (with-current-buffer buffer
+      (when (and (derived-mode-p 'workbench-cc-mode)
+                 (consp workbench-cc--last-viewport)
+                 (nth 2 workbench-cc--last-viewport))
+        (apply #'workbench-cc--render-svg data workbench-cc--last-viewport)))))
+
+(add-hook 'doom-load-theme-hook #'workbench-cc--theme-changed)
+
 (defun workbench-cc--async-collect (callback)
   "Run data collection asynchronously, calling CALLBACK with the result plist.
 Spawns a child Emacs via `workbench-async-eval' that loads the data module

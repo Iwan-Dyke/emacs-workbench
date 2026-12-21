@@ -59,6 +59,21 @@
   (should (memq 'workbench-wayne-tech workbench/themes))
   (should (memq 'workbench-matrix workbench/themes)))
 
+(ert-deftest interface/failed-theme-switch-restores-the-original-stack ()
+  (let ((custom-enabled-themes '(contrast original))
+        (workbench/default-theme 'original))
+    (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "broken"))
+              ((symbol-function 'disable-theme)
+               (lambda (theme) (setq custom-enabled-themes (remq theme custom-enabled-themes))))
+              ((symbol-function 'enable-theme) (lambda (theme) (push theme custom-enabled-themes)))
+              ((symbol-function 'load-theme)
+               (lambda (theme &rest _)
+                 (push theme custom-enabled-themes)
+                 (error "Theme failed partway through loading"))))
+      (should-error (workbench/switch-theme))
+      (should (equal custom-enabled-themes '(contrast original)))
+      (should (eq workbench/default-theme 'original)))))
+
 (ert-deftest interface/switch-theme-is-interactive ()
   "workbench/switch-theme is an interactive command."
   (should (commandp #'workbench/switch-theme)))

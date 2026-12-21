@@ -497,6 +497,33 @@ test_theme() {
                          (quote (shadow font-lock-comment-face line-number)))))
                     (quote (workbench-wayne-tech workbench-matrix)))
                  (select-theme original)))))'
+
+    assert_true "a theme switch recolours a scrolled dashboard and keeps terminal rows aligned" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (with-temp-buffer
+             (workbench-cc-mode)
+             (let* ((original workbench/default-theme)
+                    (alternate (if (eq original (quote workbench-matrix))
+                                   (quote workbench-wayne-tech) (quote workbench-matrix)))
+                    (workbench-cc--buffer-name (buffer-name))
+                    (workbench/command-centre-view (quote ic))
+                    (workbench-cc--data (list :time "today" :infra
+                                              (list :containers (make-list 45 "test"))))
+                    (terminal (get-buffer (format "*%s*" workbench/default-ai-tool))))
+               (setq workbench-cc--last-viewport (list 900 380 1))
+               (apply (function workbench-cc--render-svg)
+                      workbench-cc--data workbench-cc--last-viewport)
+               (forward-line 6)
+               (let ((before (get-text-property (point-min) (quote display))))
+                 (unwind-protect
+                     (progn
+                       (workbench--load-theme alternate)
+                       (and before
+                            (not (equal before (get-text-property (point-min) (quote display))))
+                            (= (line-number-at-pos) 7)
+                            (buffer-live-p terminal)
+                            (not (buffer-local-value (quote line-spacing) terminal))))
+                   (workbench--load-theme original))))))'
 }
 
 test_full_layout() {
@@ -1217,6 +1244,8 @@ test_cc_refresh() {
                   (quote (:time "now" :wip ((:key "WB-12" :summary "Review"
                                              :comment-snippet "Checked"))
                           :next ((:key "WB-16" :summary "Document")))))
+                 ;; A previous redraw can have preserved a selected ticket.
+                 (goto-char (point-min))
                  (call-interactively (key-binding (kbd "TAB")))
                  (and (equal (workbench-cc--ticket-on-line) "WB-12")
                       (search-forward "Checked" nil t)

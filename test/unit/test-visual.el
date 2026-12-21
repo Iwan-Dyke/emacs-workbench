@@ -90,6 +90,31 @@
 
 ;;; ── Matrix theme font ──────────────────────────────────────────────────────
 
+(ert-deftest visual/matrix-respects-existing-terminals-and-restores-spacing ()
+  (let ((saved (default-value 'line-spacing))
+        (custom-enabled-themes '(workbench-matrix))
+        (workbench--previous-line-spacing :inactive))
+    (unwind-protect
+        (with-temp-buffer
+          (setq major-mode 'vterm-mode)
+          (setq-default line-spacing 1)
+          (run-hooks 'doom-load-theme-hook)
+          (should (equal (default-value 'line-spacing) 2))
+          (should-not line-spacing)
+          (with-temp-buffer
+            (setq major-mode 'vterm-mode)
+            (run-hooks 'vterm-mode-hook)
+            (should-not line-spacing))
+          (run-hooks 'doom-load-theme-hook)
+          (setq custom-enabled-themes '(workbench-wayne-tech))
+          (run-hooks 'doom-load-theme-hook)
+          (should (equal (default-value 'line-spacing) 1))
+          (should (equal line-spacing 1))
+          (should-not (local-variable-p 'line-spacing)))
+      (setq custom-enabled-themes nil)
+      (run-hooks 'doom-load-theme-hook)
+      (setq-default line-spacing saved))))
+
 (ert-deftest visual/matrix-theme-no-font-override ()
   "Matrix theme should not set font family/height in face overrides."
   (let* ((theme-file (expand-file-name "doom/themes/workbench-matrix-theme.el"

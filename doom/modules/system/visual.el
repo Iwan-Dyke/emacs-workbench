@@ -86,29 +86,38 @@
   "Return non-nil if the matrix theme is currently loaded."
   (memq 'workbench-matrix custom-enabled-themes))
 
-(defun workbench--disable-matrix-line-spacing ()
-  "Disable matrix line-spacing in vterm to prevent cursor misalignment."
-  (when (workbench--matrix-theme-active-p)
-    (setq-local line-spacing nil)))
+(defvar workbench--previous-line-spacing :inactive
+  "Default spacing before Matrix was enabled, or :inactive.")
 
-(defun workbench--apply-matrix-visuals ()
-  "Apply extra visual settings when matrix theme is active."
-  (when (workbench--matrix-theme-active-p)
-    ;; Extra line-spacing for CRT scanline row separation feel
-    (setq-default line-spacing 2)
-    (add-hook 'vterm-mode-hook #'workbench--disable-matrix-line-spacing)))
+(defvar-local workbench--matrix-fixes-spacing nil
+  "Non-nil when Matrix supplied a temporary terminal spacing override.")
 
-(defun workbench--remove-matrix-visuals ()
-  "Remove matrix-specific visual settings."
-  (setq-default line-spacing nil)
-  (remove-hook 'vterm-mode-hook #'workbench--disable-matrix-line-spacing))
+(defun workbench--sync-terminal-spacing ()
+  "Keep the vterm grid aligned, preserving any explicit buffer override."
+  (cond
+   ((workbench--matrix-theme-active-p)
+    (unless (local-variable-p 'line-spacing)
+      (setq-local line-spacing nil workbench--matrix-fixes-spacing t)))
+   (workbench--matrix-fixes-spacing
+    (unless line-spacing (kill-local-variable 'line-spacing))
+    (setq workbench--matrix-fixes-spacing nil))))
 
-;; Apply/remove matrix visuals on theme switch
-(add-hook 'doom-load-theme-hook
-          (lambda ()
-            (if (workbench--matrix-theme-active-p)
-                (workbench--apply-matrix-visuals)
-              (workbench--remove-matrix-visuals))))
+(defun workbench--sync-theme-spacing ()
+  "Apply Matrix spacing to new and existing buffers, restoring it on exit."
+  (if (workbench--matrix-theme-active-p)
+      (when (eq workbench--previous-line-spacing :inactive)
+        (setq workbench--previous-line-spacing (default-value 'line-spacing))
+        (setq-default line-spacing 2))
+    (unless (eq workbench--previous-line-spacing :inactive)
+      (setq-default line-spacing workbench--previous-line-spacing)
+      (setq workbench--previous-line-spacing :inactive)))
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer
+      (when (derived-mode-p 'vterm-mode)
+        (workbench--sync-terminal-spacing)))))
+
+(add-hook 'vterm-mode-hook #'workbench--sync-terminal-spacing)
+(add-hook 'doom-load-theme-hook #'workbench--sync-theme-spacing)
 
 ;;; ── Zone-matrix screensaver ────────────────────────────────────────────────
 
