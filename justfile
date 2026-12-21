@@ -1,4 +1,4 @@
-shell-scripts := "./install.sh ./bin/install ./bin/install.d/platform-tools ./bin/install.d/language-tools ./bin/sync ./bin/doctor ./bin/workbench ./bin/upgrade-emacs ./test/run-behaviour-tests.sh ./test/test-workbench.sh ./test/test-daemon.sh ./test/test-upgrade-emacs.sh ./test/test-install.sh"
+shell-scripts := "./install.sh ./bin/install ./bin/install.d/platform-tools ./bin/install.d/language-tools ./bin/sync ./bin/doctor ./bin/workbench ./bin/upgrade-emacs ./test/run-behaviour-tests.sh ./test/test-workbench.sh ./test/test-daemon.sh ./test/test-upgrade-emacs.sh ./test/test-install.sh ./test/test-install-tools.sh"
 
 default:
     just --list
@@ -22,6 +22,7 @@ check:
 
 test:
     bash ./test/test-install.sh
+    bash ./test/test-install-tools.sh
     bash ./test/test-workbench.sh
     bash ./test/test-upgrade-emacs.sh
     emacs -Q --batch -L test -l ert -l test-helper \

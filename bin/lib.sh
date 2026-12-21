@@ -47,6 +47,18 @@ have_command() {
     command -v "$1" >/dev/null 2>&1
 }
 
+# Keep diagnostics out of command substitution. Callers decide whether
+# missing privileges block a required step or skip an optional one.
+workbench_apt_prefix() {
+    if [ "$(id -u)" -eq 0 ]; then
+        return 0
+    elif have_command sudo; then
+        printf 'sudo\n'
+    else
+        return 1
+    fi
+}
+
 # Use the same checkout for installation, diagnostics and sync.
 find_doom_bin() {
     local xdg="${XDG_CONFIG_HOME:-$HOME/.config}/emacs/bin/doom"

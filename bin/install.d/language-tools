@@ -60,17 +60,6 @@ pipx_language_packages=(
     ruff
 )
 
-sudo_prefix() {
-    if [ "$(id -u)" -eq 0 ]; then
-        :
-    elif have_command sudo; then
-        printf "sudo\n"
-    else
-        warn "sudo not found; skipping sudo-managed language tools"
-        return 1
-    fi
-}
-
 install_brew_language_tools() {
     if ! have_command brew; then
         warn "brew not found; skipping Homebrew language tools"
@@ -118,6 +107,7 @@ install_npm_language_tools() {
 install_go_language_tools() {
     local package
     local command
+    local bin_dir
 
     if ! have_command go; then
         warn "go not found; skipping Go-installed language tools"
@@ -129,8 +119,9 @@ install_go_language_tools() {
     done
 
     mkdir -p "$user_bin"
+    bin_dir="$(go_bin_dir)"
     for command in "${go_language_commands[@]}"; do
-        install_go_tool_link "$command"
+        install_go_tool_link "$command" "$bin_dir"
     done
 }
 
@@ -145,6 +136,8 @@ go_bin_dir() {
     fi
 
     gopath="$(go env GOPATH 2>/dev/null || true)"
+    # With multiple Unix entries, go install uses the first GOPATH.
+    gopath="${gopath%%:*}"
     if [ -n "$gopath" ]; then
         printf "%s/bin\n" "$gopath"
         return
@@ -158,7 +151,7 @@ install_go_tool_link() {
     local source
     local target
 
-    source="$(go_bin_dir)/$command"
+    source="$2/$command"
     target="$user_bin/$command"
 
     if [ ! -x "$source" ]; then
@@ -168,7 +161,7 @@ install_go_tool_link() {
 
     if [ -L "$target" ] && [ "$(readlink "$target")" = "$source" ]; then
         ok "$target already links to $source"
-    elif [ -e "$target" ]; then
+    elif [ -e "$target" ] || [ -L "$target" ]; then
         warn "$target already exists; leaving it unchanged"
     else
         try_run "link $command into $user_bin" ln -s "$source" "$target"
@@ -196,8 +189,11 @@ Darwin)
     install_npm_language_tools
     ;;
 Linux)
-    sudo_cmd="$(sudo_prefix || true)"
-    install_apt_language_tools "$sudo_cmd"
+    if sudo_cmd="$(workbench_apt_prefix)"; then
+        install_apt_language_tools "$sudo_cmd"
+    else
+        warn "sudo not found; skipping sudo-managed language tools"
+    fi
     install_npm_language_tools
     install_go_language_tools
     install_pipx_language_tools
