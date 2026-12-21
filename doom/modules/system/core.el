@@ -52,6 +52,10 @@ The daemon name has priority because macOS can retain an old environment."
   (workbench--detect-profile (daemonp) (getenv "WORKBENCH_PROFILE"))
   "Active Emacs Workbench profile.")
 
+;; A named daemon may have inherited the other profile's environment.
+;; Terminals, including the AI panes, must query their actual daemon.
+(setenv "WORKBENCH_PROFILE" workbench/profile)
+
 (defun workbench--load-profile-file (file)
   "Load profile FILE from the workbench profiles directory when it exists."
   (let ((path (expand-file-name file (expand-file-name "profiles" doom-user-dir))))
@@ -74,6 +78,13 @@ Used by terminals (fallback root), repos workspace, and command centre.")
 
 (defvar-local workbench--workspace-buffer-role nil
   "Role of a Workbench-owned buffer that should follow a workspace rename.")
+
+(defvar workbench--workspace-directories (make-hash-table :test 'equal)
+  "Canonical project directory for each named Workbench workspace.")
+
+(defun workbench--workspace-directory ()
+  "Return the current workspace's explicit project directory, if any."
+  (gethash (+workspace-current-name) workbench--workspace-directories))
 
 (defun workbench--workspace-buffer-name (role &optional workspace)
   "Name a ROLE buffer in WORKSPACE, defaulting to the current workspace."

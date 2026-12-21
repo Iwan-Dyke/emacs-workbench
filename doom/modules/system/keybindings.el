@@ -34,7 +34,10 @@
 
       (:prefix-map ("a" . "AI")
        :desc "Open default AI workspace" "a" #'workbench/open-default-ai-workspace
-       :desc "Toggle default AI project pane" "p" #'workbench/toggle-project-ai)
+       :desc "Toggle default AI project pane" "p" #'workbench/toggle-project-ai
+       :desc "Share or stop sharing this project" "s" #'workbench/toggle-ai-context
+       :desc "Preview AI context" "v" #'workbench/preview-ai-context
+       :desc "Copy code review prompt" "r" #'workbench/copy-ai-review-prompt)
 
       (:prefix ("g" . "git")
        :desc "Toggle popup magit" "g" #'workbench/toggle-popup-magit)

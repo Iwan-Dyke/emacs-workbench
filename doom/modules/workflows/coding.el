@@ -29,9 +29,7 @@ appends a numeric suffix (e.g. utils<2>)."
           (setq n (1+ n)))
         candidate))))
 
-(defvar workbench--workspace-directories (make-hash-table :test 'equal)
-  "Hash table mapping workspace name → project directory (truename).
-Used as a fallback when the dashboard buffer has been killed.")
+(defvar workbench--workspace-directories) ; Shared with terminals and AI via system/core.
 
 (defvar workbench--suppress-initial-dashboard nil
   "When non-nil, `open-project-workspace' skips the initial dashboard.

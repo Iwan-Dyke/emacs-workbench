@@ -11,8 +11,9 @@
 ;;   6. tools/jira MUST precede workflows/org and workflows/command-centre
 ;;   7. workflows/coding MUST precede workflows/session (workspace ops)
 ;;   8. tools/terminals → workflows/ai → workflows/coding (project AI pane)
-;;   9. workflows/repos supplies Git data to both dashboards
-;;  10. system/keybindings MUST load last (references all other modules)
+;;   9. tools/editor-context and workflows/ai MUST precede workflows/ai-context
+;;  10. workflows/repos supplies Git data to both dashboards
+;;  11. system/keybindings MUST load last (references all other modules)
 ;;
 ;; Do NOT reorder without checking these constraints.
 
@@ -24,6 +25,7 @@
 (load! "modules/tools/popup")
 (load! "modules/tools/async-eval")
 (load! "modules/tools/files")
+(load! "modules/tools/editor-context")
 (load! "modules/tools/git")
 (load! "modules/tools/terminals")
 (load! "modules/tools/languages")
@@ -32,6 +34,7 @@
 (load! "modules/tools/jira")
 (load! "modules/workflows/ai")
 (load! "modules/workflows/coding")
+(load! "modules/workflows/ai-context")
 (load! "modules/workflows/repos")
 (load! "modules/workflows/project-dashboard")
 (load! "modules/workflows/org")

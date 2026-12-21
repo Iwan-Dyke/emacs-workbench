@@ -3,8 +3,7 @@
 (require 'workbench-popup)
 (declare-function workbench--project-root "../tools/files")
 
-(defvar workbench--workspace-directories) ; Defined in workflows/coding.el.
-;; We access it as a fallback — guarded with hash-table-p at use site.
+(declare-function workbench--workspace-directory "../system/core")
 
 (defun workbench/open-terminal-workspace ()
   "Open a new workspace with a fresh terminal, like a tmux new window.
@@ -51,9 +50,7 @@ Prefer the project, then the workspace, code root and finally home."
          (list (unless (or (null project) (file-equal-p project home)
                            (file-equal-p project "/"))
                  project)
-               (and (boundp 'workbench--workspace-directories)
-                    (hash-table-p workbench--workspace-directories)
-                    (gethash (+workspace-current-name) workbench--workspace-directories))
+               (workbench--workspace-directory)
                workbench-code-root))
         home)))
 
