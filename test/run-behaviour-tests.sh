@@ -1328,6 +1328,19 @@ test_cc_refresh() {
                  (equal (get-text-property (point) (quote workbench-cc-ticket-key)) "WB-12"))
              (workbench-cc--render-current)))'
 
+    assert_true "refresh keeps an Attention duplicate in the same queue" \
+        '(with-current-buffer "*command-centre*"
+           (let ((data (quote (:time "now" :wip ((:key "WB-12" :summary "Review"))
+                               :attention ((:key "WB-12" :reason "Check in" :days 4))))))
+             (unwind-protect
+                 (progn
+                   (workbench-cc--render-team-lead data)
+                   (goto-char (point-min))
+                   (search-forward "Check in")
+                   (workbench-cc--render-team-lead data)
+                   (and (string-search "Check in" (thing-at-point (quote line) t)) t))
+               (workbench-cc--render-current))))'
+
     assert_true "Tab cycles through complete team tickets and wraps backwards" \
         '(with-current-buffer "*command-centre*"
            (unwind-protect

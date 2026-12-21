@@ -104,7 +104,7 @@
         (insert "    " (workbench-cc--icon 'nerd-icons-octicon "nf-oct-comment" 'shadow)
                 " " (propertize (if (and comment author) (concat author " · ") "") 'face 'shadow)
                 (propertize (or comment "No comment available") 'face 'shadow) "\n")))
-    (workbench-cc--ticket-button start key)))
+    (workbench-cc--ticket-button start key queue)))
 
 (defun workbench-cc--team-queue (queue data width)
   "Render one QUEUE from DATA with the board's available WIDTH."
@@ -143,7 +143,8 @@
          (width (min 116 available)))
     (with-current-buffer buffer
       (let ((inhibit-read-only t)
-            (selected (workbench-cc--ticket-on-line)))
+            (selected (workbench-cc--ticket-on-line))
+            (section (get-text-property (line-beginning-position) 'workbench-cc-ticket-queue)))
         (erase-buffer)
         (workbench-cc--prepare-text (/ (- available width) 2))
         (setq workbench-cc--last-viewport available)
@@ -153,7 +154,7 @@
         (workbench-cc--team-rule width)
         (workbench-cc--insert-infra (plist-get data :infra) (- width 3))
         (workbench-cc--insert-footer (- width 3))
-        (workbench-cc--restore-ticket selected)))
+        (workbench-cc--restore-ticket selected section)))
     buffer))
 
 (provide 'workbench-command-centre-team)

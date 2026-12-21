@@ -508,6 +508,33 @@
         (workbench-cc--render-team-lead '(:time "later" :done ((:key "WB-2" :summary "Second"))))
         (should (equal (get-text-property (point) 'workbench-cc-ticket-key) "WB-2"))))))
 
+(ert-deftest cc-ui/redraw-prefers-the-same-queue-then-follows-a-moved-ticket ()
+  (workbench-test-with-command-centre
+    (let ((data '(:time "now" :wip ((:key "WB-2" :summary "In progress"))
+                  :attention ((:key "WB-2" :reason "Check in" :days 4)))))
+      (with-current-buffer (workbench-cc--render-team-lead data)
+        (search-forward "Check in")
+        (workbench-cc--render-team-lead data)
+        (should (string-search "Check in" (thing-at-point 'line t)))
+        (workbench-cc--render-team-lead '(:time "later" :done ((:key "WB-2" :summary "Resolved"))))
+        (should (string-search "Resolved" (thing-at-point 'line t)))
+        (workbench-cc--render-team-lead '(:time "later"))
+        (should (= (point) (point-min)))))))
+
+(ert-deftest cc-ui/svg-chooser-skips-failed-queues-and-private-team-tickets ()
+  (let ((workbench-cc--data '(:wip ((:key "WB-3" :summary "Work"))
+                              :attention ((:key "WB-3" :reason "Check in"))
+                              :tickets ((:key "WB-5" :summary "Private"))
+                              :next (:error "Offline")
+                              :done ((:key "WB-1" :summary "Done")))))
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt entries &rest _)
+                 (should (equal (mapcar #'cdr entries) '("WB-3" "WB-1")))
+                 (caar (last entries)))))
+      (should (equal (workbench-cc--choose-ticket) "WB-1")))
+    (let ((workbench-cc--data '(:tickets (:error "Offline"))))
+      (should-error (workbench-cc--choose-ticket) :type 'user-error))))
+
 (ert-deftest cc-ui/team-board-makes-entire-rows-actionable ()
   (workbench-test-with-command-centre
     (let* ((workbench-cc--data

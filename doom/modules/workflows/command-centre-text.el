@@ -99,10 +99,11 @@
 (define-button-type 'workbench-cc-ticket
   'face nil 'follow-link t 'action #'workbench-cc--open-ticket)
 
-(defun workbench-cc--ticket-button (start key)
-  "Make the whole entry from START through the last line a button for KEY."
+(defun workbench-cc--ticket-button (start key &optional queue)
+  "Make the entry from START a button for KEY, optionally within QUEUE."
   (make-text-button start (1- (point)) :type 'workbench-cc-ticket
-                    'workbench-cc-ticket-key key 'button-data key
+                    'workbench-cc-ticket-key key 'workbench-cc-ticket-queue queue
+                    'button-data key
                     'help-echo (format "Open %s in Jira" key)))
 
 (defun workbench-cc-next-ticket (&optional backwards)
@@ -140,13 +141,20 @@
              ("R" . "refresh") ("q" . "quit")))
    width))
 
-(defun workbench-cc--restore-ticket (selected)
-  "Return to SELECTED after redrawing, or the top if it has disappeared."
+(defun workbench-cc--restore-ticket (selected &optional queue)
+  "Prefer SELECTED in the original QUEUE, then anywhere it has moved.
+A ticket can appear under both In Progress and Attention."
   (goto-char (point-min))
   (when selected
-    (when-let* ((match (text-property-search-forward
-                        'workbench-cc-ticket-key selected #'equal)))
-      (goto-char (prop-match-beginning match)))))
+    (let (match first preferred)
+      (while (and (not preferred)
+                  (setq match (text-property-search-forward
+                               'workbench-cc-ticket-key selected #'equal)))
+        (let ((start (prop-match-beginning match)))
+          (unless first (setq first start))
+          (when (eq queue (get-text-property start 'workbench-cc-ticket-queue))
+            (setq preferred start))))
+      (goto-char (or preferred first (point-min))))))
 
 (defun workbench-cc--insert-queue (heading tickets)
   "Insert HEADING and the individual TICKETS as navigable text."
