@@ -610,10 +610,41 @@ test_full_layout() {
                  (and (window-live-p editor) (eq file (window-buffer editor))
                       (window-live-p split) (eq other (window-buffer split)))))))'
 
-    # Check we have 3+ windows (treemacs + dashboard + AI)
-    assert_true "layout has 3+ windows" \
-        '(with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
-           (>= (length (window-list)) 3))'
+    # Closing the tree can retire a dedicated Treemacs buffer. Retain the
+    # repaired tool windows and clean up only the temporary editor split.
+    assert_true "reopening with a missing tool recovers each pane around both editors" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (workbench--select-main-window)
+           (let* ((root (expand-file-name "doom/" (getenv "WORKBENCH_TEST_ROOT")))
+                  (file (find-file-noselect (expand-file-name "config.el" root)))
+                  (editor (selected-window))
+                  (dashboard (window-buffer editor))
+                  (other (find-file-noselect (expand-file-name "init.el" root)))
+                  (split (split-window-below)))
+             (unwind-protect
+                 (cl-letf (((symbol-function (quote read-directory-name)) (lambda (&rest _) root)))
+                   (set-window-buffer editor file)
+                   (set-window-buffer split other)
+                   (seq-every-p
+                    (lambda (pane)
+                      (delete-window (funcall pane))
+                      (workbench/open-project-workspace-full-layout)
+                      (and (workbench--treemacs-window) (workbench--project-ai-window)
+                           (eq editor (selected-window)) (eq file (window-buffer editor))
+                           (window-live-p split) (eq other (window-buffer split))))
+                    (list (function workbench--project-ai-window)
+                          (function workbench--treemacs-window))))
+               (when (window-live-p split) (delete-window split))
+               (when (window-live-p editor) (set-window-buffer editor dashboard)))))'
+
+    assert_true "layout retains the tree, dashboard and agent after restoring editor splits" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (and (>= (length (window-list)) 3)
+                (workbench--treemacs-window) (workbench--project-ai-window)
+                (seq-some (lambda (window)
+                            (with-current-buffer (window-buffer window)
+                              (derived-mode-p (quote workbench-project-dashboard-mode))))
+                          (window-list)) t))'
 
     assert_true "renaming and reopening a project keeps its dashboard and agent process" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))

@@ -1,6 +1,7 @@
 ;;; workflows/coding.el -*- lexical-binding: t; -*-
 
 (require 'subr-x)
+(declare-function workbench-call-with-window-recovery "../tools/display")
 (declare-function workbench--treemacs-window "../system/interface")
 (declare-function workbench--directory-name "../tools/files")
 (declare-function workbench--selected-path "../tools/files")
@@ -85,20 +86,22 @@ directory registry (for when the buffer has been killed)."
       (workbench/open-selected-path-as-project-workspace)
     (call-interactively #'workbench/open-project-workspace)))
 
+(defun workbench--project-editor-window (directory)
+  "Return an ordinary window editing a file under DIRECTORY."
+  (seq-find
+   (lambda (window)
+     (unless (window-dedicated-p window)
+       (when-let* ((file (buffer-file-name (window-buffer window))))
+         (file-in-directory-p file directory))))
+   (window-list (selected-frame) 'no-minibuf)))
+
 (defun workbench--full-layout-active-p (directory)
-  "Return non-nil for a coding layout already displaying DIRECTORY.
-After opening a file, the editor normally replaces the dashboard.  Preserve
-those editing windows and their splits when returning to this workspace."
+  "Return non-nil for a coding layout already displaying DIRECTORY."
   (and (workbench--treemacs-window)
        (workbench--project-ai-window)
        (or (get-buffer-window (workbench--workspace-buffer-name "workbench")
                               (selected-frame))
-           (seq-some
-            (lambda (window)
-              (unless (window-dedicated-p window)
-                (when-let* ((file (buffer-file-name (window-buffer window))))
-                  (file-in-directory-p file directory))))
-            (window-list (selected-frame) 'no-minibuf)))))
+           (workbench--project-editor-window directory))))
 
 (defun workbench--select-main-window ()
   "Select the main editing window (largest non-Treemacs, non-AI window).
@@ -118,46 +121,42 @@ Falls back to `other-window 1' from Treemacs if heuristic fails."
       (when (eq (selected-window) tree-win)
         (other-window 1)))))
 
+(defun workbench--build-project-layout (directory)
+  "Complete the coding layout, preserving editor windows in DIRECTORY."
+  (if-let* ((editor (workbench--project-editor-window directory)))
+      (progn
+        ;; A hidden tool is not a reason to replace an editing session.
+        (unless (workbench--treemacs-window)
+          (workbench--treemacs-display directory))
+        (select-window editor)
+        (unless (workbench--project-ai-window)
+          (workbench--show-project-ai workbench/default-ai-tool))
+        (select-window editor))
+    (let ((ignore-window-parameters t))
+      (delete-other-windows))
+    (workbench--treemacs-display directory)
+    (workbench--select-main-window)
+    ;; Treemacs can leave only its dedicated window on a narrow frame.
+    (when (or (window-dedicated-p)
+              (eq (selected-window) (workbench--treemacs-window)))
+      (select-window (split-window-right)))
+    (workbench/open-project-dashboard directory)
+    (workbench--show-project-ai workbench/default-ai-tool)))
+
 (defun workbench/open-project-workspace-full-layout ()
-  "Open a project workspace with the full coding layout: Treemacs | Code | AI.
-From Dired/Dirvish, uses the selected path. Otherwise prompts.
-Creates or switches to the workspace, then builds the three-pane layout:
-  - Treemacs tree on the left (project root)
-  - Project dashboard in the centre
-  - Profile default AI pane on the right
-
-When called repeatedly for an already-open workspace that has the full layout
-intact, simply switches to that workspace without rebuilding.
-
-This is the one-shot equivalent of: SPC p o → SPC e → SPC t c/k."
+  "Open Treemacs, an editor or project dashboard, and the profile AI pane.
+Use the selected path in Dired. Else prompt for a project directory.
+Preserve existing editor splits when bringing back a missing tool."
   (interactive)
-  ;; Step 1: resolve the target directory
   (let ((directory (if (derived-mode-p 'dired-mode)
                        (workbench--project-directory-for-path
                         (workbench--selected-path))
-                     (read-directory-name "Project directory: "))))
-    ;; Step 2: open or switch to the workspace
+                     (read-directory-name "Project directory: " nil nil t))))
     (let ((workbench--suppress-initial-dashboard t))
       (workbench/open-project-workspace directory))
-    ;; Step 3: if the layout is already intact, just focus the main window
     (if (workbench--full-layout-active-p directory)
         (workbench--select-main-window)
-      ;; Step 4: build the layout from scratch
-      ;; Clear any existing windows — ignore-window-parameters ensures side
-      ;; windows (treemacs) are also removed.
-      (let ((ignore-window-parameters t))
-        (delete-other-windows))
-      ;; Step 5: open Treemacs on the left
-      (workbench--treemacs-display directory)
-      ;; Step 6: select the main editing window (right of Treemacs)
-      ;; If treemacs--init didn't create a second window (edge case: frame too
-      ;; narrow, or treemacs internal state issue on subsequent workspace opens),
-      ;; ensure one exists so the dashboard and AI pane have somewhere to land.
-      (workbench--select-main-window)
-      (when (or (window-dedicated-p)
-                (eq (selected-window) (workbench--treemacs-window)))
-        (select-window (split-window-right)))
-      ;; Step 7: show the project dashboard in the centre
-      (workbench/open-project-dashboard directory)
-      ;; Step 8: open the AI pane on the right
-      (workbench--show-project-ai workbench/default-ai-tool))))
+      (workbench-call-with-window-recovery #'workbench--build-project-layout directory))))
+
+(provide 'workbench-coding)
+;;; coding.el ends here

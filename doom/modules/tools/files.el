@@ -1,6 +1,7 @@
 ;;; tools/files.el -*- lexical-binding: t; -*-
 
 (require 'cl-lib)
+(declare-function workbench-call-with-window-recovery "display")
 (declare-function workbench/open-project-workspace "../workflows/coding")
 (declare-function workbench--treemacs-window "../system/interface")
 
@@ -59,16 +60,10 @@ The Files workspace reopens the listing because a saved Dirvish layout
 can restore as a blank buffer. If a remembered local folder has gone,
 show the closest accessible parent. Restore FILE when it still exists."
   (interactive)
-  (let ((target (workbench--files-accessible-directory
-                 (or directory (workbench--project-root))))
-        (original (current-window-configuration))
-        opened)
-    (unwind-protect
-        (progn
-          (workbench--files-show-layout target file)
-          (setq opened t))
-      (unless opened
-        (set-window-configuration original)))))
+  (workbench-call-with-window-recovery
+   #'workbench--files-show-layout
+   (workbench--files-accessible-directory (or directory (workbench--project-root)))
+   file))
 
 (defun workbench--selected-path ()
   "Return the path at point in Dired or Dirvish.

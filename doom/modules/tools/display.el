@@ -1,6 +1,16 @@
 ;;; tools/display.el -*- lexical-binding: t; -*-
 
-;; Shared text rendering for the command centre, project dashboard and Repos.
+;; Shared window handling and rendering for Workbench views.
+
+(defun workbench-call-with-window-recovery (function &rest args)
+  "Call FUNCTION with ARGS and keep its layout only when it finishes.
+Restore the current frame on errors and quits, then propagate the signal."
+  (let ((original (current-window-configuration))
+        finished)
+    (unwind-protect
+        (prog1 (apply function args) (setq finished t))
+      (unless finished
+        (set-window-configuration original)))))
 
 (defvar-local workbench--view-mode nil
   "Dashboard mode that owns a view while its initial content is loading.")
