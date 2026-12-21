@@ -6,6 +6,8 @@
 
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
+(declare-function workbench-view-save-selections "../tools/display")
+(declare-function workbench-view-restore-selections "../tools/display")
 (declare-function workbench-cc--queue-label "command-centre-text")
 (declare-function workbench-insert-groups "../tools/display")
 (declare-function workbench-cc--icon "command-centre-text")
@@ -13,7 +15,7 @@
 (declare-function workbench-cc--insert-infra "command-centre-text")
 (declare-function workbench-cc--render-fetch-error "command-centre-text")
 (declare-function workbench-cc--restore-ticket "command-centre-text")
-(declare-function workbench-cc--ticket-on-line "command-centre-text")
+(declare-function workbench-cc--selected-ticket "command-centre-text")
 (declare-function workbench-cc--prepare-text "command-centre-text")
 (declare-function workbench-cc--ticket-button "command-centre-text")
 (defvar workbench-cc--last-viewport)
@@ -143,8 +145,7 @@
          (width (min 116 available)))
     (with-current-buffer buffer
       (let ((inhibit-read-only t)
-            (selected (workbench-cc--ticket-on-line))
-            (section (get-text-property (line-beginning-position) 'workbench-cc-ticket-queue)))
+            (selected (workbench-view-save-selections #'workbench-cc--selected-ticket)))
         (erase-buffer)
         (workbench-cc--prepare-text (/ (- available width) 2))
         (setq workbench-cc--last-viewport available)
@@ -154,7 +155,7 @@
         (workbench-cc--team-rule width)
         (workbench-cc--insert-infra (plist-get data :infra) (- width 3))
         (workbench-cc--insert-footer (- width 3))
-        (workbench-cc--restore-ticket selected section)))
+        (workbench-view-restore-selections selected #'workbench-cc--restore-ticket)))
     buffer))
 
 (provide 'workbench-command-centre-team)

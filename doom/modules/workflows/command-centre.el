@@ -224,7 +224,8 @@ Continue when hidden so Org consumers receive current personal tickets."
 
 (define-derived-mode workbench-cc-mode special-mode "CommandCentre"
   "Mode for the workbench command centre."
-  (setq-local cursor-type nil)
+  ;; A second window may be on a different row of the same buffer.
+  (setq-local cursor-type nil hl-line-sticky-flag nil)
   (setq-local truncate-lines t)
   (setq-local buffer-read-only t)
   (when (eq (current-buffer) (get-buffer workbench-cc--buffer-name))

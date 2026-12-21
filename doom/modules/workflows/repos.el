@@ -142,7 +142,8 @@
 
 (define-derived-mode workbench-repos-mode special-mode "Repos"
   "Major mode for the workbench repos dashboard."
-  (setq-local cursor-type nil)
+  ;; A second window may be on a different row of the same buffer.
+  (setq-local cursor-type nil hl-line-sticky-flag nil)
   (setq-local truncate-lines nil
               truncate-partial-width-windows nil
               word-wrap t

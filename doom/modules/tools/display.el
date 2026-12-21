@@ -2,6 +2,8 @@
 
 ;; Shared window handling and rendering for Workbench views.
 
+(declare-function hl-line-highlight "hl-line")
+
 (defun workbench-call-with-window-recovery (function &rest args)
   "Call FUNCTION with ARGS and keep its layout only when it finishes.
 Restore the current frame on errors and quits, then propagate the signal."
@@ -39,6 +41,33 @@ Fall back to the selected window while preparing a hidden view."
                 (< (window-body-width window t) (window-body-width smallest t)))
         (setq smallest window)))
     (or smallest (selected-window))))
+
+(defun workbench-view-save-selections (identify)
+  "Call IDENTIFY at buffer point and at each independent window point.
+Save logical row identities, since replacing the buffer resets markers.
+The selected window already shares buffer point."
+  (cons (funcall identify)
+        (mapcar (lambda (window)
+                  (cons window (save-excursion
+                                 (goto-char (window-point window))
+                                 (funcall identify))))
+                (delq (selected-window) (get-buffer-window-list nil nil t)))))
+
+(defun workbench-view-restore-selections (selections move)
+  "Restore SELECTIONS after a redraw by calling MOVE with each identity.
+MOVE positions point, including when an identity has disappeared.  Leave
+the user's window selection untouched during background updates."
+  (funcall move (car selections))
+  (save-excursion
+    (dolist (entry (cdr selections))
+      (let ((window (car entry)))
+        (when (and (window-live-p window) (eq (window-buffer window) (current-buffer)))
+          (funcall move (cdr entry))
+          (set-window-point window (point))))))
+  ;; Replacing text collapses Lin's highlight.  A timer or process callback
+  ;; does not run post-command-hook to put it back on the selected row.
+  (when (and (eq (current-buffer) (window-buffer)) (bound-and-true-p hl-line-mode))
+    (hl-line-highlight)))
 
 (defun workbench-icon (fn name &optional face)
   "Call nerd-icons FN with NAME and FACE, or return an empty string.

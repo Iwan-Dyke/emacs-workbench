@@ -455,6 +455,53 @@ This test verifies both are present and data appears after the footer."
         (when (get-buffer workbench-repos--buffer-name)
           (kill-buffer workbench-repos--buffer-name))))))
 
+(ert-deftest repos-render/background-redraw-moves-the-highlight-with-point ()
+  (require 'hl-line)
+  (let ((workbench-repos--buffer-name "*repos-highlight*")
+        (workbench-repos--statuses test-repos-render--sample))
+    (unwind-protect
+        (save-window-excursion
+          (switch-to-buffer (workbench-repos--redraw))
+          (hl-line-mode 1)
+          (forward-line 1)
+          (hl-line-highlight)
+          ;; A scan callback can replace all text outside the command loop.
+          (workbench-repos--redraw)
+          (should (= (overlay-start hl-line-overlay) (line-beginning-position)))
+          (should (> (overlay-end hl-line-overlay) (point)))
+          (should (eq (overlay-get hl-line-overlay 'window) (selected-window))))
+      (when (get-buffer workbench-repos--buffer-name)
+        (kill-buffer workbench-repos--buffer-name)))))
+
+(ert-deftest repos-render/sort-preserves-each-windows-checkout ()
+  (let ((workbench-repos--buffer-name "*repos-points*")
+        (workbench-repos--current-sort 'name)
+        (workbench-repos--current-filter 'all)
+        (workbench-repos--current-search "")
+        (workbench-repos--statuses test-repos-render--sample))
+    (unwind-protect
+        (save-window-excursion
+          (delete-other-windows)
+          (switch-to-buffer (workbench-repos--redraw))
+          (let ((primary (selected-window))
+                (other (split-window-below)))
+            (with-selected-window other (forward-line 2))
+            (forward-line 1)
+            (workbench-repos-cycle-sort)
+            (should (eq primary (selected-window)))
+            (should (equal (workbench-repos--path-at-point)
+                           "/Users/test/code/infrastructure"))
+            (with-selected-window other
+              (should (equal (workbench-repos--path-at-point) "/Users/test/code/sifft")))
+            ;; Removing a row should only move the affected window to the first match.
+            (setq workbench-repos--current-filter 'clean)
+            (workbench-repos--redraw)
+            (with-selected-window other
+              (should (equal (workbench-repos--path-at-point)
+                             "/Users/test/code/infrastructure")))))
+      (when (get-buffer workbench-repos--buffer-name)
+        (kill-buffer workbench-repos--buffer-name)))))
+
 (ert-deftest repos-render/shared-view-uses-the-narrowest-visible-window ()
   (let ((workbench-repos--buffer-name "*repos-splits*")
         (workbench-repos--statuses test-repos-render--sample))

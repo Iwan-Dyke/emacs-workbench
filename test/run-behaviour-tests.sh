@@ -1416,6 +1416,34 @@ test_cc_refresh() {
                         (equal (workbench-cc--ticket-on-line) "WB-16"))))
              (workbench-cc--render-current)))'
 
+    assert_true "shared boards keep separate tickets and image positions on redraw" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (save-window-excursion
+             (let ((workbench-cc--buffer-name "*test-shared-cc*")
+                   (data (quote (:time "now" :wip ((:key "WB-12" :summary "Review"))
+                                 :done ((:key "WB-16" :summary "Document")))))
+                   (long (list :time "now" :infra (list :containers (make-list 90 "fixture")))))
+               (unwind-protect
+                   (progn
+                     (delete-other-windows)
+                     (switch-to-buffer (workbench-cc--render-team-lead data))
+                     (let ((other (split-window-below)))
+                       (with-selected-window other (search-forward "Document"))
+                       (search-forward "Review")
+                       (workbench-cc--render-team-lead data)
+                       (and (equal (workbench-cc--ticket-on-line) "WB-12")
+                            (with-selected-window other
+                              (equal (workbench-cc--ticket-on-line) "WB-16"))
+                            (progn
+                              (workbench-cc--render-svg long 720 320 1)
+                              (with-selected-window other (forward-line 12))
+                              (forward-line 4)
+                              (workbench-cc--render-svg long 720 320 1)
+                              (and (= (line-number-at-pos) 5)
+                                   (= (line-number-at-pos (window-point other)) 13))))))
+                 (when (get-buffer workbench-cc--buffer-name)
+                   (kill-buffer workbench-cc--buffer-name))))))'
+
     assert_true "long IC board is navigable beyond one frame" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (save-window-excursion
@@ -1713,6 +1741,14 @@ test_repos_workspace() {
                       (not (null (string-match-p "emacs-workbench"
                                                  (call-interactively (key-binding "i"))))))))))'
 
+    assert_true "the active Repos row stays highlighted after a background redraw" \
+        '(with-selected-window (get-buffer-window "*repos*" t)
+           (workbench-repos--redraw)
+           (and (bound-and-true-p lin-mode) (overlayp hl-line-overlay)
+                (eq (overlay-get hl-line-overlay (quote window)) (selected-window))
+                (= (overlay-start hl-line-overlay) (line-beginning-position))
+                (> (overlay-end hl-line-overlay) (point))))'
+
     assert_true "one Repos buffer fits both windows without competing resizes" \
         '(with-selected-window (get-buffer-window "*repos*" t)
            (save-window-excursion
@@ -1722,7 +1758,10 @@ test_repos_workspace() {
                (and (= workbench-repos--rendered-width
                        (min (window-body-width other) (window-body-width)))
                     (not (workbench-repos--needs-resize-p other))
-                    (not (workbench-repos--needs-resize-p (selected-window)))))))'
+                    (not (workbench-repos--needs-resize-p (selected-window)))
+                    (with-selected-window other
+                      (equal (workbench-repos--path-at-point)
+                             (getenv "WORKBENCH_TEST_ROOT")))))))'
 
     assert_true "the selected Repos row opens Magit and restores the same checkout" \
         '(with-selected-window (get-buffer-window "*repos*" t)

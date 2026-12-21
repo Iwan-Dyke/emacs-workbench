@@ -533,6 +533,28 @@
         (workbench-cc--render-team-lead '(:time "later"))
         (should (= (point) (point-min)))))))
 
+(ert-deftest cc-ui/redraw-preserves-each-windows-ticket-and-queue ()
+  (dolist (render '(workbench-cc--render-team-lead workbench-cc--render-compact))
+    (workbench-test-with-command-centre
+      (delete-other-windows)
+      (let* ((current '((:key "WB-1" :summary "In progress")))
+             (data (list :time "now" :tickets current :wip current
+                         :next '((:key "WB-1" :summary "Duplicate"))
+                         :done '((:key "WB-3" :summary "Shipped")))))
+        (switch-to-buffer (funcall render data))
+        (let ((other (split-window-below)))
+          (with-selected-window other (search-forward "Duplicate"))
+          (search-forward "Shipped")
+          ;; A refresh can finish while the user is in a different buffer.
+          (with-selected-window (split-window-below)
+            (switch-to-buffer (get-buffer-create "*scratch*"))
+            (funcall render data)
+            (should (equal (buffer-name) "*scratch*")))
+          (should (equal (workbench-cc--ticket-on-line) "WB-3"))
+          (with-selected-window other
+            (should (equal (workbench-cc--ticket-on-line) "WB-1"))
+            (should (string-search "Duplicate" (thing-at-point 'line t)))))))))
+
 (ert-deftest cc-ui/svg-chooser-skips-failed-queues-and-private-team-tickets ()
   (let ((workbench-cc--data '(:wip ((:key "WB-3" :summary "Work"))
                               :attention ((:key "WB-3" :reason "Check in"))

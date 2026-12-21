@@ -9,6 +9,8 @@
 (defvar workbench-jira-wip-limit)
 
 (declare-function workbench-view-buffer "../tools/display")
+(declare-function workbench-view-save-selections "../tools/display")
+(declare-function workbench-view-restore-selections "../tools/display")
 (declare-function workbench-cc--comment-status "command-centre-text")
 (declare-function workbench-cc--repo-sync "command-centre-text")
 (declare-function workbench-cc--service-label "command-centre-text")
@@ -303,17 +305,20 @@
          (tall (> extent height)))
     (with-current-buffer buf
       (let ((inhibit-read-only t)
-            (row (when (get-text-property (point-min) 'display) (line-number-at-pos)))
+            (rows (when (get-text-property (point-min) 'display)
+                    (workbench-view-save-selections #'line-number-at-pos)))
             (image (svg-image svg :scale (/ 1.0 scale))))
         (erase-buffer)
         (setq-local truncate-lines t line-prefix nil wrap-prefix nil)
         (if tall
             (insert-sliced-image image nil nil (ceiling extent 22) 1)
           (insert-image image))
-        (goto-char (point-min))
-        (when (and row tall)
-          (forward-line (1- row))
-          (when (eobp) (forward-line -1)))))
+        (workbench-view-restore-selections
+         rows (lambda (row)
+                (goto-char (point-min))
+                (when (and row tall)
+                  (forward-line (1- row))
+                  (when (eobp) (forward-line -1)))))))
     buf))
 
 (provide 'workbench-command-centre-svg)

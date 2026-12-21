@@ -6,6 +6,8 @@
 (require 'button)
 (require 'text-property-search)
 (declare-function workbench-view-buffer "../tools/display")
+(declare-function workbench-view-save-selections "../tools/display")
+(declare-function workbench-view-restore-selections "../tools/display")
 (declare-function workbench-icon "../tools/display")
 (declare-function workbench-insert-groups "../tools/display")
 (declare-function workbench-jira-valid-key-p "../tools/jira")
@@ -120,7 +122,7 @@
 (define-button-type 'workbench-cc-ticket
   'face nil 'follow-link t 'action #'workbench-cc--open-ticket)
 
-(defun workbench-cc--ticket-button (start key &optional queue)
+(defun workbench-cc--ticket-button (start key queue)
   "Make the entry from START a button for KEY, optionally within QUEUE."
   (make-text-button start (1- (point)) :type 'workbench-cc-ticket
                     'workbench-cc-ticket-key key 'workbench-cc-ticket-queue queue
@@ -162,12 +164,18 @@
              ("R" . "refresh") ("q" . "quit")))
    width))
 
-(defun workbench-cc--restore-ticket (selected &optional queue)
-  "Prefer SELECTED in the original QUEUE, then anywhere it has moved.
+(defun workbench-cc--selected-ticket ()
+  "Return the current ticket and its queue, or nil outside ticket rows."
+  (when-let* ((key (workbench-cc--ticket-on-line)))
+    (cons key (get-text-property (line-beginning-position) 'workbench-cc-ticket-queue))))
+
+(defun workbench-cc--restore-ticket (selection)
+  "Prefer SELECTION in its original queue, then anywhere it has moved.
 A ticket can appear under both In Progress and Attention."
   (goto-char (point-min))
-  (when selected
-    (let (match first preferred)
+  (when selection
+    (let ((selected (car selection)) (queue (cdr selection))
+          match first preferred)
       (while (and (not preferred)
                   (setq match (text-property-search-forward
                                'workbench-cc-ticket-key selected #'equal)))
@@ -177,8 +185,8 @@ A ticket can appear under both In Progress and Attention."
             (setq preferred start))))
       (goto-char (or preferred first (point-min))))))
 
-(defun workbench-cc--insert-queue (heading tickets)
-  "Insert HEADING and the individual TICKETS as navigable text."
+(defun workbench-cc--insert-queue (queue heading tickets)
+  "Insert HEADING and the individual TICKETS as navigable text for QUEUE."
   (insert "  " (propertize heading 'face 'font-lock-keyword-face) "\n")
   (cond
    ((workbench-jira-error-p tickets)
@@ -197,26 +205,27 @@ A ticket can appear under both In Progress and Attention."
           (when-let* ((value (plist-get ticket field))
                       ((not (string-empty-p value))))
             (insert "      " (propertize value 'face 'shadow) "\n")))
-        (workbench-cc--ticket-button start key)))))
+        (workbench-cc--ticket-button start key queue)))))
   (insert "\n"))
 
 (defun workbench-cc--render-compact (data)
   "Render individual DATA in a single column without image support."
   (with-current-buffer (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode)
     (let ((inhibit-read-only t)
-          (selected (workbench-cc--ticket-on-line))
+          (selected (workbench-view-save-selections #'workbench-cc--selected-ticket))
           (tickets (plist-get data :tickets)))
       (erase-buffer)
       (workbench-cc--prepare-text)
       (insert "\n  " (propertize (workbench-cc--greeting) 'face '(:weight bold :height 1.2))
               "\n  " (propertize (or (plist-get data :time) "") 'face 'shadow) "\n\n")
       (workbench-cc--insert-queue
+       :wip
        (format "%s  %s/%d" (workbench-cc--queue-label :wip)
                (if (workbench-jira-error-p tickets) "?" (length tickets))
                workbench-jira-wip-limit)
        tickets)
-      (workbench-cc--insert-queue (workbench-cc--queue-label :next) (plist-get data :next))
-      (workbench-cc--insert-queue (workbench-cc--queue-label :done) (plist-get data :done))
+      (workbench-cc--insert-queue :next (workbench-cc--queue-label :next) (plist-get data :next))
+      (workbench-cc--insert-queue :done (workbench-cc--queue-label :done) (plist-get data :done))
       (when-let* ((repos (plist-get data :repos)))
         (insert "  " (propertize "REPOSITORIES\n" 'face 'font-lock-keyword-face))
         (dolist (repo repos)
@@ -239,7 +248,7 @@ A ticket can appear under both In Progress and Attention."
         (insert "\n"))
       (workbench-cc--insert-infra (plist-get data :infra))
       (workbench-cc--insert-footer)
-      (workbench-cc--restore-ticket selected))
+      (workbench-view-restore-selections selected #'workbench-cc--restore-ticket))
     (current-buffer)))
 
 (provide 'workbench-command-centre-text)
