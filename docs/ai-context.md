@@ -24,7 +24,7 @@ profile. Opening an agent pane never turns it on.
    to send it.
 5. Press `SPC a s` again from any workspace to stop. Closing the owning
    workspace or frame also revokes access. Switching workspaces, focusing
-   another frame, using the minibuffer or inspecting a preview pauses queries.
+   another frame, using the minibuffer or focusing a preview or Trace pauses queries.
    Return to the original editor to resume.
 
 For a quick check, run one of these **from inside the project**.
@@ -118,7 +118,11 @@ Try this with a selected change and `SPC g g` for your own inspection in Magit.
 > Recheck the path and editor revision before concluding. If either has
 > changed, flag which conclusions need checking. Leave my files unchanged.
 
-If a [code map](code-maps.md) is available, use it to find candidates.
+Use `SPC a t` for a [local trace](code-maps.md) of the saved code. Press
+`y` inside Trace to copy a focused request with the file and symbol names.
+Return to the editor before asking the agent for live context. `SPC a s`
+controls only the editor query. A shell or an independent Chiasmus server
+has separate access to saved files.
 The snapshot can differ from Git and from the code tests last ran against.
 If the assistant has file editing tools, reconcile unsaved edits before
 letting it write to the same file. The Workbench tool itself only reads.

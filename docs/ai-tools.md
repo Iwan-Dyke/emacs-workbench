@@ -53,23 +53,21 @@ if Workbench gains a larger editor API. A single read-only view works without
 adding a package to Doom. The optional stdio server delegates protocol
 negotiation and validation to the [official SDK](https://github.com/modelcontextprotocol/python-sdk/tree/v1.29.0).
 
-## A lead review workspace to discuss
+## A lead review in the current workspace
 
-A useful next experiment is a **Trace** command on the current project,
-opened on demand. Start at the selected symbol and show the path from
-entry point to result, affected callers and tests. Each step should jump
-to source. Label callbacks separately and mark any unsaved differences.
-Keep the existing agent on the right. Use Magit for the diff. On narrow
-frames, toggle between the trace and source. Closing Trace should restore
-the prior layout and keep the same agent process.
+[Trace](code-maps.md) uses Chiasmus locally. Run `just setup-trace` in
+Workbench once. Press `SPC a t` on a function to see a possible path,
+affected callers and candidate tests. Inspect bindings and callbacks
+separately. Use `o` to preview each step, `RET` to jump, `SPC g g` for
+the diff and `q` in Trace to return to the editor. Keep the existing
+project agent on the right. No agent or running graph server is needed.
 
 Start with one real change. Ask the agent to identify a broken contract,
 the affected callers and the test that proves it. Check whether switching
 between Magit and the source loses your place. If it does, a dedicated
 layout may earn its keep. If selecting a hunk is the main friction, try
 AI Code Interface first. If you want a second reviewer with its own model,
-consider Hutch. No additional workspace, model backend or editor package
-is enabled by this change.
+consider Hutch. The default installation leaves these integrations off.
 
 ## A review exercise
 

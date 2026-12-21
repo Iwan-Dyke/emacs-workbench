@@ -102,6 +102,12 @@ agents reuses the right pane. The terminal and agent toggles leave unrelated
 notes with the same buffer name alone. Rename a conflicting buffer to free the
 name. Agent CLIs need separate installation and authentication.
 
+To check what a change could break, open [Trace](code-maps.md) with
+`SPC a t` on a function. Use `f` to name an entry point and `Tab` to
+move from the flow to callers, triggers and tests. Press `o` to compare
+several locations without leaving the list. `SPC g g` opens Magit and
+the same key returns to the layout. `q` in Trace closes it.
+
 For a code review, select the change and press `SPC a v` to see what
 the agent could read. Close the preview with `q`, enable sharing with
 `SPC a s` and copy review instructions with `SPC a r`. Paste into the

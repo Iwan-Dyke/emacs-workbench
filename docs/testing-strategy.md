@@ -72,6 +72,28 @@ and actual teardown in Doom. Calling a handler directly will still work
 if its hook is removed. See the [change impact exercise](code-maps.md)
 for the failures these checks caught.
 
+## Local feature tracing
+
+`just test` includes the Trace workflow with a deterministic graph response.
+It checks input selection, project boundaries, button navigation, cancellation,
+moving lines in unsaved buffers and optional sharing. The process suite also
+checks error output, explicit cancellation and oversized responses.
+
+For the [optional Chiasmus integration](code-maps.md), run `just setup-trace`
+and `just test-trace`. Node tests use local Git fixtures and the actual
+`workbench trace` launcher. They include ambiguous definitions, cycles,
+unreachable entries, leader keys, hooks, exclusions and multi-file examples
+in Emacs Lisp, Python, Go and TypeScript/JavaScript. They also check
+Go module boundaries and unrelated symbols in different languages. An MCP client starts
+`workbench chiasmus` over stdio and queries a disposable Lisp project.
+
+When Chiasmus is installed, both graphical profiles run the real trace on a
+local clone, choose an entry, preview, jump, open Magit and check the original
+terminal process. They refresh a result below the fold, copy a review and
+trace a test. Without the dependency, the same shortcut must open setup guidance and
+close cleanly. The two-client suite checks independent views in one workspace.
+No graphical test installs Node dependencies or changes a user's agent settings.
+
 ## Doom behaviour tests
 
 ```bash
@@ -92,6 +114,11 @@ emacsclient. It needs a synced Doom installation, Emacs/emacsclient, Git,
 rsync, timeout and a graphical display. A matching compiled vterm module
 can be staged using `WORKBENCH_TEST_VTERM_MODULE`. When Pandoc is available
 the suite renders a themed HTML document in memory.
+
+With SVG support, the graphical checks exercise theme recolouring, separate
+scroll positions and a tall image. On a build without SVG, they check the
+text dashboard's theme switch, ticket selections and long commit list.
+Use a build with librsvg for the image assertions.
 
 The runner copies Doom and its packages, stages tracked profile defaults,
 sets up fake CLI tools and a local Git remote, and cleans up after each run.

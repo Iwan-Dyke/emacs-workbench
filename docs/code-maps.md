@@ -3,10 +3,118 @@
 Start with the feature someone uses. For example, **can my agent still
 read the selected code after I move into its terminal?**
 
-Select the code, preview it with `SPC a v`, close the preview with `q`
-and share with `SPC a s`. Press `SPC a r` to copy review instructions.
-Paste them into the project agent. The [live query](ai-context.md) works
-without a graph server. Stop sharing with `SPC a s`.
+## Try Trace in Workbench
+
+Run these commands in the Workbench checkout. Trace requires Node.js 22+
+on the daemon's PATH, npm, Python 3, make and a C/C++ compiler. npm may
+download Node headers while building the Lisp grammar.
+
+```bash
+just setup-trace
+just test-trace
+```
+
+Setup replaces only `tools/chiasmus/node_modules` using the lockfile.
+It skips dependency install scripts, omits optional packages and rebuilds
+the Emacs Lisp grammar. No model credentials or agent settings are needed.
+If an older Workbench daemon is running, save your work and run
+`workbench restart personal` or `workbench restart work` once.
+
+1. Visit [editor-context.el](../doom/modules/tools/editor-context.el).
+   Put point on `workbench-context--selection` or select just the name.
+   Press **`SPC a t`**. Trace opens below the current project and keeps the
+   agent pane available. It neither saves your work nor starts sharing.
+2. Press `f`, type `workbench/preview-ai-context` and press `RET`. Follow
+   `SPC a v` through the snapshot and range helpers to the highlighted
+   selection reader. The suggested path can differ when several commands
+   reach the same function.
+3. Use `Tab` to inspect direct callers, leader keys, registered hooks,
+   indirect callers and candidate tests. Empty sections are omitted.
+   Press `o` on a row to see the source without leaving the list.
+   Check the diff in Magit with `SPC g g`. Repeat the shortcut to return.
+4. For an agent review, press `y` in Trace and close it with `q`. The
+   copied request contains the source path and symbol names. Paste it
+   into the project terminal when ready. To include live edits, first
+   check `SPC a v` in the editor, close the preview and use `SPC a s`.
+   Use `SPC a s` again to stop [live editor access](ai-context.md).
+
+| In Trace | Action |
+| --- | --- |
+| `n` / `p` | Move to the next or previous result. A numeric prefix moves several rows |
+| `Tab` | Jump to the next section |
+| `o` / `RET` | Preview in the original editor or move there. `C-j` from the editor returns to Trace |
+| `f` | Pick a suggested entry, type a name, or choose **Automatic path** to reset |
+| `t` | Choose another target in the same language scope, starting with the selected row |
+| `g` | Rebuild from disk, cancel the previous request and keep the selected result if it still exists |
+| `y` | Copy a focused review request. `SPC a r` copies the general live review request |
+| `q` | Close Trace and cancel outstanding work |
+
+### Read the evidence
+
+The panel shows one possible route, with a diamond at the target.
+Without an explicit start, Trace favours a reachable interactive command
+or `main` and can continue from the target to a nearby leaf. With `f` it
+shows a shortest route from the requested entry to the target. A missing
+route means only that the selected files did not establish one.
+
+**Callers** are functions that may call the target. **Calls** go in the
+other direction. **Indirect callers** reach the target through another
+definition. A registered hook and a leader key are possible triggers.
+Test names identify candidates to run. A match proves neither a failing
+test nor coverage of the changed behaviour. The line numbers identify
+definitions or registrations. Check the actual call sites before deciding.
+
+The graph uses saved files. When a buffer has unsaved edits, the header
+warns you. A jump follows the exact saved line if it still occurs once in
+the live buffer. Changed or repeated lines require manual review. After
+saving, press `g` to refresh. Trace never widens the source permanently.
+
+### Use the same graph from a terminal or an agent
+
+Run from the selected project or package. The examples use Workbench itself.
+
+```bash
+workbench trace --source doom/modules/tools/editor-context.el \
+  --from workbench/preview-ai-context workbench-context--selection
+
+workbench trace workbench-context--frame-deleted \
+  doom/modules/workflows/ai-context.el test/unit/test-ai-context.el
+
+workbench trace --from main read_context bin/workbench-context.py
+```
+
+The command prints JSON with the actual `scope`, `flow`, `callers`,
+`callees`, `indirect`, `bindings`, `hooks` and `relatedTests`. Check
+`skipped`, `ambiguous` and `omitted` before drawing conclusions.
+An absent or ambiguous target returns an error. A unique Go short
+name is accepted. For ambiguous symbols qualify the name where supported
+or provide a smaller set of files.
+
+* **File selection.** Emacs supplies `--source`, limiting discovery to
+  Git-tracked files of that language family under the workspace folder.
+  JavaScript and TypeScript share a family. Without `--source` the CLI
+  considers supported languages separately. It never infers a call
+  between languages from matching names. Pass files explicitly to inspect
+  just those files, including saved untracked code.
+* **Go modules.** Discovery includes tracked `go.mod` files inside the
+  selected folder. Include `go.mod` in an explicit file list to resolve
+  local imports. Trace gives the parser a temporary directory with just
+  the allowed module declarations and a root marker. A parent checkout
+  cannot supply a module. The JSON `modules` field lists the files used.
+* **Boundaries.** Discovery skips hidden, vendor, build and common secret
+  paths, symbolic links and nested checkouts. Files must be regular UTF-8
+  text under the current directory, up to 2 MB each. Explicitly requested
+  files must pass the checks. Emacs also applies `workbench-context-exclude-regexp`.
+  Independent terminal commands and the upstream MCP server have no
+  access to this Emacs setting.
+* **Size.** The local command stops at 400 files or 8 MiB of input.
+  Open a package folder with `SPC p O` or pass a short file list. The
+  lists below the path show up to 100 entries each and report omissions.
+* **Limits.** Name matching can miss or conflate methods, macros,
+  higher-order calls, test helpers and dynamic dispatch. The adapter
+  recognises literal Doom `map! :leader` bindings and named `add-hook`
+  handlers. It does not evaluate the project. Validate keys in a running
+  session and check sockets, queues, configuration and callbacks separately.
 
 ## A review you can repeat
 
@@ -92,7 +200,7 @@ It measures one feature, so results may differ for other languages.
 | Tool | Observations |
 | --- | --- |
 | [Chiasmus 0.1.41](https://www.npmjs.com/package/chiasmus/v/0.1.41) | Found Python `main → read_context`. Missed the worker callback and the socket hop. Built-in analysis counted zero files for three Emacs Lisp modules. Common Lisp support does not cover `.el`. |
-| Chiasmus with an experimental [custom adapter](https://github.com/yogthos/chiasmus#custom-language-adapters) | Mapped all three modules with [tree-sitter-elisp](https://github.com/Wilfred/tree-sitter-elisp). Found the five calls from preview to selection. The adapter labels literal hook registrations separately. It is outside the Workbench installation. |
+| Chiasmus with the [Workbench adapter](../tools/chiasmus/register.mjs) | Mapped all three modules with [tree-sitter-elisp](https://github.com/Wilfred/tree-sitter-elisp). Found the five calls from preview to selection. The adapter labels literal hook and leader key registrations separately. |
 | [CodeGraphContext 0.6.15](https://github.com/CodeGraphContext/CodeGraphContext) | The Relate backend found the same five calls with built-in Lisp support. Its frame handler caller list showed tests and missed the runtime event. |
 | [Codebase Memory 0.13.0](https://github.com/DeusData/codebase-memory-mcp) | Its inbound trace found both snapshot callers. The frame handler had zero reported callers. |
 | [Infigraph 3.2.18](https://github.com/intuit/infigraph) | In a separate Lisp-only scan with embeddings disabled, the three modules yielded 37 symbols and zero call edges. |
@@ -104,10 +212,58 @@ any work use. Its documented `--index-only` option skips repository setup.
 
 ## Using Chiasmus with an agent
 
-Pilot [Chiasmus](https://github.com/yogthos/chiasmus) in a trusted project
-that uses a supported language, such as Python. Prefer a pinned local
-installation running over stdio. For this task, give the agent access to
-`chiasmus_map` and `chiasmus_graph`. Keep the editor query separate.
+An agent with shell access can use `workbench trace` directly. For map
+and graph tools via MCP, `workbench chiasmus` starts the upstream
+[Chiasmus](https://github.com/yogthos/chiasmus) stdio server with the
+Workbench adapter. This is independent of [`workbench_context`](ai-context.md).
+Use a trusted project, an approved local account and only the access
+appropriate to that code. No settings are changed by `just setup-trace`.
+
+**Access is independent.** This upstream server can read paths outside
+the Trace scope and maintain caches and snapshots. Client tool filters
+limit what the client offers. They cannot enforce filesystem isolation.
+Stopping editor sharing affects only `workbench_context`. Leave the
+server unconfigured if shell-based tracing is sufficient.
+
+Use the absolute path from `command -v workbench`. Keep the live
+Workbench server alongside these entries. Start a fresh session from the
+project and check the offered tools. Remove the entry and restart the
+agent to disconnect Chiasmus.
+
+In an approved [Codex](https://developers.openai.com/codex/mcp/) project's
+`.codex/config.toml`, enable just the two graph tools.
+
+```toml
+[mcp_servers.chiasmus]
+command = "/absolute/path/to/workbench"
+args = ["chiasmus"]
+enabled_tools = ["chiasmus_map", "chiasmus_graph"]
+```
+
+For [Kiro](https://kiro.dev/docs/mcp/configuration/), merge the following
+entry into `.kiro/settings/mcp.json`. This disables the other tools in
+the pinned version and keeps approvals interactive. Check `/mcp` and any
+custom agent overrides. This example follows the published configuration.
+The test environment had no signed-in Kiro session.
+
+```json
+{
+  "mcpServers": {
+    "chiasmus": {
+      "command": "/absolute/path/to/workbench",
+      "args": ["chiasmus"],
+      "disabledTools": [
+        "chiasmus_verify", "chiasmus_skills", "chiasmus_formalize",
+        "chiasmus_solve", "chiasmus_lint", "chiasmus_craft",
+        "chiasmus_review", "chiasmus_search"
+      ]
+    }
+  }
+}
+```
+
+For a review using both servers, return to the source editor, enable
+sharing and ask the agent to check the evidence.
 
 > Read my editor first. Call chiasmus_map on the relevant saved files.
 > Check that the intended file and symbol were actually parsed. Use
@@ -132,12 +288,6 @@ In the local Codex tool test, a new unsaved line moved the selected
 function from line 33 to 34. Chiasmus still reported 33. The live
 query reported 34. For that review, cite line 34 in the live buffer and
 line 33 in the saved revision.
-
-**Access is independent.** Stopping editor sharing blocks future
-`workbench_context` calls. It does not stop an independent server reading
-files on disk. Check project policy, tool permissions, cache locations and
-which model receives results. Use explicit files for the first trial.
-Workbench does not install Chiasmus or modify any agent settings.
 
 ### Follow a change into deployment
 

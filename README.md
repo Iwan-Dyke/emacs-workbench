@@ -15,6 +15,7 @@ notes, AI tools, and compatibility workflows.
 - `bin/doctor` checks local setup without changing anything.
 - `bin/sync` runs `doom sync`.
 - `bin/workbench` manages profile-specific daemons and reads shared editor context.
+- `tools/chiasmus/` holds the optional local call graph and Emacs Lisp adapter.
 - `justfile` contains common project commands.
 - `design_decisions/` contains ADRs explaining project decisions.
 - `test/` contains unit and behaviour tests.
@@ -49,6 +50,7 @@ Working:
 - tmux-style window navigation in editors, trees and vterm
 - profile-aware AI: full-window agent workspace and toggled project panes
 - [live editor context](docs/ai-context.md) for project agents, with an optional MCP tool
+- [Trace](docs/code-maps.md) for entry points, callers, hook registrations and tests
 - org-roam knowledge graph, Jira-to-org sync, ADR discovery
 - custom agenda views (today, stale, weeknotes, inbox)
 - visual enhancements (lin, org-modern, hl-line)
@@ -112,9 +114,14 @@ Claude or Kiro. `doctor` reports whether they are available. Once you open a
 project file, use `SPC a v` to preview the editor context and `SPC a s` to
 share it. From the project, run `workbench context work` or
 `workbench context personal`. See [setup and limits](docs/ai-context.md)
-and the [tool comparison](docs/ai-tools.md). To trace a feature and assess
-what could break, copy a review prompt with `SPC a r` and follow the
-[change impact example](docs/code-maps.md).
+and the [tool comparison](docs/ai-tools.md).
+
+For a local change impact review, run `just setup-trace` once in this
+checkout with Node.js 22+, npm, Python 3, make and a C/C++ compiler.
+Put the cursor on a function and press `SPC a t`. Use `f` to choose an
+entry point, `o` to preview a row, `RET` to jump and `q` to close. This
+works with sharing off. The [Trace guide](docs/code-maps.md) covers
+agent handoff, test candidates and optional Chiasmus MCP setup.
 
 ### Upgrade Emacs on Linux or WSL
 
@@ -169,6 +176,7 @@ Run tests:
 ```bash
 just test                           # shell, Python launcher and ERT tests
 just test-mcp                       # optional, with the Python MCP SDK
+just test-trace                     # optional, after just setup-trace
 just test-isolated                  # fresh Emacs process per test file
 just test-daemon                    # real local daemon, no display needed
 just test-behaviour work            # synced Doom and a graphical display
@@ -226,6 +234,7 @@ just stop work
 | Resize windows or switch theme | `SPC w r` or `SPC w t` |
 | Open the default AI workspace or project pane | `SPC a a` or `SPC a p` |
 | Preview or toggle live project context | `SPC a v` or `SPC a s` |
+| Trace a feature and see affected callers | `SPC a t` |
 | Copy a lead review prompt without code | `SPC a r` |
 | Open Today or the current weeknote | `SPC n a` or `SPC n w` |
 

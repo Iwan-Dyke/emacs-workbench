@@ -21,6 +21,7 @@ Use Doom’s `SPC` leader in Evil normal mode. Capital letters matter.
 | `SPC a v` | Preview [agent context](ai-context.md). `Tab` switches to JSON and `q` returns |
 | `SPC a s` | Share this project, or stop sharing from any workspace |
 | `SPC a r` | Copy a [change impact prompt](code-maps.md) without sending code |
+| `SPC a t` | Open [Trace](code-maps.md) on the selected symbol or the symbol at point. Sharing stays unchanged |
 | `SPC t c`, `SPC t k`, `SPC t x` | Toggle Claude, Kiro or Codex in a project |
 | `SPC q f`, `SPC q q` | Close the frame or quit Emacs |
 
