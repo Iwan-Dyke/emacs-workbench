@@ -173,4 +173,57 @@
       (insert "{\"nested\":{\"description\":\"wrong\"},\"description\":\"A \\\"small\\\" app\"}"))
     (should (equal (workbench--dashboard-description dir) "A \"small\" app"))))
 
+(ert-deftest dashboard/extension-mix-includes-other-files-and-unquoted-names ()
+  (workbench-test-with-temp-dir dir
+    (should (zerop (call-process "git" nil nil nil "init" "-q" dir)))
+    (dolist (name '("a.py" "b.py" "π.py" "new\nline.el" "c.el" "a.rb"
+                    "a.go" "a.ts" "a.cpp" "a.json" "README"))
+      (with-temp-file (expand-file-name name dir) (insert "x\n")))
+    (should (zerop (call-process "git" nil nil nil "-C" dir "add" ".")))
+    (let ((languages (workbench--dashboard-languages dir)))
+      (should (equal (seq-take languages 2) '(("py" . 3) ("el" . 2))))
+      (should (equal (cdr (assoc "Other" languages)) 2))
+      (should (= (apply #'+ (mapcar #'cdr languages)) 10))
+      (with-temp-buffer
+        (workbench--dashboard-render-languages languages)
+        (should (string-match-p "\\.py .*30%" (buffer-string)))
+        (should (string-match-p "Other .*20%" (buffer-string)))))))
+
+(ert-deftest dashboard/single-git-snapshot-for-cached-sections ()
+  (workbench-test-with-temp-dir dir
+    (let ((workbench--dashboard-cache (make-hash-table :test 'equal))
+          (original (symbol-function 'workbench-shell-run))
+          calls)
+      (should (zerop (call-process "git" nil nil nil "init" "-q" dir)))
+      (with-temp-file (expand-file-name "one.py" dir) (insert "first\n"))
+      (should (zerop (call-process "git" nil nil nil "-C" dir "add" ".")))
+      (should (zerop (call-process "git" nil nil nil "-C" dir "-c" "user.name=Taylor"
+                                   "-c" "user.email=fixture@example.invalid" "commit" "-qm" "First")))
+      (with-temp-file (expand-file-name "one.py" dir) (insert "changed\n"))
+      (cl-letf (((symbol-function 'workbench-shell-run)
+                 (lambda (root args &rest options)
+                   (push args calls)
+                   (apply original root args options))))
+        (let* ((data (workbench--dashboard-collect dir))
+               (git (plist-get data :git))
+               (recent (plist-get data :recent)))
+          (should (eq data (workbench--dashboard-collect dir)))
+          (should (eq 'dirty (plist-get git :state)))
+          (should (string-search "First" (plist-get git :last-commit)))
+          (should (equal (plist-get recent :changed) '("one.py")))
+          (should (string-search "First" (car (plist-get recent :commits))))
+          (dolist (cmd '("rev-parse" "ls-files" "log" "status" "grep" "shortlog" "diff"))
+            (should (= (cl-count-if (lambda (args) (member cmd args)) calls) 1))))))))
+
+(ert-deftest dashboard/task-file-variants-stay-inside-the-project ()
+  (workbench-test-with-temp-dir dir
+    (with-temp-file (expand-file-name "GNUmakefile" dir)
+      (insert "VAR := $(shell echo run > marker)\ncompile:\n"))
+    (should (equal (workbench--dashboard-detect-task-runner dir) '("GNUmakefile" "compile")))
+    (should-not (file-exists-p (expand-file-name "marker" dir)))
+    (when (executable-find "just")
+      (with-temp-file (expand-file-name "Justfile" dir)
+        (insert "build:\n  @echo ready\n"))
+      (should (equal (workbench--dashboard-detect-task-runner dir) '("Justfile" "build"))))))
+
 ;;; test-dashboard.el ends here

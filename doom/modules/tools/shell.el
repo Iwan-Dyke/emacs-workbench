@@ -1,9 +1,10 @@
 ;;; tools/shell.el -*- lexical-binding: t; -*-
 
-(defun workbench-shell-run (dir args &optional empty-result-p)
+(defun workbench-shell-run (dir args &optional empty-result-p verbatim)
   "Run ARGS in DIR. Return (:ok STDOUT) or (:error REASON).
 Keep stderr separate.  For tools that signal empty queries with a nonzero
 status, EMPTY-RESULT-P may recognize that status and its diagnostic.
+VERBATIM preserves whitespace in machine-readable records.
 Never publish raw diagnostics in parsed data or user-visible errors."
   (let ((default-directory (file-name-as-directory (expand-file-name (or dir "~/"))))
         (cmd (car args)))
@@ -14,7 +15,7 @@ Never publish raw diagnostics in parsed data or user-visible errors."
             (unwind-protect
                 (with-temp-buffer
                   (let* ((exit (apply #'call-process cmd nil (list t stderr) nil (cdr args)))
-                         (output (string-trim (buffer-string))))
+                         (output (if verbatim (buffer-string) (string-trim (buffer-string)))))
                     (cond
                      ((eq exit 0) (list :ok output))
                      ((and stderr (string-empty-p output)

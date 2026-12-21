@@ -3,6 +3,8 @@
 ;; Data collection for the project dashboard: shell helpers, git status,
 ;; overview, languages, dependencies, CI/CD, recent activity.
 
+(require 'seq)
+(require 'cl-lib)
 (declare-function workbench--directory-name "../tools/files")
 
 ;;; ── Shell Helpers ──────────────────────────────────────────────────────────
@@ -61,27 +63,25 @@
              (forward-line 1))
            found))))))
 
-(defun workbench--dashboard-size (directory)
-  "Count tracked files and working-tree text lines in DIRECTORY.
-Git quotes odd filenames in ls-files, and grep -z separates names from counts
-with NUL.  No filenames are passed as options or expanded by a shell."
-  (when-let* ((files (workbench-shell-lines directory "git" "ls-files")))
+(defun workbench--dashboard-files (directory)
+  "Return unquoted tracked names, preserving whitespace and non-ASCII paths."
+  (pcase (workbench-shell-run directory '("git" "ls-files" "-z") nil t)
+    (`(:ok ,records) (split-string records "\0" t))))
+
+(cl-defun workbench--dashboard-size (directory &optional (files (workbench--dashboard-files directory)))
+  "Count tracked FILES and working-tree text lines in DIRECTORY."
+  (when files
     (let ((counts (workbench-shell directory "git" "grep" "-I" "-c" "-z" "-e" "^" "--"))
           (lines 0)
           (start 0))
+      ;; Git separates each filename from its count with NUL.
       (while (and counts (string-match "\0\\([0-9]+\\)" counts start))
         (cl-incf lines (string-to-number (match-string 1 counts)))
         (setq start (match-end 0)))
       (list :files (length files) :lines lines))))
 
-(defun workbench--dashboard-contributors (directory)
-  "Get top 3 contributors by commit count in DIRECTORY."
-  (when (workbench--dashboard-git-p directory)
-    (workbench-shell-lines directory
-      "git" "shortlog" "-sn" "--no-merges" "HEAD")))
-
-(defun workbench--dashboard-overview (directory)
-  "Collect project overview for DIRECTORY."
+(defun workbench--dashboard-overview (directory snapshot)
+  "Collect project overview for DIRECTORY using its Git SNAPSHOT."
   (let ((type (cond
                ((file-exists-p (expand-file-name "justfile" directory)) "justfile")
                ((file-exists-p (expand-file-name "pyproject.toml" directory)) "python (pyproject)")
@@ -95,48 +95,58 @@ with NUL.  No filenames are passed as options or expanded by a shell."
           :path (abbreviate-file-name directory)
           :type type
           :description (workbench--dashboard-description directory)
-          :size (workbench--dashboard-size directory)
-          :contributors (seq-take (workbench--dashboard-contributors directory) 3)
+          :size (plist-get snapshot :size)
+          :contributors (plist-get snapshot :contributors)
           :has-readme (and (workbench--dashboard-readme directory) t))))
 
 ;;; ── Git ────────────────────────────────────────────────────────────────────
 
 (declare-function workbench-repos--working-state "repos-data")
 
-(defun workbench--dashboard-git (directory)
-  "Collect the same working tree state shown by the Repos dashboard."
+(defun workbench--dashboard-git-snapshot (directory)
+  "Share tracked files, recent commits and Git state across dashboard sections."
   (when (workbench--dashboard-git-p directory)
-    (append (workbench-repos--working-state directory)
-            (list :last-commit (workbench-shell directory "git" "log" "-1"
-                                                "--format=%h %s (%ar)")))))
+    (let* ((files (workbench--dashboard-files directory))
+           (commits (workbench-shell-lines directory "git" "log" "-5" "--format=%h %s (%ar)"))
+           (state (workbench-repos--working-state directory)))
+      (list :git (append state (list :last-commit (car commits)))
+            :size (workbench--dashboard-size directory files)
+            :languages (workbench--dashboard-languages directory files)
+            :contributors (seq-take (workbench-shell-lines directory "git" "shortlog"
+                                                          "-sn" "--no-merges" "HEAD") 3)
+            :recent (list :commits commits
+                          :changed (workbench-shell-lines directory "git" "diff"
+                                                          "--name-only" "HEAD"))))))
 
 ;;; ── Languages ──────────────────────────────────────────────────────────────
 
-(defun workbench--dashboard-languages (directory)
-  "Collect language breakdown from git ls-files in DIRECTORY.
-Returns alist of (language . count) sorted by count descending, top 5."
-  (when-let* ((files (workbench-shell-lines directory "git" "ls-files")))
-    (let ((counts (make-hash-table :test 'equal)))
-      (dolist (file files)
-        (when-let* ((ext (file-name-extension file)))
-          (puthash ext (1+ (gethash ext counts 0)) counts)))
-      (let (pairs)
-        (maphash (lambda (k v) (push (cons k v) pairs)) counts)
-        (setq pairs (sort pairs (lambda (a b) (> (cdr a) (cdr b)))))
-        (seq-take pairs 5)))))
+(cl-defun workbench--dashboard-languages
+    (directory &optional (files (workbench--dashboard-files directory)))
+  "Group tracked FILES in DIRECTORY by extension.
+Keep the five most common types and include the rest in the denominator."
+  (let ((counts (make-hash-table :test 'equal))
+        pairs)
+    (dolist (file files)
+      (when-let* ((ext (file-name-extension file))
+                  ((not (string-empty-p ext))))
+        (puthash ext (1+ (gethash ext counts 0)) counts)))
+    (maphash (lambda (k v) (push (cons k v) pairs)) counts)
+    (setq pairs (sort pairs (lambda (a b)
+                              (if (= (cdr a) (cdr b))
+                                  (string-lessp (car a) (car b))
+                                (> (cdr a) (cdr b))))))
+    (if-let* ((others (nthcdr 5 pairs)))
+        (append (seq-take pairs 5)
+                (list (cons "Other" (apply #'+ (mapcar #'cdr others)))))
+      pairs)))
 
 ;;; ── Commands ───────────────────────────────────────────────────────────────
 
-(defun workbench--dashboard-commands-justfile (directory)
-  "Parse justfile recipe names from DIRECTORY."
-  (when (file-exists-p (expand-file-name "justfile" directory))
-    (workbench-shell-lines directory "just" "--summary")))
-
-(defun workbench--dashboard-make-targets (directory)
-  "Read literal Make targets without evaluating project code.
+(defun workbench--dashboard-make-targets (file)
+  "Read literal Make targets from FILE without evaluating project code.
 Even make -q can execute shell functions during Makefile expansion."
   (with-temp-buffer
-    (insert-file-contents (expand-file-name "Makefile" directory))
+    (insert-file-contents file)
     (let ((target "[[:alnum:]_][[:alnum:]_.-]*")
           (case-fold-search nil)
           names)
@@ -149,11 +159,16 @@ Even make -q can execute shell functions during Makefile expansion."
 
 (defun workbench--dashboard-detect-task-runner (directory)
   "Detect the task runner in DIRECTORY. Returns (name . recipes) or nil."
-  (cond
-   ((file-exists-p (expand-file-name "justfile" directory))
-    (cons "justfile" (workbench--dashboard-commands-justfile directory)))
-   ((file-regular-p (expand-file-name "Makefile" directory))
-    (cons "Makefile" (workbench--dashboard-make-targets directory)))))
+  (when-let* ((name (seq-find
+                     (lambda (name)
+                       (let ((file (expand-file-name name directory)))
+                         (and (file-regular-p file) (file-readable-p file))))
+                     '("justfile" "Justfile" ".justfile" ".Justfile"
+                       "GNUmakefile" "makefile" "Makefile"))))
+    (cons name
+          (if (string-suffix-p "justfile" name t)
+              (workbench-shell-lines directory "just" "--justfile" name "--summary")
+            (workbench--dashboard-make-targets (expand-file-name name directory))))))
 
 ;;; ── Dependencies ───────────────────────────────────────────────────────────
 
@@ -226,13 +241,3 @@ Even make -q can execute shell functions during Makefile expansion."
                   :steps (nreverse steps)
                   :trigger (nreverse trigger)))
         (error nil)))))
-
-;;; ── Recent Activity ────────────────────────────────────────────────────────
-
-(defun workbench--dashboard-recent (directory)
-  "Collect recent activity for DIRECTORY."
-  (when (workbench--dashboard-git-p directory)
-    (list :commits (workbench-shell-lines directory
-                     "git" "log" "--oneline" "-5")
-          :changed (workbench-shell-lines directory
-                     "git" "diff" "--name-only" "HEAD"))))

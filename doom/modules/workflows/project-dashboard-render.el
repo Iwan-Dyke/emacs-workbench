@@ -184,7 +184,8 @@
           (let* ((pct (round (* 100.0 (/ (cdr pair) total))))
                  (filled (max 1 (round (* workbench--dashboard-bar-width (/ (cdr pair) total)))))
                  (empty (max 0 (- workbench--dashboard-bar-width filled))))
-            (insert (format "    .%-8s " (car pair))
+            (insert (format "    %-9s " (if (equal (car pair) "Other") "Other"
+                                           (concat "." (car pair))))
                     (propertize (make-string filled ?█) 'face 'workbench-dashboard-bar)
                     (propertize (make-string empty ?░) 'face 'shadow)
                     (format " %3d%%\n" pct))))))
