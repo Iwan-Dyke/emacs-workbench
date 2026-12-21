@@ -110,11 +110,13 @@ Only searches the selected frame to avoid affecting panes on other frames."
   "Show BUFFER on the right, reusing the existing AI pane and its width."
   (if-let* ((pane (workbench--project-ai-window)))
       (progn (set-window-buffer pane buffer) pane)
+    ;; Split the editor area.  Splitting the frame root can shrink an
+    ;; unlocked Treemacs side window each time the agent reappears.
     (or (display-buffer
          buffer
          `((display-buffer-in-direction)
            (direction . right)
-           (window . root)
+           (window . main)
            (window-width . ,(workbench--ai-pane-window-width))))
         (user-error "No room for a project AI pane"))))
 

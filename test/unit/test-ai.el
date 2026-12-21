@@ -371,6 +371,32 @@ This is correct behaviour (ensures full-frame), documenting it."
       (should resize-called)
       (should timer-scheduled))))
 
+(ert-deftest ai-pane-width/preserve-unlocked-tree-and-stacked-editors ()
+  "Opening an agent must leave the side window outside the editor split."
+  (with-temp-buffer
+    (let ((navigation (current-buffer)))
+      (with-temp-buffer
+        (let ((agent (current-buffer)))
+          (save-window-excursion
+            (delete-other-windows)
+            (let* ((editor (selected-window))
+                   (tree (display-buffer
+                          navigation
+                          '((display-buffer-in-side-window)
+                            (side . left) (window-width . 21) (dedicated . t))))
+                   (width (window-total-width tree))
+                   (split (split-window-below)))
+              (cl-letf (((symbol-function 'workbench--treemacs-window) (lambda () tree)))
+                (dotimes (_ 2)
+                  (let ((pane (workbench--project-ai-display-buffer agent)))
+                    (should (= (window-total-width tree) width))
+                    (should (= (window-total-width editor) (window-total-width split)))
+                    (should (eq (window-buffer pane) agent))
+                    (should (>= (window-total-height pane)
+                                (+ (window-total-height editor) (window-total-height split))))
+                    (delete-window pane)
+                    (should (= (window-total-width tree) width))))))))))))
+
 (ert-deftest ai-pane-width/docked-width-is-local-and-respects-mode-hooks ()
   (let* ((workbench-test--current-workspace "agent-sizing")
          (name (workbench--project-ai-buffer-name "codex"))

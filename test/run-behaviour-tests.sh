@@ -664,6 +664,23 @@ test_full_layout() {
                               (derived-mode-p (quote workbench-project-dashboard-mode))))
                           (window-list)) t))'
 
+    assert_true "restoring the agent keeps the chosen tree width and both editors" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (save-window-excursion
+             (delete-window (workbench--project-ai-window))
+             (workbench--select-main-window)
+             (let ((tree (workbench--treemacs-window))
+                   (editor (selected-window)))
+               (window-resize tree 2 t)
+               (let ((width (window-pixel-width tree))
+                     (split (split-window-below)))
+                 (workbench/toggle-project-ai)
+                 (and (eq (selected-window) (workbench--project-ai-window))
+                      (window-live-p editor) (window-live-p split)
+                      (= (window-pixel-width tree) width)
+                      (not (buffer-local-value (quote window-size-fixed)
+                                               (window-buffer tree))))))))'
+
     assert_true "renaming and reopening a project keeps its dashboard and agent process" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (let* ((name (+workspace-current-name))
