@@ -8,6 +8,12 @@
 (workbench-test-load-module "modules/workflows/repos-data.el")
 (workbench-test-load-module "modules/workflows/repos.el")
 
+(defun workbench-test--scan-without-display ()
+  "Run the real scan without leaving a dashboard for other tests."
+  (with-temp-buffer
+    (let ((workbench-repos--buffer-name (buffer-name)))
+      (workbench-repos-refresh))))
+
 ;;; ── Scanner ────────────────────────────────────────────────────────────────
 
 (ert-deftest repos/scan-finds-real-gitfile-checkouts ()
@@ -50,7 +56,7 @@
             form)
         (cl-letf (((symbol-function 'workbench-async-eval)
                    (lambda (_key child-form &rest _) (setq form child-form))))
-          (workbench-repos-refresh))
+          (workbench-test--scan-without-display))
         ;; Model a fresh child, where the parent override is not inherited.
         (let* ((workbench-repos-ignore '("node_modules"))
                (result (eval form t))
@@ -256,6 +262,12 @@
   "Dirty repos are never pullable even if behind."
   (let ((repos (list (list :name "x" :state 'dirty :dirty 1 :ahead 0 :behind 5 :branch "main"))))
     (should (= (length (workbench-repos--pullable repos)) 0))))
+
+(defun workbench-test--scan-without-display ()
+  "Run the real scan without leaving a dashboard for other tests."
+  (with-temp-buffer
+    (let ((workbench-repos--buffer-name (buffer-name)))
+      (workbench-repos-refresh))))
 
 ;;; ── Scanner edge cases ─────────────────────────────────────────────────────
 
@@ -478,10 +490,56 @@
       (should (= (length result) 1))
       (should (equal (plist-get (car result) :name) "gamma")))))
 
+(ert-deftest repos/invalid-fetch-limit-cannot-strand-the-operation ()
+  (let ((workbench-repos--statuses '((:name "a" :path "/a")))
+        (workbench-repos--fetch-in-progress nil))
+    (dolist (workbench-repos-fetch-concurrency '(0 -1 1.5 nil))
+      (should-error (workbench-repos-fetch-all) :type 'user-error)
+      (should-not workbench-repos--fetch-in-progress))))
+
+(ert-deftest repos/fetch-limits-parallelism-and-refreshes-once ()
+  (let ((workbench-repos--statuses (make-list 8 '(:name "a" :path "/a")))
+        (workbench-repos--stale-reason nil)
+        (workbench-repos--fetch-in-progress nil)
+        (workbench-repos-fetch-concurrency 3)
+        (refreshes 0)
+        waiting)
+    (cl-letf (((symbol-function 'workbench-repos--fetch-one)
+               (lambda (_repo complete) (push complete waiting)))
+              ((symbol-function 'workbench-repos--async-status-refresh)
+               (lambda (_paths done) (cl-incf refreshes)
+                 (funcall done workbench-repos--statuses))))
+      (workbench-repos-fetch-all)
+      (dotimes (index 8)
+        (should workbench-repos--fetch-in-progress)
+        (should (= (length waiting) (min 3 (- 8 index))))
+        (should (zerop refreshes))
+        (funcall (pop waiting) (zerop (% index 2))))
+      (should (= refreshes 1))
+      (should-not waiting)
+      (should-not workbench-repos--fetch-in-progress))))
+
+(ert-deftest repos/fetch-does-not-recurse-through-synchronous-failures ()
+  (let ((workbench-repos--statuses (make-list 1000 '(:name "a" :path "/a")))
+        (workbench-repos--stale-reason nil)
+        (workbench-repos--fetch-in-progress nil)
+        (attempts 0)
+        (refreshes 0))
+    (cl-letf (((symbol-function 'workbench-repos--fetch-one)
+               (lambda (_repo complete) (cl-incf attempts) (funcall complete nil)))
+              ((symbol-function 'workbench-repos--async-status-refresh)
+               (lambda (_paths done) (cl-incf refreshes)
+                 (funcall done workbench-repos--statuses))))
+      (workbench-repos-fetch-all)
+      (should (= attempts 1000))
+      (should (= refreshes 1))
+      (should-not workbench-repos--fetch-in-progress))))
+
 (ert-deftest repos/fetch-all-recovers-from-a-failed-launch ()
   "A failed launch counts toward completion and leaves other fetches running."
   (let ((workbench-repos--statuses '((:name "broken" :path "/broken")
                                     (:name "working" :path "/working")))
+        (workbench-repos--stale-reason nil)
         (workbench-repos--fetch-in-progress nil)
         (status 'run)
         sentinel
@@ -513,6 +571,7 @@
 (ert-deftest repos/fetch-all-recovers-when-no-process-starts ()
   "A batch of failed launches can be retried."
   (let ((workbench-repos--statuses '((:name "broken" :path "/broken")))
+        (workbench-repos--stale-reason nil)
         (workbench-repos--fetch-in-progress nil)
         (refreshes 0))
     (cl-letf (((symbol-function 'make-process)
@@ -531,6 +590,7 @@
   "An older fetch cannot repopulate repositories removed by a newer scan."
   (let ((workbench-repos--statuses '((:name "old" :path "/old")))
         (workbench-repos-roots '("/new-roots"))
+        (workbench-repos--stale-reason nil)
         (workbench-repos--fetch-in-progress nil)
         (workbench-repos--refresh-generation 0)
         sentinel scan-callback status-callback requests)
@@ -549,7 +609,7 @@
                    ('repos-status (setq status-callback callback))))))
       (workbench-repos-fetch-all)
       (should workbench-repos--fetch-in-progress)
-      (workbench-repos-refresh)
+      (workbench-test--scan-without-display)
       (funcall scan-callback '(t))
       (should-not workbench-repos--statuses)
       ;; The scan request came after the fetch, before its terminal event.
@@ -563,6 +623,7 @@
   "New scan results supersede an already running older status collection."
   (let ((workbench-repos--statuses '((:name "old" :path "/old")))
         (workbench-repos-roots '("/new-roots"))
+        (workbench-repos--stale-reason nil)
         (workbench-repos--fetch-in-progress nil)
         (workbench-repos--refresh-generation 0)
         sentinel scan-callback status-callback)
@@ -581,7 +642,7 @@
       (workbench-repos-fetch-all)
       (funcall sentinel 'fetch-process "finished\n")
       (should status-callback)
-      (workbench-repos-refresh)
+      (workbench-test--scan-without-display)
       (funcall scan-callback '(t))
       (funcall status-callback '((:name "old" :path "/old")))
       (should-not workbench-repos--fetch-in-progress)
@@ -591,6 +652,7 @@
   "An earlier scan cannot overwrite the status published by a newer fetch."
   (let ((workbench-repos--statuses '((:name "current" :path "/current")))
         (workbench-repos-roots '("/roots"))
+        (workbench-repos--stale-reason nil)
         (workbench-repos--fetch-in-progress nil)
         (workbench-repos--refresh-generation 0)
         sentinel scan-callback status-callback)
@@ -606,7 +668,7 @@
                  (pcase key
                    ('repos (setq scan-callback callback))
                    ('repos-status (setq status-callback callback))))))
-      (workbench-repos-refresh)
+      (workbench-test--scan-without-display)
       (workbench-repos-fetch-all)
       (funcall sentinel 'fetch-process "finished\n")
       (funcall status-callback '((:name "updated" :path "/current")))
@@ -619,6 +681,7 @@
   "Fetching an empty cache does not supersede a scan that is still pending."
   (let ((workbench-repos--statuses nil)
         (workbench-repos-roots '("/roots"))
+        (workbench-repos--stale-reason nil)
         (workbench-repos--fetch-in-progress nil)
         (workbench-repos--refresh-generation 0)
         scan-callback)
@@ -626,7 +689,7 @@
               ((symbol-function 'workbench-async-eval)
                (lambda (_key _form callback &rest _)
                  (setq scan-callback callback))))
-      (workbench-repos-refresh)
+      (workbench-test--scan-without-display)
       (workbench-repos-fetch-all)
       (funcall scan-callback '(t (:name "new" :path "/new")))
       (should-not workbench-repos--fetch-in-progress)
@@ -636,6 +699,7 @@
   "Failed process creation still reaches status refresh and releases the guard."
   (let ((workbench-repos--statuses '((:name "a" :path "/a")
                                      (:name "b" :path "/b")))
+        (workbench-repos--stale-reason nil)
         (workbench-repos--fetch-in-progress nil)
         refresh-paths refresh-callback)
     (cl-letf (((symbol-function 'make-process)
@@ -653,6 +717,7 @@
   "One failed launch does not prevent another fetch completing normally."
   (let ((workbench-repos--statuses '((:name "a" :path "/a")
                                      (:name "b" :path "/b")))
+        (workbench-repos--stale-reason nil)
         (workbench-repos--fetch-in-progress nil)
         sentinel refresh-callback messages)
     (cl-letf (((symbol-function 'make-process)
@@ -673,7 +738,7 @@
       (should workbench-repos--fetch-in-progress)
       (funcall sentinel 'fetch-a "finished\n")
       (should refresh-callback)
-      (funcall refresh-callback nil)
+      (funcall refresh-callback workbench-repos--statuses)
       (should-not workbench-repos--fetch-in-progress)
       (should (member "Repos: fetched 1 (1 failed)" messages)))))
 
@@ -681,6 +746,7 @@
   "Stop/continue and duplicate events cannot finish the operation early."
   (let ((workbench-repos--statuses '((:name "a" :path "/a")
                                      (:name "b" :path "/b")))
+        (workbench-repos--stale-reason nil)
         (workbench-repos--fetch-in-progress nil)
         (status 'stop)
         (exit-code 0)
@@ -715,13 +781,14 @@
       (funcall (cadr sentinels) 'fetch-process "failed\n")
       (should (= refreshes 1))
       (should (equal refresh-paths '("/a" "/b")))
-      (funcall refresh-callback nil)
+      (funcall refresh-callback workbench-repos--statuses)
       (should-not workbench-repos--fetch-in-progress)
       (should (member "Repos: fetched 1 (1 failed)" messages)))))
 
 (ert-deftest repos/fetch-releases-guard-after-refresh-launch-error ()
   "Status refresh launch failure cannot strand the operation."
   (let ((workbench-repos--statuses '((:name "a" :path "/a")))
+        (workbench-repos--stale-reason nil)
         (workbench-repos--fetch-in-progress nil)
         sentinel)
     (cl-letf (((symbol-function 'make-process)
@@ -737,23 +804,27 @@
 
 (ert-deftest repos/fetch-releases-guard-after-redraw-error ()
   "A failed redraw after status delivery cannot strand the operation."
-  (let ((workbench-repos--statuses '((:name "a" :path "/a")))
-        (workbench-repos--fetch-in-progress nil)
-        sentinel refresh-callback)
-    (cl-letf (((symbol-function 'make-process)
-               (lambda (&rest args)
-                 (setq sentinel (plist-get args :sentinel)) 'fetch-a))
-              ((symbol-function 'process-status) (lambda (_) 'signal))
-              ((symbol-function 'process-exit-status) (lambda (_) 9))
-              ((symbol-function 'workbench-repos--async-status-refresh)
-               (lambda (_paths callback) (setq refresh-callback callback)))
-              ((symbol-function 'workbench-repos--redraw)
-               (lambda () (error "Cannot render"))))
-      (workbench-repos-fetch-all)
-      (funcall sentinel 'fetch-a "killed\n")
-      (ignore-errors (funcall refresh-callback '((:name "updated" :path "/a"))))
-      (should-not workbench-repos--fetch-in-progress)
-      (should (equal (plist-get (car workbench-repos--statuses) :name) "updated")))))
+  (with-temp-buffer
+    (let ((workbench-repos--buffer-name (buffer-name))
+          (workbench-repos--statuses '((:name "a" :path "/a")))
+          (workbench-repos--stale-reason nil)
+          (workbench-repos--fetch-in-progress nil)
+          sentinel refresh-callback attempted)
+      (cl-letf (((symbol-function 'make-process)
+                 (lambda (&rest args)
+                   (setq sentinel (plist-get args :sentinel)) 'fetch-a))
+                ((symbol-function 'process-status) (lambda (_) 'signal))
+                ((symbol-function 'process-exit-status) (lambda (_) 9))
+                ((symbol-function 'workbench-repos--async-status-refresh)
+                 (lambda (_paths callback) (setq refresh-callback callback)))
+                ((symbol-function 'workbench-repos--redraw)
+                 (lambda () (setq attempted t) (error "Cannot render"))))
+        (workbench-repos-fetch-all)
+        (funcall sentinel 'fetch-a "killed\n")
+        (ignore-errors (funcall refresh-callback '((:name "updated" :path "/a"))))
+        (should attempted)
+        (should-not workbench-repos--fetch-in-progress)
+        (should (equal (plist-get (car workbench-repos--statuses) :name) "updated"))))))
 
 (ert-deftest repos/hidden-untracked-files-still-make-a-checkout-dirty ()
   (workbench-test-with-temp-dir root
@@ -823,6 +894,7 @@
 
 (ert-deftest repos/fetch-timeout-releases-guard-once ()
   (let ((workbench-repos--statuses '((:name "slow" :path "/slow")))
+        (workbench-repos--stale-reason nil)
         (workbench-repos--fetch-in-progress nil)
         (refreshes 0) timeout sentinel deleted)
     (cl-letf (((symbol-function 'make-process)

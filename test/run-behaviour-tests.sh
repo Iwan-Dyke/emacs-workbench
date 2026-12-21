@@ -1654,6 +1654,18 @@ test_repos_workspace() {
     # Wait for both Git fetches and their asynchronous status refresh.
     local fetch_result
     TIMEOUT=30
+    # A Git fetch may succeed even if the child cannot load its collector.
+    assert_true "failed status worker preserves the selected repo and shows a retry" \
+        '(with-current-buffer "*repos*"
+           (let ((doom-user-dir (expand-file-name "missing/" (getenv "XDG_RUNTIME_DIR")))
+                 (selected (workbench-repos--path-at-point))
+                 (deadline (+ (float-time) 20)))
+             (workbench-repos-fetch-all)
+             (while (and workbench-repos--fetch-in-progress (< (float-time) deadline))
+               (accept-process-output nil 0.05))
+             (and (not workbench-repos--fetch-in-progress)
+                  (string-match-p "Status refresh failed" (buffer-string))
+                  (equal selected (workbench-repos--path-at-point)))))'
     eval_or_fail "fetch all runs" '
       (with-current-buffer "*repos*"
         (condition-case err
@@ -1673,6 +1685,9 @@ test_repos_workspace() {
         fail "fetch all (got: $fetch_result)"
     fi
 
+    assert_true "successful status retry clears the warning" \
+        '(with-current-buffer "*repos*"
+           (not (string-match-p "Status refresh failed" (buffer-string))))'
     assert_true "fetch shows one incoming commit" \
         '(equal (plist-get (car workbench-repos--statuses) :behind) 1)'
 

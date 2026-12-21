@@ -14,7 +14,7 @@
 
 (defvar workbench-repos--buffer-name)
 (defvar workbench-repos--statuses)
-(defvar workbench-repos--scan-failed-p)
+(defvar workbench-repos--stale-reason)
 (defvar workbench-repos--commands)
 (defvar workbench-repos--current-filter)
 (defvar workbench-repos--current-sort)
@@ -81,9 +81,13 @@
             (selected (workbench-repos--path-at-point)))
         (setq workbench-repos--rendered-width (workbench-repos--width))
         (erase-buffer)
-        (when (and workbench-repos--statuses workbench-repos--scan-failed-p)
-          (insert (propertize "  Scan failed. Showing cached rows. Press [r] to retry.\n"
-                              'face 'warning)))
+        (when (and workbench-repos--statuses workbench-repos--stale-reason)
+          (workbench-insert-groups
+           (mapcar (lambda (label) (propertize label 'face 'warning))
+                   (list (if (eq workbench-repos--stale-reason 'scan)
+                             "Scan failed." "Status refresh failed.")
+                         "Showing cached rows." "Press [r] to retry."))
+           workbench-repos--rendered-width))
         (if (null repos)
             (workbench-repos--render-empty)
           (workbench-repos--render-header repos)

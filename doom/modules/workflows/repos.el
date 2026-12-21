@@ -44,8 +44,8 @@
 (defvar workbench-repos--refresh-generation 0
   "Generation of the latest scan or nonempty fetch allowed to publish statuses.")
 
-(defvar workbench-repos--scan-failed-p nil
-  "Non-nil when the latest scan failed and rows may be out of date.")
+(defvar workbench-repos--stale-reason nil
+  "Latest outstanding data failure, either `scan', `status', or nil.")
 
 (defvar-local workbench-repos--rendered-width nil
   "Usable width for the last table, capped at the full layout width.")
@@ -206,7 +206,7 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
      'repos form
      (lambda (result)
        (when (= generation workbench-repos--refresh-generation)
-         (setq workbench-repos--scan-failed-p (not result))
+         (setq workbench-repos--stale-reason (unless result 'scan))
          (when result (setq workbench-repos--statuses (cdr result)))
          ;; A scan can still populate the cache after the user closes Repos.
          (when (eq owner (get-buffer workbench-repos--buffer-name))
@@ -306,58 +306,77 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
          (message "Repos: cannot fetch %s: %s" name (error-message-string err))
          (finish nil))))))
 
+(defvar workbench-repos-fetch-concurrency 4
+  "Maximum simultaneous Git fetches when updating the Repos dashboard.")
+
+(defun workbench-repos--fetch-batch (repos done)
+  "Fetch REPOS with bounded concurrency and call DONE with success and failure counts."
+  (let ((limit workbench-repos-fetch-concurrency)
+        (active 0) (succeeded 0) (failed 0) dispatching)
+    (cl-labels
+        ((dispatch ()
+           ;; A launch failure can call complete synchronously. Keep filling
+           ;; this batch from the loop instead of recursing through the queue.
+           (unless dispatching
+             (setq dispatching t)
+             (while (and repos (< active limit))
+               (cl-incf active)
+               (workbench-repos--fetch-one (pop repos) #'complete))
+             (setq dispatching nil)
+             (when (and (null repos) (zerop active))
+               (funcall done succeeded failed))))
+         (complete (ok)
+           (cl-decf active)
+           (if ok (cl-incf succeeded) (cl-incf failed))
+           (dispatch)))
+      (dispatch))))
+
+(defun workbench-repos--finish-fetch (owner generation summary result)
+  "Publish RESULT for OWNER and GENERATION and report SUMMARY.
+A fetch can succeed while status collection fails. Keep a visible warning
+until the failed operation recovers."
+  (unwind-protect
+      (progn
+        (when (= generation workbench-repos--refresh-generation)
+          ;; Refreshing known paths cannot repair a failed directory scan.
+          (unless (eq workbench-repos--stale-reason 'scan)
+            (setq workbench-repos--stale-reason (unless result 'status)))
+          (when result (setq workbench-repos--statuses result))
+          (when (and owner (eq owner (get-buffer workbench-repos--buffer-name)))
+            (workbench-repos--redraw)))
+        (message "Repos: %s%s" summary
+                 (if result "" " — status refresh failed. Press [r] to retry.")))
+    (setq workbench-repos--fetch-in-progress nil)))
+
 (defun workbench-repos-fetch-all ()
-  "Fetch all repos asynchronously in parallel.
-After all fetches complete, refreshes repo statuses asynchronously in a
-child Emacs (same pattern as `workbench-repos-refresh') to avoid blocking
-the UI. The `workbench-repos--fetch-in-progress' guard is only cleared
-once the async status refresh finishes, preventing concurrent operations."
+  "Fetch all repos in parallel and refresh their statuses in a child Emacs.
+Keep the operation active until the status refresh finishes."
   (interactive)
   (when workbench-repos--fetch-in-progress
     (user-error "Fetch already in progress"))
-  (let* ((repos workbench-repos--statuses)
-         (owner (get-buffer workbench-repos--buffer-name))
-         (paths (mapcar (lambda (repo) (plist-get repo :path)) repos))
-         (total (length repos))
-         (finished 0)
-         (succeeded 0)
-         (failed 0)
-         (generation nil))
-    (if (zerop total)
-        (message "Repos: nothing to fetch")
-      (setq workbench-repos--fetch-in-progress t
-            generation (cl-incf workbench-repos--refresh-generation))
-      (message "Repos: fetching %d remotes..." total)
-      (let ((complete
-             (lambda (ok)
-               (if ok (cl-incf succeeded) (cl-incf failed))
-               (cl-incf finished)
-               (when (= finished total)
-                 ;; Complete the original operation without replacing a newer
-                 ;; scan or fetch publication with its older set of paths.
-                 (condition-case err
-                     (workbench-repos--async-status-refresh
-                      paths
-                      (lambda (result)
-                        (unwind-protect
-                            (progn
-                              (when (and result
-                                         (= generation workbench-repos--refresh-generation))
-                                (setq workbench-repos--statuses result)
-                                (when (and owner (eq owner (get-buffer workbench-repos--buffer-name)))
-                                  (workbench-repos--redraw)))
-                              (message "Repos: fetched %d%s"
-                                       succeeded
-                                       (if (> failed 0)
-                                           (format " (%d failed)" failed)
-                                         "")))
-                          (setq workbench-repos--fetch-in-progress nil))))
-                   (error
-                    (setq workbench-repos--fetch-in-progress nil)
-                    (message "Repos: status refresh failed: %s"
-                             (error-message-string err))))))))
-        (dolist (repo repos)
-          (workbench-repos--fetch-one repo complete))))))
+  (unless (and (integerp workbench-repos-fetch-concurrency)
+               (> workbench-repos-fetch-concurrency 0))
+    (user-error "Set workbench-repos-fetch-concurrency to a positive integer"))
+  (if (null workbench-repos--statuses)
+      (message "Repos: nothing to fetch")
+    (let ((owner (get-buffer workbench-repos--buffer-name))
+          (generation (cl-incf workbench-repos--refresh-generation))
+          (paths (mapcar (lambda (repo) (plist-get repo :path)) workbench-repos--statuses)))
+      (setq workbench-repos--fetch-in-progress t)
+      (message "Repos: fetching %d remotes..." (length paths))
+      (workbench-repos--fetch-batch
+       workbench-repos--statuses
+       (lambda (succeeded failed)
+         (let ((summary (format "fetched %d%s" succeeded
+                                (if (> failed 0) (format " (%d failed)" failed) ""))))
+           (condition-case err
+               (workbench-repos--async-status-refresh
+                paths (lambda (result)
+                        (workbench-repos--finish-fetch owner generation summary result)))
+             (error
+              (message "Repos: %s" (error-message-string err))
+              (when workbench-repos--fetch-in-progress
+                (workbench-repos--finish-fetch owner generation summary nil))))))))))
 
 (defun workbench-repos--async-status-refresh (paths callback)
   "Collect repo statuses for PATHS asynchronously, then call CALLBACK with result.
@@ -370,8 +389,7 @@ blocking the UI. CALLBACK receives the list of status plists, or nil on failure.
                   (require 'cl-lib)
                   (load ,shell-file nil t)
                   (load ,data-file nil t)
-                  (let ((statuses (workbench-repos--get-all-statuses ',paths)))
-                    statuses))))
+                  (workbench-repos--get-all-statuses ',paths))))
     (workbench-async-eval 'repos-status form callback 30 "Repos status")))
 
 (defun workbench-repos-pull-selected ()

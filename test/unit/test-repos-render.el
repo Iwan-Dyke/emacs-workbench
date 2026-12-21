@@ -336,7 +336,7 @@ This test verifies both are present and data appears after the footer."
 (ert-deftest repos-render/completed-scan-cannot-reopen-a-closed-or-reused-buffer ()
   (let ((workbench-repos--buffer-name "*closed-repos*")
         (workbench-repos--refresh-generation 0)
-        (workbench-repos--scan-failed-p nil)
+        (workbench-repos--stale-reason nil)
         workbench-repos--statuses callback)
     (unwind-protect
         (cl-letf (((symbol-function 'workbench-async-eval)
@@ -357,9 +357,46 @@ This test verifies both are present and data appears after the footer."
       (when (get-buffer workbench-repos--buffer-name)
         (kill-buffer workbench-repos--buffer-name)))))
 
+(ert-deftest repos-render/fetch-status-failures-keep-rows-and-warn-until-recovered ()
+  (let ((workbench-repos--statuses test-repos-render--sample)
+        (workbench-repos--stale-reason nil)
+        (workbench-repos--refresh-generation 0)
+        (workbench-repos--fetch-in-progress nil)
+        (workbench-repos--buffer-name "*fetch-stale*")
+        (workbench-repos--current-filter 'all)
+        (workbench-repos--current-search "")
+        (outcome 'fail)
+        messages)
+    (unwind-protect
+        (save-window-excursion
+          (cl-letf (((symbol-function 'workbench-repos--fetch-one)
+                     (lambda (_repo done) (funcall done t)))
+                    ((symbol-function 'message)
+                     (lambda (format &rest args)
+                       (when format (push (apply #'format format args) messages))))
+                    ((symbol-function 'workbench-repos--async-status-refresh)
+                     (lambda (_paths callback)
+                       (pcase outcome
+                         ('error (error "No child process"))
+                         ('fail (funcall callback nil))
+                         ('recover (funcall callback test-repos-render--sample))))))
+            (switch-to-buffer (workbench-repos--redraw))
+            (dolist (scenario '(fail recover error recover))
+              (setq outcome scenario)
+              (workbench-repos-fetch-all)
+              (should-not workbench-repos--fetch-in-progress)
+              (should (workbench-repos--path-at-point))
+              (should (eq workbench-repos--statuses test-repos-render--sample))
+              (if (eq scenario 'recover)
+                  (should-not (string-match-p "cached rows" (buffer-string)))
+                (should (string-match-p "Status refresh failed" (buffer-string)))
+                (should (string-match-p "status refresh failed" (car messages)))))))
+      (when (get-buffer workbench-repos--buffer-name)
+        (kill-buffer workbench-repos--buffer-name)))))
+
 (ert-deftest repos-render/failed-scan-is-retryable ()
   (let ((workbench-repos--statuses nil)
-        (workbench-repos--scan-failed-p nil)
+        (workbench-repos--stale-reason nil)
         (workbench-repos--buffer-name "*test-scan*"))
     (unwind-protect
         (save-window-excursion
@@ -456,7 +493,7 @@ This test verifies both are present and data appears after the footer."
 
 (ert-deftest repos-render/cached-reopen-after-kill-survives-a-failed-scan ()
   (let ((workbench-repos--statuses test-repos-render--sample)
-        (workbench-repos--scan-failed-p nil)
+        (workbench-repos--stale-reason nil)
         (workbench-repos--buffer-name "*test-reopen*"))
     (unwind-protect
         (save-window-excursion
