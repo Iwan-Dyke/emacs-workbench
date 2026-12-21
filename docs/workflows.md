@@ -1,72 +1,81 @@
 # Workflows
 
-This workbench is a Doom Emacs setup organized around a small number of
-repeatable workspaces.
+Each profile has a separate daemon. Run `startup` for personal or
+`startup-work` for work. The first graphical frame prepares Agenda, the
+profile’s AI workspace, Files and Repos, then returns to the starting
+workspace. Work opens Command Centre there. Personal keeps the Doom dashboard.
+Use `SPC TAB TAB` to switch workspaces and `SPC w s` to retry startup.
 
-## Startup
+## A project from Files
 
-Launch the personal profile:
+1. Switch to `files` or use `SPC f m` for a Dired window in your current layout.
+   The Files workspace has a listing and preview. In Dired, `F` toggles the
+   full-frame preview when Dirvish is active.
+2. Select a directory, or a file inside it, and press `SPC p o`. Workbench
+   uses that directory as the workspace root, including folders inside a
+   repository. The agent starts at the detected project root. Elsewhere the same command prompts for a directory.
+3. Use `SPC p O` for a lightweight project workspace. A new one starts on
+   the project dashboard. Press `Tab` to step through actions, `RET` to use
+   one, `r` for the README and `R` to recollect project data.
+4. The full layout places Treemacs on the left and the profile’s agent on
+   the right. Reopening it keeps your project files and editor splits. Use
+   `SPC w r` to adjust pane sizes or `=` within resize mode to balance them.
 
-```bash
-startup
-```
+Files remembers each frame’s directory and selected file. After the last
+graphical frame closes, the next one inherits its Files position. When a
+remembered local directory disappears, Files opens the closest available parent.
 
-Launch the work profile:
+A project dashboard reads literal Make targets without running Make. Included,
+generated and computed rules may be absent. A Justfile uses `just --summary`.
+Statistics reflect tracked files, with binary files excluded from line counts.
 
-```bash
-startup-work
-```
+## Check multiple repositories
 
-Each profile runs its own Emacs daemon. A fresh graphical frame opens the startup
-workspace set once per Emacs process:
+Open `SPC w g`. The scanner follows configured roots, recognises Git worktrees
+and stops at the first checkout on each path. Hidden directories, child
+symlinks and ignored directories are skipped. See [profiles](profiles.md) to
+change roots, timeouts or concurrency.
 
-- the original Doom dashboard workspace
-- a `files` workspace
-- an `ai` workspace running the profile default AI tool
+- Press `/` to narrow names, `f` to cycle filters, `s` to sort, and `c` to
+  clear the search and filter while keeping your sort.
+- Use `j` and `k` to move. `i` shows details even in a narrow window. `g`
+  opens Magit for that checkout. `RET` opens its project workspace.
+- `r` rescans local checkouts. `u` fetches in the background and updates
+  existing rows. A failed scan keeps the last rows with a warning. Press `r`
+  to retry. A question mark means Git could not establish the working state.
+- `p` pulls the selected branch. `P` considers **every cached checkout**,
+  including those hidden by the current filter. Both use fast-forward only.
+  Workbench checks the live branch, commit, upstream and working tree first.
+  Fetch before pulling to update incoming counts. Inspect diverged branches
+  in Magit. Pulling runs synchronously and may take time on slow remotes.
 
-You can rebuild the startup workspaces manually with `SPC w s`.
+## Read and refresh Command Centre
 
-## Files
+Use `M-x workbench-cc-open` in either profile. The team view keeps the
+ticket, age and owner together and stacks fields in narrow windows. The
+individual view uses a scrollable SVG on a wide graphical display and a
+text view on small displays or when SVG is unavailable. Shared views fit
+the narrowest visible window.
 
-The `files` workspace opens full-frame Dirvish with a file list and preview pane.
-When you return to the Files workspace, each Emacs frame restores its own last
-directory and selected file. If you close the last graphical frame and
-reconnect, the new frame picks up that Files position.
+Press `Tab` or `Shift-Tab` to move between text ticket rows. Press `RET`
+on a row to open it with Jira CLI. Away from a ticket, including in an SVG,
+`RET` offers a ticket chooser. `r` redraws cached data and `R` requests a
+new collection. Check [Knowledge](knowledge.md) for agenda and export behaviour.
 
-Use `SPC f m` to open the file manager from the current project context.
+## Terminals and AI
 
-## Projects
+Use `SPC t t` for a terminal workspace. `C-t` and `SPC g g` toggle a
+full-frame terminal and Magit respectively. Each frame remembers its own
+previous layout, even when two clients share a workspace. Hiding a terminal
+leaves its process running. A terminated session can remain available as a
+transcript while a new session starts.
 
-Open a project workspace with `SPC p o`.
+Use `SPC a a` for the full-window agent and `SPC a p` for a project pane.
+Choose a specific agent with `SPC t c`, `SPC t k` or `SPC t x`. Switching
+agents reuses the right pane. Agent CLIs need separate installation and
+authentication.
 
-From Dired or Dirvish, this opens the selected directory as a project workspace.
-From any other buffer, it prompts for a directory.
-
-The first-pass project workspace lands on a project dashboard. From there:
-
-- use `SPC e` to toggle the Treemacs project tree
-- use `SPC g g` to open Magit status
-- use `SPC t c`, `SPC t k`, or `SPC t x` to toggle a project AI pane
-
-## Terminals
-
-Use `SPC t t` to open a terminal workspace. Project AI panes are also vterm
-buffers, docked on the right side of the current project layout.
-
-Window movement uses `C-h`, `C-j`, `C-k`, and `C-l`, including inside vterm, so a
-terminal pane should not trap focus.
-
-## AI
-
-There are two AI scopes:
-
-- global/session AI runs full-window in the `ai` workspace
-- project AI runs as a right-side pane in the current project layout
-
-Use `SPC a a` to open the profile default global AI workspace. Use `SPC a p` to
-toggle the profile default project AI pane.
-
-In either AI window, press `Alt+Esc` in insert mode to send Escape to the
-AI menu. If your desktop intercepts that shortcut, press `Ctrl+C` then `Esc`.
-Bare `Esc` enters Evil normal mode for scrolling and copying. Press `i` to
-resume typing. Press `Ctrl+C` twice to send an interrupt.
+In insert mode, `Alt+Esc` sends Escape to the agent. If the desktop intercepts
+it, use `C-c Esc`. Bare `Esc` enters Evil normal mode for scrolling and
+copying. Press `i` to return to input, `C-y` to paste or `C-c C-c` to interrupt.
+See the [keybinding reference](keybindings.md) for navigation and notes.

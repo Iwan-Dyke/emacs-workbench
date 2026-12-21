@@ -1,16 +1,63 @@
-# Knowledge
+# Notes, Jira and design decisions
 
-The workbench includes Doom's Org stack for notes and knowledge work.
+Workbench uses `org-directory` for the agenda, captures, weeknotes, generated
+files and the Org-roam database. It defaults to `~/org/`. To move it, set
+`org-directory` in `doom/profiles/local.el` before starting the daemon.
+The installer initialises the default tree only when it is absent. If you
+use your own tree, keep `jira.org` and `.org-roam.db` out of version control.
 
-Current first-pass behavior is intentionally light:
+## Daily use
 
-- Org support is enabled through Doom
-- org-roam is included for a private knowledge graph
-- notebooks are expected to use Org and Emacs Jupyter
+| Task | Command |
+| --- | --- |
+| Open Today | `SPC n a` |
+| Choose another agenda view | `M-x org-agenda`, then `s` for stale tickets, `w` for weeknotes or `i` for inbox |
+| Open this week’s note | `SPC n w` creates `weeknotes/` as needed and uses the ISO week year |
+| Capture | `SPC n c`, then `n` for a note, `d` for a decision or `m` for a meeting |
+| Link to a node | `SPC n i` |
+| Find a node or inspect backlinks | `SPC n f` or `SPC n b` |
+| Open the Jira export | `SPC n j` |
+| Index project decisions | `SPC n d` |
 
-This area is not wired into a custom workflow yet. Keep personal note locations,
-roam directories, and machine-specific paths in local overrides rather than in
-tracked config.
+## Jira refresh
 
-Use the README for install and launch commands. Use ADRs under
-`design_decisions/` for rationale and tradeoffs.
+Configure Jira CLI separately and set your project and user in
+[local profile settings](profiles.md). Command Centre and Org share one
+cache per daemon. The dashboard owns periodic collection while its buffer
+is alive, including while hidden. Killing it returns refresh ownership to
+the Jira timer when configured. The default interval is five minutes.
+
+Each successful queue updates independently. A successful empty result
+clears that queue. An unavailable queue retains its last good data and
+freshness timestamp. The export contains your active tickets, with Jira
+keys as Org IDs. The stale view shows tickets older than the configured
+threshold, 14 days by default.
+
+Use `M-x workbench-org/sync-jira` to refresh the export from the cache.
+If the active queue is stale, this also requests fresh data. Use `R` in
+Command Centre to request a full collection.
+
+## Design decisions
+
+Discovery checks direct children of `workbench-org-adr-scan-root` for
+`design_decisions/` and reads Markdown decisions in stable order. It
+skips symlinked projects, decision directories and files. Each project
+gets `projects/<project>-adrs.org`. Existing IDs stay linkable when a
+decision disappears from a directory that still exists. These entries
+get a `STALE` tag. Removing the whole directory leaves its index alone.
+
+## Generated files and recovery
+
+Treat `jira.org` and `projects/*-adrs.org` as generated indexes. Keep
+personal notes in separate files and link to the generated nodes.
+Workbench skips modified visiting buffers and recognises saved changes
+to its current export format across restarts. It stages a replacement in
+the destination directory, preserves the file mode and follows a symlink
+to its target.
+
+If Workbench reports local edits, save the content you need in a separate
+file. Move the edited export aside and close its visiting buffer. Then
+run `M-x workbench-org/sync-jira` or `SPC n d` to recreate the index.
+Keep the backup until you have checked the new file. Older exports
+without a checksum are recognised by structure, so preserve any personal
+edits in those files before the first refresh.

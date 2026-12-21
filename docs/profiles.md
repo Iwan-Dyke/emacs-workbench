@@ -1,64 +1,72 @@
 # Profiles
 
-The workbench has tracked profile defaults for personal and work use. Each
-profile runs in a separate Emacs daemon so their buffers, workspaces, and AI
-defaults stay separate.
-
-## Launch Commands
-
-Personal profile:
+The installer creates `startup` for personal and `startup-work` for work.
+Both launch the same Workbench with separate named Emacs daemons. You
+can also manage them directly.
 
 ```bash
-startup
-```
-
-Work profile:
-
-```bash
-startup-work
-```
-
-General launcher:
-
-```bash
-workbench start personal
+workbench personal
 workbench start work
 workbench restart personal
-workbench restart work
-workbench stop personal
 workbench stop work
 ```
 
-## Defaults
+Omitting the profile selects personal. Stop and restart refuse a daemon
+with unsaved file buffers or a daemon whose state cannot be verified.
+Save your work and check the original frame before retrying. Closing a
+frame leaves its daemon available for reconnection.
 
-The personal profile defaults to Codex:
+| Profile | Daemon | Default agent | First view |
+| --- | --- | --- | --- |
+| Personal | `workbench-personal` | Codex | Doom dashboard |
+| Work | `workbench-work` | Kiro via `kiro-cli` | Team Command Centre |
 
-```elisp
-(setq workbench/default-ai-tool "codex")
-```
+Use `SPC w p` and `SPC w a` to check the active profile and agent. Both
+profiles start with Wayne Tech. `SPC w t` switches themes at runtime.
+`M-x workbench-cc-open` opens Command Centre on demand. Personal defaults
+to the individual view.
 
-The work profile defaults to Kiro:
+## Local settings
 
-```elisp
-(setq workbench/default-ai-tool "kiro")
-```
-
-Use `SPC w p` to show the active profile and `SPC w a` to show the default AI
-tool inside Emacs.
-
-## Local Overrides
-
-Tracked examples live in `doom/profiles/`:
-
-- `local.el.example` for machine-specific non-secret overrides
-- `secrets.el.example` for values that cannot reasonably live in environment
-  variables
-
-Copy an example to the matching untracked file when needed:
+The `workbench-` daemon name chooses the profile first. Otherwise
+`WORKBENCH_PROFILE` selects it, with personal as the fallback. Tracked
+profile defaults load before `doom/profiles/local.el` and finally
+`doom/profiles/secrets.el`. Both local files are optional and ignored
+by Git. Keep account credentials in the external tool’s credential store
+where possible. Copy the examples only if you have no existing overrides.
 
 ```bash
-cp doom/profiles/local.el.example doom/profiles/local.el
-cp doom/profiles/secrets.el.example doom/profiles/secrets.el
+cp -n doom/profiles/local.el.example doom/profiles/local.el
+cp -n doom/profiles/secrets.el.example doom/profiles/secrets.el
 ```
 
-Keep machine paths, local preferences, and secrets out of tracked profile files.
+Both daemons read the same local files. A profile check keeps work settings
+out of the personal session. To use separate notebooks, set `org-directory`
+inside that check as well.
+
+```elisp
+(setq workbench-code-root "~/code/"
+      workbench-repos-roots '("~/code/" "~/projects/")
+      workbench-repos-fetch-concurrency 4
+      workbench-repos-fetch-timeout 60)
+
+(when (equal workbench/profile "work")
+  (setq workbench-jira-project "WB"
+        workbench-jira-user "me@example.org"
+        workbench-jira-status-wip "In Progress"
+        workbench-jira-status-next "Next"
+        workbench-jira-status-done "Done"
+        workbench-jira-stale-days 14))
+```
+
+`workbench-code-root` supplies the default code tree. Override
+`workbench-jira-code-root` for Command Centre or
+`workbench-org-adr-scan-root` for [decision discovery](knowledge.md).
+Repos uses `workbench-repos-roots` when set and otherwise scans the
+Jira code root. The fetch timeout is in seconds per checkout.
+
+See [the local settings example](../doom/profiles/local.el.example)
+for team identifiers, members and work-in-progress limits. Set
+`workbench/command-centre-view` to `'ic` for the individual view or
+`'team-lead` for the team board. Restart the affected daemon after
+changing profile files.

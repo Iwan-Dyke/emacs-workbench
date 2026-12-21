@@ -10,8 +10,11 @@
 ;;       workbench-jira-user "your.name@example.com"
 ;;       workbench-jira-git-author "your-name")
 
-;; Code root — where your repos live (used for git commit scanning)
-;; (setq workbench-jira-code-root "~/code/")
+;; Shared code root for Command Centre, Repos and ADR discovery.
+;; (setq workbench-code-root "~/code/")
+;; To use different roots for individual collectors
+;; (setq workbench-jira-code-root "~/projects/"
+;;       workbench-org-adr-scan-root "~/decisions/")
 
 ;; Team config (required for team-lead command centre view)
 ;; (setq workbench-jira-team-name "Your Team"
@@ -22,4 +25,12 @@
 ;;       '("Alice Smith" "Bob Jones"))
 
 ;; Repos dashboard — directories to scan for git repos
-;; (setq workbench-repos-roots '("~/code/" "~/projects/"))
+;; (setq workbench-repos-roots '("~/code/" "~/projects/")
+;;       workbench-repos-fetch-concurrency 4
+;;       workbench-repos-fetch-timeout 60)
+
+;; Both daemons load this file. Restrict work-only overrides to that profile.
+;; (when (equal workbench/profile "work")
+;;   (setq workbench-jira-stale-days 14
+;;         workbench-jira-status-wip "In Progress"
+;;         workbench-jira-status-done "Done"))

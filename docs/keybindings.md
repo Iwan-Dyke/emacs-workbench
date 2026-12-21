@@ -1,55 +1,56 @@
 # Keybindings
 
-Custom workbench keybindings use Doom's Space leader.
+Use Doom’s `SPC` leader in Evil normal mode. Capital letters matter.
 
-```text
-SPC e     toggle project tree
+## Workspaces, projects and tools
 
-SPC f f   find file in project
-SPC f m   open file manager
+| Keys | Action |
+| --- | --- |
+| `SPC TAB TAB` | Switch workspace |
+| `SPC TAB n`, `SPC TAB r`, `SPC TAB d` | Create, rename or delete a workspace |
+| `SPC w s`, `SPC w g` | Prepare startup workspaces or open Repos |
+| `SPC w p`, `SPC w a` | Show profile or default agent |
+| `SPC w t` | Switch theme |
+| `SPC w r` | Resize with `h l` for width, `j k` for height, `=` to balance, `Esc` to exit |
+| `SPC f m`, `SPC e` | Open Dired or toggle the project tree |
+| `SPC p o`, `SPC p O` | Open the full coding layout or just the project workspace |
+| `SPC p p`, `SPC p f`, `SPC p s` | Switch project, find a project file or search |
+| `SPC g g` | Toggle full-frame Magit |
+| `SPC t t`, `SPC t p` | Create a terminal workspace or toggle a popup terminal |
+| `SPC a a`, `SPC a p` | Open the default agent workspace or toggle its project pane |
+| `SPC t c`, `SPC t k`, `SPC t x` | Toggle Claude, Kiro or Codex in a project |
+| `SPC q f`, `SPC q q` | Close the frame or quit Emacs |
 
-SPC g g   open Git status
+Use `C-h`, `C-j`, `C-k` and `C-l` for left, down, up and right, including
+inside vterm. When Evil is in Emacs state, `C-h` stays available for help.
+`C-t` toggles the terminal. The [workflow guide](workflows.md) covers
+terminal input and agent escape keys.
 
-SPC p p   switch project
-SPC p f   find project file
-SPC p s   search project
-SPC p o   open project workspace
+## Dashboard controls
 
-SPC c f   format buffer or region
+| View | Keys | Action |
+| --- | --- | --- |
+| Command Centre | `Tab`, `Shift-Tab`, `RET` | Move between text tickets, open one or choose a ticket |
+| Command Centre | `r`, `R`, `q` | Redraw cached data, refresh sources or quit |
+| Project | `Tab`, `Shift-Tab`, `RET` | Move between buttons and activate |
+| Project | `f`, `s`, `g`, `t` | Find a file, search, open Magit or toggle the terminal |
+| Project | `a`, `e`, `r`, `R` | Toggle agent or explorer, open README or refresh data |
+| Repos | `j`, `k`, `RET` | Move down, move up or open project |
+| Repos | `i`, `g` | Inspect row details or toggle Magit |
+| Repos | `f`, `s`, `/`, `c` | Cycle filter, cycle sort, search by name or clear search and filter |
+| Repos | `r`, `u` | Rescan or fetch all |
+| Repos | `p`, `P`, `q` | Pull selected, pull all eligible checkouts including hidden rows, or quit |
 
-SPC w p   show active profile
-SPC w a   show default AI tool
-SPC w s   open startup workspaces
-SPC w r   enter window resize mode
+## Notes
 
-SPC t t   new terminal workspace
-SPC t p   toggle popup terminal
-SPC t c   toggle Claude project pane
-SPC t k   toggle Kiro project pane
-SPC t x   toggle Codex project pane
+| Keys | Action |
+| --- | --- |
+| `SPC n a`, `SPC n w` | Open Today or the current ISO weeknote |
+| `SPC n f`, `SPC n i`, `SPC n b` | Find a node, insert a link or toggle backlinks |
+| `SPC n c` | Capture a note, decision or meeting |
+| `SPC n d`, `SPC n j` | Discover design decisions or open `jira.org` |
 
-SPC a a   open profile default AI workspace
-SPC a p   toggle profile default AI project pane
-
-SPC q f   close frame
-SPC q q   stop daemon
-```
-
-Window navigation mirrors the Neovim motions and also works inside vterm:
-
-```text
-C-h   window left
-C-j   window down
-C-k   window up
-C-l   window right
-C-t   toggle popup terminal
-```
-
-Doom workspace controls keep their Doom defaults:
-
-```text
-SPC TAB n     new workspace
-SPC TAB TAB   switch workspace
-SPC TAB r     rename workspace
-SPC TAB d     delete workspace
-```
+In Agenda, `j` and `k` move, `RET` visits the item, `o` opens a link, `r`
+redraws and `q` quits. Save personal changes in authored notes. See
+[generated files and recovery](knowledge.md#generated-files-and-recovery)
+before editing an exported heading.
