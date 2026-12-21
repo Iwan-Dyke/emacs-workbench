@@ -1,9 +1,8 @@
 ;;; tools/async-eval.el -*- lexical-binding: t; -*-
 
-;; Shared async evaluation infrastructure for workbench modules.
-;; Spawns a child Emacs in batch mode to evaluate a form, parses the
-;; result via `read', and calls a callback with the parsed sexp (or nil
-;; on failure). Handles process lifecycle, timeout, and buffer cleanup.
+;; Share process ownership, timeouts and cleanup across Workbench jobs.
+;; Only workbench-async-eval reads trusted Lisp from a child Emacs.
+;; External commands return plain text to their own decoders.
 ;;
 ;; The child's stdout can contain arbitrary noise before the result:
 ;; obsolete-macro warnings (e.g. `when-let' in Emacs 31.1), `message'
@@ -13,6 +12,8 @@
 ;; the start sentinel and ignores everything before it.
 ;;
 ;; Shared by the Jira cache, Command Centre and Repos collectors.
+
+(require 'cl-lib)
 
 ;;; ── State ──────────────────────────────────────────────────────────────────
 
@@ -67,10 +68,10 @@ marker inside a result string is just data."
         (print-level nil))
     (concat (prin1-to-string (workbench-async--wrap-form form)) "\n")))
 
-(defun workbench-async--deliver (callback result label)
-  "Call CALLBACK with RESULT, logging any error using LABEL."
+(defun workbench-async--deliver (callback status text label)
+  "Call CALLBACK with STATUS and TEXT, logging any error using LABEL."
   (condition-case err
-      (funcall callback result)
+      (funcall callback status text)
     (error (message "%s: callback error: %s" label (error-message-string err)))))
 
 (defun workbench-async--release (key process)
@@ -97,45 +98,43 @@ marker inside a result string is just data."
     (let ((buffer (process-buffer process)))
       (unwind-protect
           (when (workbench-async--release key process)
-            (let ((status (process-exit-status process)) result)
-              (cond
-               ((not (zerop status)) (message "%s: process exited %d" label status))
-               ((buffer-live-p buffer)
-                (with-current-buffer buffer
-                  (setq result (workbench-async--extract-result (buffer-string) label)))))
-              (workbench-async--deliver callback result label)))
+            (workbench-async--deliver
+             callback (process-exit-status process)
+             (if (buffer-live-p buffer) (with-current-buffer buffer (buffer-string)) "")
+             label))
         (when (buffer-live-p buffer) (kill-buffer buffer))))))
 
 ;;; ── Public API ─────────────────────────────────────────────────────────────
 
-(defun workbench-async-eval (key form callback &optional timeout name)
-  "Evaluate FORM in a child Emacs and call CALLBACK with its value.
-KEY names the operation.  Replacing an active operation with the same
-KEY cancels the old one without calling its callback.  On failure or
-TIMEOUT (default 60 seconds), pass nil to CALLBACK.  NAME labels messages.
+(defun workbench-async-cancel (key)
+  "Cancel KEY's current job without calling its callback."
+  (when-let* ((entry (gethash key workbench-async--processes)))
+    (workbench-async--cancel key (car entry))))
 
-FORM is trusted workbench Lisp.  A batch minibuffer reads a line from
-standard input, keeping the form and its configuration out of the process
-arguments and avoiding the OS limit on a single argument."
-  (let* ((seconds (or timeout 60))
-         (label (or name (symbol-name key)))
-         (existing (gethash key workbench-async--processes))
-         (default-directory (if (and (not (file-remote-p default-directory))
-                                     (file-accessible-directory-p default-directory))
-                                default-directory
-                              (expand-file-name "~/")))
-         (emacs-bin (expand-file-name invocation-name invocation-directory))
-         (output (generate-new-buffer (format " *%s-async*" label)))
-         proc)
-    (when existing (workbench-async--cancel key (car existing)))
+(cl-defun workbench-async-run (key command callback &key input (timeout 60)
+                                   (label "workbench") limit)
+  "Run COMMAND as an argument list without a shell in `default-directory'.
+Replace any existing job with the same KEY.  Send optional INPUT on stdin.
+CALLBACK receives the exit code and combined output, or a symbol and an
+empty string on startup failure, TIMEOUT in seconds or LIMIT in characters.
+LABEL identifies the process.  A cancelled job never delivers a result."
+  (workbench-async-cancel key)
+  (let ((output (generate-new-buffer (format " *%s-async*" label))) proc)
     (condition-case err
         (progn
           (setq proc
                 (make-process
                  :name (format "%s-async" label)
                  :buffer output :connection-type 'pipe :coding 'utf-8-unix :noquery t
-                 :command (list emacs-bin "--batch" "--no-site-file" "--eval"
-                                "(eval (read-from-minibuffer \"\" nil nil t) t)")
+                 :command command
+                 :filter (when limit
+                           (lambda (process chunk)
+                             (when (buffer-live-p output)
+                               (with-current-buffer output
+                                 (if (<= (+ (buffer-size) (length chunk)) limit)
+                                     (insert chunk)
+                                   (when (workbench-async--cancel key process)
+                                     (workbench-async--deliver callback 'limit "" label)))))))
                  :sentinel (lambda (process _event)
                              (workbench-async--finish key process callback label))))
           ;; Sending a large request can run timers and sentinels. Register
@@ -143,19 +142,39 @@ arguments and avoiding the OS limit on a single argument."
           (let ((entry (cons proc nil)))
             (puthash key entry workbench-async--processes)
             (setcdr entry
-                    (run-at-time seconds nil
+                    (run-at-time timeout nil
                                  (lambda ()
                                    (when (workbench-async--cancel key proc)
-                                     (message "%s: timed out after %gs" label seconds)
-                                     (workbench-async--deliver callback nil label))))))
-          (process-send-string proc (workbench-async--request form))
+                                     (workbench-async--deliver callback 'timeout "" label))))))
+          (when input (process-send-string proc input))
           (when (process-live-p proc) (process-send-eof proc)))
       ((error quit)
        (when (or (not proc) (workbench-async--cancel key proc))
          (when (buffer-live-p output) (kill-buffer output))
          (message "%s: failed to start request: %s" label (error-message-string err))
-         (workbench-async--deliver callback nil label))
+         (workbench-async--deliver callback 'failed "" label))
        (when (eq (car err) 'quit) (signal 'quit nil))))))
+
+(defun workbench-async-eval (key form callback &optional timeout name)
+  "Evaluate trusted FORM in a child Emacs and call CALLBACK with its value.
+KEY names the operation.  Replacing it cancels the old callback.  On
+failure or TIMEOUT (default 60 seconds), pass nil.  NAME labels messages.
+Read FORM from stdin to keep configuration out of process arguments."
+  (let ((label (or name (symbol-name key)))
+        (default-directory (if (and (not (file-remote-p default-directory))
+                                    (file-accessible-directory-p default-directory))
+                               default-directory
+                             (expand-file-name "~/"))))
+    (workbench-async-run
+     key (list (expand-file-name invocation-name invocation-directory)
+               "--batch" "--no-site-file" "--eval"
+               "(eval (read-from-minibuffer \"\" nil nil t) t)")
+     (lambda (status text)
+       (if (eq status 0)
+           (funcall callback (workbench-async--extract-result text label))
+         (message "%s: process ended with %s" label status)
+         (funcall callback nil)))
+     :label label :timeout (or timeout 60) :input (workbench-async--request form))))
 
 (provide 'workbench-async-eval)
 ;;; tools/async-eval.el ends here

@@ -191,5 +191,33 @@ warning to stdout, which the old point-min `read' mistook for the result."
     (should (equal results '(fresh)))
     (should-not (gethash 'send-replace workbench-async--processes))))
 
+(ert-deftest async-run/output-is-data-including-errors-and-unicode ()
+  (let ((argv (list (executable-find "sh") "-c" "printf '%s' \"$1\" >&2; exit 4"
+                    "test" "(error \"λ\")"))
+        result)
+    (workbench-async-run 'raw argv (lambda (&rest args) (setq result args)) :limit 100)
+    (should (workbench-test-wait-for (lambda () result)))
+    (should (equal result '(4 "(error \"λ\")")))))
+
+(ert-deftest async-run/size-limit-cleans-up-once ()
+  (let (results)
+    (workbench-async-run 'limit (list (executable-find "printf") "too long")
+                         (lambda (&rest args) (push args results)) :limit 3)
+    (should (workbench-test-wait-for (lambda () results)))
+    (should (equal results '((limit ""))))
+    (should-not (gethash 'limit workbench-async--processes))))
+
+(ert-deftest async-run/explicit-cancel-never-delivers ()
+  (let (called)
+    (workbench-async-run 'cancel (list (executable-find "sleep") "10")
+                         (lambda (&rest _) (setq called t)))
+    (let* ((entry (gethash 'cancel workbench-async--processes))
+           (buffer (process-buffer (car entry))))
+      (should (workbench-async-cancel 'cancel))
+      (should-not (buffer-live-p buffer))
+      (should-not (process-live-p (car entry)))
+      (should-not (workbench-async-cancel 'cancel))
+      (should-not called))))
+
 (provide 'test-async-eval)
 ;;; test/unit/test-async-eval.el ends here
