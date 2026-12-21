@@ -7,6 +7,7 @@
 (defvar workbench-cc--buffer-name)
 (defvar workbench-jira-wip-limit)
 
+(declare-function workbench-cc--queue-label "command-centre-text")
 (declare-function workbench-cc--greeting "command-centre")
 (declare-function workbench-jira-error-p "../tools/jira")
 (declare-function workbench-jira-error-reason "../tools/jira")
@@ -148,7 +149,8 @@
       ;; Tickets list (right of gauge)
       (let ((tx (+ pad (funcall s 120)))
             (ty y))
-        (svg-text svg "IN PROGRESS"
+        (svg-text svg (truncate-string-to-width (workbench-cc--queue-label :wip)
+                                                (/ (- w tx pad) (funcall s 9)) nil nil "…")
                   :x tx :y ty :font-size font-md :font-weight "bold"
                   :fill accent :font-family "monospace")
         (setq ty (+ ty (funcall s 22)))
@@ -214,11 +216,13 @@
     ;; ── Next Up + Recently Done (side by side) ──
     (let ((col2-x (+ pad half-w)))
       ;; Next Up (left)
-      (svg-text svg "NEXT UP"
+      (svg-text svg (truncate-string-to-width (workbench-cc--queue-label :next)
+                                              (/ (- half-w pad) (funcall s 9)) nil nil "…")
                 :x pad :y y :font-size font-md :font-weight "bold"
                 :fill accent :font-family "monospace")
       ;; Recently Done (right)
-      (svg-text svg "RECENTLY DONE"
+      (svg-text svg (truncate-string-to-width (workbench-cc--queue-label :done)
+                                              (/ (- half-w pad) (funcall s 9)) nil nil "…")
                 :x col2-x :y y :font-size font-md :font-weight "bold"
                 :fill accent :font-family "monospace")
       (let ((ny (+ y (funcall s 22)))

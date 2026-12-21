@@ -21,6 +21,18 @@
 
 (workbench-test-load-module "modules/workflows/command-centre")
 
+(ert-deftest cc-view/custom-status-labels-match-the-fetched-columns ()
+  (with-temp-buffer
+    (let ((workbench-cc--buffer-name (buffer-name))
+          (workbench-jira-status-wip "Building")
+          (workbench-jira-status-next "Prioritised")
+          (workbench-jira-status-done "Shipped"))
+      (dolist (render '(workbench-cc--render-team-lead workbench-cc--render-compact))
+        (funcall render '(:time "today" :wip (:error "Offline") :tickets (:error "Offline")))
+        (dolist (label '("BUILDING" "PRIORITISED" "SHIPPED"))
+          (should (string-search label (buffer-string))))
+        (should-not (string-search "In Progress" (buffer-string)))))))
+
 (ert-deftest cc-data/async-collection-respects-custom-stale-threshold ()
   "The serialized child uses profile thresholds when classifying team tickets."
   (let ((workbench/command-centre-view 'team-lead)

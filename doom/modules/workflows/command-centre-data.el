@@ -13,6 +13,7 @@
 (declare-function workbench-jira--fetch-tickets "../tools/jira")
 (declare-function workbench-jira--team-ticket-last-comment "../tools/jira")
 (declare-function workbench-jira--ticket-details "../tools/jira")
+(declare-function workbench-jira-stale-p "../tools/jira")
 (declare-function workbench-jira-days-since-update "../tools/jira")
 (declare-function workbench-jira-error-p "../tools/jira")
 
@@ -160,7 +161,7 @@ Returns items sorted by urgency: stale first, then no-recent-comment."
          ;; Nil days means unparseable date (e.g. "2 hours ago") — recently
          ;; updated, so skip without flagging.
          ((null days) nil)
-         ((> days stale)
+         ((workbench-jira-stale-p days)
           (push (list :key key :assignee assignee :days days
                       :reason (if (= stale 14) "two-week rule"
                                 (format "over %d days without update" stale))) items))

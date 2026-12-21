@@ -4,6 +4,7 @@
 
 (require 'nerd-icons nil t)
 
+(declare-function workbench-cc--queue-label "command-centre-text")
 (declare-function workbench-cc--icon "command-centre-text")
 (declare-function workbench-cc--insert-footer "command-centre-text")
 (declare-function workbench-cc--insert-infra "command-centre-text")
@@ -20,11 +21,18 @@
 (defvar workbench-cc--data)
 
 (declare-function workbench-cc--greeting "command-centre")
+(declare-function workbench-jira-stale-p "../tools/jira")
 (declare-function workbench-jira-days-since-update "../tools/jira")
 (declare-function workbench-jira-error-p "../tools/jira")
 (declare-function workbench-jira-error-reason "../tools/jira")
 
 ;;; ── Team Lead Renderer ─────────────────────────────────────────────────────
+
+(defun workbench-cc--team-heading (queue tickets)
+  "Format a team QUEUE with a count when TICKETS are available."
+  (propertize (format "%s (%s)" (workbench-cc--queue-label queue t)
+                      (if (workbench-jira-error-p tickets) "?" (length tickets)))
+              'face '(:weight bold :height 1.1)))
 
 (defun workbench-cc--render-team-lead (data)
   "Render DATA as a rich text dashboard in the command centre buffer."
@@ -86,7 +94,7 @@
         (insert "  "
                 (workbench-cc--icon 'nerd-icons-mdicon "nf-md-lightning_bolt" 'font-lock-keyword-face)
                 " "
-                (propertize (if wip-error "IN PROGRESS (?)" (format "IN PROGRESS (%d)" wip-count)) 'face '(:weight bold :height 1.1))
+                (workbench-cc--team-heading :wip wip-tickets)
                 "\n\n")
         (cond
          (wip-error
@@ -147,7 +155,7 @@
         (insert "  "
                 (workbench-cc--icon 'nerd-icons-mdicon "nf-md-target" 'font-lock-keyword-face)
                 " "
-                (propertize (if next-error "NEXT (?)" (format "NEXT (%d)" (length next-tickets))) 'face '(:weight bold :height 1.1))
+                (workbench-cc--team-heading :next next-tickets)
                 "\n\n")
         (cond
          (next-error
@@ -183,7 +191,7 @@
         (insert "  "
                 (workbench-cc--icon 'nerd-icons-mdicon "nf-md-trophy" 'success)
                 " "
-                (propertize (if done-error "DONE (?)" (format "DONE (%d)" (length done-tickets))) 'face '(:weight bold :height 1.1))
+                (workbench-cc--team-heading :done done-tickets)
                 "\n\n")
         (cond
          (done-error
@@ -219,7 +227,7 @@
                                     :foreground ,(face-foreground (cond (wip-error 'shadow) (attention 'warning) (t 'success)) nil t)))
                 "\n\n")
         (cond
-         (wip-error (insert "    Attention unavailable until In Progress loads.\n"))
+         (wip-error (insert "    Attention unavailable until the active queue loads.\n"))
          ((null attention)
           (insert "    "
                     (workbench-cc--icon 'nerd-icons-octicon "nf-oct-check" 'success)
@@ -230,8 +238,8 @@
           (dolist (item attention)
             (let* ((days (plist-get item :days))
                    (stale workbench-jira-stale-days)
-                   (face (cond ((> days stale) 'error) ((> days (/ stale 2)) 'warning) (t 'shadow)))
-                   (icon (cond ((> days stale) (workbench-cc--icon 'nerd-icons-mdicon "nf-md-fire" 'error))
+                   (face (cond ((workbench-jira-stale-p days) 'error) ((> days (/ stale 2)) 'warning) (t 'shadow)))
+                   (icon (cond ((workbench-jira-stale-p days) (workbench-cc--icon 'nerd-icons-mdicon "nf-md-fire" 'error))
                                ((> days (/ stale 2)) (workbench-cc--icon 'nerd-icons-mdicon "nf-md-alert" 'warning))
                                (t (workbench-cc--icon 'nerd-icons-mdicon "nf-md-eye" 'shadow)))))
               (insert "  "

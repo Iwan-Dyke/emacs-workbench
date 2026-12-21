@@ -188,6 +188,10 @@ Relative date strings are left unknown."
         (/ (float-time diff) 86400.0))
     (error nil)))
 
+(defun workbench-jira-stale-p (days)
+  "Return non-nil for a known update age DAYS older than the configured limit."
+  (and days (> days workbench-jira-stale-days)))
+
 ;;; ── Cache ──────────────────────────────────────────────────────────────────
 
 (defvar workbench-jira--cache nil

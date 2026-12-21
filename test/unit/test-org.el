@@ -29,6 +29,35 @@
       (should (string-match-p ":STATUS: In Progress" result))
       (should (string-match-p ":UPDATED: 2025-07-01" result)))))
 
+(ert-deftest org-jira/custom-workflow-labels-and-edit-guard ()
+  "Changes to the configured queue are legitimate, hand edits are not."
+  (let* ((workbench-jira-status-wip "Building")
+         (workbench-jira-stale-days 6)
+         (tickets '((:key "WB-7" :summary "Custom workflow")))
+         (generated (workbench-org--jira-content tickets)))
+    (should (string-search "#+title: Jira — Building" generated))
+    (should (string-search ":STATUS: Building" generated))
+    (let ((commands (workbench-org--agenda-commands)))
+      (should (string-search "Building" (prin1-to-string (assoc "d" commands))))
+      (should (string-search "6 days" (prin1-to-string (assoc "s" commands))))
+      (should-not (string-search "14+" (prin1-to-string commands))))
+    (let ((workbench-jira-status-wip "Active"))
+      (should (workbench-org--jira-generated-p generated))
+      (should-not (workbench-org--jira-generated-p
+                   (replace-regexp-in-string "Jira — Building" "Jira — Active" generated))))))
+
+(ert-deftest org-jira/stale-and-team-agree-at-the-threshold ()
+  (let ((workbench-jira-stale-days 6))
+    (with-temp-buffer
+      (org-mode)
+      (insert "* TODO Example\n:PROPERTIES:\n:UPDATED: example\n:END:\n")
+      (goto-char (point-min))
+      (cl-letf (((symbol-function 'workbench-jira-days-since-update) (lambda (_) 6)))
+        (should (workbench-org--stale-skip)))
+      (goto-char (point-min))
+      (cl-letf (((symbol-function 'workbench-jira-days-since-update) (lambda (_) 6.01)))
+        (should-not (workbench-org--stale-skip))))))
+
 (ert-deftest org-format-ticket/handles-missing-optional-fields ()
   "When :type and :updated are absent, defaults apply."
   (let ((ticket '(:key "XY-1" :summary "Minimal ticket")))

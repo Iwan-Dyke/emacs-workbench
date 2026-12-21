@@ -1287,6 +1287,24 @@ test_org_agenda_live() {
            (with-current-buffer buf
              (derived-mode-p (quote org-agenda-mode))))
            (buffer-list))'
+
+    assert_true "custom Jira export and stale agenda agree on which ticket needs attention" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (save-window-excursion
+             (let* ((workbench-jira-stale-days 6)
+                    (workbench-jira-status-wip "Building")
+                    (workbench-org--jira-file (expand-file-name "~/org/building.org"))
+                    (org-agenda-custom-commands (workbench-org--agenda-commands))
+                    (org-agenda-buffer-name "*Test custom agenda*"))
+               (workbench-org--write-jira-file
+                (list (list :key "WB-70" :summary "Review queue" :updated "2020-01-01")
+                      (list :key "WB-71" :summary "Recent update"
+                            :updated (format-time-string "%Y-%m-%d %H:%M:%S"))))
+               (org-agenda nil "s")
+               (with-current-buffer org-agenda-buffer-name
+                 (and (string-search "over 6 days" (buffer-string))
+                      (string-search "WB-70" (buffer-string))
+                      (not (string-search "WB-71" (buffer-string))))))))'
 }
 
 test_additional_keybindings() {

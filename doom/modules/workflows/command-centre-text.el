@@ -9,6 +9,9 @@
 (defvar workbench-cc--buffer-name)
 (defvar workbench-cc--data)
 (defvar workbench-jira-wip-limit)
+(defvar workbench-jira-status-wip)
+(defvar workbench-jira-status-next)
+(defvar workbench-jira-status-done)
 
 (declare-function workbench-cc--greeting "command-centre")
 (declare-function workbench-jira-error-p "../tools/jira")
@@ -17,6 +20,16 @@
 ;;; ── Helpers ────────────────────────────────────────────────────────────────
 
 (defalias 'workbench-cc--icon #'workbench-icon)
+
+(defun workbench-cc--queue-label (queue &optional team)
+  "Name QUEUE using the configured Jira column and optional TEAM wording."
+  (upcase
+   (pcase queue
+     (:wip workbench-jira-status-wip)
+     (:next (if (and (not team) (equal workbench-jira-status-next "Next"))
+                "Next up" workbench-jira-status-next))
+     (:done (if (and (not team) (equal workbench-jira-status-done "Done"))
+                "Recently done" workbench-jira-status-done)))))
 
 (defun workbench-cc--tl-separator ()
   "Insert a visual separator line."
@@ -137,12 +150,12 @@
       (insert "\n  " (propertize (workbench-cc--greeting) 'face '(:weight bold :height 1.2))
               "\n  " (propertize (or (plist-get data :time) "") 'face 'shadow) "\n\n")
       (workbench-cc--insert-queue
-       (format "IN PROGRESS  %s/%d"
+       (format "%s  %s/%d" (workbench-cc--queue-label :wip)
                (if (workbench-jira-error-p tickets) "?" (length tickets))
                workbench-jira-wip-limit)
        tickets)
-      (workbench-cc--insert-queue "NEXT UP" (plist-get data :next))
-      (workbench-cc--insert-queue "RECENTLY DONE" (plist-get data :done))
+      (workbench-cc--insert-queue (workbench-cc--queue-label :next) (plist-get data :next))
+      (workbench-cc--insert-queue (workbench-cc--queue-label :done) (plist-get data :done))
       (when-let* ((repos (plist-get data :repos)))
         (insert "  " (propertize "REPOSITORIES\n" 'face 'font-lock-keyword-face))
         (dolist (repo repos)

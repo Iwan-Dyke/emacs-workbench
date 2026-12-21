@@ -13,6 +13,8 @@
 (declare-function workbench-jira-days-since-update "../tools/jira")
 (declare-function workbench-jira-cache-fresh-p "../tools/jira")
 
+(declare-function workbench-jira-stale-p "../tools/jira")
+(defvar workbench-jira-status-wip)
 (defvar workbench-jira-stale-days)
 (defvar workbench-jira-after-refresh-hook)
 
@@ -20,8 +22,15 @@
 
 (setq org-directory (file-name-as-directory (or (bound-and-true-p org-directory) "~/org/")))
 
+(defvar workbench-org--jira-file nil
+  "Path to the generated jira.org file.")
+
+(defun workbench-org--jira-file ()
+  "Resolve the Jira export relative to the current Org directory."
+  (or workbench-org--jira-file (expand-file-name "jira.org" org-directory)))
+
 (after! org
-  (setq org-agenda-files (list (expand-file-name "jira.org" org-directory)
+  (setq org-agenda-files (list (workbench-org--jira-file)
                                (expand-file-name "inbox.org" org-directory)
                                (expand-file-name "projects/" org-directory)
                                (expand-file-name "weeknotes/" org-directory))))
@@ -37,13 +46,6 @@
 
 ;;; ── Jira → Org Sync ────────────────────────────────────────────────────────
 
-(defvar workbench-org--jira-file nil
-  "Path to the generated jira.org file.")
-
-(defun workbench-org--jira-file ()
-  "Resolve the Jira export relative to the current Org directory."
-  (or workbench-org--jira-file (expand-file-name "jira.org" org-directory)))
-
 (defun workbench-org--format-ticket (ticket)
   "Format TICKET plist as an org heading string."
   (let ((key (plist-get ticket :key))
@@ -55,16 +57,16 @@
             ":ID: " key "\n"
             ":TYPE: WorkItem\n"
             ":ISSUE_TYPE: " type "\n"
-            ":STATUS: In Progress\n"
+            ":STATUS: " workbench-jira-status-wip "\n"
             ":UPDATED: " updated "\n"
             ":END:\n")))
 
 (defconst workbench-org--jira-header
-  "#+title: Jira — In Progress\n#+filetags: :jira:generated:\n")
+  "#+title: Jira — %s\n#+filetags: :jira:generated:\n")
 
 (defun workbench-org--generated-content (header body)
   "Mark the generated BODY under HEADER so that later edits are detectable."
-  (concat header "# Workbench generated: " (secure-hash 'sha256 body) "\n\n" body))
+  (concat header "# Workbench generated: " (secure-hash 'sha256 (concat header body)) "\n\n" body))
 
 (defun workbench-org--generated-body (text header)
   "Return the intact generated body of TEXT with HEADER, or nil."
@@ -72,28 +74,31 @@
              (string-match "# Workbench generated: \\([[:xdigit:]]+\\)\n\n" text (length header))
              (= (match-beginning 0) (length header)))
     (let ((body (substring text (match-end 0))))
-      (when (equal (match-string 1 text) (secure-hash 'sha256 body))
+      (when (equal (match-string 1 text) (secure-hash 'sha256 (concat header body)))
         body))))
 
 (defun workbench-org--jira-content (tickets)
   "Render TICKETS with an edit guard that survives daemon restarts."
   (workbench-org--generated-content
-   workbench-org--jira-header
+   (format workbench-org--jira-header workbench-jira-status-wip)
    (if tickets (mapconcat #'workbench-org--format-ticket tickets "\n")
      "No tickets loaded.\n")))
 
 (defun workbench-org--jira-generated-p (text)
   "Recognize an intact generated file, including the previous plain format."
-  (or (workbench-org--generated-body text workbench-org--jira-header)
-      (when (string-prefix-p workbench-org--jira-header text)
-        ;; Old exports have no checksum. Only accept complete generated rows.
-        (let ((rest (substring text (length workbench-org--jira-header))))
-          (or (equal rest "\nNo tickets loaded.\n")
-              (string-match-p
-               (concat "\\`\\(?:\n\\* TODO [^\n]*\n:PROPERTIES:\n:ID: [^\n]+\n"
-                       ":TYPE: WorkItem\n:ISSUE_TYPE: [^\n]*\n"
-                       ":STATUS: In Progress\n:UPDATED: [^\n]*\n:END:\n\\)+\\'")
-               rest))))))
+  (let ((legacy (format workbench-org--jira-header "In Progress")))
+    (or (and (string-match "\\`#\\+title: Jira — \\([^\n]+\\)\n" text)
+             (workbench-org--generated-body text (format workbench-org--jira-header
+                                                          (match-string 1 text))))
+        (when (string-prefix-p legacy text)
+          ;; Old exports have no checksum. Only accept complete generated rows.
+          (let ((rest (substring text (length legacy))))
+            (or (equal rest "\nNo tickets loaded.\n")
+                (string-match-p
+                 (concat "\\`\\(?:\n\\* TODO [^\n]*\n:PROPERTIES:\n:ID: [^\n]+\n"
+                         ":TYPE: WorkItem\n:ISSUE_TYPE: [^\n]*\n"
+                         ":STATUS: In Progress\n:UPDATED: [^\n]*\n:END:\n\\)+\\'")
+                 rest)))))))
 
 (defun workbench-org--replace-file (file content)
   "Stage CONTENT beside FILE, preserving permissions and symlink targets."
@@ -161,41 +166,38 @@ When called from the refresh hook, the cache is already fresh."
 
 ;;; ── Agenda Views ───────────────────────────────────────────────────────────
 
-;; The stale view needs a custom skip function that checks UPDATED property.
-;; This is a simple approach — if the UPDATED value is within 14 days, skip it.
 (defun workbench-org--stale-skip ()
-  "Skip entry if UPDATED property is within `workbench-jira-stale-days' or missing.
-Entries with unparseable dates (e.g. relative strings from jira-cli) are NOT
-skipped — they appear in the stale view so the user can investigate."
-  (let ((updated (org-entry-get nil "UPDATED")))
-    (if updated
-        (let ((days (workbench-jira-days-since-update updated)))
-          (if (and days (< days workbench-jira-stale-days))
-              (org-end-of-subtree t)  ; skip: recently updated
-            nil))  ; don't skip: genuinely stale OR unparseable (show both)
+  "Skip entries with a recent or missing UPDATED property.
+Keep unparseable dates visible so the user can investigate."
+  (let* ((updated (org-entry-get nil "UPDATED"))
+         (days (and updated (workbench-jira-days-since-update updated))))
+    (when (or (not updated) (and days (not (workbench-jira-stale-p days))))
       (org-end-of-subtree t))))
 
+(defun workbench-org--agenda-commands ()
+  "Build agenda views using the active profile's Jira settings."
+  `(("d" ,(format "Today — %s + scheduled" workbench-jira-status-wip)
+     ((todo "TODO"
+            ((org-agenda-overriding-header ,(format "%s (Jira)" workbench-jira-status-wip))
+             (org-agenda-files (list (workbench-org--jira-file)))))
+      (agenda ""
+              ((org-agenda-span 'day)
+               (org-agenda-overriding-header "Scheduled Today")))))
+    ("w" "Weeknotes" alltodo ""
+     ((org-agenda-overriding-header "Weeknotes")
+      (org-agenda-files (list (expand-file-name "weeknotes/" org-directory)))))
+    ("s" ,(format "Stale — no update in over %d days" workbench-jira-stale-days)
+     ((todo "TODO"
+            ((org-agenda-overriding-header ,(format "Stale Items (over %d days)" workbench-jira-stale-days))
+             (org-agenda-files (list (workbench-org--jira-file)))
+             (org-agenda-skip-function #'workbench-org--stale-skip)))))
+    ("i" "Inbox — uncategorised"
+     ((alltodo ""
+               ((org-agenda-overriding-header "Inbox")
+                (org-agenda-files (list (expand-file-name "inbox.org" org-directory)))))))))
+
 (after! org
-  (setq org-agenda-custom-commands
-        '(("d" "Today — In Progress + scheduled"
-           ((todo "TODO"
-                  ((org-agenda-overriding-header "In Progress (Jira)")
-                   (org-agenda-files (list (expand-file-name "jira.org" org-directory)))))
-            (agenda ""
-                    ((org-agenda-span 'day)
-                     (org-agenda-overriding-header "Scheduled Today")))))
-          ("w" "Weeknotes" alltodo ""
-           ((org-agenda-overriding-header "Weeknotes")
-            (org-agenda-files (list (expand-file-name "weeknotes/" org-directory)))))
-          ("s" "Stale — no update 14+ days"
-           ((todo "TODO"
-                  ((org-agenda-overriding-header "Stale Items (14+ days)")
-                   (org-agenda-files (list (expand-file-name "jira.org" org-directory)))
-                   (org-agenda-skip-function #'workbench-org--stale-skip)))))
-          ("i" "Inbox — uncategorised"
-           ((alltodo ""
-                     ((org-agenda-overriding-header "Inbox")
-                      (org-agenda-files (list (expand-file-name "inbox.org" org-directory))))))))))
+  (setq org-agenda-custom-commands (workbench-org--agenda-commands)))
 
 (defun workbench-org/open-weeknote ()
   "Open the current ISO week's weeknote file."
