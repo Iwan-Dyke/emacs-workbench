@@ -587,6 +587,27 @@ test_full_layout() {
     assert_true "layout has 3+ windows" \
         '(with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
            (>= (length (window-list)) 3))'
+
+    assert_true "renaming and reopening a project keeps its dashboard and agent process" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let* ((name (+workspace-current-name))
+                  (target "renamed-project")
+                  (root (gethash name workbench--workspace-directories))
+                  (agent (window-buffer (workbench--project-ai-window)))
+                  (process (get-buffer-process agent))
+                  (dashboard (get-buffer (format "*workbench:%s*" name))))
+             (unwind-protect
+                 (progn
+                   (+workspace-rename name target)
+                   (+workspace-switch "rename-visitor" t)
+                   (workbench/open-project-workspace root)
+                   (and (equal (+workspace-current-name) target)
+                        (eq dashboard (get-buffer "*workbench:renamed-project*"))
+                        (eq agent (window-buffer (workbench--project-ai-window)))
+                        (process-live-p process)
+                        (eq process (get-buffer-process agent))))
+               (when (and (+workspace-exists-p target) (not (+workspace-exists-p name)))
+                 (+workspace-rename target name)))))'
 }
 
 test_popup_terminal() {
@@ -645,6 +666,23 @@ test_popup_terminal() {
            (let ((buf (get-buffer (format "*workbench-popup-term:%s*" (+workspace-current-name)))))
              (and buf (not (null (get-buffer-window buf))))))' \
         "nil"
+
+    assert_true "closing a workspace releases its name without killing a retained shell" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let ((workspace "disposable-shell"))
+             (+workspace-switch workspace t)
+             (workbench/toggle-popup-terminal)
+             (let* ((name (workbench--popup-terminal-buffer-name))
+                    (buffer (get-buffer name))
+                    (process (get-buffer-process buffer))
+                    (key (workbench-popup-key)))
+               (workbench/toggle-popup-terminal)
+               (+workspace-switch "main")
+               (+workspace-kill workspace t)
+               (and (buffer-live-p buffer)
+                    (process-live-p process)
+                    (not (get-buffer name))
+                    (not (gethash key workbench--popup-terminal-buffers))))))'
 }
 
 test_files_workspace() {

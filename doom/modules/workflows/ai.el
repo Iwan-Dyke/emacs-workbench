@@ -92,16 +92,15 @@ when Treemacs is consuming part of the frame."
 
 (defun workbench--project-ai-buffer-name (tool)
   "Return the project AI buffer name for TOOL scoped to the current workspace."
-  (format "*project-%s:%s*" tool (+workspace-current-name)))
+  (workbench--workspace-buffer-name (concat "project-" tool)))
 
 (defun workbench--project-ai-window ()
   "Return a visible project AI window for this workspace, or nil.
 Only searches the selected frame to avoid affecting panes on other frames."
-  (let ((ws (+workspace-current-name)))
-    (seq-some (lambda (tool)
-                (when-let* ((buffer (get-buffer (format "*project-%s:%s*" tool ws))))
-                  (get-buffer-window buffer (selected-frame))))
-              (mapcar #'car workbench/ai-commands))))
+  (seq-some (lambda (tool)
+              (when-let* ((buffer (get-buffer (workbench--project-ai-buffer-name tool))))
+                (get-buffer-window buffer (selected-frame))))
+            (mapcar #'car workbench/ai-commands)))
 
 (defvar-local workbench--ai-pane-resize-timer nil
   "Pending resize retry timer for an AI pane buffer.")
@@ -140,6 +139,7 @@ before selecting the terminal, which may have its own directory."
               (with-current-buffer buffer
                 (setq default-directory root)
                 (vterm-mode)
+                (setq-local workbench--workspace-buffer-role (concat "project-" tool))
                 (workbench--start-ai-terminal buffer window command)))
             (workbench--ai-pane-ensure-resize buffer window (not running))
             (setq shown t)))

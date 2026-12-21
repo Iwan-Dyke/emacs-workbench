@@ -72,6 +72,13 @@ Used by terminals (fallback root), repos workspace, and command centre.")
 (workbench--load-profile-file "local.el")
 (workbench--load-profile-file "secrets.el")
 
+(defvar-local workbench--workspace-buffer-role nil
+  "Role of a Workbench-owned buffer that should follow a workspace rename.")
+
+(defun workbench--workspace-buffer-name (role &optional workspace)
+  "Name a ROLE buffer in WORKSPACE, defaulting to the current workspace."
+  (format "*%s:%s*" role (or workspace (+workspace-current-name))))
+
 (defun workbench/show-profile ()
   "Show the active Emacs Workbench profile."
   (interactive)

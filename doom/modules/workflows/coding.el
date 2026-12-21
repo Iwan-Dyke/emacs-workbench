@@ -1,5 +1,6 @@
 ;;; workflows/coding.el -*- lexical-binding: t; -*-
 
+(require 'subr-x)
 (declare-function workbench--treemacs-window "../system/interface")
 (declare-function workbench--directory-name "../tools/files")
 (declare-function workbench--selected-path "../tools/files")
@@ -37,83 +38,45 @@ Set by `open-project-workspace-full-layout' which renders its own layout.")
 
 (defun workbench/open-project-workspace (directory)
   "Open DIRECTORY as a workbench project workspace.
-If a workspace with the directory's name already exists AND belongs to the
-same directory, switches to it (checking base name and all suffixed variants).
-Otherwise creates a new workspace (with a numeric suffix if the base name
-collides)."
+Reuse the workspace registered for DIRECTORY, even after a rename.
+If another project owns the base name, append a numeric suffix."
   (interactive "DProject directory: ")
-  (let* ((project-directory (file-truename directory))
+  (let* ((project-directory (file-name-as-directory (file-truename directory)))
          (base (file-name-nondirectory (directory-file-name project-directory))))
     (unless (fboundp '+workspace-switch)
       (user-error "Doom workspaces are not available"))
-    ;; Check base name and all suffixed variants for a match
-    (let ((match (workbench--find-workspace-for-directory base project-directory)))
-      (if match
-          (progn
-            (+workspace-switch match)
-            ;; Ensure registry is populated (C8 fix)
-            (puthash match (file-name-as-directory project-directory)
-                     workbench--workspace-directories))
-        (let ((workspace-name (workbench--project-identity-name project-directory)))
-          (+workspace-switch workspace-name t)
-          (setq default-directory project-directory)
-          (puthash workspace-name (file-name-as-directory project-directory)
-                   workbench--workspace-directories)
-          (unless workbench--suppress-initial-dashboard
-            (workbench/open-project-dashboard project-directory)))))))
+    (let* ((match (workbench--find-workspace-for-directory base project-directory))
+           (name (or match (workbench--project-identity-name project-directory))))
+      (+workspace-switch name (not match))
+      (puthash name project-directory workbench--workspace-directories)
+      (unless (or match workbench--suppress-initial-dashboard)
+        ;; Doom can initially display a buffer shared with another workspace.
+        (let ((default-directory project-directory))
+          (workbench/open-project-dashboard project-directory))))))
 
 (defun workbench--find-workspace-for-directory (base directory)
-  "Find an existing workspace for DIRECTORY, checking BASE and BASE<N> variants.
-Returns the workspace name if found, nil otherwise.
-Searches unbounded — uses the workspace directory registry to find all
-suffixed variants rather than assuming contiguous numbering."
-  (cond
-   ;; Check base name
-   ((and (+workspace-exists-p base)
-         (workbench--workspace-matches-directory-p base directory))
-    base)
-   ;; Check suffixed names via the directory registry (handles gaps)
-   (t
-    (let ((target (file-name-as-directory (file-truename directory)))
-          (found nil))
-      (maphash (lambda (ws dir)
-                 (when (and (not found)
-                            (string-prefix-p (concat base "<") ws)
-                            (equal dir target)
-                            (+workspace-exists-p ws))
-                   (setq found ws)))
-               workbench--workspace-directories)
-      found))))
+  "Find DIRECTORY under BASE, a suffixed name or a user-chosen name."
+  (let ((target (file-name-as-directory (file-truename directory))))
+    (if (and (+workspace-exists-p base)
+             (workbench--workspace-matches-directory-p base target))
+        base
+      (seq-find (lambda (name)
+                  (and (equal (gethash name workbench--workspace-directories) target)
+                       (+workspace-exists-p name)
+                       (workbench--workspace-matches-directory-p name target)))
+                (hash-table-keys workbench--workspace-directories)))))
 
 (defun workbench--workspace-matches-directory-p (workspace-name directory)
   "Return non-nil if WORKSPACE-NAME belongs to DIRECTORY.
 Checks the dashboard buffer first, then falls back to the workspace
 directory registry (for when the buffer has been killed)."
-  (let ((target (file-name-as-directory (file-truename directory))))
-    (or
-     ;; Primary: check dashboard buffer's default-directory
-     (let ((buf (get-buffer (format "*workbench:%s*" workspace-name))))
-       (and buf (buffer-live-p buf)
-            (equal (file-name-as-directory
-                    (file-truename (buffer-local-value 'default-directory buf)))
-                   target)))
-     ;; Fallback: check the directory registry
-     (equal (gethash workspace-name workbench--workspace-directories) target))))
-
-(defun workbench--workspace-directory-cleanup (&rest _)
-  "Remove entries from `workbench--workspace-directories' for dead workspaces.
-Only runs when the hash table exceeds 20 entries to avoid overhead on every
-workspace switch."
-  (when (> (hash-table-count workbench--workspace-directories) 20)
-    (let ((stale-keys nil))
-      (maphash (lambda (ws _dir)
-                 (unless (+workspace-exists-p ws)
-                   (push ws stale-keys)))
-               workbench--workspace-directories)
-      (dolist (ws stale-keys)
-        (remhash ws workbench--workspace-directories)))))
-
-(add-hook 'persp-activated-functions #'workbench--workspace-directory-cleanup)
+  (let ((target (file-name-as-directory (file-truename directory)))
+        (dashboard (get-buffer (workbench--workspace-buffer-name "workbench" workspace-name))))
+    (if dashboard
+        (equal (file-name-as-directory
+                (file-truename (buffer-local-value 'default-directory dashboard)))
+               target)
+      (equal (gethash workspace-name workbench--workspace-directories) target))))
 
 (defun workbench/open-project-workspace-dwim ()
   "Open a project workspace from the selected path, or by prompting."
@@ -128,7 +91,7 @@ After opening a file, the editor normally replaces the dashboard.  Preserve
 those editing windows and their splits when returning to this workspace."
   (and (workbench--treemacs-window)
        (workbench--project-ai-window)
-       (or (get-buffer-window (format "*workbench:%s*" (+workspace-current-name))
+       (or (get-buffer-window (workbench--workspace-buffer-name "workbench")
                               (selected-frame))
            (seq-some
             (lambda (window)

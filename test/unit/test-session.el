@@ -4,6 +4,9 @@
 
 ;; Load dependencies
 (workbench-test-load-module "modules/tools/files")
+(workbench-test-load-module "modules/tools/git")
+(workbench-test-load-module "modules/tools/terminals")
+(workbench-test-load-module "modules/workflows/coding")
 
 ;; Stub AI workspace function before loading session
 (unless (fboundp 'workbench/open-default-ai-workspace)
@@ -14,6 +17,39 @@
   (defun workbench-org/open-agenda () nil))
 
 (workbench-test-load-module "modules/workflows/session")
+
+(ert-deftest session/rename-and-delete-release-owned-names-across-frames ()
+  (let* ((workbench--workspace-directories (make-hash-table :test 'equal))
+         (workbench--popup-terminal-configs (make-hash-table :test 'equal))
+         (workbench--popup-terminal-buffers (make-hash-table :test 'equal))
+         (workbench--popup-magit-configs (make-hash-table :test 'equal))
+         (workbench--popup-magit-buffers (make-hash-table :test 'equal))
+         (owned (get-buffer-create "*project-codex:old-project*"))
+         (custom (get-buffer-create "my-shell"))
+         (unrelated (get-buffer-create "*workbench:old-project*")))
+    (unwind-protect
+        (progn
+          (with-current-buffer owned (setq-local workbench--workspace-buffer-role "project-codex"))
+          (with-current-buffer custom (setq-local workbench--workspace-buffer-role "workbench-popup-term"))
+          (puthash "old-project" "/tmp/project/" workbench--workspace-directories)
+          (puthash (workbench-popup-key "old-project" 'a) 'layout workbench--popup-terminal-configs)
+          (puthash (workbench-popup-key "old-project" 'b) 'layout workbench--popup-magit-configs)
+          (workbench--workspace-state-change nil "old-project" "renamed")
+          (should-not (gethash "old-project" workbench--workspace-directories))
+          (should (equal (gethash "renamed" workbench--workspace-directories) "/tmp/project/"))
+          (should (eq owned (get-buffer "*project-codex:renamed*")))
+          (should (eq custom (get-buffer "my-shell")))
+          (should (eq unrelated (get-buffer "*workbench:old-project*")))
+          (should (gethash (workbench-popup-key "renamed" 'a) workbench--popup-terminal-configs))
+          (should (gethash (workbench-popup-key "renamed" 'b) workbench--popup-magit-configs))
+          (cl-letf (((symbol-function 'safe-persp-name) (lambda (_) "renamed")))
+            (workbench--workspace-before-kill 'test))
+          (should (buffer-live-p owned))
+          (should-not (get-buffer "*project-codex:renamed*"))
+          (should (zerop (hash-table-count workbench--workspace-directories)))
+          (should (zerop (hash-table-count workbench--popup-terminal-configs)))
+          (should (zerop (hash-table-count workbench--popup-magit-configs))))
+      (mapc #'kill-buffer (list owned custom unrelated)))))
 
 ;;; ── workbench--files-real-dired-p (buffer name patterns) ───────────────────
 
@@ -107,37 +143,39 @@
 
 ;;; ── workbench/open-startup-workspaces ──────────────────────────────────────
 
-(ert-deftest session/startup-workspaces/creates-correct-workspaces ()
-  "Opens agenda, AI, and files workspaces, then returns to starting workspace."
+(defun workbench-test--startup-events (&optional fail)
+  "Record the startup sequence, optionally failing the opener named FAIL."
   (let ((workbench-test--current-workspace "main")
-        (switches '())
-        (ai-opened nil)
-        (files-opened nil)
-        (agenda-opened nil))
-    (cl-letf (((symbol-function '+workspace-switch)
-               (lambda (name &optional _create)
-                 (push name switches)
-                 (setq workbench-test--current-workspace name)))
-              ((symbol-function '+workspace-current-name)
-               (lambda () workbench-test--current-workspace))
-              ((symbol-function '+workspace/display) #'ignore)
-              ((symbol-function 'workbench/open-default-ai-workspace)
-               (lambda () (setq ai-opened t)))
-              ((symbol-function 'workbench/open-files)
-               (lambda () (setq files-opened t)))
-              ((symbol-function 'workbench-org/open-agenda)
-               (lambda () (setq agenda-opened t))))
-      (workbench/open-startup-workspaces)
-      ;; Verify all workspaces were created
-      (should (member "agenda" switches))
-      (should (member "files" switches))
-      (should (member "main" switches))  ; returns to starting
-      ;; Verify openers were called
-      (should ai-opened)
-      (should files-opened)
-      (should agenda-opened)
-      ;; Verify we returned to the starting workspace
-      (should (equal workbench-test--current-workspace "main")))))
+        (existing (get-buffer "*repos*"))
+        events)
+    (cl-flet ((opened (step)
+                (push step events)
+                (when (eq fail step) (error "Failed to open %s" step))))
+      (cl-letf (((symbol-function '+workspace-switch)
+                 (lambda (name &optional _create)
+                   (push name events)
+                   (setq workbench-test--current-workspace name)))
+                ((symbol-function '+workspace-current-name)
+                 (lambda () workbench-test--current-workspace))
+                ((symbol-function '+workspace/display) (lambda () (push 'display events)))
+                ((symbol-function 'workbench/open-default-ai-workspace)
+                 (lambda () (opened 'ai)))
+                ((symbol-function 'workbench/open-files) (lambda () (opened 'files)))
+                ((symbol-function 'workbench-org/open-agenda) (lambda () (opened 'agenda)))
+                ((symbol-function 'workbench-repos-refresh) (lambda () (opened 'repos))))
+        (unwind-protect
+            (save-window-excursion
+              (workbench/open-startup-workspaces)
+              (should (equal workbench-test--current-workspace "main"))
+              (unless (eq fail 'repos)
+                (should (equal (buffer-name (window-buffer)) "*repos*")))
+              (nreverse events))
+          (when (and (not existing) (get-buffer "*repos*"))
+            (kill-buffer "*repos*")))))))
+
+(ert-deftest session/startup-workspaces/creates-correct-workspaces ()
+  (should (equal (workbench-test--startup-events)
+                 '("agenda" agenda ai "files" files "repos" repos "main" display))))
 
 (ert-deftest session/startup-workspaces/errors-without-workspace-support ()
   "Signals error when workspace functions are missing."
@@ -151,29 +189,10 @@
     (defun +workspace-current-name () workbench-test--current-workspace)))
 
 (ert-deftest session/startup-workspaces/returns-to-original-on-error ()
-  "Even when AI workspace fails, startup still returns to starting workspace."
-  (let ((workbench-test--current-workspace "dashboard")
-        (switches '()))
-    (cl-letf (((symbol-function '+workspace-switch)
-               (lambda (name &optional _create)
-                 (push name switches)
-                 (setq workbench-test--current-workspace name)))
-              ((symbol-function '+workspace-current-name)
-               (lambda () workbench-test--current-workspace))
-              ((symbol-function '+workspace/display) #'ignore)
-              ((symbol-function 'workbench/open-default-ai-workspace)
-               (lambda () (error "AI not configured")))
-              ((symbol-function 'workbench/open-files)
-               (lambda () nil))
-              ((symbol-function 'workbench-org/open-agenda)
-               (lambda () nil)))
-      ;; The AI error is NOT caught by open-startup-workspaces itself,
-      ;; so this will error. Let's verify the agenda workspace was created first.
-      (condition-case nil
-          (workbench/open-startup-workspaces)
-        (error nil))
-      ;; Agenda workspace should have been switched to before the AI error
-      (should (member "agenda" switches)))))
+  "A single failed opener must not prevent the other steps or final return."
+  (dolist (failure '(agenda ai files repos))
+    (should (equal (workbench-test--startup-events failure)
+                   '("agenda" agenda ai "files" files "repos" repos "main" display)))))
 
 ;;; ── Regression tests ────────────────────────────────────────────────────────
 
@@ -274,28 +293,18 @@
       (should (equal restored (list (cons 'frame-c saved))))
       (should-not workbench--files-detached-position))))
 
-(ert-deftest session/regression-startup-half-created-when-ai-errors ()
-  "FIXED: Each startup workspace step is wrapped in condition-case."
-  (let ((workbench-test--current-workspace "main")
-        (workspaces-created '())
-        (final-workspace nil))
+(ert-deftest session/startup-workspaces/returns-after-failed-switch ()
+  "Recover even when Doom fails to switch to Repos before its opener runs."
+  (let ((workbench-test--current-workspace "original"))
     (cl-letf (((symbol-function '+workspace-switch)
                (lambda (name &optional _create)
-                 (push name workspaces-created)
+                 (when (equal name "repos") (error "Cannot create Repos"))
                  (setq workbench-test--current-workspace name)))
               ((symbol-function '+workspace/display) #'ignore)
               ((symbol-function 'workbench-org/open-agenda) #'ignore)
-              ;; AI workspace errors
-              ((symbol-function 'workbench/open-default-ai-workspace)
-               (lambda () (error "vterm not available")))
+              ((symbol-function 'workbench/open-default-ai-workspace) #'ignore)
               ((symbol-function 'workbench/open-files) #'ignore))
-      (condition-case nil
-          (workbench/open-startup-workspaces)
-        (error nil))
-      (setq final-workspace workbench-test--current-workspace)
-      ;; SHOULD have returned to "main" even after error
-      (should (equal final-workspace "main"))
-      ;; SHOULD have created "files" workspace even after AI error
-      (should (member "files" workspaces-created)))))
+      (workbench/open-startup-workspaces)
+      (should (equal workbench-test--current-workspace "original")))))
 
 ;;; test/unit/test-session.el ends here

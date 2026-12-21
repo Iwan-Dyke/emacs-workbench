@@ -1,9 +1,17 @@
 ;;; workflows/session.el -*- lexical-binding: t; -*-
 
+(require 'subr-x)
 (declare-function workbench/open-files "../tools/files")
 (declare-function workbench/open-files-full-frame "../tools/files")
 (declare-function workbench/open-default-ai-workspace "ai")
 (declare-function workbench-repos-refresh "repos")
+
+(declare-function safe-persp-name "ext:persp-mode")
+(defvar workbench--workspace-directories)
+(defvar workbench--popup-terminal-configs)
+(defvar workbench--popup-terminal-buffers)
+(defvar workbench--popup-magit-configs)
+(defvar workbench--popup-magit-buffers)
 
 ;; Session startup: the workspaces a fresh daemon opens, and the persp-mode
 ;; tweaks that keep them stable. Composes the files browser (tools/files) and
@@ -24,9 +32,38 @@
   (remove-hook 'delete-frame-functions #'+workspaces-delete-associated-workspace-h)
   (remove-hook 'server-done-hook #'+workspaces-delete-associated-workspace-h))
 
+(defun workbench--workspace-state-change (_persp old &optional new)
+  "Move the state of workspace OLD to NEW, or release it on deletion.
+Only rename Workbench-owned buffers with their original generated names.
+A user can keep buffers alive when closing a workspace.  Release the old
+names without killing those buffers or their terminal processes."
+  (when-let* ((dir (gethash old workbench--workspace-directories)))
+    (remhash old workbench--workspace-directories)
+    (when new (puthash new dir workbench--workspace-directories)))
+  (dolist (table (list workbench--popup-terminal-configs workbench--popup-terminal-buffers
+                       workbench--popup-magit-configs workbench--popup-magit-buffers))
+    (dolist (key (hash-table-keys table))
+      (when (and (consp key) (equal (cdr key) old))
+        (when new (puthash (workbench-popup-key new (car key)) (gethash key table) table))
+        (remhash key table))))
+  (dolist (buffer (buffer-list))
+    (when-let* ((role (buffer-local-value 'workbench--workspace-buffer-role buffer))
+                ((equal (buffer-name buffer) (workbench--workspace-buffer-name role old))))
+      (with-current-buffer buffer
+        (if new
+            (rename-buffer (workbench--workspace-buffer-name role new) t)
+          (setq workbench--workspace-buffer-role nil)
+          (rename-buffer (concat (buffer-name) " (closed)") t))))))
+
+(defun workbench--workspace-before-kill (persp)
+  "Release the state for PERSP before Doom reuses its name."
+  (workbench--workspace-state-change persp (safe-persp-name persp)))
+
+(add-hook 'persp-renamed-functions #'workbench--workspace-state-change)
+(add-hook 'persp-before-kill-functions #'workbench--workspace-before-kill)
+
 (defun workbench/open-startup-workspaces ()
-  "Open the startup workspaces: agenda, AI agent, and files browser.
-Order: dashboard → agenda → ai → files (ADR 0042, ADR 0065).
+  "Open the agenda, AI agent, Files and Repos startup workspaces.
 Leaves the original (dashboard) workspace selected.
 Each step is wrapped in condition-case so a failure in one workspace
 (e.g. vterm unavailable for AI) doesn't prevent the others from being created."

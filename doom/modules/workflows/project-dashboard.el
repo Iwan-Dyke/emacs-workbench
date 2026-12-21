@@ -109,7 +109,7 @@ re-collection."
   "Open the project intelligence dashboard for DIRECTORY."
   (let* ((project-directory (file-name-as-directory (file-truename directory)))
          (workspace-name (+workspace-current-name))
-         (buffer (get-buffer-create (format "*workbench:%s*" workspace-name)))
+         (buffer (get-buffer-create (workbench--workspace-buffer-name "workbench" workspace-name)))
          (data (workbench--dashboard-collect project-directory))
          (overview (plist-get data :overview))
          (git (plist-get data :git))
@@ -131,6 +131,7 @@ re-collection."
       (workbench--dashboard-render-section #'workbench--dashboard-render-readme project-directory))
     (goto-char (point-min))
     (workbench-project-dashboard-mode)
+    (setq-local workbench--workspace-buffer-role "workbench")
     (setq-local default-directory project-directory)
     (setq-local workbench--dashboard-directory project-directory)))
 

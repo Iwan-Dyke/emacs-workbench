@@ -35,7 +35,7 @@ Non-nil entry means the popup is active in that workspace.")
 
 (defun workbench--popup-terminal-buffer-name ()
   "Return the popup buffer name for the current workspace."
-  (format "*workbench-popup-term:%s*" (+workspace-current-name)))
+  (workbench--workspace-buffer-name "workbench-popup-term"))
 
 (defun workbench--popup-terminal-sensible-root ()
   "Return a sensible root for the popup terminal.
@@ -103,7 +103,9 @@ was focused when the popup was opened."
          (switch-to-buffer (workbench--popup-terminal-buffer))
          (unless (derived-mode-p 'vterm-mode)
            (condition-case err
-               (vterm-mode)
+               (progn
+                 (vterm-mode)
+                 (setq-local workbench--workspace-buffer-role "workbench-popup-term"))
              (error (user-error "vterm-mode failed: %s" (error-message-string err))))))))))
 
 ;; Workspace switch and frame deletion cleanup via shared popup infrastructure.

@@ -93,7 +93,29 @@
               ((symbol-function 'workbench/open-project-dashboard)
                (lambda (&optional _dir) (setq saved-dir default-directory))))
       (workbench/open-project-workspace "/tmp/newproject")
-      (should (equal saved-dir (file-truename "/tmp/newproject"))))))
+      (should (equal saved-dir (file-truename "/tmp/newproject/"))))))
+
+(ert-deftest coding/open-project-workspace/leaves-shared-buffer-directory-alone ()
+  (with-temp-buffer
+    (let ((workbench-test--workspaces nil)
+          (workbench--workspace-directories (make-hash-table :test 'equal))
+          (original default-directory))
+      (cl-letf (((symbol-function 'workbench/open-project-dashboard) #'ignore))
+        (workbench/open-project-workspace "/tmp/newproject"))
+      (should (equal default-directory original))
+      (should (equal (gethash "newproject" workbench--workspace-directories)
+                     (file-name-as-directory (file-truename "/tmp/newproject")))))))
+
+(ert-deftest coding/reopen-finds-a-renamed-workspace-after-dashboard-kill ()
+  (let ((workbench-test--workspaces '("editor"))
+        (workbench--workspace-directories (make-hash-table :test 'equal))
+        switched)
+    (puthash "editor" (file-truename "/tmp/renamed/") workbench--workspace-directories)
+    (cl-letf (((symbol-function '+workspace-switch)
+               (lambda (name &optional _) (setq switched name)))
+              ((symbol-function 'workbench/open-project-dashboard) #'ignore))
+      (workbench/open-project-workspace "/tmp/renamed")
+      (should (equal switched "editor")))))
 
 (ert-deftest coding/open-project-workspace/errors-without-workspaces ()
   "Signals error when +workspace-switch is not available."
