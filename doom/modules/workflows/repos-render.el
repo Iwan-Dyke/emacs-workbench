@@ -64,7 +64,7 @@
 (defun workbench-repos--width (&optional window)
   "Fit the table to all visible copies of the buffer displayed by WINDOW."
   (let ((buffer (if window (window-buffer window) (current-buffer))))
-    (min 106 (window-body-width (workbench-view-window buffer)))))
+    (min 150 (window-body-width (workbench-view-window buffer)))))
 
 (defun workbench-repos--path-at-point ()
   "Return the repo path at point, or nil."
@@ -212,9 +212,11 @@
          (tiny (< width 44))
          (status-width (if tiny 8 12))
          (sync-width (if (< width 36) 8 11))
-         ;; Reserve the status pip, separators and one spare column.
-         (names (- width status-width sync-width (if compact 6 7)))
-         (name-width (cond (wide 24) (compact (max 5 names)) (t (min 30 (/ names 2))))))
+         ;; Reserve the pip, separators and breathing room.  The wide
+         ;; layout also has a timestamp and double-width separators.
+         (names (- width status-width sync-width (cond (wide 34) (compact 6) (t 7))))
+         (name-width (if compact (max 5 names) (min (if wide 42 30) (/ names 2))))
+         (branch-width (- names name-width)))
     (make-vtable
      :use-header-line nil
      :face 'default
@@ -232,11 +234,11 @@
                                            'face (if (eq state 'clean)
                                                      'workbench-repos-clean
                                                    'workbench-repos-dirty))))
-            (list :name "Repository" :width name-width
+            (list :name "Repository" :min-width (min 24 name-width) :max-width name-width
                   :getter (lambda (repo _table) (plist-get repo :name))
                   :formatter (lambda (name) (propertize name 'face 'workbench-repos-name)))
             (unless compact
-              (list :name "Branch" :width (if wide 24 (- names name-width))
+              (list :name "Branch" :min-width (min 24 branch-width) :max-width branch-width
                     :getter (lambda (repo _table) (plist-get repo :branch))
                     :formatter (lambda (branch) (propertize branch 'face 'workbench-repos-branch))))
             (list :name "Status" :width status-width

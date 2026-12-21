@@ -243,6 +243,20 @@
             (should (string-match-p "sifft" (buffer-string))))
         (kill-buffer buf)))))
 
+(ert-deftest repos-render/wide-window-can-fit-full-repo-and-branch-names ()
+  (let* ((workbench-repos--buffer-name "*repos-wide*")
+         (name "private-platform-devtools-backend")
+         (branch "feature/replace-a-long-branch")
+         (repo (list :name name :path "/local" :branch branch :state 'clean
+                     :ahead 0 :behind 1 :stash 0 :last-commit "now")))
+    (unwind-protect
+        (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) 158)))
+          (with-current-buffer (workbench-repos--render (list repo))
+            (dolist (text (list name branch "Last Commit" "↓1"))
+              (should (string-search text (buffer-string))))))
+      (when (get-buffer workbench-repos--buffer-name)
+        (kill-buffer workbench-repos--buffer-name)))))
+
 (ert-deftest repos-render/long-branch-truncated ()
   "Long branch names are truncated to fit."
   (let* ((repos (list (list :name "proj" :path "/proj"
@@ -252,7 +266,7 @@
          (buf (workbench-repos--render repos)))
     (unwind-protect
         (with-current-buffer buf
-          ;; Should not contain the full branch name (truncated at 25 chars)
+          ;; A branch longer than its available column is abbreviated.
           (let ((content (buffer-string)))
             (should (string-match-p "feature/very-long" content))
             (should-not (string-match-p "exceeds-column-width" content))))
