@@ -6,6 +6,8 @@
 
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
+(declare-function workbench-view-highlight-rows "../tools/display")
+(declare-function workbench-cc--ticket-on-line "command-centre-text")
 (declare-function workbench-cc--collect-all "command-centre-data")
 (declare-function workbench-cc--collect-team-lead "command-centre-data")
 (declare-function workbench-cc-next-ticket "command-centre-text")
@@ -224,8 +226,8 @@ Continue when hidden so Org consumers receive current personal tickets."
 
 (define-derived-mode workbench-cc-mode special-mode "CommandCentre"
   "Mode for the workbench command centre."
-  ;; A second window may be on a different row of the same buffer.
-  (setq-local cursor-type nil hl-line-sticky-flag nil)
+  (workbench-view-highlight-rows #'workbench-cc--ticket-on-line)
+  (setq-local cursor-type nil)
   (setq-local truncate-lines t)
   (setq-local buffer-read-only t)
   (when (eq (current-buffer) (get-buffer workbench-cc--buffer-name))

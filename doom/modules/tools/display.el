@@ -42,6 +42,29 @@ Fall back to the selected window while preparing a hidden view."
         (setq smallest window)))
     (or smallest (selected-window))))
 
+(defface workbench-dashboard-line
+  '((t :inherit hl-line))
+  "Face Lin remaps on a dashboard, independent of Solaire's hl-line."
+  :group 'workbench)
+
+(defface workbench-selected-row
+  '((t :inherit highlight :extend t))
+  "Active dashboard row in the current Workbench theme."
+  :group 'workbench)
+
+(defun workbench-view-highlight-rows (identify)
+  "Highlight only actionable rows, where IDENTIFY returns a non-nil key."
+  ;; Solaire's remap takes precedence over Lin for the normal hl-line face.
+  ;; Give Lin its own face here, and respect a non-default user choice.
+  (setq-local hl-line-face 'workbench-dashboard-line
+              hl-line-sticky-flag nil
+              hl-line-range-function
+              (lambda ()
+                (when (funcall identify)
+                  (cons (line-beginning-position) (line-beginning-position 2)))))
+  (when (memq (bound-and-true-p lin-face) '(nil lin-blue))
+    (setq-local lin-face 'workbench-selected-row)))
+
 (defun workbench-view-save-selections (identify)
   "Call IDENTIFY at buffer point and at each independent window point.
 Save logical row identities, since replacing the buffer resets markers.

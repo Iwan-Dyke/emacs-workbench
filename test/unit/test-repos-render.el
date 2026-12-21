@@ -455,6 +455,22 @@ This test verifies both are present and data appears after the footer."
         (when (get-buffer workbench-repos--buffer-name)
           (kill-buffer workbench-repos--buffer-name))))))
 
+(ert-deftest repos-render/highlight-only-marks-actionable-rows ()
+  (require 'hl-line)
+  (let ((workbench-repos--buffer-name "*repos-actionable*")
+        (workbench-repos--statuses test-repos-render--sample))
+    (unwind-protect
+        (save-window-excursion
+          (switch-to-buffer (workbench-repos--redraw))
+          (hl-line-mode 1)
+          (should (> (overlay-end hl-line-overlay) (overlay-start hl-line-overlay)))
+          (goto-char (point-min))
+          (search-forward "REPOS")
+          (hl-line-highlight)
+          (should (= (overlay-end hl-line-overlay) (overlay-start hl-line-overlay))))
+      (when (get-buffer workbench-repos--buffer-name)
+        (kill-buffer workbench-repos--buffer-name)))))
+
 (ert-deftest repos-render/background-redraw-moves-the-highlight-with-point ()
   (require 'hl-line)
   (let ((workbench-repos--buffer-name "*repos-highlight*")

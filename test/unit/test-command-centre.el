@@ -533,6 +533,19 @@
         (workbench-cc--render-team-lead '(:time "later"))
         (should (= (point) (point-min)))))))
 
+(ert-deftest cc-ui/highlight-follows-tickets-without-covering-the-header ()
+  (require 'hl-line)
+  (workbench-test-with-command-centre
+    (switch-to-buffer (get-buffer-create workbench-cc--buffer-name))
+    (workbench-cc-mode)
+    (hl-line-mode 1)
+    (workbench-cc--render-compact '(:tickets ((:key "WB-1" :summary "Review"))))
+    (should (= (overlay-end hl-line-overlay) (overlay-start hl-line-overlay)))
+    (workbench-cc-next-ticket)
+    (hl-line-highlight)
+    (should (eq (overlay-get hl-line-overlay 'window) (selected-window)))
+    (should (> (overlay-end hl-line-overlay) (point)))))
+
 (ert-deftest cc-ui/redraw-preserves-each-windows-ticket-and-queue ()
   (dolist (render '(workbench-cc--render-team-lead workbench-cc--render-compact))
     (workbench-test-with-command-centre

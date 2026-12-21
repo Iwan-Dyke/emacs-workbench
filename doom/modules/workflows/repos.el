@@ -11,6 +11,7 @@
   (load! "repos-data"))
 
 (declare-function workbench-view-buffer "../tools/display")
+(declare-function workbench-view-highlight-rows "../tools/display")
 (declare-function workbench-repos--checkout-p "repos-data")
 (declare-function workbench-repos--filter "repos-data")
 (declare-function workbench-repos--git-environment "repos-data")
@@ -142,8 +143,8 @@
 
 (define-derived-mode workbench-repos-mode special-mode "Repos"
   "Major mode for the workbench repos dashboard."
-  ;; A second window may be on a different row of the same buffer.
-  (setq-local cursor-type nil hl-line-sticky-flag nil)
+  (workbench-view-highlight-rows #'workbench-repos--path-at-point)
+  (setq-local cursor-type nil)
   (setq-local truncate-lines nil
               truncate-partial-width-windows nil
               word-wrap t

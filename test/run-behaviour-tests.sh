@@ -476,7 +476,7 @@ test_theme() {
     fi
 
     # Check the faces Doom actually resolves, including theme inheritance.
-    assert_true "both themes keep secondary text at least 4.5 to 1 on the default background" \
+    assert_true "both themes keep secondary text and selected rows legible" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (let ((original workbench/default-theme))
              (cl-labels
@@ -496,11 +496,16 @@ test_theme() {
                     (lambda (theme)
                       (select-theme theme)
                       (let ((background (luminance (face-background (quote default)))))
-                        (seq-every-p
-                         (lambda (face)
-                           (>= (/ (+ 0.05 (luminance (face-foreground face nil t)))
-                                  (+ 0.05 background)) 4.5))
-                         (quote (shadow font-lock-comment-face line-number)))))
+                        (let* ((row (quote workbench-selected-row))
+                               (fill (luminance (face-background row nil t)))
+                               (text (luminance (face-foreground row nil t))))
+                          (and (>= (/ (+ 0.05 fill) (+ 0.05 background)) 3)
+                               (>= (/ (+ 0.05 fill) (+ 0.05 text)) 4.5)
+                               (seq-every-p
+                                (lambda (face)
+                                  (>= (/ (+ 0.05 (luminance (face-foreground face nil t)))
+                                         (+ 0.05 background)) 4.5))
+                                (quote (shadow font-lock-comment-face line-number)))))))
                     (quote (workbench-wayne-tech workbench-matrix)))
                  (select-theme original)))))'
 
@@ -1746,6 +1751,9 @@ test_repos_workspace() {
            (workbench-repos--redraw)
            (and (bound-and-true-p lin-mode) (overlayp hl-line-overlay)
                 (eq (overlay-get hl-line-overlay (quote window)) (selected-window))
+                (eq (cadr (assq (overlay-get hl-line-overlay (quote face))
+                                face-remapping-alist))
+                    (quote workbench-selected-row))
                 (= (overlay-start hl-line-overlay) (line-beginning-position))
                 (> (overlay-end hl-line-overlay) (point))))'
 

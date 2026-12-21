@@ -86,6 +86,7 @@
    (treemacs-git-added-face :foreground green)
    ;; Selection/highlight
    (highlight :background base3 :foreground fg)
+   (workbench-selected-row :background cyan :foreground bg :extend t)
    (vertico-current :background base3 :foreground fg :weight 'bold)
    (completions-common-part :foreground blue :weight 'bold)
    (completions-first-difference :foreground cyan)

@@ -14,6 +14,18 @@
 
 ;;; ── Lin configuration ──────────────────────────────────────────────────────
 
+(ert-deftest visual/dashboard-highlight-keeps-custom-lin-faces-local ()
+  (let ((original (bound-and-true-p lin-face)))
+    (with-temp-buffer
+      (setq-local lin-face 'lin-magenta)
+      (workbench-view-highlight-rows #'ignore)
+      (should (eq lin-face 'lin-magenta))
+      (should (eq hl-line-face 'workbench-dashboard-line))
+      (setq-local lin-face 'lin-blue)
+      (workbench-view-highlight-rows #'ignore)
+      (should (eq lin-face 'workbench-selected-row)))
+    (should (eq (bound-and-true-p lin-face) original))))
+
 (ert-deftest visual/lin-on-files-and-agenda-without-global-mode ()
   (dolist (hook '(org-agenda-mode-hook dired-mode-hook))
     (should (memq #'lin-mode (default-value hook)))))
