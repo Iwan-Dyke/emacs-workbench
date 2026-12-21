@@ -1095,6 +1095,18 @@ test_project_dashboard() {
         return
     fi
 
+    assert_true "a colliding project buffer retains its notes" \
+        '(let ((name "*workbench:reserved-name*"))
+           (unwind-protect
+               (with-current-buffer (get-buffer-create name)
+                 (insert "Notes to keep")
+                 (cl-letf (((symbol-function (quote +workspace-current-name))
+                            (lambda () "reserved-name")))
+                   (condition-case nil
+                       (progn (workbench/open-project-dashboard (getenv "WORKBENCH_TEST_ROOT")) nil)
+                     (user-error (equal (buffer-string) "Notes to keep")))))
+             (when (get-buffer name) (kill-buffer name))))'
+
     # Dashboard buffer should exist with expected name
     assert_true "dashboard buffer exists" \
         '(buffer-live-p (get-buffer "*workbench:dashboard-test*"))'

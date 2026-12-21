@@ -4,6 +4,7 @@
 ;; Shows: Jira tickets, git repo status, recent commits, infrastructure health.
 ;; ADR 0058.
 
+(declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-cc--collect-all "command-centre-data")
 (declare-function workbench-cc--collect-team-lead "command-centre-data")
 (declare-function workbench-cc-next-ticket "command-centre-text")
@@ -60,7 +61,7 @@ The wide layout needs room for its repository status and timestamp columns."
 
 (defun workbench-cc--render (data)
   "Render individual DATA for the actual window displaying the dashboard."
-  (let* ((buffer (get-buffer-create workbench-cc--buffer-name))
+  (let* ((buffer (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode))
          (window (or (get-buffer-window buffer t) (selected-window)))
          (viewport (workbench-cc--viewport window)))
     (with-current-buffer buffer
@@ -254,7 +255,7 @@ Continue when hidden so Org consumers receive current personal tickets."
 (defun workbench-cc-open ()
   "Open the command centre dashboard."
   (interactive)
-  (let ((buf (get-buffer-create workbench-cc--buffer-name)))
+  (let ((buf (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode)))
     (switch-to-buffer buf)
     (workbench-cc-mode)
     (if workbench-cc--data
@@ -315,12 +316,9 @@ happens to be current."
   ;; Ensure we're in the first/default workspace
   (when (fboundp '+workspace/switch-to)
     (+workspace/switch-to 0))
-  ;; Kill the Doom dashboard buffer if it's squatting in the window
-  (when-let* ((doom-buf (get-buffer "*doom*")))
-    (when (eq doom-buf (window-buffer))
-      (kill-buffer doom-buf)))
+  ;; Switching away is sufficient. A same-named buffer may belong to the user.
   ;; Show a placeholder buffer immediately so the user sees something
-  (let ((buf (get-buffer-create workbench-cc--buffer-name)))
+  (let ((buf (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode)))
     (with-current-buffer buf
       (let ((inhibit-read-only t))
         (erase-buffer)

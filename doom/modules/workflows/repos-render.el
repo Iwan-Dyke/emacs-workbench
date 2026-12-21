@@ -5,6 +5,7 @@
 
 (require 'cl-lib)
 (require 'seq)
+(declare-function workbench-view-buffer "../tools/display")
 (declare-function make-vtable "vtable")
 (declare-function workbench-repos-mode "repos")
 (declare-function workbench-icon "../tools/display")
@@ -70,7 +71,7 @@
 
 (defun workbench-repos--render (repos)
   "Render REPOS, keeping the selected checkout when it is still visible."
-  (let ((buf (get-buffer-create workbench-repos--buffer-name)))
+  (let ((buf (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode)))
     (with-current-buffer buf
       (unless (derived-mode-p 'workbench-repos-mode)
         (workbench-repos-mode))
@@ -105,7 +106,7 @@
 
 (defun workbench-repos--show-message (text)
   "Display TEXT in an actionable Repos buffer before a successful scan."
-  (with-current-buffer (get-buffer-create workbench-repos--buffer-name)
+  (with-current-buffer (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode)
     (unless (derived-mode-p 'workbench-repos-mode)
       (workbench-repos-mode))
     (let ((inhibit-read-only t))

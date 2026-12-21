@@ -10,6 +10,7 @@
 (unless (fboundp 'workbench-repos--scan-roots)
   (load! "repos-data"))
 
+(declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-repos--filter "repos-data")
 (declare-function workbench-repos--path-at-point "repos-render")
 (declare-function workbench-repos--pull "repos-data")
@@ -186,7 +187,8 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
   (message "Repos: scanning...")
   (unless workbench-repos--statuses
     (workbench-repos--show-message "Scanning repos…"))
-  (let* ((generation (cl-incf workbench-repos--refresh-generation))
+  (let* ((owner (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode))
+         (generation (cl-incf workbench-repos--refresh-generation))
          (shell-file (expand-file-name "modules/tools/shell.el" doom-user-dir))
          (data-file (expand-file-name "modules/workflows/repos-data.el" doom-user-dir))
          (roots (workbench-repos--roots))
@@ -205,14 +207,14 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
      (lambda (result)
        (when (= generation workbench-repos--refresh-generation)
          (setq workbench-repos--scan-failed-p (not result))
+         (when result (setq workbench-repos--statuses (cdr result)))
+         ;; A scan can still populate the cache after the user closes Repos.
+         (when (eq owner (get-buffer workbench-repos--buffer-name))
+           (if (or result workbench-repos--statuses)
+               (workbench-repos--redraw)
+             (workbench-repos--show-message "Scan failed. Press [r] to retry.")))
          (if result
-             (progn
-               (setq workbench-repos--statuses (cdr result))
-               (workbench-repos--redraw)
-               (message "Repos: %d found" (length workbench-repos--statuses)))
-           (if workbench-repos--statuses
-               (workbench-repos--redraw)
-             (workbench-repos--show-message "Scan failed. Press [r] to retry."))
+             (message "Repos: %d found" (length workbench-repos--statuses))
            (message "Repos: scan failed"))))
      30 "Repos scan")))
 
@@ -318,6 +320,7 @@ once the async status refresh finishes, preventing concurrent operations."
   (when workbench-repos--fetch-in-progress
     (user-error "Fetch already in progress"))
   (let* ((repos workbench-repos--statuses)
+         (owner (get-buffer workbench-repos--buffer-name))
          (paths (mapcar (lambda (repo) (plist-get repo :path)) repos))
          (total (length repos))
          (finished 0)
@@ -345,7 +348,8 @@ once the async status refresh finishes, preventing concurrent operations."
                               (when (and result
                                          (= generation workbench-repos--refresh-generation))
                                 (setq workbench-repos--statuses result)
-                                (workbench-repos--redraw))
+                                (when (and owner (eq owner (get-buffer workbench-repos--buffer-name)))
+                                  (workbench-repos--redraw)))
                               (message "Repos: fetched %d%s"
                                        succeeded
                                        (if (> failed 0)
@@ -424,15 +428,13 @@ blocking the UI. CALLBACK receives the list of status plists, or nil on failure.
 (defun workbench/open-repos ()
   "Open the repos dashboard in its own workspace."
   (interactive)
-  (+workspace-switch "repos" t)
-  (let ((buf (get-buffer workbench-repos--buffer-name)))
-    (if (and buf (buffer-live-p buf) workbench-repos--statuses)
-        (progn
-          (switch-to-buffer buf)
-          ;; Doom can restore a workspace point saved on the loading screen.
-          (unless (workbench-repos--path-at-point)
-            (workbench-repos--select-row)))
-      (switch-to-buffer (get-buffer-create workbench-repos--buffer-name))
+  (let ((buffer (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode)))
+    (+workspace-switch "repos" t)
+    (switch-to-buffer buffer)
+    (if (and (derived-mode-p 'workbench-repos-mode) workbench-repos--statuses)
+        ;; Doom may restore a point that was saved on the loading screen.
+        (unless (workbench-repos--path-at-point)
+          (workbench-repos--select-row))
       (when workbench-repos--statuses (workbench-repos--redraw))
       (workbench-repos-refresh)))
   (delete-other-windows))

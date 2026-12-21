@@ -7,6 +7,7 @@
 (defvar workbench-cc--buffer-name)
 (defvar workbench-jira-wip-limit)
 
+(declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-cc--queue-label "command-centre-text")
 (declare-function workbench-cc--greeting "command-centre")
 (declare-function workbench-jira-error-p "../tools/jira")
@@ -76,7 +77,7 @@
 
 (defun workbench-cc--render-svg (data width height scale)
   "Render DATA as a visual dashboard for WIDTH and HEIGHT at SCALE."
-  (let* ((buf (get-buffer-create workbench-cc--buffer-name))
+  (let* ((buf (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode))
          (w (round (* width scale)))
          (h (round (* height scale)))
          (colours (workbench-cc--colours))

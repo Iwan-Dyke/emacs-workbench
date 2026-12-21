@@ -2,6 +2,23 @@
 
 ;; Shared text rendering for the command centre, project dashboard and Repos.
 
+(defvar-local workbench--view-mode nil
+  "Dashboard mode that owns a view while its initial content is loading.")
+
+(defun workbench-view-buffer (name mode)
+  "Claim an empty buffer for MODE or reuse a matching dashboard named NAME.
+Never erase files, running processes or other buffers that happen to
+share a Workbench name."
+  (with-current-buffer (get-buffer-create name)
+    (unless (and (not buffer-file-name) (not (get-buffer-process (current-buffer)))
+                 (or (derived-mode-p mode)
+                     (eq mode workbench--view-mode)
+                     (and (eq major-mode 'fundamental-mode)
+                          (zerop (buffer-size)) (not (buffer-modified-p)))))
+      (user-error "Buffer %s is in use. Rename it before opening the dashboard" name))
+    (setq workbench--view-mode mode)
+    (current-buffer)))
+
 (defun workbench-icon (fn name &optional face)
   "Call nerd-icons FN with NAME and FACE, or return an empty string.
 FACE is applied via `propertize' after the icon is generated."

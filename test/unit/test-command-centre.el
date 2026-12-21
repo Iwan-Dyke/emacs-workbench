@@ -576,6 +576,16 @@
       (should-not (string-match-p "No items need attention" (buffer-string)))
       (should-not (string-match-p "IN PROGRESS (0)" (buffer-string))))))
 
+(ert-deftest cc-ui/entry-points-respect-unrelated-buffers ()
+  (workbench-test-with-command-centre
+    (let ((notes (get-buffer-create workbench-cc--buffer-name))
+          (workbench-cc--data '(:time "today")))
+      (with-current-buffer notes (insert "Draft") (set-buffer-modified-p nil))
+      (cl-letf (((symbol-function 'workbench-cc-refresh) #'ignore))
+        (dolist (open '(workbench-cc-open workbench-cc--show-on-frame workbench-cc-redraw))
+          (should-error (funcall open) :type 'user-error)
+          (should (equal (with-current-buffer notes (buffer-string)) "Draft")))))))
+
 (ert-deftest cc-ui/first-collection-failure-offers-retry ()
   (workbench-test-with-command-centre
     (cl-letf (((symbol-function 'workbench-cc--async-collect)

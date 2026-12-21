@@ -3,6 +3,7 @@
 ;; Project intelligence dashboard: overview, git, languages, deps, CI/CD.
 ;; Split into data collection and rendering sub-modules.
 
+(declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench--dashboard-cicd "project-dashboard-data")
 (declare-function workbench--dashboard-dependencies "project-dashboard-data")
 (declare-function workbench--dashboard-detect-task-runner "project-dashboard-data")
@@ -108,7 +109,8 @@ re-collection."
   "Open the project intelligence dashboard for DIRECTORY."
   (let* ((project-directory (file-name-as-directory (file-truename directory)))
          (workspace-name (+workspace-current-name))
-         (buffer (get-buffer-create (workbench--workspace-buffer-name "workbench" workspace-name)))
+         (buffer (workbench-view-buffer (workbench--workspace-buffer-name "workbench" workspace-name)
+                                        'workbench-project-dashboard-mode))
          (data (workbench--dashboard-collect project-directory))
          (overview (plist-get data :overview))
          (git (plist-get data :git))

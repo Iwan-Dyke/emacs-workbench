@@ -226,4 +226,15 @@
         (insert "build:\n  @echo ready\n"))
       (should (equal (workbench--dashboard-detect-task-runner dir) '("Justfile" "build"))))))
 
+(ert-deftest dashboard/existing-notes-are-not-a-dashboard ()
+  (workbench-test-with-temp-dir dir
+    (let* ((workbench-test--current-workspace "notes-dashboard")
+           (notes (get-buffer-create "*workbench:notes-dashboard*")))
+      (unwind-protect
+          (save-window-excursion
+            (with-current-buffer notes (insert "A draft"))
+            (should-error (workbench/open-project-dashboard dir) :type 'user-error)
+            (should (equal (with-current-buffer notes (buffer-string)) "A draft")))
+        (kill-buffer notes)))))
+
 ;;; test-dashboard.el ends here

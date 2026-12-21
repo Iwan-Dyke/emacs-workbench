@@ -5,6 +5,7 @@
 
 (require 'button)
 (require 'text-property-search)
+(declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-insert-groups "../tools/display")
 (declare-function workbench-jira-valid-key-p "../tools/jira")
 
@@ -170,7 +171,7 @@
 
 (defun workbench-cc--render-compact (data)
   "Render individual DATA in a single column without image support."
-  (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+  (with-current-buffer (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode)
     (let ((inhibit-read-only t)
           (selected (workbench-cc--ticket-on-line))
           (tickets (plist-get data :tickets)))
