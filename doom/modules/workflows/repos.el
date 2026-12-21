@@ -393,6 +393,19 @@ blocking the UI. CALLBACK receives the list of status plists, or nil on failure.
                   (workbench-repos--get-all-statuses ',paths))))
     (workbench-async-eval 'repos-status form callback 30 "Repos status")))
 
+(defvar workbench-repos-after-pull-hook nil
+  "Functions called with the checkout path after a successful fast-forward.")
+
+(defun workbench-repos--pull-row (repo)
+  "Pull REPO and notify consumers only after a successful update."
+  (let* ((path (plist-get repo :path))
+         (result (workbench-repos--pull path repo)))
+    (when (car result)
+      (condition-case err
+          (run-hook-with-args 'workbench-repos-after-pull-hook path)
+        (error (message "Repos: post-pull update failed: %s" (error-message-string err)))))
+    result))
+
 (defun workbench-repos-pull-selected ()
   "Pull the repo at point (only if clean and behind)."
   (interactive)
@@ -413,7 +426,7 @@ blocking the UI. CALLBACK receives the list of status plists, or nil on failure.
           (user-error "Branches have diverged. Press [g] to inspect in Magit"))
          (t
           (message "Pulling %s..." (plist-get repo :name))
-          (let ((result (workbench-repos--pull path repo)))
+          (let ((result (workbench-repos--pull-row repo)))
             (if (car result)
                 (progn
                   (message "Pulled %s" (plist-get repo :name))
@@ -430,7 +443,7 @@ blocking the UI. CALLBACK receives the list of status plists, or nil on failure.
       (message "Pulling %d repos..." (length pullable))
       (let ((pulled 0) (failed 0))
         (dolist (repo pullable)
-          (let ((result (workbench-repos--pull (plist-get repo :path) repo)))
+          (let ((result (workbench-repos--pull-row repo)))
             (if (car result)
                 (cl-incf pulled)
               (cl-incf failed))))

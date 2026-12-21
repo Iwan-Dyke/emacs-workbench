@@ -269,6 +269,33 @@
             (should (equal (with-current-buffer notes (buffer-string)) "A draft")))
         (kill-buffer notes)))))
 
+(ert-deftest dashboard/after-pull-invalidates-open-projects-and-subdirectories-only ()
+  (workbench-test-with-temp-dir root
+    (let* ((workbench-test--current-workspace "pull-refresh")
+           (workbench--dashboard-cache (make-hash-table :test 'equal))
+           (checkout (expand-file-name "lib/" (file-truename root)))
+           (child (expand-file-name "src/" checkout))
+           (sibling (expand-file-name "library/" (file-truename root)))
+           (name (workbench--workspace-buffer-name "workbench")))
+      (make-directory child t)
+      (make-directory sibling t)
+      (unwind-protect
+          (save-window-excursion
+            (workbench/open-project-dashboard child)
+            (puthash checkout '(:old t) workbench--dashboard-cache)
+            (puthash sibling '(:other t) workbench--dashboard-cache)
+            (should (gethash child workbench--dashboard-cache))
+            (run-hook-with-args 'workbench-repos-after-pull-hook (directory-file-name checkout))
+            (should-not (gethash checkout workbench--dashboard-cache))
+            (should-not (gethash child workbench--dashboard-cache))
+            (should (gethash sibling workbench--dashboard-cache))
+            (should (string-search "Press [R]" header-line-format))
+            (call-interactively (key-binding "R"))
+            (should (gethash child workbench--dashboard-cache))
+            (should-not (and (stringp header-line-format)
+                             (string-search "Press [R]" header-line-format))))
+        (when (get-buffer name) (kill-buffer name))))))
+
 (ert-deftest dashboard/render-refresh-and-activate-a-project ()
   "Exercise all sections with real files and invoke the actions they advertise."
   (workbench-test-with-temp-dir dir

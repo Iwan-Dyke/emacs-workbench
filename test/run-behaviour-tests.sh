@@ -1809,6 +1809,21 @@ test_repos_workspace() {
                   (equal (plist-get row :behind) 0)
                   (equal (plist-get row :last-msg) "Test incoming update"))))'
 
+    assert_true "pull flags stale project data until R displays the incoming commit" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (unwind-protect
+               (progn
+                 (+workspace-switch "dashboard-test")
+                 (switch-to-buffer (get-buffer "*workbench:dashboard-test*"))
+                 (and (derived-mode-p (quote workbench-project-dashboard-mode))
+                      (stringp header-line-format)
+                      (string-search "Press [R]" header-line-format)
+                      (progn (call-interactively (key-binding "R"))
+                             (not (and (stringp header-line-format)
+                                       (string-search "Press [R]" header-line-format))))
+                      (string-search "Test incoming update" (buffer-string)) t))
+             (workbench/open-repos)))'
+
     assert_true "empty scan clears cached repos and renders the empty state" \
         '(let ((root (make-temp-file "workbench-empty-repos-" t)))
            (unwind-protect

@@ -867,6 +867,21 @@
       (should-not (workbench-repos--filter 'clean (list status)))
       (should-not (workbench-repos--pullable (list (plist-put status :behind 1)))))))
 
+(ert-deftest repos/only-successful-pulls-publish-the-changed-checkout ()
+  (let* ((workbench-repos--statuses
+          '((:name "a" :path "/a" :state clean :behind 1 :ahead 0 :upstream "origin/main")
+            (:name "b" :path "/b" :state clean :behind 1 :ahead 0 :upstream "origin/main")))
+         changed
+         (workbench-repos-after-pull-hook (list (lambda (path) (push path changed)))))
+    (cl-letf (((symbol-function 'workbench-repos--path-at-point) (lambda () "/a"))
+              ((symbol-function 'workbench-repos--pull)
+               (lambda (path _expected) (if (equal "/a" path) '(t) '(nil . "dirty"))))
+              ((symbol-function 'workbench-repos-refresh) #'ignore))
+      (workbench-repos-pull-selected)
+      (should (equal changed '("/a")))
+      (workbench-repos-pull-all)
+      (should (equal changed '("/a" "/a"))))))
+
 (ert-deftest repos/real-status-and-quiet-fetch ()
   "Compare the shared status with a real local upstream, stash and rename."
   (workbench-test-with-temp-dir root

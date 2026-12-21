@@ -3,6 +3,8 @@
 ;; Project intelligence dashboard: overview, git, languages, deps, CI/CD.
 ;; Split into data collection and rendering sub-modules.
 
+(require 'subr-x)
+
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench--dashboard-cicd "project-dashboard-data")
 (declare-function workbench--dashboard-dependencies "project-dashboard-data")
@@ -80,6 +82,22 @@ re-collection."
 
 (defvar-local workbench--dashboard-directory nil
   "Canonical directory of the displayed project.")
+
+(defun workbench--dashboard-after-pull (path)
+  "Expire project snapshots within the checkout at PATH."
+  (let ((root (file-name-as-directory (file-truename path))))
+    (dolist (dir (hash-table-keys workbench--dashboard-cache))
+      (when (string-prefix-p root dir)
+        (remhash dir workbench--dashboard-cache)))
+    (dolist (buffer (buffer-list))
+      (with-current-buffer buffer
+        (when (and workbench--dashboard-directory
+                   (derived-mode-p 'workbench-project-dashboard-mode)
+                   (string-prefix-p root workbench--dashboard-directory))
+          (setq-local header-line-format
+                      (propertize "  Repository updated. Press [R] to refresh." 'face 'warning)))))))
+
+(add-hook 'workbench-repos-after-pull-hook #'workbench--dashboard-after-pull)
 
 (defun workbench--dashboard-release-cache ()
   "Discard this project's data when its dashboard closes or changes projects."
