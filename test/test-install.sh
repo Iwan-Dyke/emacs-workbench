@@ -13,7 +13,7 @@ export WORKBENCH_PLATFORM_OVERRIDE=Linux
 copy="$fixture/Workbench with spaces and \$vars"
 mkdir -p "$copy/bin/install.d" "$copy/doom/profiles" "$fixture/tools" \
     "$HOME/.local/bin" "$EMACSDIR/bin" "$DOOMLOCALDIR/state"
-cp "$repo/bin/"{doctor,install,sync,lib.sh} "$copy/bin/"
+cp "$repo/bin/"{doctor,install,sync,lib.sh,workbench-context.py} "$copy/bin/"
 touch "$copy/doom/"{init,config,packages}.el
 cat > "$fixture/tools/git" <<'SH'
 #!/bin/sh
@@ -41,6 +41,7 @@ ln -s "../Workbench with spaces and \$vars/doom" "$DOOMDIR"
 "$copy/bin/install" > "$fixture/log" || { cat "$fixture/log"; exit 1; }
 [[ $(readlink "$DOOMDIR") = "../Workbench with spaces and \$vars/doom" ]]
 [[ $(startup-work) = work && $(startup) = personal && $(workbench stop work) = 'stop work' ]]
+[[ $(workbench context work) = 'context work' && $(workbench mcp personal) = 'mcp personal' ]]
 [[ -d "$HOME/org/weeknotes" ]]
 "$copy/bin/sync"
 [[ $(grep -cx sync "$HOME/doom-calls") = 2 ]]

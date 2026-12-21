@@ -3,6 +3,23 @@ set -u
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# A query must never launch an editor or source machine-local shell code.
+# Isolated Python also keeps the queried repository off the import path.
+case "${1:-}" in
+    context | mcp)
+        python=python3
+        mcp_python="$HOME/.local/share/emacs-workbench/mcp/bin/python3"
+        if [[ $1 == mcp && -x $mcp_python ]]; then
+            python="$mcp_python"
+        fi
+        if ! command -v "$python" >/dev/null 2>&1; then
+            printf 'workbench %s requires Python 3\n' "$1" >&2
+            exit 1
+        fi
+        exec "$python" -I "$repo_root/bin/workbench-context.py" "$@"
+        ;;
+esac
+
 # Optional machine-local environment (e.g. HiDPI display scaling). Untracked;
 # see bin/workbench.local.example. Sourced before Emacs starts so GTK reads it.
 if [ -f "$repo_root/bin/workbench.local" ]; then
@@ -35,6 +52,7 @@ if [[ $# -gt 1 || ( "$profile" != personal && "$profile" != work ) ]]; then
         printf "fail unknown profile: %s\n" "$profile" >&2
     fi
     printf "usage: %s [start|stop|restart] [personal|work]\n" "$0" >&2
+    printf "       %s context|mcp [personal|work]\n" "$0" >&2
     exit 1
 fi
 

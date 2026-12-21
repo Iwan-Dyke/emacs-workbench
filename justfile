@@ -24,6 +24,7 @@ test:
     bash ./test/test-install.sh
     bash ./test/test-install-tools.sh
     bash ./test/test-workbench.sh
+    python3 -I test/test-context.py WorkbenchCLI
     bash ./test/test-upgrade-emacs.sh
     emacs -Q --batch -L test -l ert -l test-helper \
       -l test/unit/test-core.el \
@@ -61,6 +62,10 @@ test-behaviour $profile="work" $suite="all":
 
 test-daemon:
     bash ./test/test-daemon.sh
+
+# Optional integration using the official MCP Python SDK.
+test-mcp:
+    python3 -I test/test-context.py WorkbenchMCP
 
 test-all:
     just test

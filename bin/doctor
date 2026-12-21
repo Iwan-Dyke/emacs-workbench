@@ -55,6 +55,7 @@ check_command gcc
 check_optional_command codex
 check_optional_command kiro-cli
 check_optional_command claude
+check_optional_command python3
 
 # Nerd-icons font for treemacs/UI icons (installed by platform-tools)
 if [ -f "$HOME/.local/share/fonts/NFM.ttf" ] || [ -f "$HOME/Library/Fonts/NFM.ttf" ]; then
@@ -99,6 +100,7 @@ check_path ./bin/install
 check_path ./bin/sync
 check_path ./bin/doctor
 check_path ./bin/workbench
+check_path ./bin/workbench-context.py
 
 doom_target="$(workbench_doom_config)"
 if [ "$doom_target" -ef "$repo_root/doom" ]; then
