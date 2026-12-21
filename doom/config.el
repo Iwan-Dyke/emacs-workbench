@@ -10,7 +10,7 @@
 ;;   5. tools/files MUST precede workflows/* (project-root, treemacs)
 ;;   6. tools/jira MUST precede workflows/org and workflows/command-centre
 ;;   7. workflows/coding MUST precede workflows/session (workspace ops)
-;;   8. workflows/ai MUST precede workflows/coding (project AI pane)
+;;   8. tools/terminals → workflows/ai → workflows/coding (project AI pane)
 ;;   9. workflows/repos supplies Git data to both dashboards
 ;;  10. system/keybindings MUST load last (references all other modules)
 ;;

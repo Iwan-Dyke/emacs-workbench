@@ -72,10 +72,9 @@
           ;; Mark buffer as having vterm-mode
           (with-current-buffer buf
             (setq major-mode 'vterm-mode))
+          (make-pipe-process :name "test-terminal" :buffer buf :noquery t)
           (cl-letf (((symbol-function 'workbench--popup-terminal-showing-p) (lambda () nil))
-                    ((symbol-function 'delete-other-windows) #'ignore)
-                    ((symbol-function 'derived-mode-p)
-                     (lambda (&rest modes) (memq major-mode modes))))
+                    ((symbol-function 'delete-other-windows) #'ignore))
             (workbench/toggle-popup-terminal)
             ;; Should still be the same buffer object
             (should (eq (get-buffer "*workbench-popup-term:alpha*") buf))))
@@ -322,6 +321,37 @@ to bury-buffer path instead of crashing."
       (should (gethash (workbench-popup-key "ws-B") workbench--popup-terminal-configs)))))
 
 ;;; ── Dead buffer handling ───────────────────────────────────────────────────
+
+(ert-deftest popup-terminal/exited-process-restarts-and-preserves-scrollback ()
+  (let* ((workbench-test--current-workspace "exited")
+         (workbench--popup-terminal-buffers (make-hash-table :test 'equal))
+         (old (get-buffer-create (workbench--popup-terminal-buffer-name)))
+         replacement)
+    (unwind-protect
+        (progn
+          (with-current-buffer old
+            (insert "Last command output")
+            (setq major-mode 'vterm-mode))
+          (setq replacement (workbench--popup-terminal-buffer))
+          (should (buffer-live-p replacement))
+          (should-not (eq replacement old))
+          (should (eq replacement (gethash (workbench-popup-key) workbench--popup-terminal-buffers)))
+          (should (equal (buffer-name replacement) (workbench--popup-terminal-buffer-name)))
+          (should (buffer-live-p old))
+          (should (equal (with-current-buffer old (buffer-string)) "Last command output")))
+      (when (buffer-live-p replacement) (kill-buffer replacement))
+      (when (buffer-live-p old) (kill-buffer old)))))
+
+(ert-deftest popup-terminal/never-discard-a-name-collision ()
+  (let* ((workbench-test--current-workspace "notes")
+         (buffer (get-buffer-create (workbench--popup-terminal-buffer-name))))
+    (unwind-protect
+        (progn
+          (with-current-buffer buffer (insert "Draft"))
+          (should-error (workbench--popup-terminal-buffer) :type 'user-error)
+          (should (buffer-live-p buffer))
+          (should (equal (with-current-buffer buffer (buffer-string)) "Draft")))
+      (when (buffer-live-p buffer) (kill-buffer buffer)))))
 
 (ert-deftest popup-terminal/dead-buffer-not-in-vterm-mode-gets-recreated ()
   "If buffer exists but isn't in vterm-mode, it's killed and a fresh one created."
@@ -579,31 +609,29 @@ rather than landing on whichever window was focused when popup was opened."
 ;;; ── sensible-root fallback chain ───────────────────────────────────────────
 
 (ert-deftest popup-terminal/sensible-root-prefers-project-root ()
-  "sensible-root returns project root when it's not ~ or /."
   (cl-letf (((symbol-function 'workbench--project-root)
-             (lambda () "/tmp/my-project/")))
-    (should (equal (workbench--popup-terminal-sensible-root) "/tmp/my-project/"))))
+             (lambda () temporary-file-directory)))
+    (should (equal (workbench--popup-terminal-sensible-root) temporary-file-directory))))
 
 (ert-deftest popup-terminal/sensible-root-falls-back-to-workspace-directory ()
-  "sensible-root uses workspace directory registry when project root is ~/."
   (let ((workbench--workspace-directories (make-hash-table :test 'equal)))
-    (puthash "test-ws" "/tmp/ws-dir/" workbench--workspace-directories)
-    (cl-letf (((symbol-function 'workbench--project-root)
-               (lambda () (expand-file-name "~/")))
-              ((symbol-function '+workspace-current-name)
-               (lambda () "test-ws")))
-      (should (equal (workbench--popup-terminal-sensible-root) "/tmp/ws-dir/")))))
+    (puthash "test-ws" temporary-file-directory workbench--workspace-directories)
+    (cl-letf (((symbol-function 'workbench--project-root) (lambda () (expand-file-name "~/")))
+              ((symbol-function '+workspace-current-name) (lambda () "test-ws")))
+      (should (equal (workbench--popup-terminal-sensible-root) temporary-file-directory)))))
 
 (ert-deftest popup-terminal/sensible-root-falls-back-to-code-root ()
-  "sensible-root falls back to workbench-code-root when all else fails."
   (let ((workbench--workspace-directories (make-hash-table :test 'equal))
-        (workbench-code-root "~/code/"))
-    (cl-letf (((symbol-function 'workbench--project-root)
-               (lambda () (expand-file-name "~/")))
-              ((symbol-function '+workspace-current-name)
-               (lambda () "unknown-ws")))
-      (should (equal (workbench--popup-terminal-sensible-root)
-                     (expand-file-name "~/code/"))))))
+        (workbench-code-root temporary-file-directory))
+    (cl-letf (((symbol-function 'workbench--project-root) (lambda () (expand-file-name "~/"))))
+      (should (equal (workbench--popup-terminal-sensible-root) temporary-file-directory)))))
+
+(ert-deftest popup-terminal/missing-roots-fall-back-to-home ()
+  (let ((workbench--workspace-directories (make-hash-table :test 'equal))
+        (workbench-code-root "~/not-created-yet/"))
+    (puthash (+workspace-current-name) "/gone/workspace/" workbench--workspace-directories)
+    (cl-letf (((symbol-function 'workbench--project-root) (lambda () "/gone/project/")))
+      (should (equal (workbench--popup-terminal-sensible-root) (expand-file-name "~/"))))))
 
 (ert-deftest popup-terminal/sensible-root-rejects-root-directory ()
   "sensible-root does not return / as the project root."

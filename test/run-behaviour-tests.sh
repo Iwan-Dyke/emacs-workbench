@@ -667,6 +667,20 @@ test_popup_terminal() {
              (and buf (not (null (get-buffer-window buf))))))' \
         "nil"
 
+    assert_true "a retained vterm transcript survives shell restart" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let* ((vterm-kill-buffer-on-exit nil)
+                  (name (workbench--popup-terminal-buffer-name))
+                  (old (get-buffer name)))
+             (delete-process (get-buffer-process old))
+             (workbench/toggle-popup-terminal)
+             (unwind-protect
+                 (and (buffer-live-p old)
+                      (not (eq (get-buffer name) old))
+                      (process-live-p (get-buffer-process (get-buffer name)))
+                      t)
+               (workbench/toggle-popup-terminal))))'
+
     assert_true "closing a workspace releases its name without killing a retained shell" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (let ((workspace "disposable-shell"))

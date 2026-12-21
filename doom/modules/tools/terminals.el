@@ -38,41 +38,53 @@ Non-nil entry means the popup is active in that workspace.")
   (workbench--workspace-buffer-name "workbench-popup-term"))
 
 (defun workbench--popup-terminal-sensible-root ()
-  "Return a sensible root for the popup terminal.
-Prefers the project root. If that's just ~ or /, tries the workspace's
-registered directory, then falls back to `workbench-jira-code-root'."
-  (let ((root (workbench--project-root)))
-    (if (and root
-             (not (equal (file-truename root) (file-truename "~/")))
-             (not (equal root "/")))
-        root
-      ;; Try workspace directory registry
-      (or (and (boundp 'workbench--workspace-directories)
-               (hash-table-p workbench--workspace-directories)
-               (gethash (+workspace-current-name) workbench--workspace-directories))
-          (expand-file-name (or (bound-and-true-p workbench-code-root) "~/code/"))))))
+  "Find an accessible directory for a shell, including on a new install.
+Prefer the project, then the workspace, code root and finally home."
+  (let ((project (condition-case nil (workbench--project-root) (file-error nil)))
+        (home (expand-file-name "~/")))
+    (or (seq-some
+         (lambda (path)
+           (when (and path (file-accessible-directory-p path))
+             (file-name-as-directory (expand-file-name path))))
+         (list (unless (or (null project) (file-equal-p project home)
+                           (file-equal-p project "/"))
+                 project)
+               (and (boundp 'workbench--workspace-directories)
+                    (hash-table-p workbench--workspace-directories)
+                    (gethash (+workspace-current-name) workbench--workspace-directories))
+               workbench-code-root))
+        home)))
+
+(defun workbench--terminal-for-reuse (name)
+  "Return a live vterm named NAME, or free its name for a fresh shell.
+Keep exited transcripts accessible.  Only discard an empty placeholder
+left by an interrupted launch.  Refuse collisions with unrelated buffers."
+  (when-let* ((buffer (get-buffer name)))
+    (with-current-buffer buffer
+      (let ((running (process-live-p (get-buffer-process buffer))))
+        (cond
+         ((and (derived-mode-p 'vterm-mode) (not buffer-file-name))
+          (if running buffer
+            (setq workbench--workspace-buffer-role nil)
+            (rename-buffer (concat name " (exited)") t)
+            nil))
+         ((and (not running) (eq major-mode 'fundamental-mode)
+               (not buffer-file-name) (not (buffer-modified-p))
+               (zerop (buffer-size)) (kill-buffer buffer))
+          nil)
+         (t (user-error "Buffer %s is in use. Rename it before starting a terminal" name)))))))
 
 (defun workbench--popup-terminal-buffer ()
-  "Return the popup terminal vterm buffer for the current workspace.
-Creates a new buffer at the project root if one doesn't exist yet.
-Kills and recreates the buffer if it exists but is not in vterm-mode (e.g.
-after a failed vterm-mode init). Defers `vterm-mode' until after the buffer
-is displayed so the terminal gets correct window dimensions on first draw."
+  "Return this workspace's live vterm or prepare a new popup buffer.
+Defer vterm initialization until after display for accurate dimensions."
   (let* ((name (workbench--popup-terminal-buffer-name))
-         (buffer (get-buffer name)))
-    (if (and (buffer-live-p buffer)
-             (with-current-buffer buffer (derived-mode-p 'vterm-mode)))
-        (progn
-          (puthash (workbench-popup-key) buffer workbench--popup-terminal-buffers)
-          buffer)
-      ;; Buffer is dead or not in vterm-mode — kill and start fresh
-      (when (buffer-live-p buffer)
-        (kill-buffer buffer))
-      (let ((root (workbench--popup-terminal-sensible-root)))
-        (with-current-buffer (get-buffer-create name)
-          (setq default-directory root)
-          (puthash (workbench-popup-key) (current-buffer) workbench--popup-terminal-buffers)
-          (current-buffer))))))
+         (buffer (or (workbench--terminal-for-reuse name)
+                     (let ((root (workbench--popup-terminal-sensible-root)))
+                       (with-current-buffer (get-buffer-create name)
+                         (setq default-directory root)
+                         (current-buffer))))))
+    (puthash (workbench-popup-key) buffer workbench--popup-terminal-buffers)
+    buffer))
 
 (defun workbench--popup-terminal-showing-p ()
   "Return non-nil if the popup terminal buffer is currently displayed."

@@ -3,6 +3,7 @@
 (require 'test-helper)
 
 ;; Load the module under test
+(workbench-test-load-module "modules/tools/terminals")
 (workbench-test-load-module "modules/workflows/ai")
 
 ;;; ── workbench--ai-command ──────────────────────────────────────────────────
@@ -77,6 +78,26 @@
                    (workbench--project-ai-buffer-name "kiro")))))
 
 ;;; ── Regression tests ────────────────────────────────────────────────────────
+
+(ert-deftest ai/agent-and-pane-leave-unrelated-buffers-alone ()
+  (let* ((workbench-test--current-workspace "meeting")
+         (workbench/ai-commands '(("notes" . "example")))
+         (agent (get-buffer-create "*notes*"))
+         (pane (get-buffer-create (workbench--project-ai-buffer-name "notes"))))
+    (unwind-protect
+        (cl-letf (((symbol-function '+workspace-switch) #'ignore)
+                  ((symbol-function 'workbench--project-root) (lambda () temporary-file-directory))
+                  ((symbol-function 'workbench--launch-vterm-agent) #'ignore)
+                  ((symbol-function 'workbench--project-ai-display-buffer) (lambda (_) (selected-window))))
+          (with-current-buffer agent (insert "meeting notes"))
+          (with-current-buffer pane
+            (insert "saved elsewhere")
+            (set-buffer-modified-p nil))
+          (should-error (workbench--open-agent-workspace "notes") :type 'user-error)
+          (should-error (workbench--show-project-ai "notes") :type 'user-error)
+          (should (equal (with-current-buffer agent (buffer-string)) "meeting notes"))
+          (should (equal (with-current-buffer pane (buffer-string)) "saved elsewhere")))
+      (mapc (lambda (buf) (when (buffer-live-p buf) (kill-buffer buf))) (list agent pane)))))
 
 (ert-deftest ai/regression-show-project-ai-reuses-dead-process-buffer ()
   "FIXED: existing buffer with dead process is killed and relaunched."
@@ -269,6 +290,8 @@ This is correct behaviour (ensures full-frame), documenting it."
   (let ((resize-count 0)
         (timer-delays '())
         (buf (get-buffer-create "*project-kiro:main*")))
+    (with-current-buffer buf (setq major-mode 'vterm-mode))
+    (make-pipe-process :name "test-agent" :buffer buf :noquery t)
     (unwind-protect
         (cl-letf (((symbol-function 'window-buffer) (lambda (&optional _) buf))
                   ((symbol-function 'workbench--project-root) (lambda () "/tmp/"))
@@ -278,7 +301,6 @@ This is correct behaviour (ensures full-frame), documenting it."
                   ((symbol-function 'select-window) #'ignore)
                   ((symbol-function 'workbench--vterm-resize)
                    (lambda (_b _w) (cl-incf resize-count)))
-                  ((symbol-function 'get-buffer-process) (lambda (_) t))
                   ((symbol-function 'run-at-time)
                    (lambda (delay _repeat fn)
                      (push delay timer-delays)
@@ -296,6 +318,8 @@ This is correct behaviour (ensures full-frame), documenting it."
   (let ((vterm-mode-called nil)
         (send-called nil)
         (buf (get-buffer-create "*project-claude:main*")))
+    (with-current-buffer buf (setq major-mode 'vterm-mode))
+    (make-pipe-process :name "test-agent" :buffer buf :noquery t)
     (unwind-protect
         (cl-letf (((symbol-function 'window-buffer) (lambda (&optional _) buf))
                   ((symbol-function 'workbench--project-root) (lambda () "/tmp/"))
@@ -304,7 +328,6 @@ This is correct behaviour (ensures full-frame), documenting it."
                   ((symbol-function 'display-buffer) (lambda (b _) (selected-window)))
                   ((symbol-function 'select-window) #'ignore)
                   ((symbol-function 'workbench--vterm-resize) #'ignore)
-                  ((symbol-function 'get-buffer-process) (lambda (_) t))
                   ((symbol-function 'run-at-time) (lambda (&rest _) nil))
                   ((symbol-function 'vterm-mode) (lambda () (setq vterm-mode-called t)))
                   ((symbol-function 'vterm-send-string) (lambda (&rest _) (setq send-called t)))

@@ -1,6 +1,7 @@
 ;;; workflows/ai.el -*- lexical-binding: t; -*-
 
 (require 'seq)
+(declare-function workbench--terminal-for-reuse "../tools/terminals")
 (declare-function workbench--project-root "../tools/files")
 (declare-function workbench--treemacs-window "../system/interface")
 
@@ -52,14 +53,13 @@ belongs to the original process, while sizing belongs to a visible window."
 
 (defun workbench--open-agent-workspace (tool)
   "Open TOOL full-window in the \"ai\" workspace, relaunching dead sessions."
-  (let ((command (workbench--ai-command tool))
-        (buffer-name (format "*%s*" tool)))
+  (let* ((command (workbench--ai-command tool))
+         (buffer-name (format "*%s*" tool))
+         (running (workbench--terminal-for-reuse buffer-name)))
     (+workspace-switch "ai" t)
-    (let ((buf (get-buffer buffer-name)))
-      (if (and buf (get-buffer-process buf))
-          (switch-to-buffer buf)
-        (when buf (kill-buffer buf))
-        (workbench--launch-vterm-agent buffer-name command)))
+    (if running
+        (switch-to-buffer running)
+      (workbench--launch-vterm-agent buffer-name command))
     (delete-other-windows)))
 
 (defun workbench/open-default-ai-workspace ()
@@ -124,15 +124,12 @@ before selecting the terminal, which may have its own directory."
   (let* ((command (workbench--ai-command tool))
          (root (workbench--project-root))
          (name (workbench--project-ai-buffer-name tool))
-         (existing (get-buffer name))
-         (running (and existing (get-buffer-process existing)))
+         (running (workbench--terminal-for-reuse name))
          (original (current-window-configuration))
          buffer shown)
     (unwind-protect
         (progn
-          (when (and existing (not running))
-            (kill-buffer existing))
-          (setq buffer (get-buffer-create name))
+          (setq buffer (or running (get-buffer-create name)))
           (let ((window (workbench--project-ai-display-buffer buffer)))
             (select-window window)
             (unless running
@@ -145,7 +142,7 @@ before selecting the terminal, which may have its own directory."
             (setq shown t)))
       (unless shown
         (set-window-configuration original)
-        (when (and (buffer-live-p buffer) (not (get-buffer-process buffer)))
+        (when (and (not running) (buffer-live-p buffer) (not (get-buffer-process buffer)))
           (kill-buffer buffer))))))
 
 (defun workbench--ai-pane-ensure-resize (buffer window &optional already-sized)
