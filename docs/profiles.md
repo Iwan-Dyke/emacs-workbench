@@ -11,7 +11,9 @@ workbench restart personal
 workbench stop work
 ```
 
-Omitting the profile selects personal. Stop and restart refuse a daemon
+For start, stop and restart, omitting the profile selects personal.
+The [context and MCP commands](ai-context.md) use the terminal's inherited
+`WORKBENCH_PROFILE` or require an explicit profile. Stop and restart refuse a daemon
 with unsaved file buffers or a daemon whose state cannot be verified.
 Save your work and check the original frame before retrying. Closing a
 frame leaves its daemon available for reconnection.

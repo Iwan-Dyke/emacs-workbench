@@ -18,6 +18,9 @@ Use Doom’s `SPC` leader in Evil normal mode. Capital letters matter.
 | `SPC g g` | Toggle full-frame Magit |
 | `SPC t t`, `SPC t p` | Create a terminal workspace or toggle a popup terminal |
 | `SPC a a`, `SPC a p` | Open the default agent workspace or toggle its project pane |
+| `SPC a v` | Preview [agent context](ai-context.md). `Tab` switches to JSON and `q` returns |
+| `SPC a s` | Share this project, or stop sharing from any workspace |
+| `SPC a r` | Copy a [change impact prompt](code-maps.md) without sending code |
 | `SPC t c`, `SPC t k`, `SPC t x` | Toggle Claude, Kiro or Codex in a project |
 | `SPC q f`, `SPC q q` | Close the frame or quit Emacs |
 

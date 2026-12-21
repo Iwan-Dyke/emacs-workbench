@@ -102,6 +102,14 @@ agents reuses the right pane. The terminal and agent toggles leave unrelated
 notes with the same buffer name alone. Rename a conflicting buffer to free the
 name. Agent CLIs need separate installation and authentication.
 
+For a code review, select the change and press `SPC a v` to see what
+the agent could read. Close the preview with `q`, enable sharing with
+`SPC a s` and copy review instructions with `SPC a r`. Paste into the
+project pane. `SPC a s` stops sharing. See [live context](ai-context.md)
+for unsaved edits, diagnostics, scope and optional MCP setup. The
+[change impact example](code-maps.md) follows a feature across the agent,
+Emacs and its tests.
+
 In insert mode, `Alt+Esc` sends Escape to the agent. If the desktop intercepts
 it, use `C-c Esc`. Bare `Esc` enters Evil normal mode for scrolling and
 copying. Press `i` to return to input, `C-y` to paste or `C-c C-c` to interrupt.

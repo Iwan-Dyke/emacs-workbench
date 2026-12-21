@@ -14,7 +14,7 @@ notes, AI tools, and compatibility workflows.
 - `bin/install.d/language-tools` installs optional language servers and formatters.
 - `bin/doctor` checks local setup without changing anything.
 - `bin/sync` runs `doom sync`.
-- `bin/workbench` launches and manages profile-specific Emacs daemons.
+- `bin/workbench` manages profile-specific daemons and reads shared editor context.
 - `justfile` contains common project commands.
 - `design_decisions/` contains ADRs explaining project decisions.
 - `test/` contains unit and behaviour tests.
@@ -48,6 +48,7 @@ Working:
 - tmux-like terminal workspaces
 - tmux-style window navigation in editors, trees and vterm
 - profile-aware AI: full-window agent workspace and toggled project panes
+- [live editor context](docs/ai-context.md) for project agents, with an optional MCP tool
 - org-roam knowledge graph, Jira-to-org sync, ADR discovery
 - custom agenda views (today, stale, weeknotes, inbox)
 - visual enhancements (lin, org-modern, hl-line)
@@ -107,7 +108,13 @@ bin/install.d/language-tools
 ```
 
 AI CLIs are intentionally user-managed. The installer does not install Codex,
-Claude or Kiro. `doctor` reports whether they are available.
+Claude or Kiro. `doctor` reports whether they are available. Once you open a
+project file, use `SPC a v` to preview the editor context and `SPC a s` to
+share it. From the project, run `workbench context work` or
+`workbench context personal`. See [setup and limits](docs/ai-context.md)
+and the [tool comparison](docs/ai-tools.md). To trace a feature and assess
+what could break, copy a review prompt with `SPC a r` and follow the
+[change impact example](docs/code-maps.md).
 
 ### Upgrade Emacs on Linux or WSL
 
@@ -160,7 +167,8 @@ just check
 Run tests:
 
 ```bash
-just test                           # shell checks and ERT tests
+just test                           # shell, Python launcher and ERT tests
+just test-mcp                       # optional, with the Python MCP SDK
 just test-isolated                  # fresh Emacs process per test file
 just test-daemon                    # real local daemon, no display needed
 just test-behaviour work            # synced Doom and a graphical display
@@ -217,6 +225,8 @@ just stop work
 | Open Repos or switch workspaces | `SPC w g` or `SPC TAB TAB` |
 | Resize windows or switch theme | `SPC w r` or `SPC w t` |
 | Open the default AI workspace or project pane | `SPC a a` or `SPC a p` |
+| Preview or toggle live project context | `SPC a v` or `SPC a s` |
+| Copy a lead review prompt without code | `SPC a r` |
 | Open Today or the current weeknote | `SPC n a` or `SPC n w` |
 
 See the [complete keybinding reference](docs/keybindings.md) for dashboard,

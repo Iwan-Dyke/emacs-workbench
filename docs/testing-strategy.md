@@ -6,7 +6,7 @@ Do not weaken assertions to accommodate a regression.
 
 ## Unit tests
 
-Run the shell suites and all ERT tests together with `just test`. Run each
+Run the shell, Python 3 launcher and ERT tests with `just test`. Run each
 unit file in a fresh Emacs process with `just test-isolated` to catch hidden
 dependencies on load order. Add new files to the explicit `test` recipe too.
 
@@ -44,6 +44,33 @@ The installer tests restrict package managers to disposable fixtures.
 The async tests send a large multilingual form through a real batch child.
 They also replace a request during transmission, force a write failure and
 check that a timeout delivers once and removes the process and buffer.
+
+## Live editor context
+
+`test/test-context.py` checks both named sockets through a stub client,
+including failure paths, Unicode text, directory handling and environment
+isolation. The ERT tests in `test/unit/test-ai-context.el` verify access,
+selection, window scope, exclusions, diagnostics and revocation.
+
+The [optional SDK](ai-context.md#connect-a-local-agent-with-mcp) has a
+separate test. Run it from the repository root after setup.
+
+```bash
+PATH="$HOME/.local/share/emacs-workbench/mcp/bin:$PATH" just test-mcp
+```
+
+This uses a real SDK client and stdio server with a fixture editor response.
+It verifies discovery, input rejection and live revocation in one connection.
+The graphical suites use Python 3 and the production launcher with requests
+redirected to the private test daemon. They exercise independent previews,
+Evil selection, cached Flycheck diagnostics and frame ownership. The same
+launcher assertion runs with the editor focused and with the agent focused.
+The suites never register a tool in a real agent account.
+
+The lifecycle tests cover the handler logic, registration on both hooks
+and actual teardown in Doom. Calling a handler directly will still work
+if its hook is removed. See the [change impact exercise](code-maps.md)
+for the failures these checks caught.
 
 ## Doom behaviour tests
 
