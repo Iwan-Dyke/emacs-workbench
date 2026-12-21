@@ -277,38 +277,18 @@
 ;;; ── Sentinel error safety ──────────────────────────────────────────────────
 
 (ert-deftest jira/sentinel-kills-buffer-even-on-hook-error ()
-  "The async-eval sentinel kills the output buffer even when callback errors.
-Tests the shared async-eval infrastructure's unwind-protect guarantee."
-  (let* ((output-buf (generate-new-buffer " *test-async-sentinel*"))
-         (buf-name (buffer-name output-buf))
-         (real-make-process (symbol-function 'make-process))
-         (captured-proc nil))
-    (with-current-buffer output-buf
-      (insert "(:test t)"))
-    (cl-letf (((symbol-function 'make-process)
-               (lambda (&rest args)
-                 (let ((proc (funcall real-make-process
-                                      :name "test-sentinel"
-                                      :buffer output-buf
-                                      :command '("true")
-                                      :noquery t
-                                      :sentinel (plist-get args :sentinel))))
-                   (setq captured-proc proc)
-                   proc)))
-              ((symbol-function 'run-at-time) (lambda (&rest _) nil)))
-      (workbench-async-eval
-       'test-sentinel-cleanup
-       '(prin1 (:test t))
-       (lambda (_result)
-         (error "Callback error — should not prevent buffer cleanup"))))
-    ;; Wait for the process to exit
-    (when (and captured-proc (process-live-p captured-proc))
-      (while (process-live-p captured-proc)
-        (accept-process-output captured-proc 0.1)))
-    ;; Allow sentinel to run
-    (accept-process-output nil 0.5)
-    ;; Buffer must be dead — unwind-protect guarantees cleanup
-    (should-not (get-buffer buf-name))))
+  "The shared worker releases its output buffer even when a consumer fails."
+  (let (received)
+    (workbench-async-eval
+     'test-sentinel-cleanup ''(:test t)
+     (lambda (result)
+       (setq received result)
+       (error "Simulated callback error")))
+    (let ((output (process-buffer (car (gethash 'test-sentinel-cleanup workbench-async--processes)))))
+      (should (workbench-test-wait-for (lambda () received)))
+      (should (equal received '(:test t)))
+      (should-not (buffer-live-p output))
+      (should-not (gethash 'test-sentinel-cleanup workbench-async--processes)))))
 
 ;;; ── Cache refresh semantics ───────────────────────────────────────────────
 

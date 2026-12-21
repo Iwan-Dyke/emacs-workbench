@@ -75,13 +75,10 @@
                     ((symbol-function 'workbench-cc--jira-tickets) #'ignore)
                     ((symbol-function 'workbench-cc--infra-status) #'ignore))
             ,collection))))
-    (with-temp-buffer
-      (should
-       (eq 0 (call-process (expand-file-name invocation-name invocation-directory)
-                           nil t nil "--batch" "--no-site-file" "--eval"
-                           (prin1-to-string (workbench-async--wrap-form form)))))
-      (let* ((data (workbench-async--extract-result (buffer-string)))
-             (attention (plist-get data :attention)))
+    (let (data)
+      (workbench-async-eval 'test-team-child form (lambda (result) (setq data result)))
+      (should (workbench-test-wait-for (lambda () data)))
+      (let ((attention (plist-get data :attention)))
         (should (= (length attention) 1))
         (should (equal (plist-get (car attention) :reason) "over 7 days without update"))))))
 

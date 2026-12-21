@@ -62,16 +62,6 @@ warning to stdout, which the old point-min `read' mistook for the result."
 ;; End-to-end: spawn a real child Emacs and confirm the callback receives the
 ;; parsed value even when the child prints noise before `(prin1 result)'.
 
-(defun async-eval/wait-for (pred &optional timeout)
-  "Block up to TIMEOUT seconds until PRED returns non-nil. Returns PRED's value."
-  (let ((deadline (+ (float-time) (or timeout 20)))
-        (val nil))
-    (while (and (not (setq val (funcall pred)))
-                (< (float-time) deadline))
-      (accept-process-output nil 0.1)
-      (sit-for 0.05))
-    val))
-
 (ert-deftest async-eval/callback-receives-parsed-result ()
   "A child whose stdout carries leading noise still yields the parsed result."
   (let ((done nil)
@@ -86,7 +76,7 @@ warning to stdout, which the old point-min `read' mistook for the result."
      (lambda (result)
        (setq received result done t))
      20 "test-noise")
-    (async-eval/wait-for (lambda () done))
+    (workbench-test-wait-for (lambda () done))
     (should done)
     (should (equal received '(:ok t :n 7)))))
 
@@ -102,7 +92,7 @@ warning to stdout, which the old point-min `read' mistook for the result."
      (lambda (result)
        (setq received result done t))
      20 "test-nil")
-    (async-eval/wait-for (lambda () done))
+    (workbench-test-wait-for (lambda () done))
     (should done)
     (should (null received))))
 
@@ -123,7 +113,7 @@ warning to stdout, which the old point-min `read' mistook for the result."
                           (lambda (value) (push value results)) 3)
     (workbench-async-eval 'test-replacement ''(:new t)
                           (lambda (value) (push value results)) 3)
-    (should (async-eval/wait-for (lambda () results) 5))
+    (should (workbench-test-wait-for (lambda () results) 5))
     (should (equal results '((:new t))))))
 
 (ert-deftest async-eval/callback-nil-when-process-cannot-start ()
@@ -134,6 +124,72 @@ warning to stdout, which the old point-min `read' mistook for the result."
                            (lambda (value) (setq received value))))
     (should (null received))
     (should-not (gethash 'test-spawn-failure workbench-async--processes))))
+
+(ert-deftest async-eval/large-forms-round-trip-without-command-line-limits ()
+  (let* ((payload (concat "A\tline\r\nMálaga 🐕" (make-string 175000 ?x)))
+         (received nil)
+         (done nil))
+    (workbench-async-eval
+     'test-long (list 'list (list 'length payload) (list 'substring payload 0 17))
+     (lambda (value) (setq received value done t)) 10)
+    (should (workbench-test-wait-for (lambda () done) 12))
+    (should (equal received (list (length payload) (substring payload 0 17))))
+    (should-not (gethash 'test-long workbench-async--processes))))
+
+(ert-deftest async-eval/serialized-configuration-is-absent-from-process-list ()
+  (let ((name "example-person@example.invalid") command received)
+    (let ((print-length 2) (print-level 2))
+      (workbench-async-eval
+       'test-config (list 'list name "one" "two" "three")
+       (lambda (result) (setq received result)) 10)
+      (let ((entry (gethash 'test-config workbench-async--processes)))
+        (when entry (setq command (process-command (car entry))))))
+    (should (workbench-test-wait-for (lambda () received) 4))
+    (should (equal received (list name "one" "two" "three")))
+    (should command)
+    (should-not (seq-some (lambda (arg) (string-search name arg)) command))))
+
+(ert-deftest async-eval/refresh-from-deleted-directory-and-timeout-cleanup ()
+  (let ((default-directory (file-name-as-directory (make-temp-name
+                                                   (expand-file-name "gone-" temporary-file-directory))))
+        results)
+    (workbench-async-eval 'test-dir '(list :ok t) (lambda (value) (push value results)) 10)
+    (should (workbench-test-wait-for (lambda () results) 5))
+    (should (equal results '((:ok t))))
+    (workbench-async-eval 'test-dir '(sleep-for 10) (lambda (value) (push value results)) 0.2)
+    (let* ((entry (gethash 'test-dir workbench-async--processes))
+           (buf (process-buffer (car entry))))
+      (should (workbench-test-wait-for (lambda () (= 2 (length results))) 4))
+      (should-not (gethash 'test-dir workbench-async--processes))
+      (should-not (buffer-live-p buf))
+      (should-not (process-live-p (car entry)))
+      (should (equal results '(nil (:ok t)))))))
+
+(ert-deftest async-eval/send-error-cleans-up-and-finishes-once ()
+  (let (output process results)
+    (cl-letf (((symbol-function 'process-send-string)
+               (lambda (proc _)
+                 (setq process proc output (process-buffer proc))
+                 (error "test send failure"))))
+      (workbench-async-eval 'send-error t (lambda (value) (push value results))))
+    (should (equal results '(nil)))
+    (should-not (process-live-p process))
+    (should-not (buffer-live-p output))
+    (should-not (gethash 'send-error workbench-async--processes))))
+
+(ert-deftest async-eval/replacement-during-send-retains-the-new-owner ()
+  (let ((send (symbol-function 'process-send-string)) results replacing)
+    (cl-letf (((symbol-function 'process-send-string)
+               (lambda (proc text)
+                 (if replacing
+                     (funcall send proc text)
+                   (setq replacing t)
+                   (workbench-async-eval 'send-replace ''fresh (lambda (v) (push v results)))
+                   (error "original request superseded")))))
+      (workbench-async-eval 'send-replace ''old (lambda (v) (push v results))))
+    (should (workbench-test-wait-for (lambda () results)))
+    (should (equal results '(fresh)))
+    (should-not (gethash 'send-replace workbench-async--processes))))
 
 (provide 'test-async-eval)
 ;;; test/unit/test-async-eval.el ends here

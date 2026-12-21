@@ -225,5 +225,12 @@ Override in individual tests to simulate workspace state.")
          (progn ,@body)
        (delete-directory ,var t))))
 
+(defun workbench-test-wait-for (predicate &optional timeout)
+  "Process events until PREDICATE succeeds or TIMEOUT seconds pass."
+  (let ((deadline (+ (float-time) (or timeout 10))) result)
+    (while (and (not (setq result (funcall predicate))) (< (float-time) deadline))
+      (accept-process-output nil 0.05))
+    result))
+
 (provide 'test-helper)
 ;;; test-helper.el ends here

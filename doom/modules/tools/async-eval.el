@@ -12,8 +12,7 @@
 ;; then an end sentinel. The parent reads the single sexp that follows
 ;; the start sentinel and ignores everything before it.
 ;;
-;; Used by jira.el (async cache refresh) and command-centre.el (async
-;; data collection).
+;; Shared by the Jira cache, Command Centre and Repos collectors.
 
 ;;; ── State ──────────────────────────────────────────────────────────────────
 
@@ -42,125 +41,121 @@ sentinel and is ignored by the parent."
        (prin1 workbench-async--value)
        (princ ,(concat "\n" workbench-async--result-end "\n")))))
 
-(defun workbench-async--extract-result (text)
-  "Extract and read the result sexp from child stdout TEXT.
-Reads the single sexp between the start and end sentinels, ignoring any
-leading noise. Returns the parsed value, or nil if the sentinels are
-absent or the delimited region cannot be read as a sexp."
-  (when (stringp text)
-    (let* ((begin (concat "\n" workbench-async--result-begin "\n"))
-           (start (string-search begin text)))
-      (when start
-        (condition-case nil
-            (let* ((from (+ start (length begin)))
-                   (result (read-from-string text from)))
-              ;; Check the end marker after reading so markers in a value are data.
-              (when (string-search (concat "\n" workbench-async--result-end "\n")
-                                   text (cdr result))
-                (car result)))
-          (error nil))))))
+(defun workbench-async--extract-result (text &optional label)
+  "Read the framed result in TEXT, logging malformed output with LABEL.
+A result of nil is valid.  Look for the end marker after reading so a
+marker inside a result string is just data."
+  (catch 'parsed
+    (when (stringp text)
+      (let* ((begin (concat "\n" workbench-async--result-begin "\n"))
+             (start (string-search begin text)))
+        (when start
+          (condition-case nil
+              (let ((result (read-from-string text (+ start (length begin)))))
+                (when (string-search (concat "\n" workbench-async--result-end "\n")
+                                     text (cdr result))
+                  (throw 'parsed (car result))))
+            (error nil)))))
+    (when label (message "%s: failed to parse output" label))
+    nil))
+
+(defun workbench-async--request (form)
+  "Encode FORM as one complete input line, independently of display settings."
+  (let ((print-escape-newlines t)
+        (print-escape-control-characters t)
+        (print-length nil)
+        (print-level nil))
+    (concat (prin1-to-string (workbench-async--wrap-form form)) "\n")))
 
 (defun workbench-async--deliver (callback result label)
   "Call CALLBACK with RESULT, logging any error using LABEL."
   (condition-case err
       (funcall callback result)
-    (error
-     (message "%s: callback error: %s" label (error-message-string err)))))
+    (error (message "%s: callback error: %s" label (error-message-string err)))))
+
+(defun workbench-async--release (key process)
+  "Release KEY only if PROCESS still owns it.  Return non-nil on success."
+  (let ((entry (gethash key workbench-async--processes)))
+    (when (and entry (eq (car entry) process))
+      (remhash key workbench-async--processes)
+      (when (timerp (cdr entry)) (cancel-timer (cdr entry)))
+      t)))
+
+(defun workbench-async--cancel (key process)
+  "Stop the current PROCESS for KEY without delivering a result."
+  (when (workbench-async--release key process)
+    ;; Deleting a process can immediately run its sentinel.
+    (set-process-sentinel process #'ignore)
+    (when (process-live-p process) (delete-process process))
+    (when (buffer-live-p (process-buffer process))
+      (kill-buffer (process-buffer process)))
+    t))
+
+(defun workbench-async--finish (key process callback label)
+  "Deliver output from a terminal PROCESS if it still owns KEY."
+  (when (memq (process-status process) '(exit signal))
+    (let ((buffer (process-buffer process)))
+      (unwind-protect
+          (when (workbench-async--release key process)
+            (let ((status (process-exit-status process)) result)
+              (cond
+               ((not (zerop status)) (message "%s: process exited %d" label status))
+               ((buffer-live-p buffer)
+                (with-current-buffer buffer
+                  (setq result (workbench-async--extract-result (buffer-string) label)))))
+              (workbench-async--deliver callback result label)))
+        (when (buffer-live-p buffer) (kill-buffer buffer))))))
 
 ;;; ── Public API ─────────────────────────────────────────────────────────────
 
 (defun workbench-async-eval (key form callback &optional timeout name)
-  "Evaluate FORM in a child Emacs batch process and call CALLBACK with the result.
+  "Evaluate FORM in a child Emacs and call CALLBACK with its value.
+KEY names the operation.  Replacing an active operation with the same
+KEY cancels the old one without calling its callback.  On failure or
+TIMEOUT (default 60 seconds), pass nil to CALLBACK.  NAME labels messages.
 
-KEY is a symbol identifying this async operation (e.g. \\='jira or \\='cc).
-If an operation with the same KEY is already in flight, it is killed first.
-
-FORM is an unquoted Emacs Lisp expression. It will be serialized via
-`prin1-to-string' and passed to `emacs --batch --no-site-file --eval'. FORM is
-evaluated for its VALUE: its final expression must produce the result
-to return (do NOT call `prin1' yourself — the wrapper prints the value
-between unique sentinels so the parent can parse it despite stray
-stdout noise such as warnings or `message' output).
-
-CALLBACK receives one argument: the parsed sexp from the child's stdout,
-or nil if the process failed, timed out, or produced unparseable output.
-
-TIMEOUT is the number of seconds before killing the child (default 60).
-NAME is a human-readable label for log messages (default: KEY symbol name)."
-  (let* ((timeout-secs (or timeout 60))
+FORM is trusted workbench Lisp.  A batch minibuffer reads a line from
+standard input, keeping the form and its configuration out of the process
+arguments and avoiding the OS limit on a single argument."
+  (let* ((seconds (or timeout 60))
          (label (or name (symbol-name key)))
-         (existing (gethash key workbench-async--processes)))
-    ;; Kill any in-flight process for this key
-    (when existing
-      ;; Deleting a running process can call its sentinel immediately.
-      (remhash key workbench-async--processes)
-      (let ((proc (car existing))
-            (timer (cdr existing)))
-        (when (timerp timer)
-          (cancel-timer timer))
-        (when (and proc (process-live-p proc))
-          (delete-process proc))))
-    ;; Spawn child Emacs
-    (let* ((emacs-bin (expand-file-name invocation-name invocation-directory))
-           (output-buf (generate-new-buffer (format " *%s-async*" label)))
-           (proc nil)
-           (timer nil))
-      (condition-case err
-          (setq proc (make-process
-                      :name (format "%s-async" label)
-                      :buffer output-buf
-                      :command (list emacs-bin "--batch" "--no-site-file" "--eval"
-                                    (prin1-to-string
-                                     (workbench-async--wrap-form form)))
-                      :noquery t
-                      :sentinel
-                  (lambda (process _event)
-                    (when (memq (process-status process) '(exit signal))
-                      ;; Verify this sentinel belongs to the current operation
-                      ;; for this key. A rapid re-call may have replaced us.
-                      (let ((entry (gethash key workbench-async--processes)))
-                        (if (not (and entry (eq process (car entry))))
-                            ;; Stale sentinel — just clean up buffer and exit
-                            (when (buffer-live-p (process-buffer process))
-                              (kill-buffer (process-buffer process)))
-                          ;; Active sentinel — proceed
-                          (when (timerp (cdr entry))
-                            (cancel-timer (cdr entry)))
-                          (unwind-protect
-                              (let ((result nil))
-                                (when (zerop (process-exit-status process))
-                                  (when (buffer-live-p (process-buffer process))
-                                    (with-current-buffer (process-buffer process)
-                                      (setq result
-                                            (workbench-async--extract-result
-                                             (buffer-string)))
-                                      (unless result
-                                        (message "%s: failed to parse output"
-                                                 label)))))
-                                (when (not (zerop (process-exit-status process)))
-                                  (message "%s: process exited %d"
-                                           label (process-exit-status process)))
-                                (remhash key workbench-async--processes)
-                                (workbench-async--deliver callback result label))
-                            ;; Always kill the output buffer
-                            (when (buffer-live-p (process-buffer process))
-                              (kill-buffer (process-buffer process))))))))))
-        (error
-         (when (buffer-live-p output-buf)
-           (kill-buffer output-buf))
-         (message "%s: failed to start process: %s" label (error-message-string err))
-         (workbench-async--deliver callback nil label)))
-      ;; Timeout timer and state tracking (only when process started)
-      (when proc
-        (setq timer (run-at-time
-                     timeout-secs nil
-                     (lambda ()
-                       (when (and (process-live-p proc)
-                                  (let ((entry (gethash key workbench-async--processes)))
-                                    (and entry (eq (car entry) proc))))
-                         (message "%s: timed out after %ds" label timeout-secs)
-                         (delete-process proc)))))
-        (puthash key (cons proc timer) workbench-async--processes)))))
+         (existing (gethash key workbench-async--processes))
+         (default-directory (if (and (not (file-remote-p default-directory))
+                                     (file-accessible-directory-p default-directory))
+                                default-directory
+                              (expand-file-name "~/")))
+         (emacs-bin (expand-file-name invocation-name invocation-directory))
+         (output (generate-new-buffer (format " *%s-async*" label)))
+         proc)
+    (when existing (workbench-async--cancel key (car existing)))
+    (condition-case err
+        (progn
+          (setq proc
+                (make-process
+                 :name (format "%s-async" label)
+                 :buffer output :connection-type 'pipe :coding 'utf-8-unix :noquery t
+                 :command (list emacs-bin "--batch" "--no-site-file" "--eval"
+                                "(eval (read-from-minibuffer \"\" nil nil t) t)")
+                 :sentinel (lambda (process _event)
+                             (workbench-async--finish key process callback label))))
+          ;; Sending a large request can run timers and sentinels. Register
+          ;; ownership first so a replacement cannot deliver the old result.
+          (let ((entry (cons proc nil)))
+            (puthash key entry workbench-async--processes)
+            (setcdr entry
+                    (run-at-time seconds nil
+                                 (lambda ()
+                                   (when (workbench-async--cancel key proc)
+                                     (message "%s: timed out after %gs" label seconds)
+                                     (workbench-async--deliver callback nil label))))))
+          (process-send-string proc (workbench-async--request form))
+          (when (process-live-p proc) (process-send-eof proc)))
+      ((error quit)
+       (when (or (not proc) (workbench-async--cancel key proc))
+         (when (buffer-live-p output) (kill-buffer output))
+         (message "%s: failed to start request: %s" label (error-message-string err))
+         (workbench-async--deliver callback nil label))
+       (when (eq (car err) 'quit) (signal 'quit nil))))))
 
 (provide 'workbench-async-eval)
 ;;; tools/async-eval.el ends here
