@@ -20,6 +20,10 @@ Restore each window’s checkout, ticket or image position independently.
 Recheck the available width after a window changes buffers or a client
 closes.
 
+Split the main editing area for project agents. Check both minimum widths
+before asking for an explicit size. If the pane cannot fit, leave both
+editors and running terminals intact.
+
 Track Workbench-owned project buffers by role. Use persp-mode’s rename
 and close hooks to move or release their names and registry entries.
 Check process liveness on reuse. Keep an exited terminal as a transcript

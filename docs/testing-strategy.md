@@ -68,11 +68,13 @@ the suite renders a themed HTML document in memory.
 
 The runner copies Doom and its packages, stages tracked profile defaults,
 sets up fake CLI tools and a local Git remote, and cleans up after each run.
-It checks terminal launch directories and sizes, Jira export with a second
-Emacs holding the file lock, Org-roam, compact and scrollable dashboards,
-a local fast-forward and the stale project warning. The Mermaid check runs
-the installed Org and ob-mermaid code and intercepts the command sent to
-`mmdc`. It needs no browser or live diagram service.
+It checks terminal launch directories and sizes, a constrained editor split,
+an unlocked file tree, and unrelated buffers with reserved names. It also
+checks Jira export with a second Emacs holding the file lock, Org-roam,
+compact and scrollable dashboards, a local fast-forward and the stale
+project warning. The Mermaid check runs the installed Org and ob-mermaid
+code and intercepts the command sent to `mmdc`. It needs no browser or
+live diagram service.
 
 The `files-frames` suite gives two clients different folders and selections.
 It changes focus during a Dirvish update, removes a remembered folder and

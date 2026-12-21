@@ -13,7 +13,7 @@ scaling and the installed Jira CLI.
 I reviewed the [starting revision](https://github.com/Iwan-Dyke/emacs-workbench/tree/cb888d5a1ba428fc5f9c033c43ad3d5782cb9756)
 across the launcher, install and upgrade paths, Doom setup, profiles, system
 modules, tools, workflows, themes, tests and operating guides. The runtime
-and test changes under review end at `300a4bf`. The follow-up documentation
+and test changes under review end at `2653cef`. The follow-up documentation
 is on the same branch.
 
 I traced user actions from keybinding to process, buffer, disk or network
@@ -48,8 +48,8 @@ smaller change.
 
 | Area | Changes and evidence |
 | --- | --- |
-| Coding and AI | Reopening a project retains editor splits, repairs missing panes and finds renamed workspaces. A tool starts in its own live terminal at the project root, even when hidden. A failed layout change restores the previous windows. [Coding](../test/unit/test-coding.el) and [AI](../test/unit/test-ai.el) tests cover partial layouts and tool switches. |
-| Terminals and Magit | A popup saves a layout per frame and workspace. An exited terminal can remain as a transcript. A live shared terminal follows the narrowest visible pane and respects vterm copy mode. Tests check actual terminal size, frame restoration, repository changes and quit paths. See [terminal](../test/unit/test-terminals.el), [Git](../test/unit/test-git.el) and [session](../test/unit/test-session.el) tests. |
+| Coding and AI | Reopening a project retains editor splits, repairs missing panes and finds renamed workspaces. The agent takes space from the editors and keeps the file tree width. If there is too little room, the editors and any running agent stay intact. A new agent starts at the project root, even when hidden. [Coding](../test/unit/test-coding.el) and [AI](../test/unit/test-ai.el) tests cover partial layouts and tool switches. |
+| Terminals and Magit | A popup saves a layout per frame and workspace. Terminals and project agents check the buffer role before toggling a window. An exited terminal can remain as a transcript. A live shared terminal follows the narrowest visible pane and respects vterm copy mode. Tests check actual terminal size, frame restoration, repository changes and quit paths. See [terminal](../test/unit/test-terminals.el), [Git](../test/unit/test-git.el) and [session](../test/unit/test-session.el) tests. |
 | Repos | Keep each window on its own checkout after sorting or refreshing. Let longer names and branches use spare width. Preserve cached rows with a warning after a failed scan. Fetch up to four checkouts concurrently by default with a 60-second timeout per checkout. Publish successful pulls to affected project dashboards. [Rendering tests](../test/unit/test-repos-render.el) and the profile suites cover empty results and split windows. |
 | Command Centre | Use a responsive team view, bounded SVG columns and a compact text view. Keep each window on its selected text ticket and queue or its own image position. Expand again when a narrow copy closes. Distinguish a failed query from an empty queue. Display service states in words. Personal comment age uses the comment date. Team and agenda rules use the ticket update time. |
 | Project dashboard | Share one Git snapshot across sections. Count tracked files with NUL delimiters and count text lines without parsing filenames as shell text. Wrap the first README paragraph and show recipe discovery failures. Build buttons and keybindings from the same actions. Never take over an unrelated buffer with a matching name. |
@@ -83,6 +83,15 @@ buffer. Closing a 45-column client left both dashboards at 45 columns with
 logical positions, rechecks the visible windows before redraw and cancels
 pending work on mode change or buffer death. In the repeat run the team
 board returned to its full width and Repos restored its wide columns.
+
+I also compared the project layout before and after hiding its agent.
+Restoring it shrank an unlocked 25-column file tree to 18 columns in
+Emacs 30. With insufficient space for a right split, the default display
+fallback replaced an editor on all three versions. Workbench now splits
+the main editing area only when both the editor and terminal will fit.
+A stored role distinguishes agent and popup buffers from unrelated notes
+with identical names. The regression checks include a visible empty editor,
+a custom tree width, two stacked files and a live terminal.
 
 The two proposed decisions record the trade-offs for
 [frame and workspace ownership](../design_decisions/0068-scope-layouts-to-frames-and-workspaces.md)
@@ -140,22 +149,22 @@ This is a targeted legibility check.
 ## Validation record
 
 The original combined ERT run on Emacs 30.1 had 426 passes, one skip and
-no unexpected results. The reviewed suite has **561 ERT cases**, a net
-increase of 134. Several existing tests now exercise production code in
+no unexpected results. The reviewed suite has **565 ERT cases**, a net
+increase of 138. Several existing tests now exercise production code in
 place of copied logic. Each of the 20 unit files also ran in a fresh
 process on every version with the same totals.
 
 | Linux build | ERT passed | Skipped | Real daemon | Work GUI | Personal GUI | Two clients |
 | --- | ---: | ---: | --- | ---: | ---: | ---: |
-| 30.1, Lucid | 560 | 1 | Pass | 176 | 153 | 4 |
-| 31.1, batch build | 561 | 0 | Pass | — | — | — |
-| 32.0.50, PGTK development build | 561 | 0 | Pass | 176 | 153 | 4 |
+| 30.1, Lucid | 564 | 1 | Pass | 179 | 156 | 4 |
+| 31.1, batch build | 565 | 0 | Pass | — | — | — |
+| 32.0.50, PGTK development build | 565 | 0 | Pass | 179 | 156 | 4 |
 
 The dash identifies a non-graphical build. Emacs 30 lacks
 `dired--ls-error-buffer`, so `files/dired-retries-readable-directory-after-ls-error`
-skips there and runs on 31 and 32. The graphical counts are assertions
-within the three suites, repeated on both graphical builds. The real
-daemon checks cover private Unix sockets on all three builds.
+skips there and runs on 31 and 32. Each graphical build ran 339 assertions
+across the three behaviour suites. The real daemon checks cover private
+Unix sockets on all three builds.
 
 - `just check` passed, including Bash syntax, ShellCheck 0.10.0 and
   `bin/doctor` in the provisioned environment. Doctor listed optional
@@ -196,6 +205,7 @@ test even when both ordinary profiles pass.
 | [Jira CLI issue listing](https://github.com/ankitpokhrel/jira-cli/blob/36ae10c4036605fdafa026380fa9c0bbd19793a3/internal/cmd/issue/list/list.go#L130) and [issue display](https://github.com/ankitpokhrel/jira-cli/blob/36ae10c4036605fdafa026380fa9c0bbd19793a3/internal/view/issue.go#L403) | Recognise the CLI’s specific empty-result diagnostic on stderr. Parse a parent and latest comment from one request. |
 | [Org output names](https://github.com/emacs-straight/org-mode/blob/930cc9078be5eac066af448017466f51d814926a/lisp/ob-core.el#L3677), [ob-mermaid](https://github.com/arnm/ob-mermaid/blob/30c2da02e3d24dbec0d004d3c6dfe7b381500b05/ob-mermaid.el#L73) and [Org Modern](https://github.com/minad/org-modern/blob/8775389d085a4ebdf77856b8f86ab4d9679fc55e/org-modern.el#L56) | Use supported header arguments and option types. Check the resulting filename, stars and progress display. |
 | [Go command installation directory](https://github.com/golang/go/blob/master/src/cmd/go/internal/modload/init.go#L349) and [workspace list](https://github.com/golang/go/blob/master/src/cmd/go/internal/modload/init.go#L603) | Prefer `GOBIN`, otherwise use the first entry in a Unix `GOPATH`. |
+| [Main window](https://github.com/emacs-mirror/emacs/blob/748486d743985ac738913249a8b2ca29a083687b/doc/lispref/windows.texi#L5673), [display fallback](https://github.com/emacs-mirror/emacs/blob/748486d743985ac738913249a8b2ca29a083687b/doc/lispref/windows.texi#L3464) and [explicit split sizes](https://github.com/emacs-mirror/emacs/blob/748486d743985ac738913249a8b2ca29a083687b/doc/lispref/windows.texi#L1367) | Split the editing area to keep side windows intact. Check both minimum widths first because an explicit size can bypass the normal minima. |
 | [Window point](https://github.com/emacs-mirror/emacs/blob/748486d743985ac738913249a8b2ca29a083687b/doc/lispref/windows.texi#L5961), [frame deletion](https://github.com/emacs-mirror/emacs/blob/748486d743985ac738913249a8b2ca29a083687b/doc/lispref/frames.texi#L2932) and [Vtable widths](https://github.com/emacs-mirror/emacs/blob/748486d743985ac738913249a8b2ca29a083687b/doc/misc/vtable.texi#L310) | Restore the cursor separately for each window. Recheck visible copies after a client leaves. Let Vtable fit the actual data within column limits. |
 | [Lin](https://github.com/emacs-straight/lin/blob/c16b7d061396c53decd2d8e2c6e90a201ac61bfb/lin.el#L403), [Solaire](https://github.com/hlissner/emacs-solaire-mode/blob/ea97e01e1f978d0cde63049c0d66a6fed2c672a6/solaire-mode.el#L96) and [line highlighting](https://github.com/emacs-mirror/emacs/blob/748486d743985ac738913249a8b2ca29a083687b/lisp/hl-line.el#L218) | Give Lin a dashboard face independent of the background remap. Move the highlight after a timer replaces text outside the command loop. |
 | [W3C text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) and [non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) | Measure resolved theme colours and the selection indicator. Pair colour indicators with text for status and service availability. |

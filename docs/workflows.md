@@ -19,8 +19,10 @@ Use `SPC TAB TAB` to switch workspaces and `SPC w s` to retry startup.
    the project dashboard. Press `Tab` to step through actions, `RET` to use
    one, `r` for the README and `R` to recollect project data.
 4. The full layout places Treemacs on the left and the profile’s agent on
-   the right. Reopening it keeps your project files and editor splits. Use
-   `SPC w r` to adjust pane sizes or `=` within resize mode to balance them.
+   the right. Reopening it keeps your project files and editor splits. The
+   agent respects the width of the file tree. If the right pane cannot fit,
+   widen the frame or close a split and try again. Use `SPC w r` to adjust
+   pane sizes or `=` within resize mode to balance them.
 
 Files remembers each frame’s directory and selected file. After the last
 graphical frame closes, the next one inherits its Files position. When a
@@ -96,8 +98,9 @@ transcript while a new session starts.
 
 Use `SPC a a` for the full-window agent and `SPC a p` for a project pane.
 Choose a specific agent with `SPC t c`, `SPC t k` or `SPC t x`. Switching
-agents reuses the right pane. Agent CLIs need separate installation and
-authentication.
+agents reuses the right pane. The terminal and agent toggles leave unrelated
+notes with the same buffer name alone. Rename a conflicting buffer to free the
+name. Agent CLIs need separate installation and authentication.
 
 In insert mode, `Alt+Esc` sends Escape to the agent. If the desktop intercepts
 it, use `C-c Esc`. Bare `Esc` enters Evil normal mode for scrolling and
