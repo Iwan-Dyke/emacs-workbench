@@ -1,0 +1,321 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { extractGraph, runAnalysisFromGraph } from "chiasmus/graph";
+import { describe } from "./graph.mjs";
+import "./register.mjs";
+
+const launcher = join(import.meta.dirname, "../../bin/workbench");
+
+const files = [
+  { path: "command.el", content: `
+;; (fake-call)
+(defun preview (window)
+  "Mention (never-run) here."
+  (let* ((scope (choose window)) (data (snapshot scope)))
+    (when (safe data) (render data))))
+(add-hook 'delete-frame-functions #'revoke)
+(defun revoke (frame) (stop-sharing))
+(ert-deftest reads-view () (should (equal (preview nil) 1)))` },
+  { path: "view.el", content: `
+(defun snapshot (scope)
+  (when-let* ((editor (choose scope)) ((valid editor)))
+    (funcall #'excerpt editor)))
+(defun excerpt (editor) (range editor))
+(defun choose (scope) scope)
+(defun unused () '(preview data))` }
+];
+
+async function run(analysis, request) {
+  const graph = await extractGraph(files);
+  return (await runAnalysisFromGraph(graph, { analysis, ...request })).result;
+}
+
+test("cross-file paths use the real Chiasmus graph engine", async () => {
+  const { paths } = await run("path", {from:"preview", to:"excerpt"});
+  assert.deepEqual(paths, ["[preview,snapshot,excerpt]"]);
+});
+test("a hook is labelled separately from its installer", async () => {
+  assert.deepEqual(await run("callers", {target:"revoke"}), ["hook/delete-frame-functions"]);
+});
+test("ERT cases appear as potential callers and quoted forms stay out", async () => {
+  const impact = await run("impact", {target:"excerpt"});
+  assert.deepEqual(new Set(impact), new Set(["snapshot","preview","test/reads-view"]));
+});
+test("bindings, parameters, comments and docstrings do not invent calls", async () => {
+  const {calls} = await extractGraph(files);
+  const edges = new Set(calls.map(c => c.callee));
+  for (const name of ["fake-call", "never-run", "data", "scope", "editor", "window"])
+    assert.equal(edges.has(name), false, name);
+  for (const name of ["choose", "valid", "render", "safe", "snapshot", "range"])
+    assert.equal(edges.has(name), true, name);
+});
+
+function scratch(t) {
+  const dir = mkdtempSync(join(tmpdir(), "workbench-map-"));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  for (const f of files) writeFileSync(join(dir,f.path),f.content);
+  return dir;
+}
+function trace(cwd,...args) {
+  return spawnSync(launcher,["trace",...args],
+    {cwd,encoding:"utf8",timeout:10000});
+}
+
+test("CLI includes source evidence, candidate tests and scope", t => {
+  const result = trace(scratch(t),"--from","preview","excerpt","command.el","view.el");
+  assert.equal(result.status,0,result.stderr);
+  const out = JSON.parse(result.stdout);
+  assert.deepEqual(out.target, { name:"excerpt", file:"view.el", line:5 });
+  assert.deepEqual(out.relatedTests.map(d => d.name), ["test/reads-view"]);
+  assert.deepEqual(out.flow.map(d => d.name), ["preview","snapshot","excerpt"]);
+  assert.deepEqual(out.callers.map(d => d.name), ["snapshot"]);
+  assert.deepEqual(out.indirect.map(d => d.name), ["preview"]);
+  assert.deepEqual(out.scope.sort(),["command.el","view.el"]);
+});
+test("an absent or duplicate target produces an error", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"duplicate.el"),"(defun excerpt (x) x)");
+  for (const args of [["unknown","view.el"],["excerpt","view.el","duplicate.el"]]) {
+    const result = trace(cwd, ...args);
+    assert.equal(result.status,1);
+    assert.match(result.stderr,/Expected one definition/);
+  }
+});
+test("an unsupported format, invalid Lisp or another project fails visibly", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"notes.xyz"),"This file should not disappear silently");
+  writeFileSync(join(cwd,"broken.el"),"(defun incomplete (x)");
+  for (const name of ["notes.xyz","broken.el",join(import.meta.dirname,"register.mjs")]) {
+    const result = trace(cwd,"preview","command.el",name);
+    assert.equal(result.status,1, name);
+    assert.equal(result.stdout,"");
+    assert.match(result.stderr,/missing from graph|Incomplete Emacs Lisp parse|inside the current project/);
+  }
+});
+
+test("Chiasmus over stdio maps the files and resolves a registered event", {timeout:20000}, async t => {
+  const cwd = scratch(t);
+  const transport = new StdioClientTransport({
+    command:launcher, cwd, env:{ HOME:cwd, PATH:process.env.PATH, TMPDIR:cwd },
+    args:["chiasmus"],
+    stderr:"pipe"
+  });
+  const client = new Client({name:"local-map-test",version:"1.0.0"});
+  try {
+    await client.connect(transport);
+    async function request(name, args) {
+      const reply = await client.callTool({
+        name, arguments:{files:files.map(f => f.path),...args}
+      });
+      assert.ok(!reply.isError, reply.content[0].text);
+      return JSON.parse(reply.content[0].text);
+    }
+    const map = await request("chiasmus_map",{mode:"overview",format:"json"});
+    assert.equal(map.summary.files,2);
+    assert.deepEqual(map.summary.languages,["elisp"]);
+    const edge = await request("chiasmus_graph",{analysis:"callers",target:"revoke"});
+    assert.deepEqual(edge.result,["hook/delete-frame-functions"]);
+  } finally {
+    await client.close();
+  }
+});
+
+test("Go resolves a unique short symbol across files and keeps tests separate", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"reports.go"), "package reports\nfunc Preview() int { return rowLimit() }\n");
+  writeFileSync(join(cwd,"limits.go"), "package reports\nfunc rowLimit() int { return 20 }\n");
+  writeFileSync(join(cwd,"reports_test.go"), 'package reports\nimport "testing"\nfunc TestPreview(t *testing.T) { _ = Preview() }\n');
+  const result = trace(cwd,"--from","Preview","rowLimit","reports.go","limits.go","reports_test.go");
+  assert.equal(result.status,0,result.stderr);
+  const out = JSON.parse(result.stdout);
+  assert.equal(out.target.name, "reports.rowLimit");
+  assert.deepEqual(out.callers.map(d => d.name), ["reports.Preview"]);
+  assert.deepEqual(out.relatedTests.map(d => d.name), ["reports.TestPreview"]);
+  assert.deepEqual(out.indirect, []);
+  assert.deepEqual(out.flow.map(d => d.name), ["reports.Preview","reports.rowLimit"]);
+});
+test("ambiguous short names and unsupported configuration never look safe", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"reports.go"), "package reports\nfunc limit() int { return 20 }\n");
+  writeFileSync(join(cwd,"orders.go"), "package orders\nfunc limit() int { return 30 }\n");
+  writeFileSync(join(cwd,"main.tf"), 'variable "limit" {}\n');
+  writeFileSync(join(cwd,"data.yaml"), "limit: 35\n");
+  const ambiguous = trace(cwd,"limit","reports.go","orders.go");
+  assert.equal(ambiguous.status,1);
+  assert.match(ambiguous.stderr,/reports.limit/);
+  assert.match(ambiguous.stderr,/orders.limit/);
+  const mixed = trace(cwd,"reports.limit","reports.go","main.tf","data.yaml");
+  assert.equal(mixed.status,1);
+  assert.match(mixed.stderr,/main.tf, data.yaml/);
+});
+
+function track(cwd) {
+  const git = (...args) => execFileSync("git", args, { cwd, stdio:"pipe" });
+  git("init", "-q");
+  git("add", "--all");
+}
+
+test("automatic scope honors the package folder, language, tracked files and exclusions", t => {
+  const cwd = scratch(t), src = join(cwd,"package with spaces");
+  mkdirSync(src);
+  for (const name of ["file.el","secrets.el",".shadow.el","private-notes.el"])
+    writeFileSync(join(src,name), "(defun only-here () t)");
+  writeFileSync(join(src,"other.py"), "def other(): pass");
+  symlinkSync(join(src,"file.el"),join(src,"link.el"));
+  track(cwd);
+  writeFileSync(join(src,"untracked.el"),"(defun only-here () t)");
+  const result = trace(src,"--source","file.el","only-here");
+  assert.equal(result.status,0,result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.deepEqual(output.scope,["file.el"]);
+  assert.equal(output.skipped,4);
+  assert.ok(!result.stdout.includes("private-notes"));
+  for (const name of ["untracked.el","link.el","secrets.el","other.py"]) {
+    const bad = trace(src,"--source",name,"only-here");
+    assert.equal(bad.status,1);
+    assert.equal(bad.stdout,"");
+  }
+});
+
+test("links, nested checkouts, binary and oversized inputs never become a trace", t => {
+  const cwd = scratch(t);
+  mkdirSync(join(cwd,"nested/.git"),{recursive:true});
+  writeFileSync(join(cwd,"nested/x.el"),"(defun hidden () t)");
+  writeFileSync(join(cwd,"binary.el"),Buffer.from([0,255]));
+  writeFileSync(join(cwd,"large.el")," ".repeat(2_000_001));
+  symlinkSync(join(cwd,"view.el"),join(cwd,"link.el"));
+  for (const name of ["nested/x.el","binary.el","large.el","link.el","view.el"]) {
+    const result = trace(cwd,"excerpt","view.el",name);
+    assert.equal(result.status,1,name);
+    assert.equal(result.stdout,"");
+  }
+});
+
+test("disconnected entry stays disconnected, cycles and repeated calls terminate", async () => {
+  const graph = await extractGraph([{path:"cycle.el", content: `
+    (defun entry () (interactive) (a) (a))
+    (defun a () (a) (b))
+    (defun b () (a))
+    (defun other () t)
+    (ert-deftest t1 () (should (b)))`}]);
+  const result = describe(graph,"b");
+  assert.deepEqual(result.flow.map(d => d.name),["entry","a","b"]);
+  assert.deepEqual(result.callers.map(d => d.name),["a"]);
+  assert.deepEqual(result.callees.map(d => d.name),["a"]);
+  assert.deepEqual(describe(graph,"b","other").flow,[]);
+  assert.deepEqual(describe(graph,"b","t1").flow.map(d => d.name),["test/t1","b"]);
+});
+
+test("hook evidence points at the registration for this callback", async () => {
+  const graph = await extractGraph([
+    { path:"one.el", content:"(add-hook 'done-hook #'first)\n(defun first () t)" },
+    { path:"two.el", content:`(defun second () t)
+      (add-hook 'done-hook #'first)
+      (add-hook 'done-hook #'second)` }
+  ]);
+  const result = describe(graph,"second");
+  assert.deepEqual(result.hooks,[{name:"hook/done-hook", file:"two.el", line:3, callback:"second"}]);
+  assert.deepEqual(describe(graph,"second","hook/done-hook").flow.map(d => d.name),
+                   ["hook/done-hook","second"]);
+  assert.deepEqual(result.callers,[]);
+  assert.deepEqual(result.indirect,[]);
+});
+
+test("Doom leader bindings supply distinct evidence without inventing synchronous callers", async () => {
+  const graph = await extractGraph([...files,{path:"keys.el",content:`
+    (map! :leader
+          (:prefix-map ("a" . "AI")
+           :desc "Show context" "v" #'preview
+           :desc "Dynamic" dynamic-key #'preview)
+          (:prefix ("x" . "Other") "c" #'choose))
+    (map! :map local-map "q" #'preview)
+    '(map! :leader "fake" #'preview)`}]);
+  const result = describe(graph,"excerpt");
+  assert.deepEqual(result.bindings, [{name:"key/SPC a v",file:"keys.el",line:4,callback:"preview"}]);
+  assert.deepEqual(result.callers.map(c => c.name),["snapshot"]);
+  assert.deepEqual(result.flow.map(d => d.name),["preview","snapshot","excerpt"]);
+  assert.ok(describe(graph,"choose").bindings.some(d => d.name === "key/SPC x c"));
+});
+
+test("ERT stubs neither hide real definitions nor introduce callers", async () => {
+  const graph = await extractGraph([
+    { path:"a.el", content:"(defun a () (b)) (defun b () t) (defun c () t)" },
+    { path:"test/unit/test-a.el", content:"(unless (fboundp 'a) (defun a () (c)))" }
+  ]);
+  assert.equal(describe(graph,"a").target.file,"a.el");
+  assert.deepEqual(describe(graph,"c").callers,[]);
+  assert.deepEqual(describe(graph,"b").callers.map(d => d.name),["a"]);
+});
+
+test("ambiguous bridges cannot connect otherwise unrelated symbols", async () => {
+  const graph = await extractGraph([
+    {path:"one.py", content:"def outer():\n  helper()\ndef helper(): pass\n"},
+    {path:"two.py", content:"def helper():\n  inner()\ndef inner(): pass\n"}
+  ]);
+  const result = describe(graph,"inner","outer");
+  assert.deepEqual(result.flow,[]);
+  assert.deepEqual(result.callers,[]);
+  assert.ok(result.ambiguous>0);
+});
+
+test("a Python review maps the test and one possible continuation", async () => {
+  const graph = await extractGraph([
+    {path:"data.py",content:"def read(): return 1\ndef main(): return read()\n"},
+    {path:"test_data.py",content:"def test_read():\n  assert main() == 1\n"}
+  ]);
+  const result = describe(graph,"main");
+  assert.deepEqual(result.flow.map(d => d.name), ["main","read"]);
+  assert.deepEqual(result.relatedTests.map(d => d.name), ["test_read"]);
+});
+
+test("a busy target reports any results omitted from the view", async () => {
+  const graph = await extractGraph([{path:"busy.el",content:"(defun busy () t)\n" +
+    Array.from({length:105},(_,i) => "(defun caller-" + i + " () (busy))").join("\n")}]);
+  const result = describe(graph,"busy");
+  assert.equal(result.callers.length,100);
+  assert.equal(result.omitted,5);
+});
+
+test("editor exclusions reach the scanner before even an invalid file is parsed", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"omit-me.el"), "(defun broken ()");
+  track(cwd);
+  const result = spawnSync(launcher,
+    ["trace","--source=command.el","--exclude-stdin","--","preview"],
+    {cwd,encoding:"utf8",input:"omit-me.el\0view.el",timeout:10000});
+  assert.equal(result.status,0,result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.deepEqual(output.scope,["command.el"]);
+  assert.equal(output.skipped,2);
+});
+
+test("a large project must be narrowed instead of returning a truncated graph", t => {
+  const cwd = scratch(t);
+  for (let i=0; i<400; i++) writeFileSync(join(cwd,"file-" + i + ".el"), ";; stub\n");
+  track(cwd);
+  const result = trace(cwd,"--source","command.el","preview");
+  assert.equal(result.status,1);
+  assert.equal(result.stdout,"");
+  assert.match(result.stderr,/400 files/);
+  assert.equal(trace(cwd,"preview","command.el","view.el").status,0);
+});
+
+test("JavaScript and TypeScript share a scope and preserve cross-file evidence", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"page.ts"), "function page(){ return label(); }");
+  writeFileSync(join(cwd,"format.js"), "function label(){ return true; }");
+  writeFileSync(join(cwd,"page.test.ts"), "function verify(){ return page(); }");
+  track(cwd);
+  const result = trace(cwd,"--source","format.js","label");
+  assert.equal(result.status,0,result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.deepEqual(output.scope.sort(),["format.js","page.test.ts","page.ts"]);
+  assert.deepEqual(output.flow.map(d => d.name),["page","label"]);
+  assert.deepEqual(output.relatedTests.map(d => d.name),["verify"]);
+});

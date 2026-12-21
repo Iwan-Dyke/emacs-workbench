@@ -1,0 +1,19 @@
+{
+  "private": true,
+  "name": "workbench-chiasmus",
+  "version": "1.0.0",
+  "dependencies": {
+    "chiasmus": "0.1.41",
+    "tree-sitter-elisp": "1.5.0"
+  },
+  "description": "Local code flow and change impact for Emacs Workbench",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test checks.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3"
+  }
+}

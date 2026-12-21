@@ -6,6 +6,28 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # A query must never launch an editor or source machine-local shell code.
 # Isolated Python also keeps the queried repository off the import path.
 case "${1:-}" in
+    trace | chiasmus)
+        tool="$repo_root/tools/chiasmus"
+        server="$tool/node_modules/chiasmus/dist/mcp-server.js"
+        if ! command -v node >/dev/null 2>&1 || ! node -e 'process.exit(+process.versions.node.split(".")[0] >= 22 ? 0 : 1)'; then
+            printf 'Trace requires Node.js 22 or newer on PATH.\n' >&2
+            exit 1
+        fi
+        if [[ ! -f $server ]]; then
+            printf 'Run just setup-trace in the Workbench checkout first.\n' >&2
+            exit 1
+        fi
+        if [[ $1 == trace ]]; then
+            shift
+            exec node "$tool/trace.mjs" "$@"
+        fi
+        if [[ $# != 1 ]]; then
+            printf 'usage: workbench chiasmus\n' >&2
+            exit 1
+        fi
+        adapter=$(node -p 'require("node:url").pathToFileURL(process.argv[1]).href' "$tool/register.mjs") || exit 1
+        exec node --import "$adapter" "$server"
+        ;;
     context | mcp)
         python=python3
         mcp_python="$HOME/.local/share/emacs-workbench/mcp/bin/python3"
@@ -53,6 +75,7 @@ if [[ $# -gt 1 || ( "$profile" != personal && "$profile" != work ) ]]; then
     fi
     printf "usage: %s [start|stop|restart] [personal|work]\n" "$0" >&2
     printf "       %s context|mcp [personal|work]\n" "$0" >&2
+    printf "       %s trace [--from ENTRY] TARGET [FILE ...] | chiasmus\n" "$0" >&2
     exit 1
 fi
 

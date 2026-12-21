@@ -67,6 +67,15 @@ test-daemon:
 test-mcp:
     python3 -I test/test-context.py WorkbenchMCP
 
+# Optional local code maps. Only the Emacs Lisp grammar needs a native build.
+setup-trace:
+    cd tools/chiasmus && npm ci --engine-strict --ignore-scripts --omit=optional --no-audit --no-fund
+    cd tools/chiasmus && npm rebuild tree-sitter-elisp
+    cd tools/chiasmus && node -e 'require("tree-sitter-elisp")'
+
+test-trace:
+    cd tools/chiasmus && npm test
+
 test-all:
     just test
     just test-daemon

@@ -109,3 +109,14 @@ for command_name in stop restart; do
     check_lifecycle "$command_name" unexpected 1 'cannot verify'
 done
 printf 'Workbench launcher lifecycle checks passed\n'
+
+# The optional trace commands must never fall through to an editor, source
+# workbench.local or install packages when the dependency tree is absent.
+printf 'exit 75\n' > "$fixture_dir/bin/workbench.local"
+chmod 600 "$fixture_dir/bin/workbench.local"
+printf '#!/bin/sh\nexit 0\n' > "$fixture_dir/bin/node"
+chmod +x "$fixture_dir/bin/node"
+for command_name in trace chiasmus; do
+    if "$fixture_dir/bin/workbench" "$command_name" > "$fixture_dir/output" 2>&1; then exit 1; fi
+    grep -q 'just setup-trace' "$fixture_dir/output"
+done

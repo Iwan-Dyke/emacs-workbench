@@ -3,3 +3,4 @@ doom/profiles/local.el
 doom/profiles/secrets.el
 bin/workbench.local
 *.log
+/tools/chiasmus/node_modules/

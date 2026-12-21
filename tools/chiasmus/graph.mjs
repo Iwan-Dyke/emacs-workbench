@@ -1,0 +1,107 @@
+// Keep the path and the impact list on the same set of Chiasmus call facts.
+// A breadth-first walk gives one short, concrete route without parsing Prolog
+// output, enumerating every possible path or recursing through cycles.
+const testFile = /(^|\/)(test_[^/]+\.py|[^/]+_test\.(go|py|rs)|[^/]+\.(test|spec)\.[cm]?[jt]sx?)$/;
+const isTest = def => def.name.startsWith("test/") || testFile.test(def.file);
+const isHook = def => def.name.startsWith("hook/");
+const isBinding = def => def.name.startsWith("key/");
+const ordinary = def => !isTest(def) && !isHook(def) && !isBinding(def);
+const entry = def => def.command || def.name === "main" || def.name.endsWith(".main");
+const location = ({ name, file, line, callback }) =>
+  callback ? { name, file, line, callback } : { name, file, line };
+
+function resolve(definitions, symbol) {
+  const matches = definitions.filter(d => d.name === symbol || d.name === "test/" + symbol ||
+    (!symbol.includes(".") && d.file.endsWith(".go") && d.name.endsWith("." + symbol)));
+  if (matches.length !== 1) {
+    const candidates = matches.slice(0, 5).map(d => d.name + " (" + d.file + ":" + d.line + ")");
+    throw new Error("Expected one definition of " + symbol + ", found " + matches.length +
+      (matches.length ? ". Candidates: " + candidates.join(", ") : ". Check the saved name and scope."));
+  }
+  return matches[0];
+}
+
+function index(defines, calls) {
+  const unique = new Map();
+  for (const def of defines) unique.set(def.name, unique.has(def.name) ? null : def);
+  const incoming = new Map(), outgoing = new Map();
+  const uncertain = [];
+  function add(map, from, to) {
+    if (!map.has(from)) map.set(from, new Set());
+    map.get(from).add(to);
+  }
+  for (const { caller, callee, registration, callerFile } of calls) {
+    const a = registration ?? unique.get(caller), b = unique.get(callee);
+    if (callerFile && a && a.file !== callerFile) continue;
+    if (a === null || b === null) uncertain.push({ a, b });
+    if (!a || !b || a === b) continue;
+    add(incoming, b, a);
+    add(outgoing, a, b);
+  }
+  return { incoming, outgoing, uncertain };
+}
+
+function walk(start, edges) {
+  const previous = new Map([[start, null]]);
+  for (const node of previous.keys()) {
+    for (const neighbor of edges.get(node) ?? []) {
+      if (!previous.has(neighbor)) previous.set(neighbor, node);
+    }
+  }
+  return previous;
+}
+
+function chain(previous, node) {
+  const path = [];
+  for (; node; node = previous.get(node)) path.push(node);
+  return path;
+}
+
+function suggestedStart(target, previous, incoming) {
+  const candidates = [...previous.keys()].filter(ordinary);
+  return candidates.find(entry) ??
+    candidates.find(d => ![...incoming.get(d) ?? []].some(ordinary)) ??
+    candidates.at(-1) ?? target;
+}
+
+export function describe(graph, symbol, from) {
+  // ERT suites define stand-ins for missing features in batch Emacs. When
+  // the implementation is present, never jump into one of these stubs.
+  const fixture = d => /(^|\/)tests?\/.*\.el$/.test(d.file);
+  const implemented = new Set(graph.defines.filter(d => !fixture(d)).map(d => d.name));
+  const defines = graph.defines.filter(d => !fixture(d) || !implemented.has(d.name));
+  const target = resolve(defines, symbol);
+  const { incoming, outgoing, uncertain } = index(defines, graph.calls);
+  const previous = walk(target, incoming);
+  const start = from?.startsWith("hook/") ? resolve([...previous.keys()], from) :
+    from ? resolve(defines, from) : suggestedStart(target, previous, incoming);
+  const path = previous.has(start) ? chain(previous, start) : [];
+  // A representative continuation is useful for a top-level command. Keep
+  // the other direct branches available and never loop back into this path.
+  if (!from && ordinary(target) && outgoing.has(target)) {
+    const next = walk(target, outgoing);
+    const end = [...next.keys()].find(d => !outgoing.has(d) && ordinary(d));
+    const rest = chain(next, end).reverse().slice(1);
+    if (!rest.some(d => previous.has(d))) path.push(...rest);
+  }
+
+  let omitted = 0;
+  function rows(defs) {
+    omitted += Math.max(0, defs.length - 100);
+    return defs.slice(0, 100).map(location);
+  }
+  const affected = [...previous.keys()].slice(1);
+  return {
+    target: location(target), from: from ? location(start) : null,
+    flow: path.map(location),
+    callers: rows(affected.filter(d => ordinary(d) && previous.get(d) === target)),
+    callees: rows([...outgoing.get(target) ?? []].filter(ordinary)),
+    indirect: rows(affected.filter(d => ordinary(d) && previous.get(d) !== target)),
+    hooks: rows(affected.filter(isHook)),
+    bindings: rows(affected.filter(isBinding)),
+    relatedTests: rows(affected.filter(isTest)),
+    // Report only ambiguities at this trace's boundary, not unrelated files.
+    ambiguous: uncertain.filter(({ a, b }) => a === target || previous.has(b)).length,
+    omitted
+  };
+}

@@ -286,12 +286,6 @@
   (let ((repos (list (list :name "x" :state 'dirty :dirty 1 :ahead 0 :behind 5 :branch "main"))))
     (should (= (length (workbench-repos--pullable repos)) 0))))
 
-(defun workbench-test--scan-without-display ()
-  "Run the real scan without leaving a dashboard for other tests."
-  (with-temp-buffer
-    (let ((workbench-repos--buffer-name (buffer-name)))
-      (workbench-repos-refresh))))
-
 ;;; ── Scanner edge cases ─────────────────────────────────────────────────────
 
 (ert-deftest repos/scan-canonicalizes-trailing-directory-slashes ()
