@@ -2,6 +2,7 @@
 
 (require 'seq)
 (declare-function workbench--vterm-resize "../tools/terminals")
+(declare-function workbench--sync-vterm-size "../tools/terminals")
 (declare-function workbench--terminal-for-reuse "../tools/terminals")
 (declare-function workbench--terminal-buffer-p "../tools/terminals")
 (declare-function workbench--project-root "../tools/files")
@@ -20,19 +21,44 @@
 (defvar workbench-ai-terminal-hook nil
   "Hook run in each new AI buffer after vterm initialization.")
 
+(defvar-local workbench-ai-terminal-tool nil
+  "Name of the agent in this buffer, available to `workbench-ai-terminal-hook'.")
+
 (defun workbench--ai-command (tool)
   "Return the launch command string for TOOL."
   (let ((cmd (or (cdr (assoc tool workbench/ai-commands))
                  (user-error "No command configured for AI tool: %s" tool))))
     (unless (string-match-p "\\`[a-zA-Z0-9._/-]+\\'" cmd)
       (user-error "AI command contains unsafe characters: %s" cmd))
-    cmd))
+    ;; Alternate-screen output never enters vterm's scrollback.
+    (if (equal tool "codex") (concat cmd " --no-alt-screen") cmd)))
 
-(defun workbench--start-ai-terminal (buffer window command)
-  "Run setup and send COMMAND once to the new terminal in BUFFER.
+(defun workbench/ai-codex-transcript ()
+  "Send Ctrl+T to Codex without toggling the Workbench popup terminal."
+  (interactive)
+  (vterm-send-key "t" nil nil t))
+
+(defun workbench--ai-resume-output ()
+  "Resume the terminal when returning to insert state after scrolling."
+  (remove-hook 'evil-insert-state-entry-hook #'workbench--ai-resume-output t)
+  (when vterm-copy-mode
+    (vterm-copy-mode -1)
+    (workbench--sync-vterm-size)))
+
+(defun workbench/ai-scroll-up ()
+  "Scroll up with Evil and keep incoming output from moving the view."
+  (interactive)
+  (call-interactively #'evil-scroll-up)
+  (unless vterm-copy-mode
+    (vterm-copy-mode 1)
+    (add-hook 'evil-insert-state-entry-hook #'workbench--ai-resume-output nil t)))
+
+(defun workbench--start-ai-terminal (buffer window tool command)
+  "Run setup for TOOL and send COMMAND once to the new terminal in BUFFER.
 WINDOW can be hidden or reused while the pty is settling.  The launch
 belongs to the original process, while sizing belongs to a visible window."
   (with-current-buffer buffer
+    (setq-local workbench-ai-terminal-tool tool)
     (run-hooks 'workbench-ai-terminal-hook))
   (workbench--vterm-resize buffer window)
   (let ((process (get-buffer-process buffer)))
@@ -47,10 +73,10 @@ belongs to the original process, while sizing belongs to a visible window."
            (vterm-send-string command)
            (vterm-send-return)))))))
 
-(defun workbench--launch-vterm-agent (buffer-name command)
-  "Launch a validated COMMAND in a fresh vterm named BUFFER-NAME."
+(defun workbench--launch-vterm-agent (buffer-name tool command)
+  "Launch TOOL with validated COMMAND in a fresh vterm named BUFFER-NAME."
   (let ((buffer (vterm buffer-name)))
-    (workbench--start-ai-terminal buffer (selected-window) command)))
+    (workbench--start-ai-terminal buffer (selected-window) tool command)))
 
 (defun workbench--open-agent-workspace (tool)
   "Open TOOL full-window in the \"ai\" workspace, relaunching dead sessions."
@@ -60,7 +86,7 @@ belongs to the original process, while sizing belongs to a visible window."
     (+workspace-switch "ai" t)
     (if running
         (switch-to-buffer running)
-      (workbench--launch-vterm-agent buffer-name command))
+      (workbench--launch-vterm-agent buffer-name tool command))
     (delete-other-windows)))
 
 (defun workbench/open-default-ai-workspace ()
@@ -151,7 +177,7 @@ before selecting the terminal, which may have its own directory."
                 (unless (local-variable-p 'vterm-min-window-width)
                   (setq-local vterm-min-window-width 1))
                 (setq-local workbench--workspace-buffer-role role)
-                (workbench--start-ai-terminal buffer window command)))
+                (workbench--start-ai-terminal buffer window tool command)))
             (workbench--ai-pane-ensure-resize buffer window (not running))
             (setq shown t)))
       (unless shown

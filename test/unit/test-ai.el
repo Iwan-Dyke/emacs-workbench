@@ -15,8 +15,14 @@
 (ert-deftest ai-command/returns-kiro-command ()
   (should (equal (workbench--ai-command "kiro") "kiro-cli")))
 
-(ert-deftest ai-command/returns-codex-command ()
-  (should (equal (workbench--ai-command "codex") "codex")))
+(ert-deftest ai-command/codex-preserves-terminal-scrollback ()
+  (should (equal (workbench--ai-command "codex") "codex --no-alt-screen"))
+  (let ((workbench/ai-commands '(("codex" . "/opt/bin/codex"))))
+    (should (equal (workbench--ai-command "codex") "/opt/bin/codex --no-alt-screen"))))
+
+(ert-deftest ai-command/rejects-shell-arguments-before-adding-codex-flag ()
+  (let ((workbench/ai-commands '(("codex" . "codex ; echo unexpected"))))
+    (should-error (workbench--ai-command "codex") :type 'user-error)))
 
 (ert-deftest ai-command/errors-on-unknown-tool ()
   (should-error (workbench--ai-command "unknown-tool") :type 'user-error))
@@ -342,11 +348,9 @@ This is correct behaviour (ensures full-frame), documenting it."
                (lambda (name) (setq vterm-buffer-name name) (current-buffer)))
               ((symbol-function 'workbench--vterm-resize)
                (lambda (_buf _win) (setq resize-called t)))
-              ((symbol-function 'workbench--ai-command)
-               (lambda (_tool) "claude"))
               ((symbol-function 'run-at-time)
                (lambda (_time _repeat _fn) (setq timer-scheduled t))))
-      (workbench--launch-vterm-agent "*test-agent*" "claude")
+      (workbench--launch-vterm-agent "*test-agent*" "claude" "claude")
       (should (equal vterm-buffer-name "*test-agent*"))
       (should resize-called)
       (should timer-scheduled))))
@@ -411,7 +415,9 @@ This is correct behaviour (ensures full-frame), documenting it."
     (with-temp-buffer
       (let ((terminal (current-buffer))
             (process 'original)
-            callback sent returned resizes)
+            callback sent returned resizes launched-tool)
+        (setq-local workbench-ai-terminal-hook
+                    (list (lambda () (setq launched-tool workbench-ai-terminal-tool))))
         (cl-letf (((symbol-function 'get-buffer-process)
                    (lambda (buf) (and (eq buf terminal) process)))
                   ((symbol-function 'run-at-time)
@@ -422,14 +428,15 @@ This is correct behaviour (ensures full-frame), documenting it."
                    (lambda (cmd) (setq sent (cons (current-buffer) cmd))))
                   ((symbol-function 'vterm-send-return)
                    (lambda () (setq returned t))))
-          (workbench--start-ai-terminal terminal (selected-window) "codex")
+          (workbench--start-ai-terminal terminal (selected-window) "codex" "codex --no-alt-screen")
+          (should (equal launched-tool "codex"))
           (should-not sent)
           (setq process (pcase scenario ('hidden 'original) ('replaced 'other) (_ nil)))
           ;; The original window now displays something else.
           (funcall callback)
           (should (= (length resizes) 1))
           (if (eq scenario 'hidden)
-              (progn (should (equal sent (cons terminal "codex"))) (should returned))
+              (progn (should (equal sent (cons terminal "codex --no-alt-screen"))) (should returned))
             (should-not sent)
             (should-not returned)))))))
 

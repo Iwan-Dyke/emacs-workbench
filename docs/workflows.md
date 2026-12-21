@@ -120,3 +120,13 @@ In insert mode, `Alt+Esc` sends Escape to the agent. If the desktop intercepts
 it, use `C-c Esc`. Bare `Esc` enters Evil normal mode for scrolling and
 copying. Press `i` to return to input, `C-y` to paste or `C-c C-c` to interrupt.
 See the [keybinding reference](keybindings.md) for navigation and notes.
+
+To read a long response, press `Esc` then `Ctrl+U` to scroll up half a
+screen. Repeat `Ctrl+U` or use `Ctrl+D` to move down. The pane holds its
+position in vterm copy mode until you press `i` to resume live output.
+
+Workbench launches Codex with `--no-alt-screen` so replies enter terminal
+scrollback. For older sessions or replies beyond the scrollback limit,
+stay in insert mode and press `Ctrl+C` then lowercase `t` to open the
+Codex transcript. Use `Ctrl+U` and `Ctrl+D` there and `q` to close it.
+Plain `Ctrl+T` still toggles the popup terminal.

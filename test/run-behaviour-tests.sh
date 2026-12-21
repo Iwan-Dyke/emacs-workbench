@@ -199,8 +199,13 @@ SH
     cp "$HOME/.bash_profile" "$HOME/.bashrc"
     for command in codex claude kiro-cli; do
         cat > "$HOME/bin/$command" <<'SH'
-#!/bin/sh
-printf '%s\n' "$PWD" >> "$HOME/agent-${0##*/}.log"
+#!/usr/bin/env bash
+printf '%s\n' "$PWD" >> "$HOME/agent-${0##*/}${*:+ $*}.log"
+if [[ ${0##*/} == codex ]]; then
+    # Model the alternate screen so a missing inline flag loses history.
+    if [[ $1 != --no-alt-screen ]]; then printf '\033[?1049h'; fi
+    printf 'Answer line %s\n' {1..400}
+fi
 SH
     done
     export PATH="$HOME/bin:$PATH"
@@ -879,6 +884,28 @@ assert_ai_escape() {
                  (list evil-state (string-to-list output)
                        (key-binding [escape]) (key-binding (kbd "C-c C-c")))))))' \
         "(insert (27) evil-normal-state vterm-send-C-c)"
+
+    if [[ "$PROFILE" == personal ]]; then
+        assert_equal "$1 preserves Codex history, scrolls up and resumes input" \
+            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+               (with-selected-window (if (equal (+workspace-current-name) "ai")
+                                         (get-buffer-window "*codex*")
+                                       (workbench--project-ai-window))
+                 (let ((start (window-start)) (output ""))
+                   (cl-letf (((symbol-function (quote vterm--flush-output))
+                              (lambda (bytes) (setq output (concat output bytes)))))
+                     (execute-kbd-macro (kbd "C-c t")))
+                   (execute-kbd-macro (kbd "<escape> C-u"))
+                   (workbench--vterm-resize (current-buffer) (selected-window))
+                   (redisplay t)
+                   (list (string-to-list output)
+                         (save-excursion (goto-char (point-min))
+                                         (and (search-forward "Answer line 1" nil t) t))
+                         evil-state vterm-copy-mode (< (window-start) start)
+                         (progn (execute-kbd-macro "i") evil-state)
+                         vterm-copy-mode))))' \
+            "((20) t normal t t insert nil)"
+    fi
 }
 
 test_ai_workspace() {

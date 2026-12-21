@@ -37,16 +37,26 @@
       (workbench-test-load-module "modules/system/keybindings.el")
       (should (equal (cdr (assq 'vterm-mode calls)) 'insert)))))
 
-(ert-deftest keybindings/ai-alt-escape-is-local-to-insert-state ()
-  "Adding the AI shortcut must leave bare Escape and Ctrl+C alone."
+(ert-deftest keybindings/ai-scroll-and-escape-use-separate-evil-states ()
+  "The transcript shortcut is specific to Codex."
   (let ((workbench-ai-terminal-hook nil)
         bindings)
     (workbench-test-load-module "modules/system/keybindings.el")
     (cl-letf (((symbol-function 'evil-local-set-key)
                (lambda (state key command)
                  (push (list state key command) bindings))))
-      (run-hooks 'workbench-ai-terminal-hook))
-    (should (equal bindings '((insert [M-escape] vterm-send-escape))))))
+      (with-temp-buffer
+        (setq-local workbench-ai-terminal-tool "claude")
+        (run-hooks 'workbench-ai-terminal-hook))
+      (should (equal bindings
+                     (list (list 'normal (kbd "C-u") 'workbench/ai-scroll-up)
+                           '(insert [M-escape] vterm-send-escape))))
+      (setq bindings nil)
+      (with-temp-buffer
+        (setq-local workbench-ai-terminal-tool "codex")
+        (run-hooks 'workbench-ai-terminal-hook))
+      (should (member (list 'insert (kbd "C-c t") 'workbench/ai-codex-transcript)
+                      bindings)))))
 
 (provide 'test-keybindings)
 ;;; test-keybindings.el ends here

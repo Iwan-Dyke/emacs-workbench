@@ -112,8 +112,11 @@
 (add-hook 'evil-collection-setup-hook #'workbench--bind-vterm-evil-keys)
 
 (defun workbench--bind-ai-terminal-keys ()
-  "Send Alt+Esc to AI menus while keeping bare Escape for Evil."
-  (evil-local-set-key 'insert (kbd "M-<escape>") #'vterm-send-escape))
+  "Bind AI menu and scrollback keys, keeping bare Escape for Evil."
+  (evil-local-set-key 'insert (kbd "M-<escape>") #'vterm-send-escape)
+  (evil-local-set-key 'normal (kbd "C-u") #'workbench/ai-scroll-up)
+  (when (equal workbench-ai-terminal-tool "codex")
+    (evil-local-set-key 'insert (kbd "C-c t") #'workbench/ai-codex-transcript)))
 
 (add-hook 'workbench-ai-terminal-hook #'workbench--bind-ai-terminal-keys)
 
