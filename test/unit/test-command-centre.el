@@ -508,6 +508,67 @@
         (workbench-cc--render-team-lead '(:time "later" :done ((:key "WB-2" :summary "Second"))))
         (should (equal (get-text-property (point) 'workbench-cc-ticket-key) "WB-2"))))))
 
+(ert-deftest cc-ui/team-board-makes-entire-rows-actionable ()
+  (workbench-test-with-command-centre
+    (let* ((workbench-cc--data
+            '(:time "now" :wip ((:key "WB-2" :summary "Editable" :assignee "Owner"
+                                 :comment-author "Taylor" :comment-snippet "Reviewed"))
+              :attention ((:key "WB-2" :assignee "Owner" :reason "Check in" :days 4))
+              :next ((:key "WB-3" :summary "Another")) :done ((:key "WB-1" :summary "Old"))))
+           (truncate-partial-width-windows t)
+           opened)
+      (switch-to-buffer (get-buffer-create workbench-cc--buffer-name))
+      (workbench-cc-mode)
+      (workbench-cc--render-team-lead workbench-cc--data)
+      (should-not truncate-partial-width-windows)
+      (should (< (string-search "Check in" (buffer-string)) (string-search "Another" (buffer-string))))
+      (search-forward "Reviewed")
+      (should (equal (workbench-cc--ticket-on-line) "WB-2"))
+      (should (button-at (1- (point))))
+      (cl-letf (((symbol-function 'start-process)
+                 (lambda (&rest args) (setq opened (car (last args))))))
+        (button-activate (button-at (1- (point)))))
+      (should (equal opened "WB-2"))
+      (goto-char (point-min))
+      (call-interactively (key-binding (kbd "TAB")))
+      (should (equal (workbench-cc--ticket-on-line) "WB-2"))
+      (call-interactively (key-binding [backtab]))
+      (should (equal (workbench-cc--ticket-on-line) "WB-1")))))
+
+(ert-deftest cc-ui/all-status-and-shortcut-groups-stay-together ()
+  (with-temp-buffer
+    (workbench-cc--insert-infra (list :docker t :spark t :colima t) 30)
+    (workbench-cc--insert-footer 30)
+    (dolist (token '("● Spark" "[TAB] next" "[RET] open" "[R] refresh" "[q] quit"))
+      (should (string-search token (buffer-string))))
+    (dolist (line (split-string (buffer-string) "\n"))
+      (should (<= (string-width line) 30)))))
+
+(ert-deftest cc-ui/narrow-team-board-adjusts-to-window-width ()
+  (workbench-test-with-command-centre
+    (let ((workbench/command-centre-view 'team-lead)
+          (workbench-cc--data '(:time "now" :wip ((:key "WB-2" :summary "Testing"))))
+          (width 36))
+      (switch-to-buffer (get-buffer-create workbench-cc--buffer-name))
+      (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) width)))
+        (workbench-cc--render-current)
+        (should-not (string-search (make-string width ?─) (buffer-string)))
+        (should-not (workbench-cc--needs-resize-p (selected-window)))
+        (setq width 140)
+        (should (workbench-cc--needs-resize-p (selected-window)))
+        (workbench-cc--render-current)
+        (should-not (workbench-cc--needs-resize-p (selected-window)))
+        (should (string-search (make-string 76 ?─) (buffer-string)))))))
+
+(ert-deftest cc-data/unassigned-active-ticket-needs-an-owner ()
+  (let* ((items (workbench-cc--team-attention-items
+                 '((:key "WB-2" :assignee "Unassigned" :updated nil)
+                   (:key "WB-3" :assignee "" :updated nil)
+                   (:key "WB-4" :assignee "Lee" :updated nil)))))
+    (should (= 2 (length items)))
+    (dolist (item items)
+      (should (equal (plist-get item :reason) "Needs an owner")))))
+
 (ert-deftest cc-ui/failed-wip-is-not-a-clean-board ()
   (workbench-test-with-command-centre
     (with-current-buffer (workbench-cc--render-team-lead '(:time "now" :wip (:error "offline")))

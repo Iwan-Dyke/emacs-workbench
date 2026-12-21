@@ -149,31 +149,29 @@ Jira fields may contain (:error REASON) instead of a list when fetch fails."
   (workbench-jira--team-ticket-last-comment key))
 
 (defun workbench-cc--team-attention-items (tickets)
-  "Compute attention items from TICKETS (In Progress list).
-Returns items sorted by urgency: stale first, then no-recent-comment."
+  "Rank active TICKETS by time since update, including those without owners."
   (let ((items nil)
         (stale workbench-jira-stale-days))
-    (dolist (tkt tickets)
-      (let* ((days (workbench-jira-days-since-update (plist-get tkt :updated)))
-             (key (plist-get tkt :key))
-             (assignee (plist-get tkt :assignee)))
-        (cond
-         ;; Nil days means unparseable date (e.g. "2 hours ago") — recently
-         ;; updated, so skip without flagging.
-         ((null days) nil)
-         ((workbench-jira-stale-p days)
-          (push (list :key key :assignee assignee :days days
-                      :reason (if (= stale 14) "two-week rule"
-                                (format "over %d days without update" stale))) items))
-         ((> days (/ stale 2))
-          (push (list :key key :assignee assignee :days days
-                      :reason (format "no update %d+ days" (/ stale 2))) items))
-         ((> days 3)
-          (push (list :key key :assignee assignee :days days
-                      :reason "may need check-in") items)))))
-    (sort items (lambda (a b)
-                  (> (or (plist-get a :days) 0)
-                     (or (plist-get b :days) 0))))))
+    (dolist (ticket tickets)
+      (let* ((days (workbench-jira-days-since-update (plist-get ticket :updated)))
+             (assignee (plist-get ticket :assignee))
+             (reason
+              (cond
+               ((workbench-jira-stale-p days)
+                (if (= stale 14) "two-week rule"
+                  (format "over %d days without update" stale)))
+               ((and days (> days (/ stale 2)))
+                (format "no update %d+ days" (/ stale 2)))
+               ((member assignee '(nil "" "Unassigned")) "Needs an owner")
+               ((and days (> days 3)) "may need check-in"))))
+        (when reason
+          (push (list :key (plist-get ticket :key) :assignee assignee
+                      :days days :reason reason)
+                items))))
+    (sort (nreverse items)
+          (lambda (a b)
+            (> (or (plist-get a :days) 0)
+               (or (plist-get b :days) 0))))))
 
 (defun workbench-cc--collect-team-lead ()
   "Collect all data for the team lead command centre view.

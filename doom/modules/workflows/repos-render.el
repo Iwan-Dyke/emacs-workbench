@@ -7,7 +7,8 @@
 (require 'seq)
 (declare-function make-vtable "vtable")
 (declare-function workbench-repos-mode "repos")
-(declare-function workbench-icon "../tools/popup")
+(declare-function workbench-icon "../tools/display")
+(declare-function workbench-insert-groups "../tools/display")
 
 (defvar workbench-repos--buffer-name)
 (defvar workbench-repos--statuses)
@@ -131,20 +132,8 @@
           "\n"))
 
 (defun workbench-repos--insert-groups (groups &optional limit)
-  "Insert GROUPS, keeping each label together within LIMIT or the window."
-  (let ((width (min (or limit 106) (- workbench-repos--rendered-width 2)))
-        (used 0))
-    (dolist (group (delq nil groups))
-      ;; Icon fonts can consume more space than their character width.
-      (let ((size (+ 2 (if (display-graphic-p)
-                           (ceiling (string-pixel-width group) (frame-char-width))
-                         (string-width group)))))
-        (when (and (> used 0) (> (+ used size) width))
-          (insert "\n")
-          (setq used 0))
-        (insert "  " group)
-        (cl-incf used size)))
-    (insert "\n")))
+  "Insert GROUPS within LIMIT columns and the table's rendered width."
+  (workbench-insert-groups groups (min (or limit 106) (- workbench-repos--rendered-width 2))))
 
 (defun workbench-repos--stat (count label face family icon)
   "Build a single COUNT and LABEL with FACE and an optional FAMILY ICON."

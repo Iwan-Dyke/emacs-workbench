@@ -20,6 +20,7 @@
 (load! "modules/system/interface")
 (load! "modules/system/visual")
 (load! "modules/tools/shell")
+(load! "modules/tools/display")
 (load! "modules/tools/popup")
 (load! "modules/tools/async-eval")
 (load! "modules/tools/files")

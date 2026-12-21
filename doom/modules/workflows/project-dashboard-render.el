@@ -5,11 +5,12 @@
 (require 'nerd-icons nil t)
 (require 'cl-lib)
 
+(declare-function workbench-insert-groups "../tools/display")
 (declare-function workbench--dashboard-readme "project-dashboard-data")
 
 ;;; ── Icons ──────────────────────────────────────────────────────────────────
 
-;; NOTE: Unlike `workbench-icon' (shared, in popup.el) which applies face via
+;; NOTE: Unlike `workbench-icon' (shared, in display.el) which applies face via
 ;; propertize, this passes extra ARGS (including :face) directly to nerd-icons.
 ;; Cannot defalias to workbench-icon due to different face-application strategy.
 (defun workbench--dashboard-icon (fn name &rest args)
@@ -191,14 +192,8 @@
 
 (defun workbench--dashboard-insert-items (items)
   "Wrap ITEMS between labels, keeping each shortcut or command intact."
-  (let ((width (max 20 (- (window-body-width) 2))))
-    (insert "  ")
-    (dolist (item items)
-      (when (> (current-column) 2)
-        (insert (if (> (+ (current-column) 2 (string-width item)) width)
-                    "\n  " "  ")))
-      (insert item))
-    (insert "\n\n")))
+  (workbench-insert-groups items)
+  (insert "\n"))
 
 (defun workbench--dashboard-render-commands (detected)
   "Render the cached task runner and recipes in DETECTED."

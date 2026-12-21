@@ -3,7 +3,9 @@
 ;; Shared board actions and text components.  The compact individual view
 ;; is also usable on terminals where Emacs cannot display an SVG.
 
+(require 'button)
 (require 'text-property-search)
+(declare-function workbench-insert-groups "../tools/display")
 (declare-function workbench-jira-valid-key-p "../tools/jira")
 
 (defvar workbench-cc--buffer-name)
@@ -31,9 +33,14 @@
      (:done (if (and (not team) (equal workbench-jira-status-done "Done"))
                 "Recently done" workbench-jira-status-done)))))
 
-(defun workbench-cc--tl-separator ()
-  "Insert a visual separator line."
-  (insert "  " (propertize "────────────────────────────────────────────────────────\n" 'face 'shadow)))
+(defun workbench-cc--prepare-text (&optional margin)
+  "Wrap text, including in narrow side-by-side windows, with optional MARGIN."
+  (let ((indent (or margin 0)))
+    (setq-local truncate-lines nil
+                truncate-partial-width-windows nil
+                word-wrap t
+                line-prefix (and (> indent 0) (make-string indent ?\s))
+                wrap-prefix (make-string (+ indent 6) ?\s))))
 
 (defun workbench-cc--infra-pip (label state)
   "Return a status indicator for LABEL, including absent tools."
@@ -74,40 +81,62 @@
     (setq choices (nreverse choices))
     (cdr (assoc (completing-read "Open ticket: " choices nil t) choices))))
 
+(defun workbench-cc--open-ticket (key)
+  "Open a validated Jira KEY from a row or the ticket chooser."
+  (unless (workbench-jira-valid-key-p key)
+    (user-error "Invalid ticket key format: %s" key))
+  (start-process "jira-open" nil "jira" "open" key)
+  (message "Opening %s..." key))
+
 (defun workbench-cc--open-ticket-at-point ()
   "Open the current ticket or choose one from the visible queues."
   (interactive)
-  (let ((key (or (workbench-cc--ticket-on-line) (workbench-cc--choose-ticket))))
-    (unless (workbench-jira-valid-key-p key)
-      (user-error "Invalid ticket key format: %s" key))
-    (start-process "jira-open" nil "jira" "open" key)
-    (message "Opening %s..." key)))
+  (workbench-cc--open-ticket (or (workbench-cc--ticket-on-line)
+                                 (workbench-cc--choose-ticket))))
 
-(defun workbench-cc--insert-infra (infra)
-  "Insert a service status line for INFRA."
+(define-button-type 'workbench-cc-ticket
+  'face nil 'follow-link t 'action #'workbench-cc--open-ticket)
+
+(defun workbench-cc--ticket-button (start key)
+  "Make the whole entry from START through the last line a button for KEY."
+  (make-text-button start (1- (point)) :type 'workbench-cc-ticket
+                    'workbench-cc-ticket-key key 'button-data key
+                    'help-echo (format "Open %s in Jira" key)))
+
+(defun workbench-cc-next-ticket (&optional backwards)
+  "Move to the next ticket, or the previous one when BACKWARDS."
+  (interactive)
+  (unless (forward-button (if backwards -1 1) t nil t)
+    (user-error "No ticket rows here. Press RET to choose a ticket")))
+
+(defun workbench-cc-previous-ticket ()
+  "Move to the previous ticket."
+  (interactive)
+  (workbench-cc-next-ticket t))
+
+(defun workbench-cc--insert-infra (infra &optional width)
+  "Insert service indicators for INFRA within WIDTH columns."
   (let ((containers (plist-get infra :containers)))
-    (insert "  "
-            (workbench-cc--icon 'nerd-icons-mdicon "nf-md-server" 'shadow)
-            " "
-            (propertize "INFRA" 'face '(:weight bold))
-            "   "
-            (workbench-cc--infra-pip "Colima" (plist-get infra :colima))
-            "   "
-            (workbench-cc--infra-pip "Docker" (plist-get infra :docker))
-            (if (> (length containers) 0)
-                (propertize (format " (%d)" (length containers)) 'face 'shadow) "")
-            "   "
-            (workbench-cc--infra-pip "Spark" (plist-get infra :spark))
-            "\n\n")))
+    (workbench-insert-groups
+     (list (concat (workbench-cc--icon 'nerd-icons-mdicon "nf-md-server" 'shadow)
+                   " " (propertize "INFRA" 'face '(:weight bold)))
+           (workbench-cc--infra-pip "Colima" (plist-get infra :colima))
+           (concat (workbench-cc--infra-pip "Docker" (plist-get infra :docker))
+                   (when containers
+                     (propertize (format " (%d)" (length containers)) 'face 'shadow)))
+           (workbench-cc--infra-pip "Spark" (plist-get infra :spark)))
+     width)
+    (insert "\n")))
 
-(defun workbench-cc--insert-footer ()
-  "Show the available board actions."
-  (insert "  "
-          (propertize "[r]" 'face 'font-lock-keyword-face) "edraw  "
-          (propertize "[R]" 'face 'font-lock-keyword-face) "efetch  "
-          (propertize "[RET]" 'face 'font-lock-keyword-face) " open ticket  "
-          (propertize "[q]" 'face 'font-lock-keyword-face) "uit"
-          "\n"))
+(defun workbench-cc--insert-footer (&optional width)
+  "Show the board actions, keeping each key with its label in WIDTH columns."
+  (workbench-insert-groups
+   (mapcar (lambda (action)
+             (concat (propertize (format "[%s]" (car action)) 'face 'font-lock-keyword-face)
+                     " " (cdr action)))
+           '(("TAB" . "next") ("RET" . "open") ("r" . "redraw")
+             ("R" . "refresh") ("q" . "quit")))
+   width))
 
 (defun workbench-cc--restore-ticket (selected)
   "Return to SELECTED after redrawing, or the top if it has disappeared."
@@ -136,7 +165,7 @@
           (when-let* ((value (plist-get ticket field))
                       ((not (string-empty-p value))))
             (insert "      " (propertize value 'face 'shadow) "\n")))
-        (put-text-property start (point) 'workbench-cc-ticket-key key)))))
+        (workbench-cc--ticket-button start key)))))
   (insert "\n"))
 
 (defun workbench-cc--render-compact (data)
@@ -146,7 +175,7 @@
           (selected (workbench-cc--ticket-on-line))
           (tickets (plist-get data :tickets)))
       (erase-buffer)
-      (setq-local truncate-lines nil word-wrap t wrap-prefix "      ")
+      (workbench-cc--prepare-text)
       (insert "\n  " (propertize (workbench-cc--greeting) 'face '(:weight bold :height 1.2))
               "\n  " (propertize (or (plist-get data :time) "") 'face 'shadow) "\n\n")
       (workbench-cc--insert-queue

@@ -398,7 +398,7 @@
         (let ((inhibit-read-only t)
               (image (svg-image svg :scale (/ 1.0 scale))))
           (erase-buffer)
-          (setq-local truncate-lines t)
+          (setq-local truncate-lines t line-prefix nil wrap-prefix nil)
           (if (> height h)
               (insert-sliced-image image nil nil (ceiling height line-h) 1)
             (insert-image image))

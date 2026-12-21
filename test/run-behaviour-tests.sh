@@ -1209,6 +1209,24 @@ test_cc_refresh() {
                  (equal (get-text-property (point) (quote workbench-cc-ticket-key)) "WB-12"))
              (workbench-cc--render-current)))'
 
+    assert_true "Tab cycles through complete team tickets and wraps backwards" \
+        '(with-current-buffer "*command-centre*"
+           (unwind-protect
+               (progn
+                 (workbench-cc--render-team-lead
+                  (quote (:time "now" :wip ((:key "WB-12" :summary "Review"
+                                             :comment-snippet "Checked"))
+                          :next ((:key "WB-16" :summary "Document")))))
+                 (call-interactively (key-binding (kbd "TAB")))
+                 (and (equal (workbench-cc--ticket-on-line) "WB-12")
+                      (search-forward "Checked" nil t)
+                      (equal (workbench-cc--ticket-on-line) "WB-12")
+                      (progn
+                        (goto-char (point-min))
+                        (call-interactively (key-binding [backtab]))
+                        (equal (workbench-cc--ticket-on-line) "WB-16"))))
+             (workbench-cc--render-current)))'
+
     assert_true "long IC board is navigable beyond one frame" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (save-window-excursion

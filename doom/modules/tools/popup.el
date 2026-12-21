@@ -111,15 +111,5 @@ Include hidden buffers whose saved layout was cleared on dismissal."
                  (remhash key table)))
              table)))
 
-;;; ── Icon Helper ─────────────────────────────────────────────────────────────
-
-(defun workbench-icon (fn name &optional face)
-  "Call nerd-icons FN with NAME and FACE, or return an empty string.
-FACE is applied via `propertize' after the icon is generated."
-  (if (fboundp fn)
-      (let ((icon (funcall fn name)))
-        (if face (propertize icon 'face face) icon))
-    ""))
-
 (provide 'workbench-popup)
 ;;; tools/popup.el ends here

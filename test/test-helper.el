@@ -200,6 +200,7 @@ Override in individual tests to simulate workspace state.")
   (copy-file profile (expand-file-name "profiles/personal.el" doom-user-dir) t)
   (load core nil t))
 (workbench-test-load-module "modules/tools/shell")
+(workbench-test-load-module "modules/tools/display")
 (workbench-test-load-module "modules/tools/popup")
 (workbench-test-load-module "modules/tools/async-eval")
 

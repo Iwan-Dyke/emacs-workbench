@@ -6,6 +6,8 @@
 
 (declare-function workbench-cc--collect-all "command-centre-data")
 (declare-function workbench-cc--collect-team-lead "command-centre-data")
+(declare-function workbench-cc-next-ticket "command-centre-text")
+(declare-function workbench-cc-previous-ticket "command-centre-text")
 (declare-function workbench-cc--open-ticket-at-point "command-centre-text")
 (declare-function workbench-cc--render-compact "command-centre-text")
 (declare-function workbench-cc--render-svg "command-centre-svg")
@@ -45,7 +47,7 @@
 (defvar workbench-cc--data nil "Cached dashboard data.")
 
 (defvar-local workbench-cc--last-viewport nil
-  "Dimensions and renderer of the last individual dashboard in this buffer.")
+  "Last dashboard viewport, or column count for a text team board.")
 
 (defun workbench-cc--viewport (window)
   "Return the available pixel dimensions and SVG scale for WINDOW.
@@ -198,6 +200,9 @@ Continue when hidden so Org consumers receive current personal tickets."
   (let ((map (make-sparse-keymap)))
     (define-key map "r" #'workbench-cc-redraw)
     (define-key map "R" #'workbench-cc-refresh)
+    (define-key map (kbd "TAB") #'workbench-cc-next-ticket)
+    (define-key map [tab] #'workbench-cc-next-ticket)
+    (define-key map [backtab] #'workbench-cc-previous-ticket)
     (define-key map (kbd "RET") #'workbench-cc--open-ticket-at-point)
     (define-key map "q" #'quit-window)
     map))
@@ -227,6 +232,9 @@ Continue when hidden so Org consumers receive current personal tickets."
   (evil-define-key 'normal workbench-cc-mode-map
     "r" #'workbench-cc-redraw
     "R" #'workbench-cc-refresh
+    (kbd "TAB") #'workbench-cc-next-ticket
+    [tab] #'workbench-cc-next-ticket
+    [backtab] #'workbench-cc-previous-ticket
     (kbd "RET") #'workbench-cc--open-ticket-at-point
     "q" #'quit-window))
 
@@ -315,10 +323,11 @@ happens to be current."
 (defun workbench-cc--needs-resize-p (window)
   "Return non-nil if WINDOW still displays an outdated dashboard layout."
   (and workbench-cc--data
-       (eq workbench/command-centre-view 'ic)
        (window-live-p window)
        (eq (window-buffer window) (get-buffer workbench-cc--buffer-name))
-       (not (equal (workbench-cc--viewport window)
+       (not (equal (if (eq workbench/command-centre-view 'team-lead)
+                       (window-body-width window)
+                     (workbench-cc--viewport window))
                    (buffer-local-value 'workbench-cc--last-viewport (window-buffer window))))))
 
 (defun workbench-cc--on-resize (&optional frame)
@@ -333,7 +342,7 @@ happens to be current."
                          (setq workbench-cc--resize-timer nil)
                          (when (workbench-cc--needs-resize-p window)
                            (with-selected-window window
-                             (workbench-cc--render workbench-cc--data))))))))
+                             (workbench-cc--render-current))))))))
 
 (add-hook 'window-size-change-functions #'workbench-cc--on-resize)
 
