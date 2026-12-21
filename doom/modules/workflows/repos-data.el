@@ -95,9 +95,16 @@ Returns FOUND with any new repos prepended. SEEN prevents cycles."
    (workbench-shell path "git" "--no-optional-locks" "status" "--porcelain=v2"
                     "--branch" "--ahead-behind" "--show-stash" "--untracked-files=normal")))
 
+(defun workbench-repos--git-environment ()
+  "Pin Git to the selected checkout even if its .git marker disappears.
+Git would otherwise walk up to a parent checkout. A relative .git also
+works for linked worktrees, which use a gitfile."
+  (append '("GIT_DIR=.git" "GIT_TERMINAL_PROMPT=0") process-environment))
+
 (defun workbench-repos--repo-status (path)
   "Get Git status and the latest commit for PATH."
-  (let* ((state (workbench-repos--working-state path))
+  (let* ((process-environment (workbench-repos--git-environment))
+         (state (workbench-repos--working-state path))
          (log-line (workbench-shell path "git" "log" "-1" "--format=%ar%x09%s"))
          (separator (and log-line (string-search "\t" log-line))))
     (append (list :name (file-name-nondirectory (directory-file-name path))
@@ -182,16 +189,13 @@ SORT-TYPE is one of: name, status, dirty."
 
 ;;; ── Fetch/Pull operations ──────────────────────────────────────────────────
 
-(defun workbench-repos--fetch (path)
-  "Run git fetch on repo at PATH. Returns t on success, nil on failure."
-  (eq :ok (car (workbench-shell-or-error path "git" "fetch" "--quiet"))))
-
 (defun workbench-repos--pull (path &optional expected)
   "Fast-forward PATH only if it still matches the selected EXPECTED row.
 Recheck branch, local commit, upstream and working tree before invoking Git.
 Return (t) or (nil . REASON).  Keep remote diagnostics out of messages."
-  (let ((live (and (workbench-repos--checkout-p path)
-                   (workbench-repos--working-state path))))
+  (let* ((process-environment (workbench-repos--git-environment))
+         (live (and (workbench-repos--checkout-p path)
+                    (workbench-repos--working-state path))))
     (cond
      ((not (eq 'clean (plist-get live :state)))
       (cons nil "Working tree is dirty or unavailable"))
@@ -202,10 +206,9 @@ Return (t) or (nil . REASON).  Keep remote diagnostics out of messages."
      ((not (workbench-repos--pullable (list live)))
       (cons nil "No fast-forward available. Press [r] to refresh"))
      (t
-      (let ((process-environment (cons "GIT_TERMINAL_PROMPT=0" process-environment)))
-        (pcase (workbench-shell-or-error path "git" "pull" "--ff-only")
-          (`(:ok ,_) '(t))
-          (`(:error ,reason) (cons nil reason))))))))
+      (pcase (workbench-shell-or-error path "git" "pull" "--ff-only")
+        (`(:ok ,_) '(t))
+        (`(:error ,reason) (cons nil reason)))))))
 
 (provide 'workbench-repos-data)
 ;;; repos-data.el ends here

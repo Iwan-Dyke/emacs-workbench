@@ -13,6 +13,7 @@
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-repos--checkout-p "repos-data")
 (declare-function workbench-repos--filter "repos-data")
+(declare-function workbench-repos--git-environment "repos-data")
 (declare-function workbench-repos--path-at-point "repos-render")
 (declare-function workbench-repos--pull "repos-data")
 (declare-function workbench-repos--pullable "repos-data")
@@ -274,7 +275,7 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
   (let ((name (plist-get repo :name))
         (path (plist-get repo :path))
         (process-connection-type nil)
-        (process-environment (cons "GIT_TERMINAL_PROMPT=0" process-environment))
+        (process-environment (workbench-repos--git-environment))
         timer completed proc)
     (cl-labels ((finish (ok)
                   (unless completed

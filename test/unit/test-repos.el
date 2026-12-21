@@ -38,12 +38,35 @@
                                  separate)))
       (should (file-regular-p (expand-file-name ".git" linked)))
       (should (file-regular-p (expand-file-name ".git" separate)))
+      (dolist (checkout (list main linked separate))
+        (should (eq 'clean (plist-get (workbench-repos--repo-status checkout) :state))))
       ;; A gitfile is a traversal boundary, just like a .git directory.
       (make-directory (expand-file-name "vendor/nested/.git" linked) t)
       (let ((found (workbench-repos--scan-roots (list root linked root))))
         (should (equal (sort found #'string<)
                        (sort (mapcar #'file-truename (list main linked separate))
                              #'string<)))))))
+
+(defun workbench-test--fetch-checkout (path)
+  "Wait for the dashboard's async fetch of PATH and return its success flag."
+  (let ((deadline (+ (float-time) 5))
+        (outcome 'pending))
+    (workbench-repos--fetch-one (list :path path :name (file-name-nondirectory path))
+                                (lambda (ok) (setq outcome ok)))
+    (while (and (eq outcome 'pending) (< (float-time) deadline))
+      (accept-process-output nil 0.02))
+    (should-not (eq outcome 'pending))
+    outcome))
+
+(ert-deftest repos/lost-checkout-cannot-report-or-fetch-its-parent ()
+  "Git normally discovers a parent checkout if the selected .git disappears."
+  (workbench-test-with-temp-dir parent
+    (let ((child (expand-file-name "old checkout" parent)))
+      (should (zerop (call-process "git" nil nil nil "init" "--quiet" parent)))
+      (make-directory child)
+      (should (eq 'unknown (plist-get (workbench-repos--repo-status child) :state)))
+      (should-not (workbench-test--fetch-checkout child))
+      (should-not (file-exists-p (expand-file-name ".git/FETCH_HEAD" parent))))))
 
 (ert-deftest repos/async-scan-preserves-ignore-policy ()
   "The generated child scan respects custom and explicitly empty ignores."
@@ -862,7 +885,7 @@
         (git remote "commit" "-qm" "Initial | commit")
         (git root "clone" "-q" remote local)
         (git remote "commit" "-qm" "next" "--allow-empty")
-        (should (workbench-repos--fetch local))
+        (should (workbench-test--fetch-checkout local))
         ;; Both branches track the same remote commit and have identical
         ;; clean, behind states.  A stale selection must not advance the other.
         (let ((workbench-repos--statuses (list (workbench-repos--repo-status local))))
