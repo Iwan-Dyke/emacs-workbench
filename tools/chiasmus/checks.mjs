@@ -161,6 +161,45 @@ function track(cwd) {
   git("add", "--all");
 }
 
+test("a Go package cannot inherit the parent checkout's module", t => {
+  const cwd = scratch(t), child = join(cwd, "child");
+  mkdirSync(child);
+  writeFileSync(join(cwd, "go.mod"), "module unrelated.example\n");
+  writeFileSync(join(child, "price.go"), "package rates\nfunc Read() int { return 1 }\n");
+  track(cwd);
+  writeFileSync(join(child, "other.GO"), "package rates\nfunc Read() int { return 1 }\n");
+  for (const args of [["Read","price.go"], ["--source","price.go","Read"], ["Read","other.GO"]]) {
+    const result = trace(child, ...args);
+    assert.equal(result.status, 0, result.stderr);
+    const output = JSON.parse(result.stdout);
+    assert.equal(output.target.name, "rates.Read");
+    assert.deepEqual(output.scope, [args.includes("other.GO") ? "other.GO" : "price.go"]);
+    assert.deepEqual(output.modules, []);
+  }
+});
+
+test("Go uses only approved module directives for cross-package imports", t => {
+  const cwd = scratch(t);
+  mkdirSync(join(cwd, "internal/calc"), {recursive:true});
+  writeFileSync(join(cwd, "go.mod"), "module example.test/rates\ngo 1.24\n");
+  writeFileSync(join(cwd, "main.go"),
+    'package reports\nimport fee "example.test/rates/internal/calc"\nfunc Preview() int { return fee.Price() }\n');
+  writeFileSync(join(cwd, "internal/calc/price.go"), "package calc\nfunc Price() int { return 10 }\n");
+  track(cwd);
+  const result = trace(cwd, "--source","internal/calc/price.go","--from","Preview","Price");
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.deepEqual(output.modules, ["go.mod"]);
+  assert.deepEqual(output.scope.sort(), ["internal/calc/price.go","main.go"]);
+  assert.deepEqual(output.flow.map(d => d.name), ["reports.Preview","internal/calc.Price"]);
+  const filtered = spawnSync(launcher,
+    ["trace","--source=main.go","--exclude-stdin","--","Preview"],
+    {cwd,encoding:"utf8",input:"go.mod",timeout:10000});
+  assert.equal(filtered.status, 0, filtered.stderr);
+  assert.deepEqual(JSON.parse(filtered.stdout).modules, []);
+  assert.equal(JSON.parse(filtered.stdout).skipped, 1);
+});
+
 test("automatic scope honors the package folder, language, tracked files and exclusions", t => {
   const cwd = scratch(t), src = join(cwd,"package with spaces");
   mkdirSync(src);

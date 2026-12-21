@@ -12,7 +12,7 @@ const location = ({ name, file, line, callback }) =>
 
 function resolve(definitions, symbol) {
   const matches = definitions.filter(d => d.name === symbol || d.name === "test/" + symbol ||
-    (!symbol.includes(".") && d.file.endsWith(".go") && d.name.endsWith("." + symbol)));
+    (!symbol.includes(".") && /\.go$/i.test(d.file) && d.name.endsWith("." + symbol)));
   if (matches.length !== 1) {
     const candidates = matches.slice(0, 5).map(d => d.name + " (" + d.file + ":" + d.line + ")");
     throw new Error("Expected one definition of " + symbol + ", found " + matches.length +

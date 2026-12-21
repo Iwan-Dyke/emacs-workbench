@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import {
   closeSync, constants, existsSync, fstatSync, openSync, readFileSync, realpathSync
 } from "node:fs";
-import { dirname, extname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 
 const families = [
   ["el"], ["py", "pyw"], ["go"], ["rs"],
@@ -23,7 +23,8 @@ function tracked(source) {
   try {
     const paths = execFileSync("git", [
       "-c", "core.fsmonitor=false", "ls-files", "--cached", "-z", "--",
-      ...extensions.map(ext => "*." + ext)
+      ...extensions.map(ext => "*." + ext),
+      ...(extensions.includes("go") ? ["go.mod", "*/go.mod"] : [])
     ], { encoding: "utf8", maxBuffer: 4_000_000, timeout: 5000, stdio: ["ignore","pipe","pipe"] });
     return paths.split("\0").filter(Boolean);
   } catch (err) {
@@ -67,16 +68,20 @@ export function readSources(source, files, blocked) {
   const names = explicit ? files : tracked(active);
   if (active && !names.includes(active))
     throw new Error("This file is untracked. Add it to Git or name files explicitly with workbench trace.");
-  const inputs = [], seen = new Set();
+  const inputs = [], modules = new Map(), seen = new Set();
   let remaining = 8 * 1024 * 1024, skipped = 0;
   for (const path of names) {
     try {
       if (blocked.has(path)) throw new Error("Path excluded by the editor.");
       const name = checkedPath(path);
       if (seen.has(name)) throw new Error("Duplicate input file.");
-      if (inputs.length >= 400) throw new Error(limit);
+      if (seen.size >= 400) throw new Error(limit);
       const input = readSource(name, remaining);
-      inputs.push(input);
+      if (basename(name) === "go.mod") {
+        const module = /^\s*module[ \t]+"?([^\s"]+)/m.exec(input.content)?.[1];
+        if (!module || unsafe.test(module)) throw new Error("Invalid go.mod module directive.");
+        modules.set(name, module);
+      } else inputs.push(input);
       seen.add(name);
       remaining -= Buffer.byteLength(input.content);
     } catch (err) {
@@ -86,5 +91,5 @@ export function readSources(source, files, blocked) {
     }
   }
   if (!inputs.length) throw new Error("No eligible tracked source files in this directory.");
-  return { inputs, skipped };
+  return { inputs, modules, skipped };
 }

@@ -1,11 +1,35 @@
 import "./register.mjs";
 import { extractGraph } from "chiasmus/graph";
 import { parseArgs } from "node:util";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe } from "./graph.mjs";
 import { readSources } from "./sources.mjs";
 
 const usage = "Usage: workbench trace [--from ENTRY] [--source FILE] TARGET [FILE ...]";
+
+// Chiasmus resolves Go package names by walking the filesystem all the way
+// to /. In this one-shot CLI, give it just the approved module directives
+// and a root marker. No source files or dependency lists are written.
+async function scopedGraph(inputs, modules) {
+  if (!inputs.some(f => /\.go$/i.test(f.path))) return extractGraph(inputs);
+  const original = process.cwd();
+  const root = mkdtempSync(join(tmpdir(), "workbench-go-"));
+  try {
+    const markers = new Map([["go.mod", "workbench.invalid"], ...modules]);
+    for (const [name, module] of markers) {
+      const path = join(root, name);
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      writeFileSync(path, "module " + module + "\n", { flag: "wx", mode: 0o600 });
+    }
+    process.chdir(root);
+    return await extractGraph(inputs);
+  } finally {
+    process.chdir(original);
+    rmSync(root, { recursive: true, force: true });
+  }
+}
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -19,14 +43,14 @@ async function main() {
       (!s || s.length > 200 || /[\s\p{Cc}\p{Cf}]/u.test(s)))) throw new Error(usage);
   // Emacs applies its own additional path regexp in its native syntax.
   const excluded = values["exclude-stdin"] ? readFileSync(0, "utf8").split("\0") : [];
-  const { inputs, skipped } = readSources(values.source, files, new Set(excluded));
-  const graph = await extractGraph(inputs);
+  const { inputs, modules, skipped } = readSources(values.source, files, new Set(excluded));
+  const graph = await scopedGraph(inputs, modules);
   const mapped = new Set(graph.files?.map(f => f.path));
   const missing = inputs.filter(f => !mapped.has(f.path)).map(f => f.path);
   if (missing.length) throw new Error("Files missing from graph: " + missing.join(", "));
   const result = describe(graph, symbol, values.from);
   console.log(JSON.stringify({
-    version: 1, scope: [...mapped], skipped, ...result,
+    version: 1, scope: [...mapped], modules: [...modules.keys()], skipped, ...result,
     caution: "Static candidates on disk. Check unsaved changes, callbacks, other languages and process boundaries. Missing links do not imply safety."
   }, null, 2));
 }
