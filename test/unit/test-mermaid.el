@@ -7,6 +7,7 @@
 ;; The test helper runs deferred configuration eagerly. Scope the Babel
 ;; stub to this load so it cannot replace Org in other tests.
 (defvar org-babel-load-languages '((emacs-lisp . t)))
+(defvar org-babel-default-header-args:mermaid '((:results . "file") (:exports . "results")))
 (defvar workbench-test--babel-load-called nil)
 (cl-letf (((symbol-function 'org-babel-do-load-languages)
            (lambda (_sym _langs) (setq workbench-test--babel-load-called t))))
@@ -39,9 +40,17 @@
   "ob-mermaid-cli-path should end with 'mmdc' regardless of full path."
   (should (string-suffix-p "mmdc" ob-mermaid-cli-path)))
 
-(ert-deftest mermaid/ob-mermaid-output-format ()
-  "ob-mermaid default output should be png for inline display."
-  (should (equal ob-mermaid-output "png")))
+(ert-deftest mermaid/named-block-gets-a-real-png-file-parameter ()
+  (require 'ob-core)
+  (let ((args (copy-tree org-babel-default-header-args:mermaid)))
+    (should (equal (alist-get :file (org-babel-generate-file-param "flow" args)) "flow.png"))
+    (should (equal (alist-get :results args) "file"))
+    (should (equal (alist-get :exports args) "results"))))
+
+(ert-deftest mermaid/explicit-output-path-has-precedence ()
+  (require 'ob-core)
+  (let ((args (cons '(:file . "overview.svg") (copy-tree org-babel-default-header-args:mermaid))))
+    (should (equal (alist-get :file (org-babel-generate-file-param "flow" args)) "overview.svg"))))
 
 ;;; ── mermaid-mode Tests ─────────────────────────────────────────────────────
 

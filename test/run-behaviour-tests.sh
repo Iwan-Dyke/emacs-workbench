@@ -1244,6 +1244,27 @@ test_formatting() {
                 (equal (alist-get (quote ruff) apheleia-formatters) (list "ruff" "format" "-"))))'
 }
 
+test_mermaid() {
+    assert_true "Org passes a named Mermaid block to mmdc as PNG and respects :file" \
+        '(progn
+           (require (quote org))
+           (require (quote ob-mermaid))
+           (let (commands)
+             (cl-letf (((symbol-function (quote org-babel-eval))
+                        (lambda (command _body) (push command commands))))
+               (dolist (args (list "" " :file explicit.svg"))
+                 (with-temp-buffer
+                   (org-mode)
+                   (insert "#+name: flow\n#+begin_src mermaid" args "\ngraph TD\nA-->B\n#+end_src\n")
+                   (goto-char (point-min))
+                   (forward-line)
+                   (let ((info (org-babel-get-src-block-info)))
+                     (org-babel-execute:mermaid (nth 1 info) (nth 2 info))))))
+             (and (= (length commands) 2)
+                  (string-search "explicit.svg" (car commands))
+                  (string-search "flow.png" (cadr commands)) t)))'
+}
+
 test_resize_mode() {
     info "── Window Resize ──"
 
@@ -1998,6 +2019,7 @@ else
     test_persp_config
     test_lsp_config
     test_formatting
+    test_mermaid
     test_resize_mode
     test_cc_refresh
     test_org_agenda_live

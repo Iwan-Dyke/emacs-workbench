@@ -4,7 +4,7 @@
 ;; Requires: mmdc (npm install -g @mermaid-js/mermaid-cli)
 
 (defvar ob-mermaid-cli-path)
-(defvar ob-mermaid-output)
+(defvar org-babel-default-header-args:mermaid)
 (defvar mermaid-mmdc-location)
 (defvar mermaid-output-format)
 
@@ -17,10 +17,11 @@
   (org-babel-do-load-languages 'org-babel-load-languages org-babel-load-languages))
 
 (after! ob-mermaid
-  ;; Use mmdc from PATH; override if installed elsewhere.
-  (setq ob-mermaid-cli-path (or (executable-find "mmdc") "mmdc"))
-  ;; Default to PNG output for inline display in org buffers.
-  (setq ob-mermaid-output "png"))
+  (unless (bound-and-true-p ob-mermaid-cli-path)
+    (setq ob-mermaid-cli-path (or (executable-find "mmdc") "mmdc")))
+  ;; Org derives :file for a named block and respects an explicit filename.
+  (unless (assq :file-ext org-babel-default-header-args:mermaid)
+    (push '(:file-ext . "png") org-babel-default-header-args:mermaid)))
 
 ;;; ── mermaid-mode (standalone .mmd editing) ─────────────────────────────────
 
