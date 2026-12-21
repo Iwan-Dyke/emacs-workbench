@@ -115,7 +115,7 @@ cleanup() {
 
 prepare_environment() {
     local dependency
-    for dependency in emacs emacsclient git rsync timeout; do
+    for dependency in emacs emacsclient git rsync timeout python3; do
         command -v "$dependency" >/dev/null || die "$dependency not found"
     done
 
@@ -612,6 +612,25 @@ test_full_layout() {
                   (equal (car (last (split-string (buffer-string) "\n" t)))
                          (getenv "WORKBENCH_TEST_ROOT")))))'
 
+    assert_true "the root agent reads the selected subfolder with checkout-relative paths" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (save-window-excursion
+             (workbench--select-main-window)
+             (find-file (expand-file-name "doom/config.el" (getenv "WORKBENCH_TEST_ROOT")))
+             (unwind-protect
+                 (progn
+                   (workbench/toggle-ai-context)
+                   (select-window (workbench--project-ai-window))
+                   (let* ((default-directory (file-name-as-directory (getenv "WORKBENCH_TEST_ROOT")))
+                          (reply (workbench-context-query workbench/profile))
+                          (view (and (stringp reply)
+                                     (json-parse-string
+                                      (decode-coding-string (base64-decode-string reply) (quote utf-8))
+                                      :object-type (quote plist)))))
+                     (and (equal "doom/" (plist-get view :scope))
+                          (equal "doom/config.el" (plist-get (plist-get view :editor) :path)))))
+               (workbench-context--stop))))'
+
     assert_true "reopening a coding layout preserves visiting files and editor splits" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (save-window-excursion
@@ -1006,6 +1025,133 @@ test_ai_workspace() {
     else
         fail "AI pane re-open (got: $ai_result)"
     fi
+}
+
+test_ai_context() {
+    info "── Live project context ──"
+    local client context_bin="$RUN_DIR/context-bin" reply
+    client=$(command -v emacsclient) || die "Missing test client"
+    mkdir -p "$context_bin" || die "Cannot isolate the context client"
+    # Keep the production command and profile validation. Redirect only its
+    # named socket to the test daemon, never to a running user profile.
+    cat > "$context_bin/emacsclient" <<'CLIENT'
+#!/usr/bin/env bash
+set -eu
+[[ $1 == --socket-name && $2 == "workbench-$WORKBENCH_PROFILE" ]] || exit 2
+shift 2
+exec "$TEST_CLIENT" --socket-name "$TEST_SOCKET" "$@"
+CLIENT
+    chmod +x "$context_bin/emacsclient" || die "Cannot prepare the context client"
+
+    assert_true "AI context commands are available and sharing starts off" \
+        '(and (eq (lookup-key doom-leader-map "as") (quote workbench/toggle-ai-context))
+              (eq (lookup-key doom-leader-map "av") (quote workbench/preview-ai-context))
+              (eq (lookup-key doom-leader-map "ar") (quote workbench/copy-ai-review-prompt))
+              (eq (workbench-context-query workbench/profile) (quote disabled)))'
+
+    assert_true "preview and sharing respect a real Evil selection" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (+workspace-switch "context-test" t)
+           (find-file (expand-file-name "context-test.el" (getenv "WORKBENCH_TEST_ROOT")))
+           (insert "unsaved-λ\nother text\n")
+           (goto-char 1)
+           (evil-visual-select 1 10 (quote inclusive))
+           (execute-kbd-macro (kbd "SPC a v"))
+           (let ((readable (and (eq (current-buffer) (workbench-context--preview-buffer))
+                                (string-match-p "unsaved-λ" (buffer-string))))
+                 preview)
+             (execute-kbd-macro (kbd "<tab>"))
+             (setq preview (json-parse-buffer :object-type (quote plist)))
+             (execute-kbd-macro (kbd "q"))
+             (and (not workbench-context--share)
+                  readable (not (workbench-context--preview-buffer))
+                  (equal "unsaved-λ" (plist-get (plist-get (plist-get preview :editor)
+                                                           :excerpt) :text))
+                  (progn (execute-kbd-macro (kbd "SPC a s")) workbench-context--share)
+                  (string-match-p "AI shared" (format-mode-line mode-line-format))
+                  (equal (getenv "WORKBENCH_PROFILE") workbench/profile)
+                  t)))'
+
+    assert_true "the sharing label precedes the filename and pauses on both sides of a preview" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (set-buffer (window-buffer))
+           (redisplay t)
+           (let* ((editor (selected-window))
+                  (label (format-mode-line mode-line-format))
+                  (prefix (string-match-p "AI shared" label))
+                  (name (string-match-p "context-test.el" label)))
+             (execute-kbd-macro (kbd "SPC a v"))
+             (unwind-protect
+                 (progn
+                   (redisplay t)
+                   (and prefix name (< prefix name)
+                        (eq (workbench-context-query workbench/profile) (quote paused))
+                        (string-match-p "AI paused" (format-mode-line mode-line-format))
+                        (with-selected-window editor
+                          (string-match-p "AI paused" (format-mode-line mode-line-format))) t))
+               (execute-kbd-macro (kbd "q")))))'
+
+    if reply=$(cd "$WORKBENCH_TEST_ROOT" && PATH="$context_bin:$PATH" \
+            TEST_CLIENT="$client" TEST_SOCKET="$SOCKET" "$REPO_ROOT/bin/workbench" context) &&
+       python3 -I -c '
+import json, sys
+view = json.load(sys.stdin)
+assert view["profile"] == sys.argv[1]
+editor = view["editor"]
+assert editor["modified"] and editor["path"] == "context-test.el"
+assert editor["excerpt"]["kind"] == "selection"
+assert editor["excerpt"]["text"] == "unsaved-λ"
+' "$PROFILE" <<<"$reply"; then
+        pass "launcher reads unsaved Unicode from the shared editor"
+    else
+        fail "launcher could not read the active selection"
+    fi
+    if (cd "$HOME" && PATH="$context_bin:$PATH" TEST_CLIENT="$client" \
+            TEST_SOCKET="$SOCKET" "$REPO_ROOT/bin/workbench" context) \
+            >"$RUN_DIR/outside.json" 2>"$RUN_DIR/outside.log" ||
+       [[ -s "$RUN_DIR/outside.json" ]] ||
+       ! grep -q 'project shared' "$RUN_DIR/outside.log"; then
+        fail "context escaped the shared project or gave the wrong error"
+    else
+        pass "the same launcher refuses a different directory"
+    fi
+
+    assert_true "cached Flycheck data is scoped to the active file" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (with-current-buffer (window-buffer)
+             (require (quote flycheck))
+             (let* ((flycheck-mode t)
+                    (flycheck-current-errors
+                     (list (flycheck-error-new-at 1 3 (quote warning) "example")
+                           (flycheck-error-new-at 2 1 (quote error) "other" :filename "other.el")))
+                    (items (plist-get (workbench-context--diagnostics) :items)))
+               (and (= 1 (length items)) (equal "example" (plist-get (aref items 0) :message))))))'
+
+    assert_true "copying the review prompt and focusing the agent keeps the selected source" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (set-buffer (window-buffer))
+           (let ((editor (selected-window)) (kill-ring nil)
+                 (interprogram-cut-function nil) (interprogram-paste-function nil))
+             (execute-kbd-macro (kbd "SPC a r SPC a p"))
+             (and (eq (selected-window) (workbench--project-ai-window))
+                  (string-match-p "workbench_context" (car kill-ring))
+                  (not (string-match-p "unsaved-λ" (car kill-ring)))
+                  (eq editor (workbench-context--editor))
+                  (let* ((view (workbench-context--snapshot workbench-context--share))
+                         (source (plist-get view :editor)))
+                    (and (equal "context-test.el" (plist-get source :path))
+                         (equal "unsaved-λ" (plist-get (plist-get source :excerpt) :text)))))))'
+
+    assert_true "switching projects pauses access and closing the workspace revokes it" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let ((default-directory (getenv "WORKBENCH_TEST_ROOT")))
+             (+workspace-switch "ai")
+             (let ((blocked (workbench-context-query workbench/profile)))
+               (with-current-buffer (get-file-buffer (expand-file-name "context-test.el"
+                                                                     (getenv "WORKBENCH_TEST_ROOT")))
+                 (set-buffer-modified-p nil))
+               (+workspace-kill "context-test" t)
+               (and (eq blocked (quote paused)) (not workbench-context--share)))))'
 }
 
 test_org_integration() {
@@ -2133,6 +2279,49 @@ test_files_frames() {
                  (list opened-a opened-b (restored a "editor A") (restored b "editor B"))))))' \
         "(t t t t)"
 
+    assert_true "two clients can inspect different snapshots without replacing one another" \
+        '(let* ((frames (seq-filter (function display-graphic-p) (frame-list)))
+                (root (getenv "WORKBENCH_TEST_ROOT"))
+                (a (car frames)) (b (cadr frames)) first second)
+           (cl-labels ((preview (frame path)
+                         (with-selected-frame frame
+                           (find-file (expand-file-name path root))
+                           (workbench/preview-ai-context)
+                           (window-buffer)))
+                       (has-file (buffer path)
+                         (with-current-buffer buffer
+                           (equal path (plist-get (plist-get workbench-context--preview-data :editor)
+                                                  :path)))))
+             (unwind-protect
+                 (progn
+                   (setq first (preview a "doom/config.el")
+                         second (preview b "README.md"))
+                   (and (not workbench-context--share)
+                        (not (eq first second))
+                        (has-file first "doom/config.el")
+                        (has-file second "README.md")))
+               (dolist (buffer (list first second))
+                 (when (buffer-live-p buffer) (kill-buffer buffer))))))'
+
+    assert_true "only the sharing frame may supply context in a shared workspace" \
+        '(let* ((b (seq-find (lambda (frame)
+                               (equal (frame-parameter frame (quote name)) "Files test frame"))
+                             (frame-list)))
+                (a (seq-find (lambda (frame) (and (display-graphic-p frame) (not (eq frame b))))
+                             (frame-list)))
+                (root (getenv "WORKBENCH_TEST_ROOT")))
+           (and a b
+                (with-selected-frame b
+                  (find-file (expand-file-name "README.md" root))
+                  (workbench/toggle-ai-context)
+                  (stringp (workbench-context-query workbench/profile)))
+                (with-selected-frame a
+                  (find-file (expand-file-name "doom/config.el" root))
+                  (and (eq (+workspace-current)
+                           (workbench-context--scope-workspace workbench-context--share))
+                       (eq (workbench-context-query workbench/profile) (quote paused))
+                       (string-match-p "AI paused" (format-mode-line mode-line-format)) t))))'
+
     assert_true "Repos expands after the narrower client closes" \
         '(let* ((b (seq-find (lambda (frame)
                                (equal (frame-parameter frame (quote name)) "Files test frame"))
@@ -2160,6 +2349,9 @@ test_files_frames() {
                            (not (workbench-repos--needs-resize-p (selected-window)))
                            (equal (workbench-repos--path-at-point)
                                   (getenv "WORKBENCH_TEST_ROOT"))))))))'
+
+    assert_equal "closing the owning frame revokes sharing" \
+        '(workbench-context-query workbench/profile)' "disabled"
 }
 
 # ── Main ─────────────────────────────────────────────────────────────────────
@@ -2208,6 +2400,7 @@ else
     test_org_agenda_live
     test_org_integration
     test_ai_workspace
+    test_ai_context
     test_files_workspace
     test_popup_terminal
     test_popup_magit
