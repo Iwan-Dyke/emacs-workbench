@@ -11,6 +11,9 @@
 (declare-function workbench-icon "../tools/display")
 (declare-function workbench-insert-groups "../tools/display")
 (declare-function workbench-jira-valid-key-p "../tools/jira")
+(declare-function workbench-cc-canvas-active-p "command-centre-canvas")
+(declare-function workbench-cc-canvas-open-selected "command-centre-canvas")
+(declare-function workbench-cc-canvas-move "command-centre-canvas")
 
 (defvar workbench-cc--buffer-name)
 (defvar workbench-cc--data)
@@ -116,8 +119,10 @@
 (defun workbench-cc--open-ticket-at-point ()
   "Open the current ticket or choose one from the visible queues."
   (interactive)
-  (workbench-cc--open-ticket (or (workbench-cc--ticket-on-line)
-                                 (workbench-cc--choose-ticket))))
+  (if (workbench-cc-canvas-active-p)
+      (workbench-cc-canvas-open-selected)
+    (workbench-cc--open-ticket (or (workbench-cc--ticket-on-line)
+                                   (workbench-cc--choose-ticket)))))
 
 (define-button-type 'workbench-cc-ticket
   'face nil 'follow-link t 'action #'workbench-cc--open-ticket)
@@ -132,8 +137,10 @@
 (defun workbench-cc-next-ticket (&optional backwards)
   "Move to the next ticket, or the previous one when BACKWARDS."
   (interactive)
-  (unless (forward-button (if backwards -1 1) t nil t)
-    (user-error "No ticket rows here. Press RET to choose a ticket")))
+  (cond
+   ((workbench-cc-canvas-active-p) (workbench-cc-canvas-move (if backwards 'prev 'next)))
+   ((not (forward-button (if backwards -1 1) t nil t))
+    (user-error "No ticket rows here. Press RET to choose a ticket"))))
 
 (defun workbench-cc-previous-ticket ()
   "Move to the previous ticket."

@@ -47,6 +47,7 @@ test:
       -l test/unit/test-repos-render.el \
       -l test/unit/test-visual.el \
       -l test/unit/test-command-centre.el \
+      -l test/unit/test-canvas-draw.el \
       -l test/unit/test-command-centre-canvas.el \
       -l test/unit/test-interface.el \
       -l test/unit/test-keybindings.el \

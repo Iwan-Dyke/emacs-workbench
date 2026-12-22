@@ -22,6 +22,7 @@
 (load! "modules/system/visual")
 (load! "modules/tools/shell")
 (load! "modules/tools/display")
+(load! "modules/tools/canvas-draw")
 (load! "modules/tools/popup")
 (load! "modules/tools/async-eval")
 (load! "modules/tools/files")

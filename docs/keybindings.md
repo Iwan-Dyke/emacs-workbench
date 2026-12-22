@@ -35,6 +35,7 @@ terminal input and agent escape keys.
 | View | Keys | Action |
 | --- | --- | --- |
 | Command Centre | `Tab`, `Shift-Tab`, `RET` | Move between text tickets, open one or choose a ticket |
+| Command Centre (Jira board) | `Tab`, `Shift-Tab`, arrows, `h` `j` `k` `l`, `RET`, mouse-1 | Move the highlighted card, open it in Jira |
 | Command Centre | `r`, `R`, `q` | Redraw cached data, refresh sources or quit |
 | Project | `Tab`, `Shift-Tab`, `RET` | Move between buttons and activate |
 | Project | `f`, `s`, `g`, `t` | Find a file, search, open Magit or toggle the terminal |

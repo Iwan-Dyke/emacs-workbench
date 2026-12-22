@@ -1,6 +1,6 @@
 # 0072. Show the Jira board in the work profile with a canvas strip
 
-Date 2026-12-22 · Accepted
+Date 2026-12-22 · Superseded by [0073](0073-draw-the-whole-jira-board-on-the-canvas.md)
 
 ## Context
 

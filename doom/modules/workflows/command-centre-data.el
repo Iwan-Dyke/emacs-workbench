@@ -10,6 +10,7 @@
 (declare-function workbench-jira--fetch-done "../tools/jira")
 (declare-function workbench-jira--fetch-next "../tools/jira")
 (declare-function workbench-jira--fetch-team-by-status "../tools/jira")
+(declare-function workbench-jira--fetch-board-by-status "../tools/jira")
 (declare-function workbench-jira--fetch-tickets "../tools/jira")
 (declare-function workbench-jira--team-ticket-last-comment "../tools/jira")
 (declare-function workbench-jira--ticket-details "../tools/jira")
@@ -21,7 +22,10 @@
 (defvar workbench-jira-git-author)
 (defvar workbench-jira-spark-url)
 (defvar workbench-jira-stale-days)
+(defvar workbench-jira-status-backlog)
 (defvar workbench-jira-status-done)
+(defvar workbench-jira-status-review)
+(defvar workbench-jira-team-id)
 (defvar workbench-jira-status-next)
 (defvar workbench-jira-status-wip)
 
@@ -208,16 +212,27 @@ cache can be populated for org agenda sync."
           :infra (workbench-cc--infra-status)
           :time (format-time-string "%A %d %B, %H:%M"))))
 
+(defun workbench-cc--canvas-tickets (status)
+  "Fetch the tickets in STATUS for one board column.
+Use the team's tickets, or the whole project board when no team is set."
+  (if workbench-jira-team-id
+      (workbench-cc--team-tickets-by-status status)
+    (workbench-jira--fetch-board-by-status status)))
+
 (defun workbench-cc--collect-jira-canvas ()
   "Collect every board column for the Jira canvas view.
-Unlike the team lead collection this skips per-ticket comment lookups, so one
-refresh costs five list queries plus the personal queue for the shared cache."
-  (let ((done-raw (workbench-cc--team-tickets-by-status workbench-jira-status-done)))
-    (list :backlog (workbench-cc--team-tickets-by-status workbench-jira-status-backlog)
-          :next (workbench-cc--team-tickets-by-status workbench-jira-status-next)
-          :wip (workbench-cc--team-tickets-by-status workbench-jira-status-wip)
-          :review (workbench-cc--team-tickets-by-status workbench-jira-status-review)
+Unlike the team lead collection this skips per-ticket comment lookups.  With a
+team set, one more query counts every In Progress ticket on the project board
+(`:board-wip-count'), so the view can compare it with the board limit."
+  (let ((done-raw (workbench-cc--canvas-tickets workbench-jira-status-done))
+        (board (and workbench-jira-team-id
+                    (workbench-jira--fetch-board-by-status workbench-jira-status-wip))))
+    (list :backlog (workbench-cc--canvas-tickets workbench-jira-status-backlog)
+          :next (workbench-cc--canvas-tickets workbench-jira-status-next)
+          :wip (workbench-cc--canvas-tickets workbench-jira-status-wip)
+          :review (workbench-cc--canvas-tickets workbench-jira-status-review)
           :done (if (workbench-jira-error-p done-raw) done-raw (seq-take done-raw 5))
+          :board-wip-count (and board (not (workbench-jira-error-p board)) (length board))
           :tickets (workbench-cc--jira-tickets)
           :infra (workbench-cc--infra-status)
           :time (format-time-string "%A %d %B, %H:%M"))))

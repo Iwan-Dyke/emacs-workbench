@@ -169,6 +169,14 @@ Return up to LIMIT tickets, or a single error plist for an invalid response."
                              (prin1-to-string status))))
     '(:error "Jira project/team not configured")))
 
+(defun workbench-jira--fetch-board-by-status (status)
+  "Fetch every project ticket in STATUS, whichever team owns it."
+  (if workbench-jira-project
+      (workbench-jira--list
+       '(:key :summary :assignee :updated)
+       (list "-p" workbench-jira-project "-s" status))
+    '(:error "Jira project not configured")))
+
 (defun workbench-jira--parse-details (text)
   "Extract the parent and latest comment fields from a plain issue view."
   (let* ((output (ansi-color-filter-apply text))

@@ -71,6 +71,7 @@ See [the local settings example](../doom/profiles/local.el.example)
 for team identifiers, members and work-in-progress limits. Set
 `workbench/command-centre-view` to `'ic` for the individual view or
 `'team-lead` for the team board. The work profile uses `'jira-canvas`,
-which adds a canvas strip to the board on a graphical Emacs 32 and falls
-back to `'team-lead` elsewhere ([ADR 0072](../design_decisions/0072-jira-canvas-board-for-work.md)). Restart the affected daemon after
+which draws the whole kanban board as one canvas image on a graphical
+Emacs 32 and falls back to `'team-lead` elsewhere
+([ADR 0073](../design_decisions/0073-draw-the-whole-jira-board-on-the-canvas.md)). Restart the affected daemon after
 changing profile files.

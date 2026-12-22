@@ -18,6 +18,12 @@
 (declare-function workbench-cc--render-svg "command-centre-svg")
 (declare-function workbench-cc--render-team-lead "command-centre-team")
 (declare-function workbench-cc--render-jira-canvas "command-centre-canvas")
+(declare-function workbench-cc-canvas--viewport "command-centre-canvas")
+(declare-function workbench-cc-canvas-left "command-centre-canvas")
+(declare-function workbench-cc-canvas-right "command-centre-canvas")
+(declare-function workbench-cc-canvas-up "command-centre-canvas")
+(declare-function workbench-cc-canvas-down "command-centre-canvas")
+(declare-function workbench-cc-canvas-click "command-centre-canvas")
 (declare-function workbench-cc--collect-jira-canvas "command-centre-data")
 (declare-function workbench-jira--config-form "../tools/jira")
 (declare-function workbench-jira--maybe-start-timer "../tools/jira")
@@ -236,6 +242,15 @@ Continue when hidden so Org consumers receive current personal tickets."
     (define-key map [backtab] #'workbench-cc-previous-ticket)
     (define-key map (kbd "RET") #'workbench-cc--open-ticket-at-point)
     (define-key map "q" #'quit-window)
+    (define-key map "h" #'workbench-cc-canvas-left)
+    (define-key map "l" #'workbench-cc-canvas-right)
+    (define-key map "k" #'workbench-cc-canvas-up)
+    (define-key map "j" #'workbench-cc-canvas-down)
+    (define-key map [left] #'workbench-cc-canvas-left)
+    (define-key map [right] #'workbench-cc-canvas-right)
+    (define-key map [up] #'workbench-cc-canvas-up)
+    (define-key map [down] #'workbench-cc-canvas-down)
+    (define-key map [mouse-1] #'workbench-cc-canvas-click)
     map))
 
 (define-derived-mode workbench-cc-mode special-mode "CommandCentre"
@@ -268,6 +283,14 @@ Continue when hidden so Org consumers receive current personal tickets."
     [tab] #'workbench-cc-next-ticket
     [backtab] #'workbench-cc-previous-ticket
     (kbd "RET") #'workbench-cc--open-ticket-at-point
+    "h" #'workbench-cc-canvas-left
+    "l" #'workbench-cc-canvas-right
+    "k" #'workbench-cc-canvas-up
+    "j" #'workbench-cc-canvas-down
+    [left] #'workbench-cc-canvas-left
+    [right] #'workbench-cc-canvas-right
+    [up] #'workbench-cc-canvas-up
+    [down] #'workbench-cc-canvas-down
     "q" #'quit-window))
 
 (defun workbench-cc-open ()
@@ -353,9 +376,10 @@ happens to be current."
        (eq (window-buffer window) (get-buffer workbench-cc--buffer-name))
        (let* ((buffer (window-buffer window))
               (target (workbench-view-window buffer))
-              (viewport (if (memq (workbench-cc--effective-view) '(team-lead jira-canvas))
-                            (window-body-width target)
-                          (workbench-cc--viewport target))))
+              (viewport (pcase (workbench-cc--effective-view)
+                          ('jira-canvas (workbench-cc-canvas--viewport target))
+                          ('team-lead (window-body-width target))
+                          (_ (workbench-cc--viewport target)))))
          (not (equal viewport (buffer-local-value 'workbench-cc--last-viewport buffer))))))
 
 (defun workbench-cc--on-resize (&optional _frame)
