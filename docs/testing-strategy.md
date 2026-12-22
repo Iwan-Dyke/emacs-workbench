@@ -115,6 +115,14 @@ rsync, timeout and a graphical display. A matching compiled vterm module
 can be staged using `WORKBENCH_TEST_VTERM_MODULE`. When Pandoc is available
 the suite renders a themed HTML document in memory.
 
+On graphical Emacs 32, the work suite launches the actual Canvas board with
+the bundled fonts and a local Jira CLI fixture. It checks quoted CSV, counts,
+Evil bindings, finding an issue beyond the fifth card, and opening tickets by
+keyboard and pixel position. It intercepts the open command. On Emacs without
+Canvas the same suite checks the Team Lead text fallback. The Canvas ERT tests
+also compare incremental repaints with clean renders and exercise a doubled
+pixel scale without needing a high-density monitor.
+
 With SVG support, the graphical checks exercise theme recolouring, separate
 scroll positions and a tall image. On a build without SVG, they check the
 text dashboard's theme switch, ticket selections and long commit list.

@@ -71,7 +71,9 @@ See [the local settings example](../doom/profiles/local.el.example)
 for team identifiers, members and work-in-progress limits. Set
 `workbench/command-centre-view` to `'ic` for the individual view or
 `'team-lead` for the team board. The work profile uses `'jira-canvas`,
-which draws the whole kanban board as one canvas image on a graphical
-Emacs 32 and falls back to `'team-lead` elsewhere
-([ADR 0073](../design_decisions/0073-draw-the-whole-jira-board-on-the-canvas.md)). Restart the affected daemon after
-changing profile files.
+which opens the [Jira board](workflows.md#review-the-jira-board) on graphical
+Emacs 32 builds with Canvas. It falls back to `'team-lead` elsewhere.
+If your Jira workflow uses different names, set `workbench-jira-status-backlog`,
+`workbench-jira-status-next`, `workbench-jira-status-wip`, `workbench-jira-status-review`
+and `workbench-jira-status-done` to match the board. Restart the affected
+daemon after changing profile files.

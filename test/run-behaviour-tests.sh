@@ -5,7 +5,7 @@ set -uo pipefail
 # Starts an isolated Doom daemon and checks it via emacsclient.
 #
 # Usage: test/run-behaviour-tests.sh [work|personal] [all|files-frames]
-# Default profile: work (has the most to test — command centre, team-lead view)
+# Default profile: work (has the most to test — command centre, Jira board)
 # Requires a synced Doom installation and a graphical display.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -146,7 +146,7 @@ prepare_environment() {
     export WORKBENCH_TEST_LAUNCHER="$REPO_ROOT/bin/workbench"
     mkdir -p "$DOOMDIR/profiles" "$EMACSDIR/.local/straight" "$HOME/bin" "$HOME/org" "$HOME/code" ||
         die "Cannot create test directories"
-    cp -R "$REPO_ROOT/doom/"{init.el,config.el,packages.el,modules,themes} "$DOOMDIR/" ||
+    cp -R "$REPO_ROOT/doom/"{init.el,config.el,packages.el,modules,fonts,themes} "$DOOMDIR/" ||
         die "Cannot copy workbench configuration"
     cp "$REPO_ROOT/doom/profiles/"{personal.el,work.el} "$DOOMDIR/profiles/" ||
         die "Cannot copy workbench profiles"
@@ -181,10 +181,20 @@ case "$*" in
     *"issue view WB-12"*) printf 'Task  🔑 WB-12  👪 WB-1\n\nTaylor • Wed, 24 Nov 21 • Latest comment\n\nReady for review\n' ;;
     *"status = \"Empty\""*) printf '\033[0;31m✗\033[0m No result found for given query in project "WB"\n' >&2; exit 1 ;;
     *"status = \"Offline\""*) printf 'Could not connect\n' >&2; exit 1 ;;
-    *"status = \"In Progress\""*) printf 'WB-12\tReview dashboard navigation\tTaylor\t\n' ;;
-    *"status = \"Next\""*) printf 'WB-16\tDocument project shortcuts\tMorgan\t\n' ;;
-    *"status = \"Done\""*) printf 'WB-11\tRestore the previous layout\tAlex\t\n' ;;
-    *KEY,SUMMARY,TYPE,UPDATED*) printf 'WB-12\tReview dashboard navigation\tTask\t\n' ;;
+    *"issue list"*"--csv --no-headers"*) ;;
+    *) echo "Expected a CSV Jira query" >&2; exit 1 ;;
+esac
+case "$*" in
+    *"status = \"Backlog\""*) printf 'WB-20,"Sort alerts, then triage",,2021-04-01 11:00:00\n' ;;
+    *"status = \"In Progress\""*) printf 'WB-12,Review dashboard navigation,Taylor,\n' ;;
+    *"status = \"Next\""*) printf 'WB-16,Document project shortcuts,Morgan,\n' ;;
+    *"status = \"Review\""*) printf 'WB-19,Check the ticket link,Sam,2021-05-02 10:00:00\n' ;;
+    *"status = \"Done\""*)
+        printf 'WB-11,Restore the previous layout,Alex,\n'
+        for key in 10 9 8 7 6; do printf 'WB-%d,Done item %d,Alex,\n' "$key" "$key"; done ;;
+    *KEY,SUMMARY,TYPE,UPDATED*) printf 'WB-12,Review dashboard navigation,Task,\n' ;;
+    *" -s In Progress "*KEY,SUMMARY,ASSIGNEE,UPDATED*)
+        printf 'WB-12,Review dashboard navigation,Taylor,\nWB-18,Another team,Lee,\n' ;;
 esac
 SH
     # Retain the invoking Just binary even if the login shell drops local tools.
@@ -282,9 +292,9 @@ test_profile_detection() {
         assert_equal "default AI tool is kiro (work)" \
             'workbench/default-ai-tool' \
             '"kiro"'
-        assert_equal "command centre view is team-lead (work)" \
+        assert_equal "command centre view is jira-canvas (work)" \
             'workbench/command-centre-view' \
-            "team-lead"
+            "jira-canvas"
     else
         assert_equal "default AI tool is codex (personal)" \
             'workbench/default-ai-tool' \
@@ -331,13 +341,114 @@ test_command_centre() {
         "workbench-cc-mode"
 
     assert_true "command centre renders the fixture board after startup" \
-        '(let ((deadline (+ (float-time) 3)))
+        '(let ((deadline (+ (float-time) 4)))
            (while (and (not workbench-cc--data) (< (float-time) deadline))
              (accept-process-output nil 0.05))
-           (with-current-buffer "*command-centre*"
-             (and (string-match-p "Review dashboard navigation" (buffer-string))
-                  (string-match-p "Document project shortcuts" (buffer-string))
-                  (not (null (string-match-p "Restore the previous layout" (buffer-string)))))))'
+           (with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+             (with-current-buffer "*command-centre*"
+               (if (workbench-cc-canvas-available-p)
+                   (let* ((state workbench-cc-canvas--state)
+                          (model (plist-get state :model))
+                          (columns (plist-get model :columns))
+                          (wip (plist-get model :wip))
+                          (image (get-text-property (point-min) (quote display))))
+                     (and (workbench-cc-canvas-active-p)
+                          (eq (plist-get (cdr image) :type) (quote canvas))
+                          (> (car (image-size image t)) 0)
+                          (equal (mapcar (lambda (col) (plist-get col :count)) columns)
+                                 (quote (1 1 1 1 6)))
+                          (equal (plist-get (car (plist-get (car columns) :tickets)) :summary)
+                                 "Sort alerts, then triage")
+                          (equal (plist-get model :stale-keys) (quote ("WB-19")))
+                          (equal (plist-get wip :team) 1)
+                          (equal (plist-get wip :board) 2)))
+                 (and (eq (workbench-cc--effective-view) (quote team-lead))
+                      (string-match-p "Review dashboard navigation" (buffer-string))
+                      (string-match-p "Document project shortcuts" (buffer-string))
+                      (not (null (string-match-p "Restore the previous layout" (buffer-string)))))))))'
+
+    assert_true "board shortcuts stay local and reach off-screen tickets" \
+        '(with-selected-window (get-buffer-window "*command-centre*" t)
+           (if (not (workbench-cc-canvas-available-p))
+               (and (not (workbench-cc-canvas-active-p))
+                    (not (eq (key-binding "/") (quote workbench-cc-canvas-find)))
+                    (not (eq (key-binding "s") (quote workbench-cc-canvas-stale))))
+             (let ((selected (lambda () (plist-get workbench-cc-canvas--state :selected))))
+               (unwind-protect
+                   (and (equal (funcall selected) "WB-12")
+                        (eq (key-binding "s") (quote workbench-cc-canvas-stale))
+                        (eq (key-binding "/") (quote workbench-cc-canvas-find))
+                        (eq (key-binding "i") (quote workbench-cc-canvas-info))
+                        (eq (key-binding [next]) (quote workbench-cc-canvas-page-down))
+                        (eq (key-binding [wheel-down]) (quote workbench-cc-canvas-wheel))
+                        (progn (call-interactively (key-binding "s"))
+                               (equal (funcall selected) "WB-19"))
+                        (progn
+                          (cl-letf (((symbol-function (quote completing-read))
+                                     (lambda (_prompt options &rest _)
+                                       (car (seq-find (lambda (c) (equal (cdr c) "WB-6"))
+                                                      options)))))
+                            (call-interactively (key-binding "/")))
+                          (equal (funcall selected) "WB-6"))
+                        (progn (call-interactively (key-binding (kbd "TAB")))
+                               (equal (funcall selected) "WB-20"))
+                        (let ((workbench-cc-canvas--state nil))
+                          (and (not (eq (key-binding "s") (quote workbench-cc-canvas-stale)))
+                               (not (eq (key-binding "/") (quote workbench-cc-canvas-find))))))
+                 (workbench-cc-canvas-select "WB-12")))))'
+
+    assert_true "RET and a click use the ticket under the actual Canvas pixels" \
+        '(with-selected-window (get-buffer-window "*command-centre*" t)
+           (if (not (workbench-cc-canvas-available-p))
+               (eq (key-binding (kbd "RET")) (quote workbench-cc--open-ticket-at-point))
+             (let* ((layout (plist-get workbench-cc-canvas--state :layout))
+                    (card (seq-some (lambda (col) (car (plist-get col :cards)))
+                                    (plist-get layout :columns)))
+                    (rect (plist-get card :rect))
+                    (scale (plist-get layout :k))
+                    (pos (posn-at-x-y (+ 8 (/ (nth 0 rect) scale))
+                                      (+ 8 (/ (nth 1 rect) scale))))
+                    opened)
+               (unwind-protect
+                   (cl-letf (((symbol-function (quote start-process))
+                              (lambda (_name _buffer &rest args) (push args opened))))
+                     (call-interactively (key-binding (kbd "RET")))
+                     (funcall (key-binding [mouse-1]) (list (quote mouse-1) pos))
+                     (equal opened (list (list "jira" "open" (plist-get card :key))
+                                         (list "jira" "open" "WB-12"))))
+                 (workbench-cc-canvas-select "WB-12")))))'
+
+    local has_scaling
+    eval_or_fail "check Canvas scaling support" \
+        '(with-selected-window (get-buffer-window "*command-centre*" t)
+           (and (workbench-cc-canvas-available-p)
+                (memq (quote scale) (image-transforms-p)) t))' has_scaling || return
+    if [[ "$has_scaling" == t ]]; then
+        assert_true "a doubled Canvas keeps the same visible size, selection and mouse target" \
+            '(with-selected-window (get-buffer-window "*command-centre*" t)
+               (let ((key (plist-get workbench-cc-canvas--state :selected))
+                     (width (car workbench-cc--last-viewport)) opened)
+                 (unwind-protect
+                     (let ((workbench-cc-canvas-pixel-scale 2))
+                       (workbench-cc-redraw)
+                       (redisplay t)
+                       (let* ((layout (plist-get workbench-cc-canvas--state :layout))
+                              (image (plist-get workbench-cc-canvas--state :image))
+                              (card (seq-some (lambda (col) (car (plist-get col :cards)))
+                                              (plist-get layout :columns)))
+                              (rect (plist-get card :rect))
+                              (pos (posn-at-x-y (+ 8 (/ (nth 0 rect) 2))
+                                                (+ 8 (/ (nth 1 rect) 2)))))
+                         (and (= (plist-get (cdr image) :data-width) (* 2 width))
+                              (= (car (image-size image t)) width)
+                              (equal (plist-get workbench-cc-canvas--state :selected) key)
+                              (cl-letf (((symbol-function (quote workbench-cc--open-ticket))
+                                         (lambda (issue) (setq opened issue))))
+                                (funcall (key-binding [mouse-1]) (list (quote mouse-1) pos))
+                                (equal opened (plist-get card :key))))))
+                   (workbench-cc-canvas-select key)
+                   (workbench-cc-redraw))))'
+    fi
 }
 
 test_keybindings() {

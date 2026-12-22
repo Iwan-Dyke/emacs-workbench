@@ -69,6 +69,7 @@ ENDFONT
 (ert-deftest canvas-draw/truncate-ends-with-an-ellipsis-that-fits ()
   (let ((font (test-canvas-draw--font)))
     (should (equal (workbench-canvas-truncate font "AAA" 12) "AAA"))
+    (should (equal (workbench-canvas-truncate font "AAAA" 4) ""))
     (let ((cut (workbench-canvas-truncate font "AAAAAA" 14)))
       ;; Room for "..." (3 x ?) is 12, leaving 2 pixels, so no letter fits.
       (should (equal cut "..."))
@@ -87,6 +88,18 @@ ENDFONT
     ;; A word wider than the line is split instead of overflowing.
     (should (cl-every (lambda (l) (<= (workbench-canvas-text-width font l) 8))
                       (workbench-canvas-wrap font "AAAAAAAA" 8 5)))))
+
+(ert-deftest canvas-draw/board-fonts-are-proportional-and-blend-edges ()
+  (dolist (name '(ui-12 ui-14 ui-15 ui-20 ui-24 ui-28 ui-30 ui-40))
+    (let* ((font (workbench-canvas-font name))
+           (surface (workbench-canvas-make-surface 120 70 #xFF000000)))
+      (should (< (workbench-canvas-text-width font "iii")
+                 (workbench-canvas-text-width font "WWW")))
+      (should (gethash ?é (plist-get font :glyphs)))
+      (should (gethash ?… (plist-get font :glyphs)))
+      (workbench-canvas-draw-text surface font "Aé" 0 0 #xFFFFFFFF)
+      (should (cl-loop for p across (workbench-canvas-surface-vec surface)
+                       thereis (< #xFF000000 p #xFFFFFFFF))))))
 
 (ert-deftest canvas-draw/fill-rect-clips-to-the-surface ()
   (let ((s (workbench-canvas-make-surface 4 3 0)))

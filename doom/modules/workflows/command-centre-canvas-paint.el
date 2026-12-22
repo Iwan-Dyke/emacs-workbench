@@ -1,0 +1,381 @@
+;;; workflows/command-centre-canvas-paint.el -*- lexical-binding: t; -*-
+
+;; Painting only.  All rectangles and input targets come from the layout in
+;; command-centre-canvas-model.el.  Coordinates are device pixels, even on Retina.
+
+(require 'cl-lib)
+(require 'seq)
+
+(declare-function workbench-cc-canvas--wip-state "command-centre-canvas-model")
+(declare-function workbench-cc-canvas--stale-p "command-centre-canvas-model")
+(declare-function workbench-cc-canvas--threshold "command-centre-canvas-model")
+(declare-function workbench-canvas-font "../tools/canvas-draw")
+(declare-function workbench-canvas-fill-rect "../tools/canvas-draw")
+(declare-function workbench-canvas-round-rect "../tools/canvas-draw")
+(declare-function workbench-canvas-draw-text "../tools/canvas-draw")
+(declare-function workbench-canvas-text-width "../tools/canvas-draw")
+(declare-function workbench-canvas-truncate "../tools/canvas-draw")
+(declare-function workbench-canvas-wrap "../tools/canvas-draw")
+(declare-function workbench-canvas-mix "../tools/canvas-draw")
+
+(defconst workbench-cc-canvas--colours
+  '(:background #xFF0C131E :column #xFF121D2B :card #xFF1C293B :line #xFF29384C
+    :text #xFFF0F5FC :secondary #xFFC4D1E2 :dim #xFF9BAFC6 :key #xFF97C7FF
+    :select #xFF73B6FF :focused #xFF1D3857 :stale #xFF4B2D39
+    :ok #xFF54D6AF :over #xFFFFC368 :max #xFFFF939D :unknown #xFF9BAFC6)
+  "Opaque board palette, independent of the theme of the selected frame.")
+
+(defun workbench-cc-canvas--colour (name)
+  "Return palette colour NAME."
+  (plist-get workbench-cc-canvas--colours name))
+
+(defun workbench-cc-canvas--state-colour (state)
+  "Return the colour of WIP STATE."
+  (workbench-cc-canvas--colour (pcase state ('ok :ok) ('over :over) ('max :max) (_ :unknown))))
+
+(defun workbench-cc-canvas--fonts (k)
+  "Return small, body, title and subheading (FONT . SCALE) pairs for K."
+  (if (and (memq k '(1 2)) (fboundp 'zlib-available-p) (zlib-available-p))
+      (mapcar (lambda (name) (cons (workbench-canvas-font name) 1))
+              (if (= k 1) '(ui-12 ui-14 ui-20 ui-15) '(ui-24 ui-28 ui-40 ui-30)))
+    (let ((small (cons (workbench-canvas-font '6x12) k))
+          (body (cons (workbench-canvas-font '8x16) k)))
+      (list small body body body))))
+
+(defun workbench-cc-canvas--measure (face text)
+  "Measure TEXT with FACE."
+  (workbench-canvas-text-width (car face) text (cdr face)))
+
+(defun workbench-cc-canvas--label (surface face text x middle width colour &optional align)
+  "Draw one line of TEXT in FACE and COLOUR within X and WIDTH on SURFACE.
+MIDDLE is its vertical centre.  ALIGN is left (default), centre or right."
+  (when (and text (> width 0))
+    (let* ((font (car face)) (scale (cdr face))
+           (label (workbench-canvas-truncate font text width scale))
+           (extra (- width (workbench-cc-canvas--measure face label)))
+           (left (+ x (pcase align ('right extra) ('centre (/ extra 2)) (_ 0))))
+           (top (- middle (/ (* (plist-get font :height) scale) 2))))
+      (workbench-canvas-draw-text surface font label left top colour scale))))
+
+(defun workbench-cc-canvas--age-label (days)
+  "Format DAYS since update without implying that an unknown date is current."
+  (cond ((null days) "Unknown") ((< days 1) "Today") (t (format "%dd" (floor days)))))
+
+(defun workbench-cc-canvas--paint-gauge (surface face x y width k label count limit)
+  "Paint LABEL and COUNT against LIMIT in a bounded WIDTH at X, Y."
+  (let* ((state (workbench-cc-canvas--wip-state count limit))
+         (colour (workbench-cc-canvas--state-colour state))
+         (value (format "%s / %s" (or count "?") (or limit "?")))
+         (space (min width (workbench-cc-canvas--measure face value)))
+         (track-y (+ y (* 15 k))))
+    (workbench-cc-canvas--label surface face label x y (- width space (* 4 k))
+                                (workbench-cc-canvas--colour :secondary))
+    (workbench-cc-canvas--label surface face value x y width colour 'right)
+    (workbench-canvas-round-rect surface x track-y width (* 4 k) (* 2 k)
+                                 (workbench-cc-canvas--colour :line))
+    (when (and count (> count 0) limit)
+      (workbench-canvas-round-rect surface x track-y
+                                   (min width (max (* 4 k) (/ (* width count) (max 1 limit))))
+                                   (* 4 k) (* 2 k) colour))))
+
+(defun workbench-cc-canvas--board-icon (surface x y k)
+  "Draw a small three-lane board at X, Y."
+  (workbench-canvas-round-rect surface x y (* 38 k) (* 38 k) (* 10 k) #xFF1C3655)
+  (cl-loop for height in '(20 12 16) for i from 0
+           do (workbench-canvas-round-rect
+               surface (+ x (* (+ 9 (* 8 i)) k)) (+ y (* 9 k)) (* 4 k) (* height k)
+               (* 2 k) (if (= i 1) #xFF62D9CE #xFF89BBFF))))
+
+(defun workbench-cc-canvas--subtitle (info range warning face width)
+  "Fit INFO into WIDTH, prioritising WARNING, the visible RANGE and update time."
+  (let* ((project (plist-get info :project))
+         (team (plist-get info :team))
+         (time (plist-get info :time))
+         (short (and time (if (string-match "[0-9][0-9]:[0-9][0-9]\\'" time)
+                              (match-string 0 time) time)))
+         (prefix (and (or project team) "Jira board"))
+         (updated (and time (concat "Updated " time)))
+         (quick (and short (concat "Updated " short)))
+         (options (if warning
+                      (list (list warning range updated) (list warning quick) (list warning))
+                    (list (list prefix (and team project) range updated)
+                          (list prefix range quick) (list range quick) (list range short)))))
+    (cl-loop for parts in options
+             for text = (string-join (delq nil parts) "   •   ")
+             when (<= (workbench-cc-canvas--measure face text) width) return text
+             finally return text)))
+
+(defun workbench-cc-canvas--paint-top (surface layout model fonts)
+  "Draw the team identity, update time and capacity from MODEL in LAYOUT."
+  (pcase-let* ((`(,small ,body ,title ,heading) fonts)
+               (k (plist-get layout :k))
+               (width (plist-get layout :width))
+               (height (nth 3 (plist-get layout :top)))
+               (info (plist-get model :title))
+               (team (plist-get info :team)) (project (plist-get info :project))
+               (caption (or team project "Jira board"))
+               (wip (plist-get model :wip))
+               (gauges (append (when (plist-get wip :team-limit)
+                                 `(("Team" ,(plist-get wip :team) ,(plist-get wip :team-limit))))
+                               `(("Board" ,(plist-get wip :board) ,(plist-get wip :board-limit)))))
+               (n (length (plist-get model :stale-keys)))
+               (warning (plist-get model :warning))
+               (stale (plist-get model :stale-label))
+               (caution (workbench-cc-canvas--colour :over))
+               (alert (if (> n 0) (workbench-cc-canvas--colour :max)
+                        (workbench-cc-canvas--colour :dim)))
+               (main (workbench-cc-canvas--colour :text))
+               (muted (workbench-cc-canvas--colour :dim))
+               (start (plist-get layout :start))
+               (lanes (length (plist-get layout :columns)))
+               (range (when (< lanes 5)
+                        (if (= lanes 1) (format "Lane %d / 5" (1+ start))
+                          (format "Lanes %d–%d / 5" (1+ start) (+ start lanes))))))
+    (if (or (< width (* 760 k)) (< height (* 60 k)))
+        (let* ((ym (/ height 4))
+               (space (- width (* 24 k)))
+               (text (mapconcat (pcase-lambda (`(,label ,value ,limit))
+                                  (format "%s%s %s/%s" label (if (> space (* 300 k)) " WIP" "")
+                                          (or value "?") (or limit "?")))
+                                gauges "   "))
+               (caption-width (- space (if range (* 94 k) 0)))
+               (stale-w (workbench-cc-canvas--measure small stale)))
+          (workbench-cc-canvas--label surface heading (or warning caption) (* 12 k) ym
+                                      caption-width (if warning caution main))
+          (when range
+            (workbench-cc-canvas--label surface small range (* 12 k) ym space muted 'right))
+          (workbench-cc-canvas--label surface small text (* 12 k) (* 3 ym)
+                                      (- space stale-w (* 8 k)) muted)
+          (workbench-cc-canvas--label surface small stale (* 12 k) (* 3 ym) space alert 'right))
+      (let* ((right (- width (* 18 k)))
+             (start-x (- right (* 114 k) (* (length gauges) 154 k)))
+             (x (* 70 k))
+             (available (- start-x x (* 20 k)))
+             (subtitle (workbench-cc-canvas--subtitle info range warning small available)))
+        (workbench-cc-canvas--board-icon surface (* 18 k) (* 18 k) k)
+        (workbench-cc-canvas--label surface title caption x (* 25 k) available main)
+        (workbench-cc-canvas--label surface small subtitle x (* 50 k) available
+                                    (if warning caution muted))
+        (cl-loop for (label count limit) in gauges for i from 0
+                 do (workbench-cc-canvas--paint-gauge
+                     surface small (+ start-x (* i 154 k)) (* 27 k) (* 126 k) k
+                     (concat label " WIP") count limit))
+        (workbench-canvas-fill-rect surface (- right (* 114 k)) (* 20 k) k (* 34 k)
+                                    (workbench-cc-canvas--colour :line))
+        (workbench-cc-canvas--label surface body stale (- right (* 100 k))
+                                    (* 26 k) (* 100 k) alert 'centre)
+        (workbench-cc-canvas--label surface small
+                                    (concat "Over " (workbench-cc-canvas--threshold model))
+                                    (- right (* 100 k)) (* 47 k) (* 100 k) muted 'centre)))))
+
+(defun workbench-cc-canvas--initials (name)
+  "Return up to two initials for NAME or a dash for an unassigned issue."
+  (let ((words (and name (split-string name))))
+    (if words
+        (upcase (concat (substring (car words) 0 1)
+                        (when (cdr words) (substring (car (last words)) 0 1))))
+      "–")))
+
+(defun workbench-cc-canvas--paint-owner (surface face x y width k owner background)
+  "Draw OWNER and a small monogram on BACKGROUND within WIDTH at X, Y."
+  (let* ((colours [#xFF92CCFF #xFF88E0CF #xFFF1B4CC #xFFC5BAFF #xFFF4CBA3])
+         (ink (if owner (aref colours (mod (sxhash-equal owner) (length colours)))
+                (workbench-cc-canvas--colour :dim)))
+         (diameter (* 24 k))
+         (indent (* 32 k)))
+    (workbench-canvas-round-rect surface x (- y (* 12 k)) diameter diameter (* 12 k)
+                                 (workbench-canvas-mix background ink 0.15))
+    (workbench-cc-canvas--label surface face (workbench-cc-canvas--initials owner)
+                                x y diameter ink 'centre)
+    (workbench-cc-canvas--label surface face (or owner "Unassigned") (+ x indent) y
+                                (- width indent)
+                                (workbench-cc-canvas--colour (if owner :secondary :dim)))))
+
+(defun workbench-cc-canvas--paint-card (surface card fonts k stale-days selected)
+  "Paint CARD, emphasising SELECTED and tickets older than STALE-DAYS."
+  (pcase-let* ((`(,small ,body . ,_) fonts)
+               (`(,x ,y ,w ,h) (plist-get card :rect))
+               (ticket (plist-get card :ticket))
+               (key (plist-get card :key))
+               (focus (equal key selected))
+               (background (workbench-cc-canvas--colour (if focus :focused :card)))
+               (stale (workbench-cc-canvas--stale-p ticket (plist-get card :queue) stale-days))
+               (age (workbench-cc-canvas--age-label (plist-get ticket :days)))
+               (badge (if stale (concat "Stale · " age) age))
+               (pad (* (if (< w (* 190 k)) 9 12) k))
+               (left (+ x pad))
+               (width (- w (* 2 pad)))
+               (badge-w (min (/ width 2) (+ (workbench-cc-canvas--measure small badge)
+                                             (if stale (* 14 k) 0))))
+               (badge-x (- (+ left width) badge-w))
+               (top (+ y (* 18 k)))
+               (short (< h (* 92 k)))
+               (lines (workbench-canvas-wrap (car body) (plist-get ticket :summary)
+                                             width (if short 1 2) (cdr body))))
+    (workbench-canvas-round-rect surface x y w h (* 8 k) background
+                                 (workbench-cc-canvas--colour (if focus :select :line))
+                                 (if focus (* 2 k) k)
+                                 (workbench-cc-canvas--colour :column))
+    (workbench-cc-canvas--label surface small key left top (- width badge-w (* 8 k))
+                                (workbench-cc-canvas--colour :key))
+    (when stale
+      (workbench-canvas-round-rect surface badge-x (- top (* 10 k)) badge-w (* 20 k)
+                                   (* 6 k) (workbench-cc-canvas--colour :stale)))
+    (workbench-cc-canvas--label surface small badge badge-x top badge-w
+                                (workbench-cc-canvas--colour (if stale :max :dim))
+                                (if stale 'centre 'right))
+    (cl-loop for line in lines for i from 0
+             do (workbench-cc-canvas--label
+                 surface body line left (+ y (* (+ 39 (* i 18)) k)) width
+                 (workbench-cc-canvas--colour :text)))
+    (when (>= h (* 72 k))
+      (workbench-cc-canvas--paint-owner surface small left (- (+ y h) (* 20 k))
+                                        width k (plist-get ticket :assignee) background))))
+
+(defun workbench-cc-canvas--marker (surface queue x y k)
+  "Draw a small progress marker for QUEUE at X, Y."
+  (let* ((ink (pcase queue
+                (:backlog #xFF97A9C0) (:next #xFF91B9FA) (:wip #xFF61C4FF)
+                (:review #xFFB9A2FF) (:done #xFF55D6B2)))
+         (base (workbench-cc-canvas--colour :column))
+         (radius (* 7 k)))
+    (workbench-canvas-round-rect surface x (- y radius) (* 2 radius) (* 2 radius)
+                                 radius (if (eq queue :done) ink base) ink (* 2 k))
+    (pcase queue
+      (:next (workbench-canvas-round-rect surface (+ x (* 5 k)) (- y (* 2 k)) (* 4 k)
+                                          (* 4 k) (* 2 k) ink))
+      (:wip (workbench-canvas-round-rect surface (+ x (* 3 k)) (- y (* 4 k)) (* 8 k)
+                                         (* 8 k) (* 4 k) ink)
+            (workbench-canvas-fill-rect surface (+ x radius) (- y (* 4 k)) (* 4 k) (* 8 k) base))
+      (:review (workbench-canvas-round-rect surface (+ x (* 3 k)) (- y (* 4 k)) (* 8 k)
+                                             (* 8 k) (* 4 k) ink))
+      (:done
+       (cl-loop for dy in '(0 1 2 1 0 -1 -2 -3) for dx from 3
+                do (workbench-canvas-fill-rect surface (+ x (* dx k)) (+ y (* dy k))
+                                               (* 2 k) (* 2 k) base))))))
+
+(defun workbench-cc-canvas--paint-header (surface lane column fonts k)
+  "Draw the status name and count of COLUMN in LANE."
+  (pcase-let* ((`(,x ,y ,w ,h) (plist-get lane :header))
+               (small (car fonts))
+               (cy (+ y (/ h 2)))
+               (value (format "%s" (or (plist-get column :count) "?")))
+               (width (max (* 24 k) (+ (workbench-cc-canvas--measure small value) (* 12 k))))
+               (left (- (+ x w) width (* 12 k))))
+    (workbench-cc-canvas--marker surface (plist-get column :queue) (+ x (* 14 k)) cy k)
+    (workbench-cc-canvas--label surface (nth 3 fonts) (plist-get column :name)
+                                (+ x (* 36 k)) cy (- left x (* 42 k))
+                                (workbench-cc-canvas--colour :text))
+    (workbench-canvas-round-rect surface left (- cy (* 10 k)) width (* 20 k) (* 7 k)
+                                 (workbench-cc-canvas--colour :line))
+    (workbench-cc-canvas--label surface small value left cy width
+                                (workbench-cc-canvas--colour :secondary) 'centre)))
+
+(defun workbench-cc-canvas--paint-empty (surface lane column fonts k)
+  "Distinguish an empty COLUMN from a failed query in LANE."
+  (pcase-let* ((`(,x ,y ,w ,h) (plist-get lane :header))
+               (reason (plist-get column :error))
+               (cy (+ y h (* 25 k)))
+               (width (- w (* 24 k)))
+               (left (+ x (* 12 k)))
+               (muted (workbench-cc-canvas--colour :dim)))
+    (workbench-cc-canvas--label
+     surface (cadr fonts) (if reason "Couldn’t load tickets" "No tickets")
+     left cy width (if reason (workbench-cc-canvas--colour :max) muted) 'centre)
+    (when reason
+      (workbench-cc-canvas--label surface (car fonts) reason left (+ cy (* 21 k))
+                                  width muted 'centre)
+      (workbench-cc-canvas--label surface (car fonts) "R to retry" left (+ cy (* 43 k))
+                                  width (workbench-cc-canvas--colour :key) 'centre))))
+
+(defun workbench-cc-canvas--paint-range (surface lane column face k)
+  "Show the visible range of COLUMN and page controls in LANE."
+  (pcase-let* ((`(,x ,y ,w ,h) (plist-get lane :more))
+               (offset (plist-get lane :offset))
+               (end (+ offset (length (plist-get lane :cards))))
+               (total (plist-get column :count))
+               (cy (+ y (/ h 2) (* 2 k))))
+    (workbench-cc-canvas--label surface face (format "%d–%d of %d" (1+ offset) end total)
+                                x cy w (workbench-cc-canvas--colour :secondary) 'centre)
+    (dolist (back '(t nil))
+      (let ((left (if back (+ x (* 10 k)) (- (+ x w) (* 18 k))))
+            (enabled (if back (> offset 0) (< end total))))
+        (when enabled
+          (cl-loop for i from 0 for dy in '(-2 -1 0 1 2 1 0 -1 -2)
+                   do (workbench-canvas-fill-rect
+                       surface (+ left (* i k)) (+ cy (* dy k (if back -1 1)))
+                       (* 2 k) (* 2 k) (workbench-cc-canvas--colour :key))))))))
+
+(defun workbench-cc-canvas--paint-notice (surface layout fonts notice)
+  "Display one setup or recovery NOTICE for a board-wide failure."
+  (pcase-let* ((`(,heading ,reason ,action) notice)
+               (k (plist-get layout :k))
+               (w (plist-get layout :width))
+               (h (plist-get layout :height))
+               (width (min (* 540 k) (- w (* 24 k))))
+               (x (/ (- w width) 2))
+               (small (car fonts))
+               (title (if (> width (* 300 k)) (nth 2 fonts) (nth 3 fonts)))
+               (body (if (> width (* 300 k)) (nth 1 fonts) small))
+               (lines (workbench-canvas-wrap (car body) reason width 3 (cdr body)))
+               (next (workbench-canvas-wrap (car small) action width 3 (cdr small)))
+               (space (* k (+ 60 (* 20 (+ (length lines) (length next))))))
+               (icon (>= h (+ space (* 56 k))))
+               (cy (+ (/ (- h space) 2) (* k (if icon 44 16)))))
+    (when icon (workbench-cc-canvas--board-icon surface (- (/ w 2) (* 19 k)) (- cy (* 65 k)) k))
+    (workbench-cc-canvas--label surface title heading x cy width
+                                (workbench-cc-canvas--colour :text) 'centre)
+    (cl-incf cy (* 33 k))
+    (dolist (line lines)
+      (workbench-cc-canvas--label surface body line x cy width
+                                  (workbench-cc-canvas--colour :secondary) 'centre)
+      (cl-incf cy (* 20 k)))
+    (cl-incf cy (* 10 k))
+    (dolist (line next)
+      (workbench-cc-canvas--label surface small line x cy width
+                                  (workbench-cc-canvas--colour :key) 'centre)
+      (cl-incf cy (* 20 k)))))
+
+(defun workbench-cc-canvas--paint (surface model layout selected &optional previous)
+  "Draw MODEL on SURFACE from LAYOUT with SELECTED highlighted.
+Supply PREVIOUS only for a selection change on the same surface and model.
+Repaint a scrolling lane, or just the two cards whose focus changed."
+  (let* ((k (plist-get layout :k))
+         (fonts (workbench-cc-canvas--fonts k))
+         (same (and previous (equal (plist-get layout :start) (plist-get previous :start))))
+         (before (plist-get previous :selected)))
+    (unless same
+      (fillarray (workbench-canvas-surface-vec surface) (workbench-cc-canvas--colour :background))
+      (cond
+       ((plist-get layout :tiny)
+        (workbench-cc-canvas--label surface (car fonts) "Enlarge pane to see board"
+                                      0 (/ (plist-get layout :height) 2)
+                                      (plist-get layout :width) (workbench-cc-canvas--colour :dim)
+                                      'centre))
+       ((plist-get model :notice)
+        (workbench-cc-canvas--paint-notice surface layout fonts (plist-get model :notice)))
+       (t (workbench-cc-canvas--paint-top surface layout model fonts))))
+    (cl-loop
+     for lane in (unless (plist-get model :notice) (plist-get layout :columns)) for i from 0
+     for column = (nth (plist-get lane :index) (plist-get model :columns))
+     for old = (and same (nth i (plist-get previous :columns)))
+     for changed = (not (equal (plist-get lane :offset) (plist-get old :offset)))
+     do
+     (when changed
+       (pcase-let ((`(,x ,y ,w ,h) (plist-get lane :rect)))
+         (workbench-canvas-round-rect surface x y w h (* 11 k)
+                                      (workbench-cc-canvas--colour :column) nil nil
+                                      (workbench-cc-canvas--colour :background)))
+       (workbench-cc-canvas--paint-header surface lane column fonts k)
+       (unless (plist-get lane :cards)
+         (workbench-cc-canvas--paint-empty surface lane column fonts k))
+       (when (plist-get lane :more)
+         (workbench-cc-canvas--paint-range surface lane column (car fonts) k)))
+     (dolist (card (plist-get lane :cards))
+       (when (or changed (equal (plist-get card :key) before)
+                 (equal (plist-get card :key) selected))
+         (workbench-cc-canvas--paint-card
+          surface card fonts k (plist-get model :stale-days) selected))))))
+
+(provide 'workbench-command-centre-canvas-paint)
+;;; workflows/command-centre-canvas-paint.el ends here

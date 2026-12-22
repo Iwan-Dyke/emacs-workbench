@@ -72,24 +72,47 @@ issue view had no comment. “Comment unknown” means the lookup failed
 or the date could not be read. Team and agenda rules use the ticket’s
 update time and the thresholds in your profile.
 
-The work profile opens the Jira board. On a graphical Emacs 32 the board
-is one canvas image that fills the window: Backlog, Next, In Progress,
-Review and Done side by side, each with its name, ticket count and a card
-per ticket (key, summary over two lines, assignee and age). Cards are tinted
-by age. A ticket idle longer than the stale threshold gets a red accent and
-a "2w" badge. Backlog and Done show five cards and a "+N more" footer; other
-columns scroll to keep the selected card in view. The top bar shows two WIP
-gauges: the team's In Progress tickets against
-`workbench-jira-team-wip-limit`, and every In Progress ticket on the board
-against `workbench-jira-wip-limit`. Each is green below its limit, amber at
-it and red above it. Without `workbench-jira-team-id` only the board gauge
-appears. The infrastructure line and key hints stay as text below the image.
-Move with `Tab`, `Shift-Tab`, the arrow keys or `h`/`j`/`k`/`l`, open the
-highlighted ticket with `RET` or a mouse click, and resize the window to
-redraw at the new size. On a Retina display the board is drawn at twice the
-logical size; set `workbench-cc-canvas-pixel-scale` to 1 if repainting
-feels slow. Other displays show the team view. Change a ticket's state with
-`j` in a terminal.
+### Review the Jira board
+
+The work profile opens the five-column board on a graphical Emacs 32 with
+Canvas support. Other builds and terminals use the Team Lead text view.
+The board starts on In Progress when there is active work. In a split it
+shows fewer columns and follows your selection. The visible range below
+a long queue tells you where you are. Every issue returned by Jira CLI is
+reachable, including older Backlog and Done items.
+
+For a stand-up, check **Team WIP** and **Board WIP** first. Each compares
+the number in progress with its own limit. Green means below capacity,
+amber means at capacity and red means over. Without `workbench-jira-team-id`
+you see the whole project and only the board limit. An empty query counts
+as zero. A failed count shows `?`. Set the limits with
+`workbench-jira-team-wip-limit` and `workbench-jira-wip-limit`.
+
+Press `s` to cycle through stale Next, In Progress and Review tickets,
+oldest first. `Stale · 17d` means the last update was 17 days ago. Set the
+threshold with `workbench-jira-stale-days`. A plus sign on the stale count
+means an active queue is unavailable and there may be more stale work.
+A `?` in the stale count means some active work could not be checked.
+If the refresh process fails, the board keeps the last snapshot with a
+warning. Press `R` to retry.
+
+| To | Use |
+| --- | --- |
+| Find a ticket by key, summary, assignee or status | `/`, then select a result |
+| Move within and across queues | Arrows or `h` `j` `k` `l` |
+| Visit every ticket in order | `Tab` or `Shift-Tab` |
+| Page through a long queue | `Page Up`, `Page Down` or the range arrows |
+| Scroll the queue under the pointer | Mouse wheel |
+| Read the full ticket, copy its key or check available commands | `i` or `?`, then `q` to return |
+| Open a ticket in Jira | `RET` or click its card |
+| Redraw from cache or fetch new data | `r` or `R` |
+
+The board uses bundled fonts at normal and Retina resolution. The detail
+window uses native Emacs text, including characters the board cannot draw.
+If redraws feel slow on Retina, set `workbench-cc-canvas-pixel-scale` to 1.
+Change ticket status through `j` in a terminal.
+
+### Services and text views
 
 Service labels show `up`, `down` or `n/a`. An idle Docker daemon counts
 as up. A missing tool or an unconfigured Spark URL shows `n/a`.

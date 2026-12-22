@@ -1,0 +1,14 @@
+Open Sans
+Digitized data copyright (c) 2010-2011, Google Corporation.
+Licensed under the Apache License, Version 2.0. See LICENSE in this directory.
+
+These files are modified, subsetted 4-bit BDF rasterizations of Open Sans
+Regular, Semibold and Bold from the Debian fonts-open-sans 1.11-2 package.
+Source available at https://packages.debian.org/trixie/fonts-open-sans
+
+To regenerate them with Pillow 13.0.0 and the Debian fonts installed, run
+
+    python3 tools/build-canvas-fonts.py /usr/share/fonts/truetype/open-sans
+
+Workbench only loads the generated fonts. No system font or Python is
+required to display the board.

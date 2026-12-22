@@ -305,6 +305,39 @@
      (should-not workbench-jira-external-refresh-p)
      (should-not workbench-jira--timer))))
 
+(ert-deftest cc-lifecycle/canvas-job-failure-labels-the-last-snapshot-until-recovery ()
+  (workbench-test-with-command-centre
+   (with-current-buffer (get-buffer-create workbench-cc--buffer-name) (workbench-cc-mode))
+   (let* ((workbench/command-centre-view 'jira-canvas)
+          (snapshot '(:time "12:15" :wip ((:key "WB-1")) :tickets nil))
+          (workbench-cc--data snapshot)
+          (next nil)
+          (renders 0))
+     (cl-letf (((symbol-function 'workbench-cc-canvas-available-p) (lambda () t))
+               ((symbol-function 'workbench-cc--render-current) (lambda () (cl-incf renders)))
+               ((symbol-function 'workbench-cc--async-collect)
+                (lambda (callback) (funcall callback next))))
+       (workbench-cc-refresh)
+       (should (equal (plist-get workbench-cc--data :time) "12:15"))
+       (should (plist-get workbench-cc--data :refresh-failed))
+       (should-not (plist-member snapshot :refresh-failed))
+       (setq next '(:time "12:20" :wip nil :tickets nil))
+       (workbench-cc-refresh)
+       (should (equal workbench-cc--data next))
+       (should (= renders 2))))))
+
+(ert-deftest cc-lifecycle/manual-refresh-honours-the-terminal-fallback ()
+  (workbench-test-with-command-centre
+   (let ((workbench/command-centre-view 'jira-canvas))
+     (cl-letf (((symbol-function 'workbench-cc-canvas-available-p) (lambda () nil))
+               ((symbol-function 'workbench-cc--render-current) #'ignore)
+               ((symbol-function 'workbench-cc--collect-team-lead)
+                (lambda () '(:attention nil :tickets nil)))
+               ((symbol-function 'workbench-cc--collect-jira-canvas)
+                (lambda () (ert-fail "Unsupported board collector ran"))))
+       (workbench-cc-refresh-sync)
+       (should (plist-member workbench-cc--data :attention))))))
+
 (ert-deftest cc-lifecycle/live-failures-enable-fallback-and-success-reclaims-it ()
   "Repeated owner failures hand off to Jira until an owner refresh succeeds."
   (workbench-test-with-command-centre

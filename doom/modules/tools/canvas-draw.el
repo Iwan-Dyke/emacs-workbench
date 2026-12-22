@@ -3,8 +3,8 @@
 ;; Drawing primitives for Emacs 32 `canvas' images (ADR 0073).  A surface is
 ;; a row-major vector of #xAARRGGBB pixels, the :data vector of a canvas.
 ;; Everything here is pure Elisp over that vector, so batch Emacs can test it
-;; without a display.  Text uses the vendored Spleen bitmap fonts
-;; (doom/fonts/spleen, BSD-2-Clause), parsed once from BDF.
+;; without a display.  Text uses Spleen and Open Sans bitmaps under doom/fonts/,
+;; parsed once from BDF.  No font lookups or external processes at run time.
 
 (require 'cl-lib)
 (require 'seq)
@@ -60,33 +60,52 @@ Wrap VEC, which must hold WIDTH * HEIGHT pixels, instead of allocating."
     (workbench-canvas-fill-rect surface (+ x (- width thickness)) (+ y thickness)
                                 thickness inner colour)))
 
-(defun workbench-canvas--corner-inset (radius row)
-  "Return how far ROW (0 at the top edge) is cut in by a corner of RADIUS."
-  (if (>= row radius)
-      0
-    (let ((dy (- radius row 0.5)))
-      (- radius (floor (sqrt (max 0.0 (- (* radius radius) (* dy dy)))))))))
+(defun workbench-canvas--round-edge (surface x y colour coverage background)
+  "Blend the partial pixel at X, Y with BACKGROUND or the surface underneath."
+  (let ((width (workbench-canvas-surface-width surface)))
+    (when (and (< -1 x width) (< -1 y (workbench-canvas-surface-height surface)))
+      (let* ((pixels (workbench-canvas-surface-vec surface))
+             (index (+ x (* y width)))
+             (base (or background (aref pixels index))))
+        (aset pixels index (workbench-canvas-mix base colour coverage))))))
 
-(defun workbench-canvas-fill-round-rect (surface x y width height radius colour)
-  "Fill a rectangle with corners of RADIUS pixels in COLOUR."
-  (let ((radius (min radius (/ width 2) (/ height 2))))
-    (dotimes (row height)
-      (let ((inset (workbench-canvas--corner-inset
-                    radius (min row (- height 1 row)))))
-        (workbench-canvas-fill-rect surface (+ x inset) (+ y row)
-                                    (- width (* 2 inset)) 1 colour)))))
+(defun workbench-canvas-fill-round-rect (surface x y width height radius colour
+                                                 &optional background rim)
+  "Fill a clipped rounded rectangle.  Blend opaque edges against BACKGROUND.
+An explicit backdrop keeps in-place redraws independent of the old edge.
+When a second fill will cover the centre, draw only RIM pixels at the sides."
+  (let* ((radius (max 0 (min radius (/ width 2) (/ height 2))))
+         (middle (- height (* 2 radius))))
+    (if (and rim (<= rim radius))
+        (progn
+          (workbench-canvas-fill-rect surface x (+ y radius) rim middle colour)
+          (workbench-canvas-fill-rect surface (+ x width (- rim)) (+ y radius) rim middle colour))
+      (workbench-canvas-fill-rect surface x (+ y radius) width middle colour))
+    (dotimes (row radius)
+      (let* ((dy (- radius row 0.5))
+             (edge (- radius (sqrt (- (* radius radius) (* dy dy)))))
+             (inset (ceiling edge))
+             (coverage (- inset edge))
+             (left (+ x inset)))
+        (dolist (yy (list (+ y row) (+ y (- height 1 row))))
+          (workbench-canvas-fill-rect surface left yy (- width (* 2 inset)) 1 colour)
+          (when (and (> coverage 0) (= (ash colour -24) #xFF))
+            (workbench-canvas--round-edge surface (1- left) yy colour coverage background)
+            (workbench-canvas--round-edge surface (+ x width (- inset)) yy
+                                          colour coverage background)))))))
 
 (defun workbench-canvas-round-rect (surface x y width height radius fill
-                                            &optional border thickness)
-  "Draw a rounded rectangle of FILL, with a THICKNESS pixel BORDER colour."
+                                            &optional border thickness background)
+  "Draw a rounded rectangle with an optional BORDER over BACKGROUND."
   (if (and border thickness (> thickness 0))
       (progn
-        (workbench-canvas-fill-round-rect surface x y width height radius border)
+        (workbench-canvas-fill-round-rect surface x y width height radius border background
+                                          thickness)
         (workbench-canvas-fill-round-rect surface (+ x thickness) (+ y thickness)
                                           (- width (* 2 thickness))
                                           (- height (* 2 thickness))
-                                          (max 0 (- radius thickness)) fill))
-    (workbench-canvas-fill-round-rect surface x y width height radius fill)))
+                                          (max 0 (- radius thickness)) fill border))
+    (workbench-canvas-fill-round-rect surface x y width height radius fill background)))
 
 ;;; ── Fonts ──────────────────────────────────────────────────────────────────
 
@@ -97,7 +116,7 @@ Wrap VEC, which must hold WIDTH * HEIGHT pixels, instead of allocating."
   "Directory holding the vendored Spleen BDF files.")
 
 (defconst workbench-canvas--extra-chars
-  '(#x2013 #x2014 #x2018 #x2019 #x201C #x201D #x2022 #x2026)
+  '(#x2013 #x2014 #x2018 #x2019 #x201C #x201D #x2022 #x2026 #x20AC)
   "Characters above Latin-1 kept when parsing a font.")
 
 (defconst workbench-canvas--fallbacks
@@ -105,16 +124,39 @@ Wrap VEC, which must hold WIDTH * HEIGHT pixels, instead of allocating."
     (#x201C . "\"") (#x201D . "\"") (#x2022 . "*") (#x2026 . "...") (#xA0 . " "))
   "ASCII replacements for characters a font lacks.")
 
+(defun workbench-canvas--read-runs (width height left top depth)
+  "Read HEIGHT bitmap rows of WIDTH pixels at LEFT, TOP with DEPTH 1 or 4.
+Return runs of equal coverage as Y, X, length triples.  For 4-bit fonts
+each run also includes the ink coverage from 1 through 15."
+  (let ((bits-per-row (* 8 (ceiling (* depth width) 8)))
+        (mask (1- (ash 1 depth))) runs)
+    (dotimes (row height)
+      (let ((bits (string-to-number (buffer-substring-no-properties
+                                     (point) (line-end-position)) 16))
+            (start 0) (last 0))
+        (dotimes (x (1+ width))
+          ;; A transparent sentinel closes the last run, ignoring row padding.
+          (let ((ink (if (= x width) 0
+                       (logand mask (ash bits (- (* depth (1+ x)) bits-per-row))))))
+            (unless (= ink last)
+              (when (> last 0)
+                (push (+ top row) runs)
+                (push (+ left start) runs)
+                (push (- x start) runs)
+                (when (= depth 4) (push last runs)))
+              (setq start x last ink)))))
+      (forward-line 1))
+    (vconcat (nreverse runs))))
+
 (defun workbench-canvas-parse-bdf (text)
-  "Parse the BDF font in string TEXT into a font plist.
-The plist holds :glyphs (a hash of char to [ADVANCE RUNS]), :height and :width.
-RUNS is a flat vector of y, x, length triples of lit pixels from the cell's
-top-left, so drawing never reads bitmaps.  Keep ASCII, Latin-1 and the
-punctuation in `workbench-canvas--extra-chars'."
-  (let ((glyphs (make-hash-table :test 'eql :size 1100)) ascent height width)
+  "Parse a mono or 4-bit BDF in TEXT into glyphs, metrics and depth.
+Each glyph stores [ADVANCE RUNS].  Keep Latin through Extended-A and
+the punctuation in `workbench-canvas--extra-chars'."
+  (let ((glyphs (make-hash-table :test 'eql :size 384)) ascent height width depth)
     (with-temp-buffer
       (insert text)
       (goto-char (point-min))
+      (setq depth (if (re-search-forward "^SIZE [0-9]+ [0-9]+ [0-9]+ 4$" nil t) 4 1))
       (unless (re-search-forward
                "^FONTBOUNDINGBOX \\([0-9]+\\) \\([0-9]+\\) \\(-?[0-9]+\\) \\(-?[0-9]+\\)" nil t)
         (error "BDF font has no FONTBOUNDINGBOX"))
@@ -123,46 +165,35 @@ punctuation in `workbench-canvas--extra-chars'."
             ascent (+ height (string-to-number (match-string 4))))
       (while (re-search-forward "^ENCODING \\(-?[0-9]+\\)$" nil t)
         (let ((code (string-to-number (match-string 1))))
-          (re-search-forward "^DWIDTH \\([0-9]+\\)")
-          (let ((advance (string-to-number (match-string 1))))
-            (re-search-forward "^BBX \\([0-9]+\\) \\([0-9]+\\) \\(-?[0-9]+\\) \\(-?[0-9]+\\)")
-            (let ((bw (string-to-number (match-string 1)))
-                  (bh (string-to-number (match-string 2)))
-                  (xo (string-to-number (match-string 3)))
-                  (yo (string-to-number (match-string 4))))
-              (re-search-forward "^BITMAP\n")
-              (when (or (<= 0 code #xFF) (memq code workbench-canvas--extra-chars))
-                (let ((nbits (* 8 (ceiling bw 8))) (top (- ascent (+ yo bh))) runs)
-                  (dotimes (r bh)
-                    (let ((bits (string-to-number
-                                 (buffer-substring-no-properties (point) (line-end-position))
-                                 16))
-                          (x 0))
-                      (while (< x bw)
-                        (if (zerop (logand bits (ash 1 (- nbits 1 x))))
-                            (setq x (1+ x))
-                          (let ((start x))
-                            (while (and (< x bw) (not (zerop (logand bits (ash 1 (- nbits 1 x))))))
-                              (setq x (1+ x)))
-                            (push (+ top r) runs)
-                            (push (+ xo start) runs)
-                            (push (- x start) runs))))
-                      (forward-line 1)))
-                  (puthash code (vector advance (vconcat (nreverse runs))) glyphs))))))))
-    (list :glyphs glyphs :height height :width width)))
+          (when (or (<= 0 code #x17F) (memq code workbench-canvas--extra-chars))
+            (re-search-forward "^DWIDTH \\([0-9]+\\)")
+            (let ((advance (string-to-number (match-string 1))))
+              (re-search-forward "^BBX \\([0-9]+\\) \\([0-9]+\\) \\(-?[0-9]+\\) \\(-?[0-9]+\\)")
+              (let ((bw (string-to-number (match-string 1)))
+                    (bh (string-to-number (match-string 2)))
+                    (xo (string-to-number (match-string 3)))
+                    (yo (string-to-number (match-string 4))))
+                (re-search-forward "^BITMAP\n")
+                (puthash code (vector advance (workbench-canvas--read-runs
+                                               bw bh xo (- ascent yo bh) depth))
+                         glyphs)))))))
+    (list :glyphs glyphs :height height :width width :depth depth)))
 
 (defvar workbench-canvas--font-cache nil
   "Alist of font name symbols to parsed fonts.")
 
 (defun workbench-canvas-font (name)
-  "Return the Spleen font NAME (`6x12', `8x16' or `12x24'), parsing it once."
+  "Return the cached Spleen (NxM) or Open Sans (ui-N) bitmap font NAME."
   (or (alist-get name workbench-canvas--font-cache)
-      (let* ((file (expand-file-name (format "spleen-%s.bdf" name)
-                                     workbench-canvas-font-directory))
-             (font (workbench-canvas-parse-bdf
-                    (with-temp-buffer
-                      (insert-file-contents file)
-                      (buffer-string)))))
+      (let* ((ui (string-prefix-p "ui-" (symbol-name name)))
+             (file (expand-file-name
+                    (format (if ui "../open-sans/%s.bdf.gz" "spleen-%s.bdf") name)
+                    workbench-canvas-font-directory))
+             (font (with-temp-buffer
+                     (set-buffer-multibyte nil)
+                     (insert-file-contents-literally file)
+                     (when ui (zlib-decompress-region (point-min) (point-max)))
+                     (workbench-canvas-parse-bdf (buffer-string)))))
         (push (cons name font) workbench-canvas--font-cache)
         font)))
 
@@ -200,7 +231,8 @@ punctuation in `workbench-canvas--extra-chars'."
                         room))
           (setq used (+ used (workbench-canvas-text-width font (substring string i (1+ i)) scale))
                 i (1+ i)))
-        (concat (string-trim-right (substring string 0 i)) ellipsis)))))
+        (if (< room 0) ""
+          (concat (string-trim-right (substring string 0 i)) ellipsis))))))
 
 (defun workbench-canvas--break-word (font word max-width scale)
   "Split WORD into pieces that each fit MAX-WIDTH pixels."
@@ -255,6 +287,10 @@ whole SURFACE.  Return the x after the text."
          (cy0 (max 0 (if clip (nth 1 clip) 0)))
          (cx1 (min sw (if clip (nth 2 clip) sw)))
          (cy1 (min sh (if clip (nth 3 clip) sh)))
+         (grey (= (plist-get font :depth) 4))
+         (stride (if grey 4 3))
+         (palette (and grey (make-vector 16 nil)))
+         (background nil)
          (pen x))
     (dotimes (i (length string))
       (let* ((glyph (workbench-canvas--glyph font (aref string i)))
@@ -267,6 +303,7 @@ whole SURFACE.  Return the x after the text."
                    (rx (+ pen (* scale (aref runs (+ k 1)))))
                    (rx1 (min cx1 (+ rx (* scale (aref runs (+ k 2))))))
                    (rx (max cx0 rx))
+                   (coverage (if grey (aref runs (+ k 3)) 15))
                    (dy 0))
               (when (< rx rx1)
                 (while (< dy scale)
@@ -274,10 +311,20 @@ whole SURFACE.  Return the x after the text."
                     (when (and (>= yy cy0) (< yy cy1))
                       (let ((j (+ rx (* yy sw))) (end (+ rx1 (* yy sw))))
                         (while (< j end)
-                          (aset vec j colour)
+                          ;; Each text run normally has one background.  Cache
+                          ;; blends locally and re-sample at a colour boundary.
+                          (if (= coverage 15)
+                              (aset vec j colour)
+                            (unless (eq background (aref vec j))
+                              (setq background (aref vec j))
+                              (fillarray palette nil))
+                            (unless (aref palette coverage)
+                              (aset palette coverage
+                                    (workbench-canvas-mix background colour (/ coverage 15.0))))
+                            (aset vec j (aref palette coverage)))
                           (setq j (1+ j))))))
                   (setq dy (1+ dy)))))
-            (setq k (+ k 3))))
+            (setq k (+ k stride))))
         (setq pen (+ pen advance))))
     pen))
 
@@ -290,12 +337,12 @@ whole SURFACE.  Return the x after the text."
 (defvar byte-compile-warnings)
 (let ((byte-compile-warnings nil))
   (dolist (function '(workbench-canvas-mix workbench-canvas-fill-rect
-                      workbench-canvas-stroke-rect workbench-canvas--corner-inset
+                      workbench-canvas-stroke-rect workbench-canvas--round-edge
                       workbench-canvas-fill-round-rect workbench-canvas-round-rect
                       workbench-canvas--glyph workbench-canvas-text-width
                       workbench-canvas-truncate workbench-canvas--break-word
                       workbench-canvas-wrap workbench-canvas-draw-text
-                      workbench-canvas-parse-bdf))
+                      workbench-canvas--read-runs workbench-canvas-parse-bdf))
     (unless (compiled-function-p (symbol-function function))
       (byte-compile function))))
 

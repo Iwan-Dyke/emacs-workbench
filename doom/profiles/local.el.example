@@ -16,7 +16,7 @@
 ;; (setq workbench-jira-code-root "~/projects/"
 ;;       workbench-org-adr-scan-root "~/decisions/")
 
-;; Team config (required for team-lead command centre view)
+;; Team Lead needs a team ID. Canvas can also show the whole project without one.
 ;; (setq workbench-jira-team-name "Your Team"
 ;;       workbench-jira-team-id "uuid-from-jira-rest-api"
 ;;       workbench-jira-team-wip-limit 2
@@ -32,5 +32,8 @@
 ;; Both daemons load this file. Restrict work-only overrides to that profile.
 ;; (when (equal workbench/profile "work")
 ;;   (setq workbench-jira-stale-days 14
+;;         workbench-jira-wip-limit 9
+;;         workbench-jira-status-backlog "Backlog"
 ;;         workbench-jira-status-wip "In Progress"
+;;         workbench-jira-status-review "Review"
 ;;         workbench-jira-status-done "Done"))

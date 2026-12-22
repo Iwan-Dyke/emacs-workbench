@@ -23,7 +23,8 @@
 (declare-function workbench-cc-canvas-right "command-centre-canvas")
 (declare-function workbench-cc-canvas-up "command-centre-canvas")
 (declare-function workbench-cc-canvas-down "command-centre-canvas")
-(declare-function workbench-cc-canvas-click "command-centre-canvas")
+(declare-function workbench-cc-canvas-bind-keys "command-centre-canvas")
+(declare-function workbench-cc-canvas-clear "command-centre-canvas")
 (declare-function workbench-cc--collect-jira-canvas "command-centre-data")
 (declare-function workbench-jira--config-form "../tools/jira")
 (declare-function workbench-jira--maybe-start-timer "../tools/jira")
@@ -100,7 +101,7 @@ The canvas board needs a graphical frame and Emacs with the `canvas' image type.
       (view
        ;; Drop the board state so its keys stop taking over the text view.
        (when-let* ((buffer (get-buffer workbench-cc--buffer-name)))
-         (with-current-buffer buffer (setq workbench-cc-canvas--state nil)))
+         (with-current-buffer buffer (workbench-cc-canvas-clear)))
        (if (eq view 'team-lead)
            (workbench-cc--render-team-lead workbench-cc--data)
          (workbench-cc--render workbench-cc--data))))))
@@ -181,6 +182,15 @@ plist on success, or nil on failure."
      data)
    request))
 
+(defun workbench-cc--report-refresh (view buffer)
+  "Report any incomplete queues in the refreshed VIEW displayed by BUFFER."
+  (if-let* (((eq view 'jira-canvas))
+            ((buffer-live-p buffer))
+            (state (buffer-local-value 'workbench-cc-canvas--state buffer))
+            (warning (plist-get (plist-get state :model) :warning)))
+      (message "Jira board: %s. Press R to retry." warning)
+    (message "Command centre: refreshed")))
+
 (defun workbench-cc-refresh ()
   "Refetch data asynchronously and refresh the command centre dashboard."
   (interactive)
@@ -201,8 +211,13 @@ plist on success, or nil on failure."
           (data
            (setq workbench-cc--data data)
            (workbench-cc--render-current)
-           (message "Command centre: refreshed"))
+           (workbench-cc--report-refresh view owner))
           (t
+           (when (and workbench-cc--data (eq view 'jira-canvas))
+             ;; Keep the last snapshot and make the failure survive redisplay.
+             (setq workbench-cc--data
+                   (plist-put (copy-sequence workbench-cc--data) :refresh-failed t))
+             (workbench-cc--render-current))
            (unless workbench-cc--data
              (with-current-buffer owner
                (let ((inhibit-read-only t))
@@ -214,7 +229,7 @@ plist on success, or nil on failure."
   "Refetch data synchronously (blocking). Use for startup or debugging."
   (interactive)
   (message "Command centre: fetching data...")
-  (let ((view workbench/command-centre-view)
+  (let ((view (workbench-cc--effective-view))
         (request (workbench-jira-begin-refresh)))
     (setq workbench-cc--latest-refresh request
           workbench-cc--data
@@ -222,9 +237,9 @@ plist on success, or nil on failure."
             ('jira-canvas (workbench-cc--collect-jira-canvas))
             ('team-lead (workbench-cc--collect-team-lead))
             (_ (workbench-cc--collect-all))))
-    (workbench-cc--merge-personal-data view workbench-cc--data request))
-  (workbench-cc--render-current)
-  (message "Command centre: refreshed"))
+    (workbench-cc--merge-personal-data view workbench-cc--data request)
+    (workbench-cc--render-current)
+    (workbench-cc--report-refresh view (get-buffer workbench-cc--buffer-name))))
 
 (defun workbench-cc-redraw ()
   "Redraw the command centre from cached data (instant)."
@@ -256,7 +271,8 @@ Continue when hidden so Org consumers receive current personal tickets."
     (define-key map [right] #'workbench-cc-canvas-right)
     (define-key map [up] #'workbench-cc-canvas-up)
     (define-key map [down] #'workbench-cc-canvas-down)
-    (define-key map [mouse-1] #'workbench-cc-canvas-click)
+    (workbench-cc-canvas-bind-keys
+     (lambda (key binding) (define-key map key binding)))
     map))
 
 (define-derived-mode workbench-cc-mode special-mode "CommandCentre"
@@ -282,6 +298,9 @@ Continue when hidden so Org consumers receive current personal tickets."
   (evil-set-initial-state 'workbench-cc-mode 'normal))
 
 (after! evil
+  (workbench-cc-canvas-bind-keys
+   (lambda (key binding)
+     (evil-define-key 'normal workbench-cc-mode-map key binding)))
   (evil-define-key 'normal workbench-cc-mode-map
     "r" #'workbench-cc-redraw
     "R" #'workbench-cc-refresh
@@ -304,7 +323,7 @@ Continue when hidden so Org consumers receive current personal tickets."
   (interactive)
   (let ((buf (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode)))
     (switch-to-buffer buf)
-    (workbench-cc-mode)
+    (unless (derived-mode-p 'workbench-cc-mode) (workbench-cc-mode))
     (if workbench-cc--data
         (progn
           (workbench-cc--render-current)
