@@ -47,12 +47,12 @@
 
 ;;; ── Fetch ticket parsing ───────────────────────────────────────────────────
 
-(ert-deftest jira-fetch-tickets/parses-tab-separated-output ()
+(ert-deftest jira-fetch-tickets/parses-csv-output ()
   (let ((workbench-jira-project "DPT")
         (workbench-jira-user "test@example.com"))
     (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
-                 (list :ok "DPT-42\tBuild pipeline\tStory\t2025-01-15"))))
+                 (list :ok "DPT-42,Build pipeline,Story,2025-01-15"))))
       (let ((result (workbench-jira--fetch-tickets)))
         (should (= 1 (length result)))
         (should (equal (plist-get (car result) :key) "DPT-42"))
@@ -65,7 +65,7 @@
         (workbench-jira-user "test@example.com"))
     (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
-                 (list :ok "DPT-1\tFirst\tStory\t2025-01-01\nDPT-2\tSecond\tBug\t2025-01-02"))))
+                 (list :ok "DPT-1,First,Story,2025-01-01\nDPT-2,Second,Bug,2025-01-02"))))
       (let ((result (workbench-jira--fetch-tickets)))
         (should (= 2 (length result)))
         (should (equal (plist-get (cadr result) :key) "DPT-2"))
@@ -93,6 +93,19 @@
         (should (workbench-jira-error-p result))
         (should (equal (workbench-jira-error-reason result) "jira exited 1"))))))
 
+;; Regression: `--plain` padded columns with varying tab runs, which shifted
+;; assignees into the wrong field and showed tickets as Unassigned.
+(ert-deftest jira-parse-csv/handles-quotes-newlines-and-empty-fields ()
+  (let ((rows (workbench-jira--parse-csv
+               (concat "DPT-1,\"Fix, \"\"quoted\"\"\nsummary\",Ada Lovelace,2026-01-01\n"
+                       "DPT-2,Short,,2026-01-02")
+               '(:key :summary :assignee :updated))))
+    (should (= 2 (length rows)))
+    (should (equal (plist-get (car rows) :summary) "Fix, \"quoted\"\nsummary"))
+    (should (equal (plist-get (car rows) :assignee) "Ada Lovelace"))
+    (should (equal (plist-get (cadr rows) :assignee) ""))
+    (should (equal (plist-get (cadr rows) :updated) "2026-01-02"))))
+
 ;;; ── Fetch done parsing ─────────────────────────────────────────────────────
 
 (ert-deftest jira-fetch-done/limits-to-3 ()
@@ -100,7 +113,7 @@
         (workbench-jira-user "test@example.com"))
     (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
-                 (list :ok "DPT-1\tA\nDPT-2\tB\nDPT-3\tC\nDPT-4\tD\nDPT-5\tE"))))
+                 (list :ok "DPT-1,A\nDPT-2,B\nDPT-3,C\nDPT-4,D\nDPT-5,E"))))
       (let ((result (workbench-jira--fetch-done)))
         (should (= 3 (length result)))))))
 
@@ -110,7 +123,7 @@
   (let ((workbench-jira-project "DPT"))
     (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
-                 (list :ok "DPT-10\tX\tStory\nDPT-11\tY\tBug\nDPT-12\tZ\tTask\nDPT-13\tW\tStory"))))
+                 (list :ok "DPT-10,X,Story\nDPT-11,Y,Bug\nDPT-12,Z,Task\nDPT-13,W,Story"))))
       (let ((result (workbench-jira--fetch-next)))
         (should (= 3 (length result)))))))
 

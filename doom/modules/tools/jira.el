@@ -65,21 +65,41 @@ Defaults to `workbench-code-root'. Override in profiles/local.el if different.")
 
 ;;; ── TSV Parsing ────────────────────────────────────────────────────────────
 
-(defun workbench-jira--parse-tsv (output keys)
-  "Parse tab-separated OUTPUT into a list of plists.
+(defun workbench-jira--csv-rows (output)
+  "Parse CSV OUTPUT into a list of rows of strings.
+Handle quoted fields containing commas, doubled quotes and newlines."
+  (let ((rows nil) (row nil) (field nil) (quoted nil) (i 0) (n (length output)))
+    (while (< i n)
+      (let ((c (aref output i)))
+        (cond
+         ((and quoted (eq c ?\") (< (1+ i) n) (eq (aref output (1+ i)) ?\"))
+          (push c field) (setq i (1+ i)))
+         ((eq c ?\") (setq quoted (not quoted)))
+         ((and (not quoted) (eq c ?,))
+          (push (concat (nreverse field)) row) (setq field nil))
+         ((and (not quoted) (memq c '(?\n ?\r)))
+          (unless (and (eq c ?\r) (< (1+ i) n) (eq (aref output (1+ i)) ?\n))
+            (push (concat (nreverse field)) row)
+            (push (nreverse row) rows)
+            (setq row nil field nil)))
+         (t (push c field))))
+      (setq i (1+ i)))
+    (when (or field row)
+      (push (concat (nreverse field)) row)
+      (push (nreverse row) rows))
+    (nreverse rows)))
+
+(defun workbench-jira--parse-csv (output keys)
+  "Parse jira-cli CSV OUTPUT into a list of plists.
 KEYS is a list of keywords mapping to each column (e.g. (:key :summary :type)).
-Returns a list of plists or nil for empty output."
+Return nil for empty output.  Empty fields stay empty strings."
   (when (and output (not (string-empty-p output)))
-    (mapcar (lambda (line)
-              (let ((parts (split-string line "\t"))
-                    (result nil)
-                    (idx 0))
-                (dolist (key keys)
-                  (push key result)
-                  (push (string-trim (or (nth idx parts) "")) result)
-                  (setq idx (1+ idx)))
-                (nreverse result)))
-            (split-string output "\n" t))))
+    (mapcar (lambda (parts)
+              (let ((idx -1))
+                (mapcan (lambda (key)
+                          (list key (string-trim (or (nth (setq idx (1+ idx)) parts) ""))))
+                        keys)))
+            (workbench-jira--csv-rows output))))
 
 ;;; ── Fetch Functions ────────────────────────────────────────────────────────
 
@@ -100,11 +120,11 @@ Return up to LIMIT tickets, or a single error plist for an invalid response."
   (let* ((columns (mapconcat (lambda (field) (upcase (substring (symbol-name field) 1)))
                              fields ","))
          (args (append '("jira" "issue" "list") filters
-                       (list "--plain" "--no-headers" "--columns" columns)))
+                       (list "--csv" "--no-headers" "--columns" columns)))
          (result (workbench-shell-run nil args #'workbench-jira--empty-query-p)))
     (if (workbench-jira-error-p result)
         result
-      (let ((items (workbench-jira--parse-tsv (cadr result) fields)))
+      (let ((items (workbench-jira--parse-csv (cadr result) fields)))
         (cond
          ((seq-some (lambda (item) (not (workbench-jira-valid-key-p (plist-get item :key)))) items)
           '(:error "Unexpected Jira list output"))

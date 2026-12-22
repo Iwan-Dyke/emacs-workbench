@@ -11,22 +11,21 @@
   (defun workbench/open-project-dashboard (&optional _dir) nil))
 
 ;;; ════════════════════════════════════════════════════════════════════════════
-;;; Bug 1: Jira tab parsing collapses empty columns
+;;; Bug 1: Jira parsing collapses empty columns
 ;;;
-;;; `(split-string line "\t+" nil)` uses a regex that matches one-or-more tabs,
-;;; so adjacent tabs (empty field) are collapsed — columns shift left.
+;;; Collapsing adjacent separators shifts columns left when a field is empty.
 ;;; ════════════════════════════════════════════════════════════════════════════
 
-(ert-deftest bug/jira-tab-parsing-collapses-empty-columns ()
-  "Adjacent tabs (empty field) should produce an empty string column, not collapse."
+(ert-deftest bug/jira-parsing-keeps-empty-columns ()
+  "Adjacent separators (empty field) should produce an empty string column."
   (let ((workbench-jira-project "DPT")
         (workbench-jira-user "test@example.com"))
-    ;; Simulate jira output with an empty SUMMARY field (adjacent tabs between KEY and TYPE)
-    ;; Format: KEY\tSUMMARY\tTYPE\tUPDATED
-    ;; The empty SUMMARY means KEY<TAB><TAB>TYPE<TAB>UPDATED
+    ;; Simulate jira output with an empty SUMMARY field (adjacent commas between KEY and TYPE)
+    ;; Format: KEY,SUMMARY,TYPE,UPDATED
+    ;; The empty SUMMARY means KEY,,TYPE,UPDATED
     (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
-                 (list :ok "DPT-99\t\tBug\t2025-06-01"))))
+                 (list :ok "DPT-99,,Bug,2025-06-01"))))
       (let* ((result (workbench-jira--fetch-tickets))
              (ticket (car result)))
         ;; With correct parsing, empty SUMMARY should be ""
