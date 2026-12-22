@@ -430,6 +430,7 @@ This is correct behaviour (ensures full-frame), documenting it."
                    (lambda () (setq returned t))))
           (workbench--start-ai-terminal terminal (selected-window) "codex" "codex --no-alt-screen")
           (should (equal launched-tool "codex"))
+          (should (memq #'workbench--ai-restore-live-cursor window-buffer-change-functions))
           (should-not sent)
           (setq process (pcase scenario ('hidden 'original) ('replaced 'other) (_ nil)))
           ;; The original window now displays something else.
@@ -439,6 +440,39 @@ This is correct behaviour (ensures full-frame), documenting it."
               (progn (should (equal sent (cons terminal "codex --no-alt-screen"))) (should returned))
             (should-not sent)
             (should-not returned)))))))
+
+(ert-deftest ai/redisplay-follows-the-live-cursor-only-while-typing ()
+  (save-window-excursion
+    (with-temp-buffer
+      (let ((process (make-pipe-process :name "test-agent" :buffer (current-buffer)
+                                        :noquery t :sentinel #'ignore))
+            (window (selected-window))
+            cursor)
+        (insert "history\n> ")
+        (setq cursor (point))
+        (insert "input\n")
+        (goto-char (point-min))
+        (setq-local evil-state 'insert)
+        (cl-letf (((symbol-function 'vterm-reset-cursor-point)
+                   (lambda () (goto-char cursor))))
+          ;; The previous buffer also gets the window change notification.
+          (let ((before (window-point window)))
+            (workbench--ai-restore-live-cursor window)
+            (should (= (window-point window) before)))
+          (set-window-buffer window (current-buffer))
+          (workbench--ai-restore-live-cursor window)
+          (should (= (window-point window) cursor))
+          (goto-char 3)
+          (setq-local evil-state 'normal)
+          (workbench--ai-restore-live-cursor window)
+          (should (= (window-point window) 3))
+          (setq-local evil-state 'insert vterm-copy-mode t)
+          (workbench--ai-restore-live-cursor window)
+          (should (= (window-point window) 3))
+          (setq-local vterm-copy-mode nil)
+          (delete-process process)
+          (workbench--ai-restore-live-cursor window)
+          (should (= (window-point window) 3)))))))
 
 (ert-deftest ai/resize-retries-stop-when-the-window-changes-buffer ()
   (with-temp-buffer

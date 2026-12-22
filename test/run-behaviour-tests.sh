@@ -1042,6 +1042,15 @@ test_ai_workspace() {
     assert_true "default AI fixture actually runs in vterm" \
         '(file-exists-p (expand-file-name
                          (format "~/agent-%s.log" (workbench--ai-command workbench/default-ai-tool))))'
+    if [[ "$PROFILE" == personal ]]; then
+        assert_true "AI workspace opens on the latest answer after hidden startup" \
+            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+               (with-selected-window (get-buffer-window "*codex*")
+                 (redisplay t)
+                 (save-excursion
+                   (and (search-backward "Answer line 400" nil t)
+                        (pos-visible-in-window-p (point))))))'
+    fi
     assert_ai_escape "AI workspace"
 
     # Test project AI pane toggle and resize on re-open

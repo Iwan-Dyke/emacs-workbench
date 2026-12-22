@@ -1,6 +1,7 @@
 ;;; workflows/ai.el -*- lexical-binding: t; -*-
 
 (require 'seq)
+(declare-function vterm-reset-cursor-point "ext:vterm")
 (declare-function workbench--vterm-resize "../tools/terminals")
 (declare-function workbench--sync-vterm-size "../tools/terminals")
 (declare-function workbench--terminal-for-reuse "../tools/terminals")
@@ -53,12 +54,24 @@
     (vterm-copy-mode 1)
     (add-hook 'evil-insert-state-entry-hook #'workbench--ai-resume-output nil t)))
 
+(defun workbench--ai-restore-live-cursor (window)
+  "Restore the terminal cursor when WINDOW shows a live AI input buffer.
+The workspace can restore a position saved before the agent printed its
+answer while hidden.  Leave scrollback and other windows alone."
+  ;; Buffer-local change functions also run for the buffer being hidden.
+  (when (and (eq (window-buffer window) (current-buffer))
+             (eq (bound-and-true-p evil-state) 'insert)
+             (not (bound-and-true-p vterm-copy-mode))
+             (process-live-p (get-buffer-process (current-buffer))))
+    (set-window-point window (save-excursion (vterm-reset-cursor-point) (point)))))
+
 (defun workbench--start-ai-terminal (buffer window tool command)
   "Run setup for TOOL and send COMMAND once to the new terminal in BUFFER.
 WINDOW can be hidden or reused while the pty is settling.  The launch
 belongs to the original process, while sizing belongs to a visible window."
   (with-current-buffer buffer
     (setq-local workbench-ai-terminal-tool tool)
+    (add-hook 'window-buffer-change-functions #'workbench--ai-restore-live-cursor nil t)
     (run-hooks 'workbench-ai-terminal-hook))
   (workbench--vterm-resize buffer window)
   (let ((process (get-buffer-process buffer)))
