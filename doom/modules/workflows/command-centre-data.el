@@ -208,5 +208,19 @@ cache can be populated for org agenda sync."
           :infra (workbench-cc--infra-status)
           :time (format-time-string "%A %d %B, %H:%M"))))
 
+(defun workbench-cc--collect-jira-canvas ()
+  "Collect every board column for the Jira canvas view.
+Unlike the team lead collection this skips per-ticket comment lookups, so one
+refresh costs five list queries plus the personal queue for the shared cache."
+  (let ((done-raw (workbench-cc--team-tickets-by-status workbench-jira-status-done)))
+    (list :backlog (workbench-cc--team-tickets-by-status workbench-jira-status-backlog)
+          :next (workbench-cc--team-tickets-by-status workbench-jira-status-next)
+          :wip (workbench-cc--team-tickets-by-status workbench-jira-status-wip)
+          :review (workbench-cc--team-tickets-by-status workbench-jira-status-review)
+          :done (if (workbench-jira-error-p done-raw) done-raw (seq-take done-raw 5))
+          :tickets (workbench-cc--jira-tickets)
+          :infra (workbench-cc--infra-status)
+          :time (format-time-string "%A %d %B, %H:%M"))))
+
 (provide 'workbench-command-centre-data)
 ;;; workflows/command-centre-data.el ends here

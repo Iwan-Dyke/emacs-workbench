@@ -17,6 +17,8 @@
 (declare-function workbench-cc--render-compact "command-centre-text")
 (declare-function workbench-cc--render-svg "command-centre-svg")
 (declare-function workbench-cc--render-team-lead "command-centre-team")
+(declare-function workbench-cc--render-jira-canvas "command-centre-canvas")
+(declare-function workbench-cc--collect-jira-canvas "command-centre-data")
 (declare-function workbench-jira--config-form "../tools/jira")
 (declare-function workbench-jira--maybe-start-timer "../tools/jira")
 (declare-function workbench-jira-begin-refresh "../tools/jira")
@@ -43,6 +45,7 @@
 (load! "command-centre-svg")
 (load! "command-centre-text")
 (load! "command-centre-team")
+(load! "command-centre-canvas")
 
 ;;; ── Lifecycle ──────────────────────────────────────────────────────────────
 
@@ -74,10 +77,19 @@ The wide layout needs room for its repository status and timestamp columns."
       (setq workbench-cc--last-viewport viewport))
     buffer))
 
+(defun workbench-cc--effective-view ()
+  "Return the view to use, falling back from `jira-canvas' to `team-lead'.
+The canvas board needs a graphical frame and Emacs with the `canvas' image type."
+  (if (and (eq workbench/command-centre-view 'jira-canvas)
+           (not (workbench-cc-canvas-available-p)))
+      'team-lead
+    workbench/command-centre-view))
+
 (defun workbench-cc--render-current ()
   "Render the current cached data without refetching."
   (when workbench-cc--data
-    (pcase workbench/command-centre-view
+    (pcase (workbench-cc--effective-view)
+      ('jira-canvas (workbench-cc--render-jira-canvas workbench-cc--data))
       ('team-lead (workbench-cc--render-team-lead workbench-cc--data))
       (_ (workbench-cc--render workbench-cc--data)))))
 
@@ -104,7 +116,7 @@ plist on success, or nil on failure."
          (repos-data-file (expand-file-name "modules/workflows/repos-data.el" doom-user-dir))
          (data-file (expand-file-name "modules/workflows/command-centre-data.el"
                                       doom-user-dir))
-         (view workbench/command-centre-view)
+         (view (workbench-cc--effective-view))
          (form `(progn
                   (require 'seq)
                   (load ,shell-file nil t)
@@ -113,6 +125,7 @@ plist on success, or nil on failure."
                   (load ,repos-data-file nil t)
                   (load ,data-file nil t)
                   (let ((result ,(pcase view
+                                   ('jira-canvas '(workbench-cc--collect-jira-canvas))
                                    ('team-lead '(workbench-cc--collect-team-lead))
                                    (_ '(workbench-cc--collect-all)))))
                     result))))
@@ -150,7 +163,7 @@ plist on success, or nil on failure."
 (defun workbench-cc--merge-personal-data (view data request)
   "Share only personal queues from VIEW's DATA, respecting REQUEST order."
   (workbench-jira-merge-cache
-   (if (eq view 'team-lead)
+   (if (memq view '(team-lead jira-canvas))
        (when (plist-member data :tickets)
          (list :tickets (plist-get data :tickets)))
      data)
@@ -160,7 +173,7 @@ plist on success, or nil on failure."
   "Refetch data asynchronously and refresh the command centre dashboard."
   (interactive)
   (message "Command centre: fetching...")
-  (let ((view workbench/command-centre-view)
+  (let ((view (workbench-cc--effective-view))
         (request (workbench-jira-begin-refresh))
         (owner (get-buffer workbench-cc--buffer-name)))
     (setq workbench-cc--latest-refresh request)
@@ -171,7 +184,7 @@ plist on success, or nil on failure."
                   (workbench-cc--owner-p owner))
          (workbench-cc--record-refresh data)
          (cond
-          ((not (eq view workbench/command-centre-view))
+          ((not (eq view (workbench-cc--effective-view)))
            (workbench-cc-refresh))
           (data
            (setq workbench-cc--data data)
@@ -194,6 +207,7 @@ plist on success, or nil on failure."
     (setq workbench-cc--latest-refresh request
           workbench-cc--data
           (pcase view
+            ('jira-canvas (workbench-cc--collect-jira-canvas))
             ('team-lead (workbench-cc--collect-team-lead))
             (_ (workbench-cc--collect-all))))
     (workbench-cc--merge-personal-data view workbench-cc--data request))
@@ -339,7 +353,7 @@ happens to be current."
        (eq (window-buffer window) (get-buffer workbench-cc--buffer-name))
        (let* ((buffer (window-buffer window))
               (target (workbench-view-window buffer))
-              (viewport (if (eq workbench/command-centre-view 'team-lead)
+              (viewport (if (memq (workbench-cc--effective-view) '(team-lead jira-canvas))
                             (window-body-width target)
                           (workbench-cc--viewport target))))
          (not (equal viewport (buffer-local-value 'workbench-cc--last-viewport buffer))))))

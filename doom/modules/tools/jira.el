@@ -44,6 +44,10 @@ Defaults to `workbench-code-root'. Override in profiles/local.el if different.")
   "Status name for the team's upcoming work column.")
 (defvar workbench-jira-status-wip "In Progress"
   "Status name for the team's active work column.")
+(defvar workbench-jira-status-backlog "Backlog"
+  "Status name for the team's unprioritised column.")
+(defvar workbench-jira-status-review "Review"
+  "Status name for the team's review column.")
 (defvar workbench-jira-status-done "Done"
   "Status name for the team's completed column.")
 
@@ -310,7 +314,9 @@ Pass the token from `workbench-jira-begin-refresh' for deferred results."
          workbench-jira-team-wip-limit ,workbench-jira-team-wip-limit
          workbench-jira-team-members ',workbench-jira-team-members
          workbench-jira-stale-days ,workbench-jira-stale-days
+         workbench-jira-status-backlog ,workbench-jira-status-backlog
          workbench-jira-status-next ,workbench-jira-status-next
+         workbench-jira-status-review ,workbench-jira-status-review
          workbench-jira-status-wip ,workbench-jira-status-wip
          workbench-jira-status-done ,workbench-jira-status-done))
 
