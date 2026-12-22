@@ -160,10 +160,16 @@ Even make -q can execute shell functions during Makefile expansion."
 (defun workbench--dashboard-detect-task-runner (directory)
   "Return the task file and public recipes in DIRECTORY, or nil if absent.
 On a Just error, return (NAME :error REASON) to distinguish empty results."
-  (when-let* ((name (seq-find
+  (when-let* ((present (and (file-directory-p directory)
+                            (directory-files directory nil "\\`[.GJMjm]" t)))
+              (name (seq-find
                      (lambda (name)
+                       ;; Match the listed name exactly, since a
+                       ;; case-insensitive file system would otherwise
+                       ;; report "justfile" for a file named "Justfile".
                        (let ((file (expand-file-name name directory)))
-                         (and (file-regular-p file) (file-readable-p file))))
+                         (and (member name present)
+                              (file-regular-p file) (file-readable-p file))))
                      '("justfile" "Justfile" ".justfile" ".Justfile"
                        "GNUmakefile" "makefile" "Makefile"))))
     (cons name

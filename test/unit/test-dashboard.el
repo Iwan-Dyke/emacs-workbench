@@ -340,7 +340,7 @@
               (goto-char (point-min))
               (search-forward "[r] readme")
               (button-activate (button-at (1- (point)))))
-            (should (equal opened readme))
+            (should (equal opened (file-truename readme)))
             (with-temp-file (expand-file-name "pyproject.toml" dir)
               (insert "[project]\ndescription = \"New description\"\n"))
             (call-interactively (key-binding "R"))

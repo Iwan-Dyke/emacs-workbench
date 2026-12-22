@@ -23,6 +23,11 @@
   (file-name-as-directory (make-temp-file "workbench-unit-" t))
   "Temporary Emacs state directory for the batch tests.")
 
+;; Emacs may abbreviate the startup directory to "~/...".  Expand it before
+;; HOME moves, or relative paths would resolve under the temporary HOME.
+(setq default-directory (file-name-as-directory (expand-file-name default-directory))
+      command-line-default-directory default-directory)
+
 ;; Keep generated Org files, caches and Git configuration away from real data.
 (setenv "HOME" (directory-file-name workbench-test--emacs-directory))
 (setenv "WORKBENCH_PROFILE" "personal")
