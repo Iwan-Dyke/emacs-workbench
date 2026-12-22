@@ -48,6 +48,9 @@ line and key hints remain as buffer text.
 
 ### Scaling on Retina (evidence from the Emacs 32 source)
 
+Superseded by [0075](0075-separate-jira-zoom-from-display-density.md).
+The original size probe could not detect the loss of the transform on refresh.
+
 `image_set_transform` calls `compute_image_size`, which reads `:scale`,
 `:width`, `:height` and `:max-*` from the spec for every image type except
 SVG (src/image.c:3097-3146, 2823-2880). `HAVE_NATIVE_TRANSFORMS` is defined

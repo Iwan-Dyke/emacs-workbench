@@ -36,6 +36,8 @@ terminal input and agent escape keys.
 | --- | --- | --- |
 | Command Centre | `Tab`, `Shift-Tab`, `RET` | Move between text tickets, open one or choose a ticket |
 | [Jira board](workflows.md#review-the-jira-board) | `Tab`, `Shift-Tab`, arrows, `h` `j` `k` `l` | Move between tickets and queues |
+| Jira board | `-`, `+` or `=`, trackpad pinch | Shrink or enlarge the cards and their text |
+| Jira board | `0` or click the zoom percentage | Fit the board to the window |
 | Jira board | `/` or `C-s`, `s` | Find a ticket or cycle through stale work |
 | Jira board | `Page Up`, `Page Down`, range arrows, mouse wheel | Browse a long queue |
 | Jira board | `i` or `?` | Read the full ticket, copy its key and see controls |

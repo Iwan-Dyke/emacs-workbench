@@ -428,37 +428,74 @@ test_command_centre() {
                                          (list "jira" "open" "WB-12"))))
                  (workbench-cc-canvas-select "WB-12")))))'
 
-    local has_scaling
-    eval_or_fail "check Canvas scaling support" \
+    assert_true "zoom keys, pinch and footer clicks reflow the same board and stay local" \
         '(with-selected-window (get-buffer-window "*command-centre*" t)
-           (and (workbench-cc-canvas-available-p)
-                (memq (quote scale) (image-transforms-p)) t))' has_scaling || return
-    if [[ "$has_scaling" == t ]]; then
-        assert_true "a doubled Canvas keeps the same visible size, selection and mouse target" \
-            '(with-selected-window (get-buffer-window "*command-centre*" t)
-               (let ((key (plist-get workbench-cc-canvas--state :selected))
-                     (width (car workbench-cc--last-viewport)) opened)
+           (if (not (workbench-cc-canvas-available-p))
+               (and (not (eq (key-binding "-") (quote workbench-cc-canvas-zoom-out)))
+                    (not (eq (key-binding "0") (quote workbench-cc-canvas-fit)))
+                    (not (eq (key-binding [pinch]) (quote workbench-cc-canvas-pinch))))
+             (let ((key (plist-get workbench-cc-canvas--state :selected))
+                   (image (plist-get workbench-cc-canvas--state :image))
+                   (zoom (lambda () (plist-get (plist-get workbench-cc-canvas--state :layout) :zoom)))
+                   (press (lambda (key) (call-interactively (key-binding (kbd key))))))
+               (unwind-protect
+                   (and (eq (key-binding (kbd "s--")) (quote workbench-cc-canvas-zoom-out))
+                        (eq (key-binding (kbd "C-x C-=")) (quote workbench-cc-canvas-zoom-in))
+                        (eq (key-binding (kbd "s-0")) (quote workbench-cc-canvas-fit))
+                        (progn (funcall press "-") (funcall press "-") (= (funcall zoom) 75))
+                        (progn (funcall press "+") (= (funcall zoom) 85))
+                        (progn (funcall press "=") (= (funcall zoom) 100))
+                        (progn
+                          (redisplay t)
+                          (let ((pos (posn-at-point
+                                      (text-property-any (point-min) (point-max)
+                                                         (quote workbench-cc-zoom-step) -1))))
+                            (funcall (key-binding [mouse-1]) (list (quote mouse-1) pos)))
+                          (= (funcall zoom) 85))
+                        (progn
+                          (funcall (key-binding [pinch])
+                                   (list (quote pinch) (posn-at-point (point-min)) 0.0 0.0 1.18 0.0))
+                          (= (funcall zoom) 100))
+                        (eq image (get-text-property (point-min) (quote display)))
+                        (equal key (plist-get workbench-cc-canvas--state :selected))
+                        (progn (funcall press "0") (null workbench-cc-canvas-zoom)))
+                 (workbench-cc-canvas-fit)))))'
+
+    assert_true "a HiDPI refresh fits both axes and the rightmost visible card opens correctly" \
+        '(with-selected-window (get-buffer-window "*command-centre*" t)
+           (or (not (workbench-cc-canvas-available-p))
+               (let* ((key (plist-get workbench-cc-canvas--state :selected))
+                      (width (car workbench-cc--last-viewport))
+                      (height (cadr workbench-cc--last-viewport))
+                      (k (if (and (not (memq window-system (quote (ns mac))))
+                                  (memq (quote scale) (image-transforms-p))) 2 1))
+                      opened)
                  (unwind-protect
-                     (let ((workbench-cc-canvas-pixel-scale 2))
+                     (let ((workbench-cc-canvas-pixel-scale 2) (image-scaling-factor 1.75))
                        (workbench-cc-redraw)
+                       (workbench-cc-canvas-zoom-out)
                        (redisplay t)
                        (let* ((layout (plist-get workbench-cc-canvas--state :layout))
                               (image (plist-get workbench-cc-canvas--state :image))
-                              (card (seq-some (lambda (col) (car (plist-get col :cards)))
-                                              (plist-get layout :columns)))
+                              (lane (car (last (plist-get layout :columns))))
+                              (card (car (last (plist-get lane :cards))))
                               (rect (plist-get card :rect))
-                              (pos (posn-at-x-y (+ 8 (/ (nth 0 rect) 2))
-                                                (+ 8 (/ (nth 1 rect) 2)))))
-                         (and (= (plist-get (cdr image) :data-width) (* 2 width))
-                              (= (car (image-size image t)) width)
+                              (pos (posn-at-x-y (- (/ (+ (nth 0 rect) (nth 2 rect)) k) 6)
+                                                (- (/ (+ (nth 1 rect) (nth 3 rect)) k) 6))))
+                         (and (= (plist-get (cdr image) :data-width) (* k width))
+                              (= (plist-get (cdr image) :data-height) (* k height))
+                              (equal (image-size image t) (cons width height))
+                              (<= width (window-body-width nil t))
+                              (< height (window-body-height nil t))
+                              (pos-visible-in-window-p (1- (point-max)))
                               (equal (plist-get workbench-cc-canvas--state :selected) key)
                               (cl-letf (((symbol-function (quote workbench-cc--open-ticket))
                                          (lambda (issue) (setq opened issue))))
                                 (funcall (key-binding [mouse-1]) (list (quote mouse-1) pos))
                                 (equal opened (plist-get card :key))))))
                    (workbench-cc-canvas-select key)
-                   (workbench-cc-redraw))))'
-    fi
+                   (workbench-cc-canvas-fit)
+                   (workbench-cc-redraw)))))'
 }
 
 test_keybindings() {

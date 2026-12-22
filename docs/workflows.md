@@ -76,10 +76,18 @@ update time and the thresholds in your profile.
 
 The work profile opens the five-column board on a graphical Emacs 32 with
 Canvas support. Other builds and terminals use the Team Lead text view.
-The board starts on In Progress when there is active work. In a split it
-shows fewer columns and follows your selection. The visible range below
-a long queue tells you where you are. Every issue returned by Jira CLI is
-reachable, including older Backlog and Done items.
+The board starts on In Progress when there is active work.
+
+**Press `-` to see more tickets, `+` to enlarge the cards and `0` to fit the
+window.** You can also pinch on a trackpad or click the controls below the
+board. The percentage shows the current card size. Zooming keeps the
+selected ticket in view and uses cached data. Other buffers keep their
+usual text size.
+
+Auto fit makes room for all five columns when possible. In a narrow split
+the visible columns follow your selection. The range below a long queue
+tells you where you are. Every issue returned by Jira CLI is reachable,
+including older Backlog and Done items.
 
 For a stand-up, check **Team WIP** and **Board WIP** first. Each compares
 the number in progress with its own limit. Green means below capacity,
@@ -98,6 +106,7 @@ warning. Press `R` to retry.
 
 | To | Use |
 | --- | --- |
+| Zoom out, zoom in or return to auto fit | `-`, `+` or `=`, `0`. On macOS, `⌘-`, `⌘+` and `⌘0` also work |
 | Find a ticket by key, summary, assignee or status | `/` or `C-s`, then select a result |
 | Move within and across queues | Arrows or `h` `j` `k` `l` |
 | Visit every ticket in order | `Tab` or `Shift-Tab` |
@@ -111,9 +120,13 @@ Moving between cards shows the selected ticket in the echo area as native
 text for screen readers. These announcements stay out of `*Messages*`.
 Set `workbench-cc-canvas-echo-selection` to `nil` to turn them off.
 
-The board uses bundled fonts at normal and Retina resolution. The detail
-window uses native Emacs text, including characters the board cannot draw.
-If redraws feel slow on Retina, set `workbench-cc-canvas-pixel-scale` to 1.
+To start with smaller cards every session, set `(setq workbench-cc-canvas-zoom 85)`
+in [your local profile](../doom/profiles/local.el.example). Choose `75`, `85`,
+`100`, `115`, `130`, `150`, `175`, `200` or `nil` for auto fit. A small window
+can temporarily limit the zoom until there is room for a full card.
+The board uses bundled fonts. The detail window uses native Emacs text,
+including characters the board cannot draw.
+
 Change ticket status through `j` in a terminal.
 For the code behind a refresh or a click, see the
 [Jira Canvas flow map](code-maps.md#follow-a-ticket-through-jira-canvas).

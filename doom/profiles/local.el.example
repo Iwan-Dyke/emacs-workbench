@@ -30,8 +30,10 @@
 ;;       workbench-repos-fetch-timeout 60)
 
 ;; Both daemons load this file. Restrict work-only overrides to that profile.
+;; Jira board zoom defaults to automatic fit (nil). Use 85 for smaller cards.
 ;; (when (equal workbench/profile "work")
-;;   (setq workbench-jira-stale-days 14
+;;   (setq workbench-cc-canvas-zoom 85
+;;         workbench-jira-stale-days 14
 ;;         workbench-jira-wip-limit 9
 ;;         workbench-jira-status-backlog "Backlog"
 ;;         workbench-jira-status-wip "In Progress"

@@ -202,6 +202,41 @@ first card."
 
 ;;; ── Layout (pure) ──────────────────────────────────────────────────────────
 
+(defconst workbench-cc-canvas--zoom-levels '(75 85 100 115 130 150 175 200)
+  "Supported board sizes, as percentages of the normal layout.")
+
+(defconst workbench-cc-canvas--lane-width 200
+  "Minimum space per lane at normal zoom, including its share of the gaps.")
+
+(defun workbench-cc-canvas--nearest-zoom (target)
+  "Return the preset closest to TARGET percent, bounded by the endpoints."
+  (cl-loop for (z next) on workbench-cc-canvas--zoom-levels
+           when (or (null next) (<= target (/ (+ z next) 2.0)))
+           return z))
+
+(defun workbench-cc-canvas--fits-card-p (width height unit)
+  "Can WIDTH and HEIGHT hold a single lane and a card at scale UNIT?"
+  (and (>= width (* 190 unit)) (>= height (* 198 unit))))
+
+(defun workbench-cc-canvas--fit (width height &optional preferred)
+  "Choose a zoom for logical WIDTH and HEIGHT, respecting PREFERRED.
+Auto fit shows all the lanes at up to 100% when possible.  In a narrow
+split, page through a readable subset.  Temporarily cap larger presets
+so resizing cannot hide the selected card."
+  (let* ((levels (reverse workbench-cc-canvas--zoom-levels))
+         ;; Express the available width in percentages of one normal lane.
+         (budget (/ (* 100 width) workbench-cc-canvas--lane-width))
+         (fit (/ budget (length workbench-cc-canvas--queues)))
+         (target (cond ((memq preferred levels) preferred)
+                       ((>= fit (car workbench-cc-canvas--zoom-levels)) (min fit 100))
+                       ;; Below five lanes, shrink one step if it reveals another.
+                       ((> (/ budget 85) (/ budget 100)) 85)
+                       (t 100))))
+    (or (cl-loop for z in levels
+                 when (and (<= z target) (workbench-cc-canvas--fits-card-p width height (/ z 100.0)))
+                 return z)
+        (car workbench-cc-canvas--zoom-levels))))
+
 (defun workbench-cc-canvas--offset (count slots index previous)
   "Keep INDEX in the visible SLOTS of COUNT items, starting from PREVIOUS."
   (let ((start (min (max 0 (- count slots)) (or previous 0))))
@@ -210,17 +245,17 @@ first card."
           ((>= index (+ start slots)) (1+ (- index slots)))
           (t start))))
 
-(defun workbench-cc-canvas--grid (columns room k)
-  "Fit one row grid across COLUMNS with ROOM device pixels at scale K.
+(defun workbench-cc-canvas--grid (columns room unit)
+  "Fit one row grid across COLUMNS with ROOM device pixels at scale UNIT.
 Reserve the same space in every lane when any lane needs page controls."
-  (let* ((gap (* 8 k))
-         (stride (+ (* 96 k) gap))
+  (let* ((gap (round (* 8 unit)))
+         (stride (+ (round (* 96 unit)) gap))
          (fit (max 1 (/ (+ room gap) stride)))
          (overflow (seq-some (lambda (col) (> (length (plist-get col :tickets)) fit))
                              columns))
-         (footer (if overflow (* 26 k) 0))
+         (footer (if overflow (round (* 26 unit)) 0))
          (slots (max 1 (/ (+ (- room footer) gap) stride)))
-         (height (min (* 108 k) (- (/ (+ (- room footer) gap) slots) gap))))
+         (height (min (round (* 108 unit)) (- (/ (+ (- room footer) gap) slots) gap))))
     (list :gap gap :slots slots :height height :footer footer)))
 
 (defun workbench-cc-canvas--lane (column index rect grid head pad row previous-offset)
@@ -247,29 +282,34 @@ Keep ROW in view and retain the scroll PREVIOUS-OFFSET while it fits."
           :more (when (> total slots)
                   (list (+ x pad) (- (+ y h) pad footer) cw footer)))))
 
-(defun workbench-cc-canvas--layout (model width height k &optional selected previous page)
+(defun workbench-cc-canvas--layout (model width height k &optional selected previous page zoom)
   "Lay MODEL out on a WIDTH by HEIGHT canvas at device scale K.
+ZOOM is a percentage.  It changes the grid and typography without changing
+the image dimensions or the conversion between mouse and image coordinates.
 Prefer all five lanes.  On splits slide a readable subset into view.
 Rectangles are (X Y WIDTH HEIGHT).  Keep SELECTED visible, retaining
 the scroll positions from PREVIOUS unless PAGE overrides a lane offset."
-  (let* ((columns (plist-get model :columns))
+  (let* ((zoom (workbench-cc-canvas--fit (/ width k) (/ height k) zoom))
+         (unit (/ (* k zoom) 100.0))
+         (columns (plist-get model :columns))
          (count (length columns))
          (pos (workbench-cc-canvas--position model selected))
-         (slots (min count (max 1 (/ width (* 200 k)))))
+         (slots (min count (max 1 (/ width (round (* workbench-cc-canvas--lane-width unit))))))
          (start (workbench-cc-canvas--offset
                  count slots (car pos)
                  (or (plist-get previous :start)
                      (max 0 (- (or (car pos) 0) (/ slots 2))))))
-         (margin (* (if (< width (* 1080 k)) 8 12) k))
-         (gap (* (if (< width (* 1080 k)) 8 10) k))
-         (pad (* (if (< width (* 1080 k)) 6 8) k))
-         (compact (< height (* 330 k)))
-         (top (* (cond (compact 48) ((< width (* 760 k)) 60) (t 74)) k))
-         (head (* (if compact 32 42) k))
-         (grid (workbench-cc-canvas--grid columns (- height top head margin pad) k))
+         (narrow (< width (* 1080 unit)))
+         (margin (round (* (if narrow 8 12) unit)))
+         (gap (round (* (if narrow 8 10) unit)))
+         (pad (round (* (if narrow 6 8) unit)))
+         (compact (< height (* 330 unit)))
+         (top (round (* (cond (compact 48) ((< width (* 760 unit)) 60) (t 74)) unit)))
+         (head (round (* (if compact 32 42) unit)))
+         (grid (workbench-cc-canvas--grid columns (- height top head margin pad) unit))
          (usable (- width (* 2 margin) (* gap (1- slots))))
-         (tiny (or (< width (* 190 k)) (< height (* 198 k)))))
-    (list :width width :height height :k k :selected selected :start start
+         (tiny (not (workbench-cc-canvas--fits-card-p width height unit))))
+    (list :width width :height height :k k :zoom zoom :unit unit :selected selected :start start
           :top (list 0 0 width top) :tiny tiny
           :columns
           (unless tiny

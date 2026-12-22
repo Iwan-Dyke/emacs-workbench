@@ -30,11 +30,19 @@ are never sent to the message log by this option."
   :group 'workbench)
 
 (defcustom workbench-cc-canvas-pixel-scale nil
-  "Canvas pixels per logical pixel of the Jira board.
-Nil follows the display: 2 on a Retina screen, so text is drawn at device
-resolution.  Set 1 if repainting feels slow: the board is then drawn at
-logical size and the display scales it up."
-  :type '(choice (const :tag "Follow the display" nil) integer)
+  "Preferred backing resolution of the Jira board.
+Nil follows the display.  Use 1 for faster redraws.  macOS and frames
+without image scaling always use one pixel per logical pixel."
+  :type '(choice (const :tag "Follow the display" nil) (const 1) (const 2))
+  :group 'workbench)
+
+(defcustom workbench-cc-canvas-zoom nil
+  "Preferred Jira board size in percent, or nil for automatic fitting.
+The zoom keys override this setting only in the current board buffer.
+The setting controls card dimensions and type, never the canvas size."
+  :type '(choice (const :tag "Fit the window" nil)
+                 (const 75) (const 85) (const 100) (const 115)
+                 (const 130) (const 150) (const 175) (const 200))
   :group 'workbench)
 
 ;;; ── Availability ───────────────────────────────────────────────────────────
@@ -44,10 +52,16 @@ logical size and the display scales it up."
   (and (display-graphic-p) (image-type-available-p 'canvas) (fboundp 'canvas-refresh)))
 
 (defun workbench-cc-canvas--pixel-scale (&optional frame)
-  "Return the canvas pixels per logical pixel on FRAME."
-  (max 1 (or workbench-cc-canvas-pixel-scale
-             (and (fboundp 'frame-scale-factor) (round (frame-scale-factor frame)))
-             1)))
+  "Return the safe number of canvas pixels per logical pixel on FRAME.
+On NS, `canvas-refresh' replaces the pixmap that held the transform.
+Even `image-size' can report the requested size while the pixels overflow."
+  (if (or (memq (window-system frame) '(ns mac))
+          (not (and (fboundp 'image-transforms-p)
+                    (memq 'scale (image-transforms-p frame)))))
+      1
+    (min 2 (max 1 (or workbench-cc-canvas-pixel-scale
+                      (and (fboundp 'frame-scale-factor) (round (frame-scale-factor frame)))
+                      1)))))
 
 (load! "command-centre-canvas-model")
 (load! "command-centre-canvas-paint")
@@ -61,17 +75,17 @@ Do not print it: the spec holds the whole pixel vector.")
 (defun workbench-cc-canvas--image (width height k)
   "Return a canvas image of WIDTH by HEIGHT pixels displayed at 1/K that size.
 Reuse the existing spec when the size matches, so a repaint only mutates its
-:data vector.  Canvas honours `:width' and `:height' like any image, so a
-canvas drawn at device resolution still occupies WIDTH/K logical pixels."
+:data vector.  Explicitly suppress the font-based default image scale."
   (let ((spec workbench-cc-canvas--image))
     (if (and spec
+             (eql (plist-get (cdr spec) :scale) 1)
              (eq (plist-get (cdr spec) :data-width) width)
              (eq (plist-get (cdr spec) :data-height) height)
              (eql (plist-get (cdr spec) :width) (/ width k)))
         spec
       (setq workbench-cc-canvas--image
             (create-image (make-vector (* width height) 0) 'canvas t
-                          :id 'workbench-cc-canvas
+                          :id 'workbench-cc-canvas :scale 1
                           :data-width width :data-height height
                           :width (/ width k) :height (/ height k)
                           :transform-smoothing nil)))))
@@ -82,6 +96,9 @@ canvas drawn at device resolution still occupies WIDTH/K logical pixels."
 
 (defvar-local workbench-cc-canvas--state nil
   "Board state of the buffer: (:model M :layout L :selected KEY :image I).")
+
+(defvar-local workbench-cc-canvas--pinch-start nil
+  "Zoom percentage at the start of the current trackpad gesture.")
 
 (defun workbench-cc-canvas--viewport (window)
   "Return logical image dimensions, scale and footer width for WINDOW.
@@ -114,12 +131,26 @@ taller than another copy, so compute the available height independently."
                         actions)))
     (string-join hints "   ")))
 
-(defun workbench-cc-canvas--footer (infra width &optional inactive)
-  "Fit controls and INFRA to WIDTH columns.  INACTIVE hides ticket actions."
+(defun workbench-cc-canvas--zoom-controls (zoom available)
+  "Fit clickable controls for ZOOM in AVAILABLE cells, leaving room for help."
+  (cl-flet ((button (text step help &optional face)
+              (propertize text 'face (or face 'font-lock-keyword-face)
+                          'mouse-face 'highlight 'pointer 'hand 'help-echo help
+                          'workbench-cc-zoom-step step)))
+    (when (>= available 15)
+      (let ((compact (< available 28))
+            (fit "Fit the board to the window (0)"))
+        (concat (button "[-]" -1 "Smaller cards (-)")
+                (unless compact (button (format " %d%% " zoom) 0 fit))
+                (button "[+]" 1 "Larger cards (+)")
+                (if compact " " "  ")
+                (button (if compact "0" "0 fit") 0 fit
+                        (unless workbench-cc-canvas-zoom 'success))
+                (if compact " " "   "))))))
+
+(defun workbench-cc-canvas--footer (infra width &optional inactive zoom)
+  "Fit controls, ZOOM and INFRA to WIDTH columns.  INACTIVE hides ticket actions."
   (let* ((room (max 0 (- width 5)))
-         (hints (cond ((not inactive) (workbench-cc-canvas--hints room))
-                      ((>= room 27) "R refresh   ? help   q quit")
-                      (t "R retry   ? help")))
          (services
           (mapconcat
            (pcase-lambda (`(,key . ,name))
@@ -130,7 +161,15 @@ taller than another copy, so compute the available height independently."
                          (when (and (eq key :docker) (plist-get infra :containers)
                                     (>= room 54))
                            (format " (%d)" (length (plist-get infra :containers))))))))
-           '((:colima . "Colima") (:docker . "Docker") (:spark . "Spark")) "  ")))
+           '((:colima . "Colima") (:docker . "Docker") (:spark . "Spark")) "  "))
+         (available (if (>= width 156) (- room (string-width services) 2) room))
+         (controls (and zoom (workbench-cc-canvas--zoom-controls zoom available)))
+         (space (- available (length controls)))
+         (hints (concat controls
+                        (cond ((not inactive) (workbench-cc-canvas--hints space))
+                              ((>= space 27) "R refresh   ? help   q quit")
+                              ((>= space 16) "R retry   ? help")
+                              (t "? help")))))
     (concat "  " (truncate-string-to-width hints room)
             (cond
              ((>= width 156)
@@ -146,16 +185,31 @@ taller than another copy, so compute the available height independently."
          (data (plist-get (cdr image) :data))
          (width (plist-get (cdr image) :data-width))
          (height (plist-get (cdr image) :data-height))
-         (k (/ width (plist-get (cdr image) :width)))
+         (logical-width (plist-get (cdr image) :width))
+         (k (/ width logical-width))
          (model (plist-get state :model))
          (selected (plist-get state :selected))
          (previous (plist-get state :layout))
          (layout (workbench-cc-canvas--layout model width height k selected
-                                            (or previous retained) page)))
+                                              (or previous retained) page workbench-cc-canvas-zoom)))
     (workbench-cc-canvas--paint
      (workbench-canvas-make-surface width height nil data) model layout selected previous)
     (setq workbench-cc-canvas--state (plist-put state :layout layout))
     (workbench-cc-canvas--refresh image)))
+
+(defun workbench-cc-canvas--write-footer ()
+  "Update the controls below the image without moving the selection."
+  (let* ((inhibit-read-only t)
+         (state workbench-cc-canvas--state)
+         (layout (plist-get state :layout)))
+    (save-excursion
+      (goto-char (point-min))
+      (forward-line 1)
+      (delete-region (point) (point-max))
+      (insert (workbench-cc-canvas--footer
+               (plist-get state :infra) (nth 3 workbench-cc--last-viewport)
+               (or (null (plist-get state :selected)) (plist-get layout :tiny))
+               (plist-get layout :zoom))))))
 
 ;;; ── Rendering ──────────────────────────────────────────────────────────────
 
@@ -182,12 +236,11 @@ taller than another copy, so compute the available height independently."
         (setq-local truncate-lines t word-wrap nil cursor-type nil
                     cursor-in-non-selected-windows nil evil-normal-state-cursor '(nil))
         (setq workbench-cc--last-viewport viewport
-              workbench-cc-canvas--state (list :model model :selected selected :image image))
+              workbench-cc-canvas--state (list :model model :selected selected :image image
+                                               :infra (plist-get data :infra)))
         (workbench-cc-canvas--paint-state nil (plist-get previous :layout))
         (insert (propertize " " 'display image 'pointer 'arrow) "\n")
-        (let ((layout (plist-get workbench-cc-canvas--state :layout)))
-          (insert (workbench-cc-canvas--footer (plist-get data :infra) (nth 3 viewport)
-                                               (or (null selected) (plist-get layout :tiny)))))
+        (workbench-cc-canvas--write-footer)
         (goto-char (point-min))))
     buffer))
 
@@ -196,7 +249,8 @@ taller than another copy, so compute the available height independently."
 (defun workbench-cc-canvas-clear ()
   "Release the pixel buffer and restore cursor settings for a text view."
   (when workbench-cc-canvas--state
-    (setq workbench-cc-canvas--state nil workbench-cc-canvas--image nil)
+    (setq workbench-cc-canvas--state nil workbench-cc-canvas--image nil
+          workbench-cc-canvas--pinch-start nil)
     (kill-local-variable 'evil-normal-state-cursor)
     (kill-local-variable 'cursor-in-non-selected-windows)))
 
@@ -206,6 +260,65 @@ The state can outlive the board when the buffer falls back to a text view,
 so also check that the board image is still in the buffer."
   (when-let* ((image (plist-get workbench-cc-canvas--state :image)))
     (and (text-property-any (point-min) (point-max) 'display image) t)))
+
+(defun workbench-cc-canvas--current-zoom ()
+  "Return the zoom currently displayed, including any window size limit."
+  (plist-get (plist-get workbench-cc-canvas--state :layout) :zoom))
+
+(defun workbench-cc-canvas--set-zoom (zoom)
+  "Reflow the cached board at ZOOM percent or restore auto fit with nil."
+  (unless (workbench-cc-canvas-active-p) (user-error "No canvas board here"))
+  (unless (eq zoom workbench-cc-canvas-zoom)
+    (setq-local workbench-cc-canvas-zoom zoom)
+    (workbench-cc-canvas--paint-state)
+    (workbench-cc-canvas--write-footer)))
+
+(defun workbench-cc-canvas--zoom (step)
+  "Adjust the board by STEP presets.  Zero restores automatic fit."
+  (let* ((levels workbench-cc-canvas--zoom-levels)
+         (index (seq-position levels (workbench-cc-canvas--current-zoom))))
+    (unless index (user-error "No canvas board here"))
+    (workbench-cc-canvas--set-zoom
+     (unless (zerop step)
+       (nth (max 0 (min (1- (length levels)) (+ index step))) levels)))
+    (let ((shown (workbench-cc-canvas--current-zoom)))
+      (message "Jira board  %d%%%s" shown
+               (cond ((null workbench-cc-canvas-zoom) "  ·  Auto fit")
+                     ((< shown workbench-cc-canvas-zoom) "  ·  Window limit")
+                     (t ""))))))
+
+(defun workbench-cc-canvas-pinch (event)
+  "Resize cards in the window under trackpad EVENT, one preset at a time."
+  (interactive "e")
+  (pcase-let* ((`(,_ ,pos ,dx ,dy ,ratio ,angle) event)
+               (window (posn-window pos)))
+    (when (window-live-p window)
+      (with-selected-window window
+        (when-let* ((current (workbench-cc-canvas--current-zoom)))
+          ;; Like `text-scale-pinch', use the cumulative ratio from the
+          ;; start of the gesture.  Only repaint when we cross a midpoint.
+          (when (or (null workbench-cc-canvas--pinch-start)
+                    (and (zerop dx) (zerop dy) (zerop angle)))
+            (setq workbench-cc-canvas--pinch-start current))
+          (let ((zoom (workbench-cc-canvas--nearest-zoom
+                       (* ratio workbench-cc-canvas--pinch-start))))
+            (unless (= current zoom)
+              (workbench-cc-canvas--set-zoom zoom))))))))
+
+(defun workbench-cc-canvas-zoom-in ()
+  "Enlarge the cards and text on this Jira board."
+  (interactive)
+  (workbench-cc-canvas--zoom 1))
+
+(defun workbench-cc-canvas-zoom-out ()
+  "Make room for more Jira cards on this board."
+  (interactive)
+  (workbench-cc-canvas--zoom -1))
+
+(defun workbench-cc-canvas-fit ()
+  "Return this Jira board to automatic sizing."
+  (interactive)
+  (workbench-cc-canvas--zoom 0))
 
 (defun workbench-cc-canvas--ticket-label (ticket column)
   "Return plain text for TICKET in COLUMN for search and the echo area."
@@ -337,6 +450,8 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
       (insert "\n")))
   (insert (propertize "Board controls\n\n" 'face 'bold))
   (dolist (entry '(("Arrows or hjkl" "Move between cards")
+                   ("- / + / 0" "Smaller cards / larger cards / fit the window")
+                   ("Trackpad pinch" "Zoom the board without changing editor text")
                    ("Tab / Shift-Tab" "Move across all queues")
                    ("Page Up / Down" "Page through a queue")
                    ("Mouse wheel" "Scroll the queue under the pointer")
@@ -422,15 +537,19 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
                                lane 1)))
 
 (defun workbench-cc-canvas-click (event)
-  "Open a clicked card from EVENT, or page the queue at its range control."
+  "Open a card, page a queue or adjust the board size at EVENT."
   (interactive "e")
   (let* ((posn (event-start event))
          (window (posn-window posn)))
     (when (window-live-p window) (select-window window))
-    (let* ((layout (plist-get workbench-cc-canvas--state :layout))
+    (let* ((point (posn-point posn))
+           (step (and (integerp point) (get-text-property point 'workbench-cc-zoom-step)))
+           (layout (plist-get workbench-cc-canvas--state :layout))
            (xy (workbench-cc-canvas--pointer event)))
-      (if (null xy)
-          (mouse-set-point event)
+      (cond
+       (step (workbench-cc-canvas--zoom step))
+       ((null xy) (mouse-set-point event))
+       (t
         (let* ((x (car xy)) (y (cdr xy))
                (key (workbench-cc-canvas--card-at layout x y))
                (lane (seq-find (lambda (col)
@@ -444,7 +563,7 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
                    (left (< x (+ (car rect) (/ (nth 2 rect) 2))))
                    (back (and (> (plist-get lane :offset) 0)
                               (or left (= (plist-get lane :offset) (plist-get lane :hidden))))))
-              (workbench-cc-canvas--page (if back -1 1) lane)))))))))
+              (workbench-cc-canvas--page (if back -1 1) lane))))))))))
 
 (defun workbench-cc-canvas--binding (command)
   "Let other views handle the key unless COMMAND applies to a visible board."
@@ -452,22 +571,22 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
 
 (defun workbench-cc-canvas-bind-keys (bind)
   "Call BIND with each board-only key and a dynamically filtered command."
-  (dolist (pair '(("/" . workbench-cc-canvas-find)
-                  ("\C-s" . workbench-cc-canvas-find)
-                  ("s" . workbench-cc-canvas-stale)
-                  ;; Doom's Evil Snipe takes precedence over normal state maps.
-                  ([remap evil-snipe-s] . workbench-cc-canvas-stale)
-                  ("i" . workbench-cc-canvas-info)
-                  ("?" . workbench-cc-canvas-info)
-                  ([prior] . workbench-cc-canvas-page-up)
-                  ([next] . workbench-cc-canvas-page-down)
-                  ([wheel-up] . workbench-cc-canvas-wheel)
-                  ([wheel-down] . workbench-cc-canvas-wheel)
-                  ([mouse-4] . workbench-cc-canvas-wheel)
-                  ([mouse-5] . workbench-cc-canvas-wheel)
-                  ([mouse-1] . workbench-cc-canvas-click)))
-    (funcall bind (car pair)
-             (list 'menu-item "" (cdr pair) :filter #'workbench-cc-canvas--binding))))
+  (cl-flet ((keys (command &rest bindings)
+              (dolist (key bindings)
+                (funcall bind (if (stringp key) (kbd key) key)
+                         (list 'menu-item "" command :filter #'workbench-cc-canvas--binding)))))
+    (keys #'workbench-cc-canvas-find "/" "C-s")
+    (keys #'workbench-cc-canvas-zoom-out "-" "s--" "C--" "C-x C--")
+    (keys #'workbench-cc-canvas-zoom-in "+" "=" "s-+" "s-=" "C-+" "C-=" "C-x C-+" "C-x C-=")
+    (keys #'workbench-cc-canvas-fit "0" "s-0" "C-0" "C-x C-0")
+    (keys #'workbench-cc-canvas-pinch [pinch])
+    ;; Doom's Evil Snipe takes precedence over normal state maps.
+    (keys #'workbench-cc-canvas-stale "s" [remap evil-snipe-s])
+    (keys #'workbench-cc-canvas-info "i" "?")
+    (keys #'workbench-cc-canvas-page-up [prior])
+    (keys #'workbench-cc-canvas-page-down [next])
+    (keys #'workbench-cc-canvas-wheel [wheel-up] [wheel-down] [mouse-4] [mouse-5])
+    (keys #'workbench-cc-canvas-click [mouse-1])))
 
 (provide 'workbench-command-centre-canvas)
 ;;; workflows/command-centre-canvas.el ends here

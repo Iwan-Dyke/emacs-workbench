@@ -67,3 +67,7 @@ if __name__ == "__main__":
     for scale in (1, 2):
         for pixels, face in ((12, "Semibold"), (14, "Regular"), (15, "Semibold"), (20, "Bold")):
             build(Path(sys.argv[1]), pixels * scale, face)
+    # Intermediate native sizes for the board zoom presets.
+    for pixels, face in ((10, "Semibold"), (11, "Regular"), (16, "Regular"),
+                         (18, "Regular"), (21, "Regular"), (22, "Semibold"), (36, "Bold")):
+        build(Path(sys.argv[1]), pixels, face)

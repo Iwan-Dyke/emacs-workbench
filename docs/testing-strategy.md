@@ -118,10 +118,17 @@ the suite renders a themed HTML document in memory.
 On graphical Emacs 32, the work suite launches the actual Canvas board with
 the bundled fonts and a local Jira CLI fixture. It checks quoted CSV, counts,
 Evil bindings, finding an issue beyond the fifth card, and opening tickets by
-keyboard and pixel position. It intercepts the open command. On Emacs without
-Canvas the same suite checks the Team Lead text fallback. The Canvas ERT tests
-also compare incremental repaints with clean renders and exercise a doubled
-pixel scale without needing a high-density monitor.
+keyboard and pixel position. It intercepts the open command. It also exercises
+zoom keys, simulated pinch events, the footer buttons and the bottom-right
+card after a high-density refresh. On Emacs without Canvas the same suite
+checks that the Team Lead text fallback keeps its own bindings.
+
+The Canvas ERT tests compare clean and incremental repaints at each zoom
+step. They simulate Retina and check the actual backing dimensions because
+`image-size` can still report the desired size on a clipped NS image.
+For a hardware check, open the board on a Retina Mac, press `0`, and verify
+that the Done column and footer fit. Pinch, click `[-]`, resize the window
+and check that the highlighted ticket stays visible.
 
 With SVG support, the graphical checks exercise theme recolouring, separate
 scroll positions and a tall image. On a build without SVG, they check the
