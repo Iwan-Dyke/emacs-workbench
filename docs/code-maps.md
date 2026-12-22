@@ -116,6 +116,32 @@ or provide a smaller set of files.
   handlers. It does not evaluate the project. Validate keys in a running
   session and check sockets, queues, configuration and callbacks separately.
 
+## Follow a ticket through Jira Canvas
+
+[Open the editable map](jira-canvas.rary) to follow a refresh through the
+worker, layout, selection and Jira CLI. Solid arrows show the sequence a
+user experiences. Dashed arrows lead to regression checks. The worker and
+its callback run across a process boundary, so a static trace covers only
+part of the trip.
+
+With [Rary](https://github.com/donovan-ratefison/rary) and its module
+already installed in graphical Emacs 32, use `M-x load-library RET rary-file RET`,
+visit `docs/jira-canvas.rary` and press `f` to fit the map. Rary is optional.
+An agent can also read the JSON directly. Each numbered card has a
+repository-relative `data.file` and `data.symbols`. The amber cards have
+`data.tests`. The map is a snapshot and contains no live tickets.
+
+For example, before changing card geometry, check how a click finds its
+ticket in the current checkout.
+
+```bash
+bin/workbench trace --from workbench-cc-canvas-click workbench-cc-canvas--card-at \
+  doom/modules/workflows/command-centre-canvas*.el test/unit/test-command-centre-canvas.el
+```
+
+Run `just test-behaviour work` on a graphical Canvas build to verify that
+the click opens the expected key. The suite intercepts the Jira command.
+
 ## A review you can repeat
 
 1. Read `workbench_context` or run `workbench context` in a Workbench

@@ -115,6 +115,8 @@ The board uses bundled fonts at normal and Retina resolution. The detail
 window uses native Emacs text, including characters the board cannot draw.
 If redraws feel slow on Retina, set `workbench-cc-canvas-pixel-scale` to 1.
 Change ticket status through `j` in a terminal.
+For the code behind a refresh or a click, see the
+[Jira Canvas flow map](code-maps.md#follow-a-ticket-through-jira-canvas).
 
 ### Services and text views
 
