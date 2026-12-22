@@ -22,10 +22,11 @@
   "Board data covering every column state.")
 
 (ert-deftest cc-canvas/wip-state-uses-team-limit-and-absolute-maximum ()
-  (should (eq (workbench-cc-canvas--wip-state nil 1) 'unknown))
-  (should (eq (workbench-cc-canvas--wip-state 1 1) 'ok))
-  (should (eq (workbench-cc-canvas--wip-state 2 1) 'over))
-  (should (eq (workbench-cc-canvas--wip-state 3 1) 'max)))
+  ;; The team aims for one item and may hold two at most.
+  (should (eq (workbench-cc-canvas--wip-state nil 2) 'unknown))
+  (should (eq (workbench-cc-canvas--wip-state 1 2) 'ok))
+  (should (eq (workbench-cc-canvas--wip-state 2 2) 'over))
+  (should (eq (workbench-cc-canvas--wip-state 3 2) 'max)))
 
 (ert-deftest cc-canvas/model-keeps-failed-columns-without-a-count ()
   (let* ((model (workbench-cc-canvas--model test-cc-canvas--data 14 1))
@@ -43,11 +44,14 @@
 
 (ert-deftest cc-canvas/pixels-match-size-and-colour-the-wip-gauge ()
   (let* ((size (workbench-cc-canvas--size))
-         (pixels (workbench-cc-canvas-pixels test-cc-canvas--data 14 2)))
+         (pixels (workbench-cc-canvas-pixels test-cc-canvas--data 14 3)))
     (should (= (length pixels) (* (car size) (cdr size))))
     (should (cl-every #'integerp pixels))
-    ;; Three in progress against a limit of two is over the limit but not the maximum.
-    (should (= (aref pixels (+ (* (- (cdr size) 18) (car size)) 4)) #xFFE8A33D))))
+    ;; Three in progress at a maximum of three is allowed but amber.
+    (should (= (aref pixels (+ (* (- (cdr size) 18) (car size)) 4)) #xFFE8A33D))
+    ;; Three in progress against a maximum of two breaks the limit.
+    (let ((over (workbench-cc-canvas-pixels test-cc-canvas--data 14 2)))
+      (should (= (aref over (+ (* (- (cdr size) 18) (car size)) 4)) #xFFD9534F)))))
 
 (ert-deftest cc-canvas/board-rows-list-tickets-and-flag-the-two-week-rule ()
   (let ((workbench-cc--buffer-name " *test-cc-canvas*")

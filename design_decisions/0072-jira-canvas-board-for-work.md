@@ -17,8 +17,9 @@ changes still go through `j` in a terminal ([ADR 0064](0064-extract-shared-jira-
 Add the view `jira-canvas` and select it in `profiles/work.el`. It is a
 hybrid. A canvas strip at the top draws a band, a count bar and one age
 cell per ticket for each of Backlog, Next, In Progress, Review and Done,
-plus a gauge for work in progress that turns amber over the team limit and
-red at the limit plus two. Age cells turn red after the stale threshold.
+plus a gauge for work in progress against the team's absolute maximum
+(`workbench-jira-team-wip-limit`): amber at the limit and red above it.
+Age cells turn red after the stale threshold.
 Below the strip, ordinary text rows list each ticket with its key, summary,
 assignee and age, using the same buttons as the other views, so `RET`, `Tab`
 and `R` behave as before.

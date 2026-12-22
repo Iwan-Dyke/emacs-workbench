@@ -82,10 +82,12 @@ nil :count.  Tickets gain :days, the days since their last update."
                                 :count))))
 
 (defun workbench-cc-canvas--wip-state (count limit)
-  "Classify COUNT work in progress against LIMIT as `ok', `over' or `max'."
+  "Classify COUNT work in progress against LIMIT, the absolute team maximum.
+Below LIMIT is `ok', at LIMIT is `over' (allowed, but above the target of one
+item) and above LIMIT is `max'."
   (cond ((null count) 'unknown)
-        ((>= count (+ limit 2)) 'max)
-        ((> count limit) 'over)
+        ((> count limit) 'max)
+        ((= count limit) 'over)
         (t 'ok)))
 
 (defun workbench-cc-canvas--age-colour (days stale-days queue)

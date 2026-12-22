@@ -75,8 +75,9 @@ update time and the thresholds in your profile.
 The work profile opens the Jira board. On a graphical Emacs 32 a strip
 at the top shows the five columns (Backlog, Next, In Progress, Review,
 Done) as count bars with one age cell per ticket. Cells turn red after
-the stale threshold. The gauge below counts tickets in progress and turns
-amber over the team limit and red at the limit plus two. Ticket rows
+the stale threshold. The gauge below counts tickets in progress against
+`workbench-jira-team-wip-limit`, the team's absolute maximum: amber at the
+limit and red above it. Ticket rows
 below the strip follow the team rules, and tickets older than the stale
 threshold are marked “two-week rule”. Other displays show the team view.
 Change a ticket's state with `j` in a terminal.
