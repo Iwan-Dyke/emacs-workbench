@@ -253,6 +253,36 @@
                    (should (equal opened "WB-12"))))))))
       (kill-buffer (get-buffer " *test-cc-canvas*")))))
 
+(ert-deftest cc-canvas/text-fallback-drops-the-board-keys ()
+  "A re-render as the team view must hand Tab and RET back to the text."
+  (let ((workbench-cc--buffer-name " *test-cc-canvas*")
+        (workbench-cc-canvas--image nil)
+        (workbench/command-centre-view 'jira-canvas)
+        (graphic t))
+    (unwind-protect
+        (test-cc-canvas--with-config
+         (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) graphic))
+                   ((symbol-function 'create-image)
+                    (lambda (data type _p &rest props)
+                      (append (list 'image :type type :data data) props)))
+                   ((symbol-function 'workbench-cc-canvas--refresh) #'ignore)
+                   ((symbol-function 'workbench-cc--render-team-lead)
+                    (lambda (_data)
+                      (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+                        (let ((inhibit-read-only t))
+                          (erase-buffer)
+                          (insert "team view\n"))
+                        (current-buffer)))))
+           (with-current-buffer (workbench-cc--render-jira-canvas test-cc-canvas--data)
+             (should (workbench-cc-canvas-active-p))
+             ;; The selected frame becomes a terminal, so the team view takes over.
+             (setq graphic nil
+                   workbench-cc--data test-cc-canvas--data)
+             (workbench-cc--render-current)
+             (should-not (workbench-cc-canvas-active-p))
+             (should-not workbench-cc-canvas--state))))
+      (kill-buffer (get-buffer " *test-cc-canvas*")))))
+
 (ert-deftest cc-canvas/image-is-reused-for-the-same-size-and-shown-at-logical-size ()
   (let ((workbench-cc-canvas--image nil))
     (cl-letf (((symbol-function 'create-image)

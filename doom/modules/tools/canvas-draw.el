@@ -296,7 +296,7 @@ whole SURFACE.  Return the x after the text."
                       workbench-canvas-truncate workbench-canvas--break-word
                       workbench-canvas-wrap workbench-canvas-draw-text
                       workbench-canvas-parse-bdf))
-    (unless (byte-code-function-p (symbol-function function))
+    (unless (compiled-function-p (symbol-function function))
       (byte-compile function))))
 
 (provide 'workbench-canvas-draw)

@@ -33,6 +33,7 @@
 (declare-function workbench-jira-stop-timer "../tools/jira")
 
 (defvar workbench-jira--timer)
+(defvar workbench-cc-canvas--state)
 (defvar workbench-jira-external-refresh-p)
 (defvar workbench-jira-project)
 (defvar workbench-jira-refresh-interval)
@@ -96,8 +97,13 @@ The canvas board needs a graphical frame and Emacs with the `canvas' image type.
   (when workbench-cc--data
     (pcase (workbench-cc--effective-view)
       ('jira-canvas (workbench-cc--render-jira-canvas workbench-cc--data))
-      ('team-lead (workbench-cc--render-team-lead workbench-cc--data))
-      (_ (workbench-cc--render workbench-cc--data)))))
+      (view
+       ;; Drop the board state so its keys stop taking over the text view.
+       (when-let* ((buffer (get-buffer workbench-cc--buffer-name)))
+         (with-current-buffer buffer (setq workbench-cc-canvas--state nil)))
+       (if (eq view 'team-lead)
+           (workbench-cc--render-team-lead workbench-cc--data)
+         (workbench-cc--render workbench-cc--data))))))
 
 (defun workbench-cc--theme-changed ()
   "Rebuild an existing image from cache after its embedded colours change."

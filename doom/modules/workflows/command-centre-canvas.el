@@ -542,8 +542,11 @@ Leave room under the image for the infrastructure line and key hints."
 ;;; ── Commands ───────────────────────────────────────────────────────────────
 
 (defun workbench-cc-canvas-active-p ()
-  "Return non-nil when this buffer shows the canvas board."
-  (and workbench-cc-canvas--state t))
+  "Return non-nil when this buffer shows the canvas board.
+The state can outlive the board when the buffer falls back to a text view,
+so also check that the board image is still in the buffer."
+  (when-let* ((image (plist-get workbench-cc-canvas--state :image)))
+    (and (text-property-any (point-min) (point-max) 'display image) t)))
 
 (defun workbench-cc-canvas-select (key)
   "Highlight the card KEY and repaint."
