@@ -98,7 +98,7 @@ warning. Press `R` to retry.
 
 | To | Use |
 | --- | --- |
-| Find a ticket by key, summary, assignee or status | `/`, then select a result |
+| Find a ticket by key, summary, assignee or status | `/` or `C-s`, then select a result |
 | Move within and across queues | Arrows or `h` `j` `k` `l` |
 | Visit every ticket in order | `Tab` or `Shift-Tab` |
 | Page through a long queue | `Page Up`, `Page Down` or the range arrows |
@@ -106,6 +106,10 @@ warning. Press `R` to retry.
 | Read the full ticket, copy its key or check available commands | `i` or `?`, then `q` to return |
 | Open a ticket in Jira | `RET` or click its card |
 | Redraw from cache or fetch new data | `r` or `R` |
+
+Moving between cards shows the selected ticket in the echo area as native
+text for screen readers. These announcements stay out of `*Messages*`.
+Set `workbench-cc-canvas-echo-selection` to `nil` to turn them off.
 
 The board uses bundled fonts at normal and Retina resolution. The detail
 window uses native Emacs text, including characters the board cannot draw.

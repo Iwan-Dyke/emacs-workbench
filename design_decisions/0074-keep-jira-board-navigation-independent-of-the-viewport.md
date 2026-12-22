@@ -30,6 +30,17 @@ Use 4-bit [Open Sans bitmaps](../doom/fonts/open-sans/NOTICE) at 1× and 2×.
 The existing BDF reader now handles greyscale coverage. Emacs decompresses
 the bundled files in memory. Spleen remains available without zlib.
 
+### Alternative considered
+
+[Rary](https://github.com/donovan-ratefison/rary#build-your-own-tool) offers
+linked cards, zoom and free-form layouts. Its Org kanban moves headings
+between TODO states. This board reads Jira snapshots and keeps actions in
+Jira. The fixed queues have no need for a second editable data model.
+Rary 0.3.1 also requires a native Rust module with Cairo and Pango, and
+its prebuilt module targets x86-64 GNU/Linux. Keep the macOS setup unchanged
+and use Rary’s [selection feedback](https://github.com/donovan-ratefison/rary#search-and-screen-readers)
+as a reference for keyboard search and plain-text announcements.
+
 ## Consequences
 
 The loaded queue size and window size are independent. The board still

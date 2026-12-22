@@ -22,6 +22,13 @@
 (defvar workbench-cc--last-viewport)
 (defvar workbench-jira-stale-days)
 
+(defcustom workbench-cc-canvas-echo-selection t
+  "Show the newly selected Jira card as native text in the echo area.
+This lets screen readers follow movement on the board.  Ticket summaries
+are never sent to the message log by this option."
+  :type 'boolean
+  :group 'workbench)
+
 (defcustom workbench-cc-canvas-pixel-scale nil
   "Canvas pixels per logical pixel of the Jira board.
 Nil follows the display: 2 on a Retina screen, so text is drawn at device
@@ -200,16 +207,33 @@ so also check that the board image is still in the buffer."
   (when-let* ((image (plist-get workbench-cc-canvas--state :image)))
     (and (text-property-any (point-min) (point-max) 'display image) t)))
 
+(defun workbench-cc-canvas--ticket-label (ticket column)
+  "Return plain text for TICKET in COLUMN for search and the echo area."
+  (substring-no-properties
+   (format "%s  %s  ·  %s  ·  %s"
+           (plist-get ticket :key) (plist-get ticket :summary)
+           (or (plist-get ticket :assignee) "Unassigned") (plist-get column :name))))
+
 (defun workbench-cc-canvas-select (key &optional page)
   "Highlight KEY, optionally scrolling PAGE (column index . offset)."
   (let* ((state workbench-cc-canvas--state)
-         (model (plist-get state :model)))
+         (model (plist-get state :model))
+         (pos (and key (workbench-cc-canvas--position model key))))
     ;; A refresh can complete while the user is in the completion minibuffer.
-    (when (and key (not (workbench-cc-canvas--position model key)))
+    (when (and key (not pos))
       (user-error "%s is no longer on the board" key))
     (when (and key (not (equal key (plist-get state :selected))))
       (setf (plist-get workbench-cc-canvas--state :selected) key)
-      (workbench-cc-canvas--paint-state page))))
+      (workbench-cc-canvas--paint-state page)
+      (when workbench-cc-canvas-echo-selection
+        (let* ((column (nth (car pos) (plist-get model :columns)))
+               (ticket (nth (cdr pos) (plist-get column :tickets)))
+               (message-log-max nil)
+               (room (max 1 (1- (window-body-width (minibuffer-window))))))
+          ;; A longer message could resize the board during navigation.
+          (message "%s" (truncate-string-to-width
+                         (workbench-cc-canvas--ticket-label ticket column)
+                         room nil nil "…")))))))
 
 (defun workbench-cc-canvas-move (direction)
   "Move the highlight in DIRECTION.
@@ -267,13 +291,8 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
          (choices
           (cl-loop for column in (plist-get (plist-get state :model) :columns)
                    append (cl-loop for ticket in (plist-get column :tickets)
-                                   for key = (plist-get ticket :key)
-                                   collect
-                                   (cons (format "%s  %s  ·  %s  ·  %s"
-                                                 key (plist-get ticket :summary)
-                                                 (or (plist-get ticket :assignee) "Unassigned")
-                                                 (plist-get column :name))
-                                         key)))))
+                                   collect (cons (workbench-cc-canvas--ticket-label ticket column)
+                                                 (plist-get ticket :key))))))
     (unless choices (user-error "No tickets on this board"))
     (let* ((answer (completing-read "Find ticket: " choices nil t))
            (key (cdr (assoc answer choices))))
@@ -321,7 +340,7 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
                    ("Tab / Shift-Tab" "Move across all queues")
                    ("Page Up / Down" "Page through a queue")
                    ("Mouse wheel" "Scroll the queue under the pointer")
-                   ("/" "Find a key, summary, owner or status")
+                   ("/ or C-s" "Find a key, summary, owner or status")
                    ("s" "Cycle stale tickets, oldest first")
                    ("RET or click" "Open in Jira")
                    ("i or ?" "Show ticket details and controls")
@@ -434,6 +453,7 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
 (defun workbench-cc-canvas-bind-keys (bind)
   "Call BIND with each board-only key and a dynamically filtered command."
   (dolist (pair '(("/" . workbench-cc-canvas-find)
+                  ("\C-s" . workbench-cc-canvas-find)
                   ("s" . workbench-cc-canvas-stale)
                   ;; Doom's Evil Snipe takes precedence over normal state maps.
                   ([remap evil-snipe-s] . workbench-cc-canvas-stale)
