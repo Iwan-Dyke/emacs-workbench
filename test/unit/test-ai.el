@@ -452,7 +452,7 @@ This is correct behaviour (ensures full-frame), documenting it."
         (setq cursor (point))
         (insert "input\n")
         (goto-char (point-min))
-        (setq-local evil-state 'insert)
+        (setq-local workbench-ai-terminal-tool "codex" evil-state 'insert)
         (cl-letf (((symbol-function 'vterm-reset-cursor-point)
                    (lambda () (goto-char cursor))))
           ;; The previous buffer also gets the window change notification.
@@ -460,7 +460,11 @@ This is correct behaviour (ensures full-frame), documenting it."
             (workbench--ai-restore-live-cursor window)
             (should (= (window-point window) before)))
           (set-window-buffer window (current-buffer))
-          (workbench--ai-restore-live-cursor window)
+          ;; On Emacs 30 a server request can still be current at redisplay.
+          (with-temp-buffer
+            (insert "client request")
+            (workbench--ai-restore-live-cursor window)
+            (should (= (point) (point-max))))
           (should (= (window-point window) cursor))
           (goto-char 3)
           (setq-local evil-state 'normal)

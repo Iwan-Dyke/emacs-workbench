@@ -58,12 +58,14 @@
   "Restore the terminal cursor when WINDOW shows a live AI input buffer.
 The workspace can restore a position saved before the agent printed its
 answer while hidden.  Leave scrollback and other windows alone."
-  ;; Buffer-local change functions also run for the buffer being hidden.
-  (when (and (eq (window-buffer window) (current-buffer))
-             (eq (bound-and-true-p evil-state) 'insert)
-             (not (bound-and-true-p vterm-copy-mode))
-             (process-live-p (get-buffer-process (current-buffer))))
-    (set-window-point window (save-excursion (vterm-reset-cursor-point) (point)))))
+  ;; Emacs 30 can leave the client buffer current here.  Newer Emacs
+  ;; also calls this hook for the buffer that just left the window.
+  (with-current-buffer (window-buffer window)
+    (when (and workbench-ai-terminal-tool
+               (eq (bound-and-true-p evil-state) 'insert)
+               (not (bound-and-true-p vterm-copy-mode))
+               (process-live-p (get-buffer-process (current-buffer))))
+      (set-window-point window (save-excursion (vterm-reset-cursor-point) (point))))))
 
 (defun workbench--start-ai-terminal (buffer window tool command)
   "Run setup for TOOL and send COMMAND once to the new terminal in BUFFER.
