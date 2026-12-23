@@ -174,7 +174,7 @@ either update a known slot or replace the record in its parent as well."
 The caller supplies verified completed keys when starting another item."
   (let* ((plan (workbench-delivery--editable-copy original))
          (id (car args)) (value (cadr args))
-         (flow (unless (memq action '(create register move support connect))
+         (flow (unless (memq action '(create register move support connect forget))
                  (workbench-delivery--flow plan id))))
     (pcase action
       ('create
@@ -194,6 +194,11 @@ The caller supplies verified completed keys when starting another item."
          (setf (plist-get person :id) value (plist-get person :name) (nth 2 args))
          (dolist (old (plist-get plan :flows))
            (when (equal (plist-get old :lead) id) (setf (plist-get old :lead) value)))))
+      ('forget
+       (let ((person (workbench-delivery--person plan id)))
+         (when (or (plist-get person :home) (plist-get person :support))
+           (user-error "Clear this person's home and support before forgetting them"))
+         (setf (plist-get plan :people) (remq person (plist-get plan :people)))))
       ((or 'move 'support)
        ;; A directory choice remains a preview until the destination is
        ;; confirmed. Registration and allocation are one validated revision.

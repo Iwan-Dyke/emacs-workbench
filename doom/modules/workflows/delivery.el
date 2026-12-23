@@ -452,6 +452,7 @@ general ready queue is never evidence of ownership."
     (keys #'workbench-delivery-start "S" [remap evil-snipe-S])
     (keys #'workbench-delivery-add "a")
     (keys #'workbench-delivery-add-account "A")
+    (keys #'workbench-delivery-forget "D")
     (keys #'workbench-delivery-organise "w")
     (keys #'workbench-delivery-create "W")
     (keys #'workbench-delivery-feature "F" [remap evil-snipe-F])

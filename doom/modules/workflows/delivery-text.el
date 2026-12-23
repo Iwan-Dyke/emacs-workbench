@@ -384,7 +384,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
   "Group people by home, including those without a current allocation."
   (let ((model workbench-delivery--model) (people (plist-get workbench-delivery--plan :people)))
     (workbench-delivery--start-text "PEOPLE" "Team allocation"
-                                    '("m" "move" "s" "support" "L" "lead" "a" "add name" "A" "browse Jira"))
+                                    '("m" "move" "s" "support" "L" "lead" "a" "add name" "A" "browse Jira" "D" "forget"))
     (insert "\n" (workbench-delivery--muted
                    (format (if (< workbench-delivery--text-width 72)
                                "%s people  ·  %s available  ·  Local plan\n"
@@ -705,7 +705,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
                      ("Plan" "W" "new workflow" "w" "manage" "F" "link Feature" "a" "link current"
                       "n" "Next, then n to choose" "S" "start agreed")
                      ("People" "p" "people" "a" "add name" "A" "browse Jira" "/" "search Jira names"
-                      "m" "move" "s" "support" "L" "lead" "j k" "choose workflow" "RET" "confirm")
+                      "m" "move" "s" "support" "L" "lead" "D" "forget" "j k" "choose workflow" "RET" "confirm")
                      ("Team views" "N" "ranked Next" "u" "backlog" "b" "board" "+ − 0" "zoom / fit")))
     (workbench-delivery--section (car section))
     (workbench-delivery--keys-label (cdr section)))

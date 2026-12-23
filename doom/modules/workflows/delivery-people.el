@@ -186,6 +186,17 @@ Reuse a recent response for the same scope unless FORCE is non-nil."
         (workbench-delivery--save 'connect old id (plist-get account :name))
         (workbench-delivery--show-person id)))))
 
+(defun workbench-delivery-forget ()
+  "Remove the selected person from the local plan after confirmation.
+Only people with no home or support allocation can be forgotten. Jira is untouched."
+  (interactive)
+  (unless (eq workbench-delivery--page 'people) (user-error "Open People to forget someone"))
+  (let ((person (workbench-delivery--person workbench-delivery--plan workbench-delivery--target)))
+    (when (yes-or-no-p (format "Forget %s [%s] from the local plan? Jira is not changed. "
+                               (plist-get person :name) (plist-get person :id)))
+      (workbench-delivery--save 'forget (plist-get person :id))
+      (workbench-delivery--goto 'people nil))))
+
 (defun workbench-delivery--allocate (action)
   "Preview local ACTION on a person with a keyboard-driven workflow picker."
   (unless (workbench-delivery--flows workbench-delivery--plan)

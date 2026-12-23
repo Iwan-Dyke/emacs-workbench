@@ -52,6 +52,17 @@
       (should (equal "Reconciliation" (plist-get (workbench-delivery--flow p "A") :name)))
       (should-not (equal (workbench-delivery--id) (workbench-delivery--id))))))
 
+(ert-deftest delivery/forget-removes-only-unallocated-people ()
+  (test-delivery--work
+    (let* ((p (workbench-test-delivery-plan))
+           (named (workbench-delivery--change p 'register "local:x" "Mark"))
+           (gone (workbench-delivery--change named 'forget "local:x")))
+      (should (workbench-delivery--by-id (plist-get named :people) "local:x"))
+      (should-not (workbench-delivery--by-id (plist-get gone :people) "local:x"))
+      (should (= (length (plist-get p :people)) (length (plist-get gone :people))))
+      (should-error (workbench-delivery--change p 'forget "jira:one") :type 'user-error)
+      (should-error (workbench-delivery--change p 'forget "local:missing") :type 'user-error))))
+
 (ert-deftest delivery/home-support-and-lead-are-independent ()
   (test-delivery--work
     (let* ((p (workbench-test-delivery-plan))
