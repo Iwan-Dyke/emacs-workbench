@@ -111,7 +111,7 @@ Verifies the content-comparison guard skips redundant writes."
   (workbench-test-with-temp-dir dir
     (let* ((org-directory (file-name-as-directory dir))
            (workbench-org--jira-file nil)  ; reset cached path
-           (tickets '((:key "DPT-1" :summary "Test ticket" :type "Story" :updated "2025-07-01"))))
+           (tickets '((:key "WB-1" :summary "Test ticket" :type "Story" :updated "2025-07-01"))))
       (let ((workbench-jira--cache (list :tickets tickets)))
         ;; First sync — should write (file doesn't exist yet)
         (workbench-org/sync-jira)
@@ -186,7 +186,7 @@ meaningful project path."
   "Team-lead CC collect now includes :tickets for personal ticket cache sync.
 Previously it only had :wip (team tickets) and no :tickets key, causing the
 shared Jira cache to be set to nil and jira.org to show 'No tickets loaded'."
-  (let ((workbench-jira-project "DPT")
+  (let ((workbench-jira-project "WB")
         (workbench-jira-user "test@example.com")
         (workbench-jira-team-id "test-uuid")
         (workbench-jira-team-name "Test Team")
@@ -195,9 +195,9 @@ shared Jira cache to be set to nil and jira.org to show 'No tickets loaded'."
         (workbench-jira-status-done "Done"))
     ;; Mock all Jira fetch functions
     (cl-letf (((symbol-function 'workbench-jira--fetch-tickets)
-               (lambda () '((:key "DPT-10" :summary "My personal ticket" :type "Story" :updated "2025-07-01"))))
+               (lambda () '((:key "WB-10" :summary "My personal ticket" :type "Story" :updated "2025-07-01"))))
               ((symbol-function 'workbench-jira--fetch-team-by-status)
-               (lambda (_status) '((:key "DPT-99" :summary "Team ticket" :assignee "Someone" :updated "2025-07-01"))))
+               (lambda (_status) '((:key "WB-99" :summary "Team ticket" :assignee "Someone" :updated "2025-07-01"))))
               ((symbol-function 'workbench-jira--team-ticket-last-comment)
                (lambda (_key) '(:author nil :snippet nil))))
       (let ((result (workbench-cc--collect-team-lead)))
@@ -206,7 +206,7 @@ shared Jira cache to be set to nil and jira.org to show 'No tickets loaded'."
         ;; AND personal tickets under :tickets (the fix)
         (should (plist-get result :tickets))
         ;; The personal tickets should be YOUR tickets, not the team's
-        (should (equal "DPT-10"
+        (should (equal "WB-10"
                        (plist-get (car (plist-get result :tickets)) :key)))))))
 
 ;;; ════════════════════════════════════════════════════════════════════════════

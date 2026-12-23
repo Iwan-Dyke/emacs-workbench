@@ -17,7 +17,7 @@
   (should-not (workbench-jira-error-p nil)))
 
 (ert-deftest jira-error-p/rejects-plain-list ()
-  (should-not (workbench-jira-error-p '((:key "DPT-1")))))
+  (should-not (workbench-jira-error-p '((:key "WB-1")))))
 
 (ert-deftest jira-error-reason/extracts-message ()
   (should (equal (workbench-jira-error-reason '(:error "jira not found"))
@@ -48,31 +48,31 @@
 ;;; ── Fetch ticket parsing ───────────────────────────────────────────────────
 
 (ert-deftest jira-fetch-tickets/parses-csv-output ()
-  (let ((workbench-jira-project "DPT")
+  (let ((workbench-jira-project "WB")
         (workbench-jira-user "test@example.com"))
     (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
-                 (list :ok "DPT-42,Build pipeline,Story,2025-01-15"))))
+                 (list :ok "WB-42,Build pipeline,Story,2025-01-15"))))
       (let ((result (workbench-jira--fetch-tickets)))
         (should (= 1 (length result)))
-        (should (equal (plist-get (car result) :key) "DPT-42"))
+        (should (equal (plist-get (car result) :key) "WB-42"))
         (should (equal (plist-get (car result) :summary) "Build pipeline"))
         (should (equal (plist-get (car result) :type) "Story"))
         (should (equal (plist-get (car result) :updated) "2025-01-15"))))))
 
 (ert-deftest jira-fetch-tickets/multiple-lines ()
-  (let ((workbench-jira-project "DPT")
+  (let ((workbench-jira-project "WB")
         (workbench-jira-user "test@example.com"))
     (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
-                 (list :ok "DPT-1,First,Story,2025-01-01\nDPT-2,Second,Bug,2025-01-02"))))
+                 (list :ok "WB-1,First,Story,2025-01-01\nWB-2,Second,Bug,2025-01-02"))))
       (let ((result (workbench-jira--fetch-tickets)))
         (should (= 2 (length result)))
-        (should (equal (plist-get (cadr result) :key) "DPT-2"))
+        (should (equal (plist-get (cadr result) :key) "WB-2"))
         (should (equal (plist-get (cadr result) :type) "Bug"))))))
 
 (ert-deftest jira-fetch-tickets/empty-output-returns-empty-list ()
-  (let ((workbench-jira-project "DPT")
+  (let ((workbench-jira-project "WB")
         (workbench-jira-user "test@example.com"))
     (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _) (list :ok ""))))
@@ -85,7 +85,7 @@
       (should (workbench-jira-error-p result)))))
 
 (ert-deftest jira-fetch-tickets/shell-error-propagates ()
-  (let ((workbench-jira-project "DPT")
+  (let ((workbench-jira-project "WB")
         (workbench-jira-user "test@example.com"))
     (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _) (list :error "jira exited 1"))))
@@ -97,8 +97,8 @@
 ;; assignees into the wrong field and showed tickets as Unassigned.
 (ert-deftest jira-parse-csv/handles-quotes-newlines-and-empty-fields ()
   (let ((rows (workbench-jira--parse-csv
-               (concat "DPT-1,\"Fix, \"\"quoted\"\"\nsummary\",Ada Lovelace,2026-01-01\n"
-                       "DPT-2,Short,,2026-01-02")
+               (concat "WB-1,\"Fix, \"\"quoted\"\"\nsummary\",Ada Lovelace,2026-01-01\n"
+                       "WB-2,Short,,2026-01-02")
                '(:key :summary :assignee :updated))))
     (should (= 2 (length rows)))
     (should (equal (plist-get (car rows) :summary) "Fix, \"quoted\"\nsummary"))
@@ -109,21 +109,21 @@
 ;;; ── Fetch done parsing ─────────────────────────────────────────────────────
 
 (ert-deftest jira-fetch-done/limits-to-3 ()
-  (let ((workbench-jira-project "DPT")
+  (let ((workbench-jira-project "WB")
         (workbench-jira-user "test@example.com"))
     (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
-                 (list :ok "DPT-1,A\nDPT-2,B\nDPT-3,C\nDPT-4,D\nDPT-5,E"))))
+                 (list :ok "WB-1,A\nWB-2,B\nWB-3,C\nWB-4,D\nWB-5,E"))))
       (let ((result (workbench-jira--fetch-done)))
         (should (= 3 (length result)))))))
 
 ;;; ── Fetch next parsing ─────────────────────────────────────────────────────
 
 (ert-deftest jira-fetch-next/limits-to-3 ()
-  (let ((workbench-jira-project "DPT"))
+  (let ((workbench-jira-project "WB"))
     (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
-                 (list :ok "DPT-10,X,Story\nDPT-11,Y,Bug\nDPT-12,Z,Task\nDPT-13,W,Story"))))
+                 (list :ok "WB-10,X,Story\nWB-11,Y,Bug\nWB-12,Z,Task\nWB-13,W,Story"))))
       (let ((result (workbench-jira--fetch-next)))
         (should (= 3 (length result)))))))
 
@@ -141,13 +141,13 @@
 
 (ert-deftest attention-items/fresh-tickets-not-flagged ()
   (let* ((today (format-time-string "%Y-%m-%dT%H:%M:%S%z"))
-         (tickets (list (list :key "DPT-1" :assignee "Alice" :updated today))))
+         (tickets (list (list :key "WB-1" :assignee "Alice" :updated today))))
     (should (null (workbench-cc--team-attention-items tickets)))))
 
 (ert-deftest attention-items/4-day-ticket-flagged-check-in ()
   (let* ((four-days (format-time-string "%Y-%m-%dT%H:%M:%S%z"
                       (time-subtract (current-time) (seconds-to-time (* 4 86400)))))
-         (tickets (list (list :key "DPT-5" :assignee "Bob" :updated four-days))))
+         (tickets (list (list :key "WB-5" :assignee "Bob" :updated four-days))))
     (let ((result (workbench-cc--team-attention-items tickets)))
       (should (= 1 (length result)))
       (should (equal (plist-get (car result) :reason) "may need check-in")))))
@@ -155,7 +155,7 @@
 (ert-deftest attention-items/8-day-ticket-flagged-no-update ()
   (let* ((eight-days (format-time-string "%Y-%m-%dT%H:%M:%S%z"
                        (time-subtract (current-time) (seconds-to-time (* 8 86400)))))
-         (tickets (list (list :key "DPT-6" :assignee "Carol" :updated eight-days))))
+         (tickets (list (list :key "WB-6" :assignee "Carol" :updated eight-days))))
     (let ((result (workbench-cc--team-attention-items tickets)))
       (should (= 1 (length result)))
       (should (equal (plist-get (car result) :reason) "no update 7+ days")))))
@@ -163,7 +163,7 @@
 (ert-deftest attention-items/15-day-ticket-flagged-two-week-rule ()
   (let* ((fifteen-days (format-time-string "%Y-%m-%dT%H:%M:%S%z"
                          (time-subtract (current-time) (seconds-to-time (* 15 86400)))))
-         (tickets (list (list :key "DPT-7" :assignee "Dave" :updated fifteen-days))))
+         (tickets (list (list :key "WB-7" :assignee "Dave" :updated fifteen-days))))
     (let ((result (workbench-cc--team-attention-items tickets)))
       (should (= 1 (length result)))
       (should (equal (plist-get (car result) :reason) "two-week rule")))))
@@ -173,12 +173,12 @@
                       (time-subtract (current-time) (seconds-to-time (* 4 86400)))))
          (fifteen-days (format-time-string "%Y-%m-%dT%H:%M:%S%z"
                          (time-subtract (current-time) (seconds-to-time (* 15 86400)))))
-         (tickets (list (list :key "DPT-A" :assignee "A" :updated four-days)
-                        (list :key "DPT-B" :assignee "B" :updated fifteen-days))))
+         (tickets (list (list :key "WB-A" :assignee "A" :updated four-days)
+                        (list :key "WB-B" :assignee "B" :updated fifteen-days))))
     (let ((result (workbench-cc--team-attention-items tickets)))
       (should (= 2 (length result)))
-      (should (equal (plist-get (car result) :key) "DPT-B"))
-      (should (equal (plist-get (cadr result) :key) "DPT-A")))))
+      (should (equal (plist-get (car result) :key) "WB-B"))
+      (should (equal (plist-get (cadr result) :key) "WB-A")))))
 
 ;;; ── Regression tests ────────────────────────────────────────────────────────
 

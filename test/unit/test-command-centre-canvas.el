@@ -35,7 +35,7 @@
   "Run BODY with a team configured and the default limits."
   `(let ((workbench-jira-team-id "team") (workbench-jira-team-members nil)
          (workbench-jira-team-wip-limit 2) (workbench-jira-wip-limit 9)
-         (workbench-jira-team-name "DPT Product"))
+         (workbench-jira-team-name "Sample Team"))
      ,@body))
 
 (ert-deftest cc-canvas/wip-state-follows-the-limit ()

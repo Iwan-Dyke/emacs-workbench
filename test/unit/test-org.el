@@ -20,10 +20,10 @@
 ;;; ── workbench-org--format-ticket ───────────────────────────────────────────
 
 (ert-deftest org-format-ticket/produces-correct-heading ()
-  (let ((ticket '(:key "DPT-42" :summary "Fix the build" :type "Bug" :updated "2025-07-01")))
+  (let ((ticket '(:key "WB-42" :summary "Fix the build" :type "Bug" :updated "2025-07-01")))
     (let ((result (workbench-org--format-ticket ticket)))
-      (should (string-prefix-p "* TODO DPT-42 Fix the build\n" result))
-      (should (string-match-p ":ID: DPT-42" result))
+      (should (string-prefix-p "* TODO WB-42 Fix the build\n" result))
+      (should (string-match-p ":ID: WB-42" result))
       (should (string-match-p ":TYPE: WorkItem" result))
       (should (string-match-p ":ISSUE_TYPE: Bug" result))
       (should (string-match-p ":STATUS: In Progress" result))
@@ -109,8 +109,8 @@
     (let ((org-directory dir)
           (workbench-org--jira-file nil))
       (setq workbench-org--jira-file (expand-file-name "jira.org" dir))
-      (let ((tickets '((:key "DPT-1" :summary "First" :type "Story" :updated "2025-07-01")
-                       (:key "DPT-2" :summary "Second" :type "Bug" :updated "2025-07-02"))))
+      (let ((tickets '((:key "WB-1" :summary "First" :type "Story" :updated "2025-07-01")
+                       (:key "WB-2" :summary "Second" :type "Bug" :updated "2025-07-02"))))
         (workbench-org--write-jira-file tickets)
         (let ((content (with-temp-buffer
                          (insert-file-contents (expand-file-name "jira.org" dir))
@@ -118,8 +118,8 @@
           (should (string-match-p "#\\+title: Jira" content))
           (should (string-match-p "In Progress" content))
           (should (string-match-p "#\\+filetags: :jira:generated:" content))
-          (should (string-match-p "\\* TODO DPT-1 First" content))
-          (should (string-match-p "\\* TODO DPT-2 Second" content))
+          (should (string-match-p "\\* TODO WB-1 First" content))
+          (should (string-match-p "\\* TODO WB-2 Second" content))
           (should (string-match-p ":ISSUE_TYPE: Bug" content)))))))
 
 (ert-deftest org-write-jira-file/handles-empty-ticket-list ()
@@ -141,7 +141,7 @@
           (workbench-org--jira-file nil))
       (setq workbench-org--jira-file (expand-file-name "jira.org" dir))
       ;; Write valid content first
-      (workbench-org--write-jira-file '((:key "DPT-1" :summary "Real ticket" :type "Story" :updated "2025-07-01")))
+      (workbench-org--write-jira-file '((:key "WB-1" :summary "Real ticket" :type "Story" :updated "2025-07-01")))
       ;; Now attempt write with error — should NOT overwrite
       (workbench-org--write-jira-file '(:error "jira CLI not found"))
       (let ((content (with-temp-buffer

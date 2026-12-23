@@ -96,9 +96,9 @@
 
 (ert-deftest popup-terminal/buffer-name-with-special-chars ()
   "Workspace names with special chars shouldn't break buffer lookup."
-  (let ((workbench-test--current-workspace "feat/DPT-42"))
+  (let ((workbench-test--current-workspace "feat/WB-42"))
     (should (equal (workbench--popup-terminal-buffer-name)
-                   "*workbench-popup-term:feat/DPT-42*"))))
+                   "*workbench-popup-term:feat/WB-42*"))))
 
 ;;; ── Toggle on (show) ───────────────────────────────────────────────────────
 

@@ -18,19 +18,19 @@
 
 (ert-deftest bug/jira-parsing-keeps-empty-columns ()
   "Adjacent separators (empty field) should produce an empty string column."
-  (let ((workbench-jira-project "DPT")
+  (let ((workbench-jira-project "WB")
         (workbench-jira-user "test@example.com"))
     ;; Simulate jira output with an empty SUMMARY field (adjacent commas between KEY and TYPE)
     ;; Format: KEY,SUMMARY,TYPE,UPDATED
     ;; The empty SUMMARY means KEY,,TYPE,UPDATED
     (cl-letf (((symbol-function 'workbench-shell-run)
                (lambda (&rest _)
-                 (list :ok "DPT-99,,Bug,2025-06-01"))))
+                 (list :ok "WB-99,,Bug,2025-06-01"))))
       (let* ((result (workbench-jira--fetch-tickets))
              (ticket (car result)))
         ;; With correct parsing, empty SUMMARY should be ""
-        ;; KEY=DPT-99, SUMMARY="", TYPE=Bug, UPDATED=2025-06-01
-        (should (equal (plist-get ticket :key) "DPT-99"))
+        ;; KEY=WB-99, SUMMARY="", TYPE=Bug, UPDATED=2025-06-01
+        (should (equal (plist-get ticket :key) "WB-99"))
         (should (equal (plist-get ticket :summary) ""))
         (should (equal (plist-get ticket :type) "Bug"))
         (should (equal (plist-get ticket :updated) "2025-06-01"))))))
@@ -182,7 +182,7 @@
 
 (ert-deftest bug/jira-refresh-calls-fetches-synchronously ()
   "workbench-jira-refresh-sync calls all three fetch functions synchronously."
-  (let ((workbench-jira-project "DPT")
+  (let ((workbench-jira-project "WB")
         (workbench-jira-user "test@example.com")
         (workbench-jira--cache nil)
         (workbench-jira--cache-time nil)
