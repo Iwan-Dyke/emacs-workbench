@@ -4,6 +4,7 @@
 (declare-function workbench/open-files "../tools/files")
 (declare-function workbench/open-files-full-frame "../tools/files")
 (declare-function workbench/open-default-ai-workspace "ai")
+(declare-function workbench/open-knot "knot")
 (declare-function workbench-repos-refresh "repos")
 
 (declare-function safe-persp-name "ext:persp-mode")
@@ -63,7 +64,7 @@ names without killing those buffers or their terminal processes."
 (add-hook 'persp-before-kill-functions #'workbench--workspace-before-kill)
 
 (defun workbench/open-startup-workspaces ()
-  "Open the agenda, AI agent, Files and Repos startup workspaces.
+  "Open the agenda, AI agent, Files, Repos and optional personal KNOT.
 Leaves the original (dashboard) workspace selected.
 Each step is wrapped in condition-case so a failure in one workspace
 (e.g. vterm unavailable for AI) doesn't prevent the others from being created."
@@ -97,6 +98,11 @@ Each step is wrapped in condition-case so a failure in one workspace
           (switch-to-buffer (get-buffer-create "*repos*"))
           (delete-other-windows))
       (error (message "Workbench: failed to create repos workspace: %s" (error-message-string err))))
+    (when (and (bound-and-true-p workbench-knot-startup)
+               (equal workbench/profile "personal"))
+      (condition-case nil
+          (workbench/open-knot)
+        (error (message "Workbench: check personal KNOT configuration"))))
     ;; Return to dashboard
     (+workspace-switch starting-workspace t)
     (+workspace/display)))

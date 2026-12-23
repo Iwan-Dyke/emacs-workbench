@@ -10,6 +10,7 @@ use your own tree, keep `jira.org` and `.org-roam.db` out of version control.
 
 | Task | Command |
 | --- | --- |
+| Open the optional [KNOT workspace](knot.md) | `SPC n k` |
 | Open Today | `SPC n a` |
 | Choose another agenda view | `M-x org-agenda`, then `s` for stale tickets, `w` for weeknotes or `i` for inbox |
 | Open this week’s note | `SPC n w` creates `weeknotes/` as needed and uses the ISO week year |

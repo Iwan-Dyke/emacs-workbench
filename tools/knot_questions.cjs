@@ -1,0 +1,168 @@
+/* One Questions interaction on an immutable Library snapshot, over private pipes.
+ * Only load the configured KNOT package. Never import from the data directory.
+ * KNOT owns qualification, term identity, joins, result limits and evidence groups.
+ */
+'use strict';
+const path = require('node:path');
+const fs = require('node:fs');
+
+function present(directory, {version, model, spec: encoded, picker, search = '', page = 0}) {
+  if (version !== 1 || !path.isAbsolute(directory)) throw Error();
+  const Q = require(path.join(directory, 'library_question_model.js'));
+  const P = require(path.join(directory, 'library_question_pattern.js'));
+  const spec = JSON.parse(encoded);
+  const {ask, steps = []} = spec;
+  if (!['claims','dependencies','decisions','shared','earlier','citing','about'].includes(ask)
+      || (spec.steps && (ask !== 'claims' || !P.valid(steps)))
+      || !Number.isSafeInteger(page) || page < 0) throw Error();
+  const data = Q.create(model);
+  const update = (patch) => JSON.stringify({...spec, ...patch});
+  const replace = (i, patch) => {
+    const next = steps.slice();
+    next[i] = {...next[i], ...patch};
+    return update({steps: next});
+  };
+
+  function term(field, {claim}) {
+    if (field === 'predicate') return {key: claim.predicate, name: Q.verb(claim.predicate)};
+    const value = claim[field];
+    if (value.literal) {
+      const kind = value.language || value.datatype?.split(/[#/]/).at(-1);
+      return {key: Q.objectKey(value), name: ['“' + (value.value ?? value.id) + '”', kind].filter(Boolean).join(' · ')};
+    }
+    const record = model.terms[value.id];
+    return {key: value.id, name: record?.title || value.label || value.id,
+      hints: [...(record?.aliases || []), ...(record?.types || [])]};
+  }
+
+  function options(field, rows) {
+    const values = new Map();
+    for (const row of rows) {
+      const item = term(field, row);
+      if (!values.has(item.key)) values.set(item.key, {...item, count: 0});
+      values.get(item.key).count++;
+    }
+    const classes = new Map();
+    const names = new Set(), repeated = new Set();
+    for (const {name, key, count} of values.values()) {
+      if (names.has(name)) repeated.add(name);
+      names.add(name);
+      if (field === 'predicate' || ask !== 'claims') continue;
+      for (const type of model.query_types[key] || []) {
+        if (!classes.has(type)) classes.set(type, {key: '@' + type, name: 'Any ' + type, count: 0});
+        classes.get(type).count += count;
+      }
+    }
+    for (const item of values.values()) {
+      if (repeated.has(item.name)) item.name += ' · ' + item.key;
+    }
+    const sorted = map => [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return sorted(classes).concat(sorted(values));
+  }
+
+  function name(field, key, fallback) {
+    if (!key) return fallback;
+    if (key.startsWith('@')) return 'Any ' + key.slice(1);
+    const row = data.example(field, key);
+    return row ? term(field, row).name : 'Unavailable ' + field;
+  }
+  const start = slot => slot ? 'Step ' + slot : 'Start';
+  const fieldAt = slot => !slot || steps[slot - 2]?.reverse ? 'subject' : 'object';
+  const pathPreset = ask === 'decisions';
+  const reply = {
+    version: 1, ask, spec: encoded, record: spec.record, review: spec.review, origin: spec.origin,
+    subject: name('subject', spec.subject, pathPreset ? 'Any decision maker' : 'Any subject'),
+    predicate: pathPreset ? 'made → is about → depends on' :
+      ask === 'dependencies' ? 'depends on' : name('predicate', spec.predicate, 'Any relationship'),
+    object: name('object', spec.object, pathPreset ? 'Any dependency' : 'Any result'),
+    steps: steps.map(({from, predicate, target, reverse}, i) => {
+      const kept = P.remove(steps, i + 2);
+      return {from: start(from), predicate: Q.verb(predicate), reverse,
+        target: name(fieldAt(i + 2), target, 'Any result'),
+        dropped: steps.length - kept.length, remove: update({steps: kept.length ? kept : undefined})};
+    }),
+    add: ask === 'claims' && steps.length + 1 < P.maxSteps,
+    edit: (ask === 'dependencies' || pathPreset) ? JSON.stringify(P.preset(spec)) : undefined
+  };
+
+  // A picker enumerates bindings, never a sample of the first 500 completed paths.
+  if (picker && picker !== 'sparql') {
+    const [field, index, source] = picker.split('/');
+    const i = Number(index);
+    let items, chosen, change;
+    const set = key => update({[field]: key || undefined});
+    let clear = set('');
+    let heading = 'Choose ' + field;
+    if (field === 'review' || field === 'origin') {
+      items = (field === 'review' ? ['Accepted', 'Unreviewed'] : ['Explicit', 'Inferred'])
+        .map(key => ({key, name: key}));
+      change = set;
+      chosen = spec[field];
+    } else if (['subject', 'predicate', 'object'].includes(field)) {
+      const open = {...spec, [field]: ''};
+      const rows = pathPreset ? data.plan(P.preset(open)).choices().rows[field === 'subject' ? 0 : 2]
+        : steps.length ? data.plan(open).choices().rows[0] : data.run(open).rows;
+      items = options(field, rows);
+      chosen = spec[field];
+      change = set;
+      heading = {subject: 'Choose a subject', predicate: 'Choose a relationship', object: 'Choose a result'}[field];
+    } else if (field === 'target') {
+      const next = steps.slice();
+      next[i] = {...next[i], target: undefined};
+      items = options(fieldAt(i + 2), data.plan({...spec, steps: next}).choices().rows[i + 1]);
+      chosen = steps[i].target;
+      change = key => replace(i, {target: key || undefined});
+      clear = change('');
+      heading = 'Choose the result of step ' + (i + 2);
+    } else if (field === 'via' && i >= 0 && i <= steps.length && i + 2 <= P.maxSteps) {
+      const {nodes} = data.plan({...spec, steps: steps.slice(0, i)}).choices();
+      const from = Number(source ?? steps[i]?.from ?? i + 1);
+      const keys = nodes[from];
+      reply.slots = nodes.map((set, slot) => ({
+        label: start(slot) + (set.size === 1 ? ' · ' + name(fieldAt(slot), [...set][0]) : ''),
+        picker: 'via/' + i + '/' + slot, selected: slot === from
+      }));
+      items = [];
+      const filtered = data.all.filter(row => P.matchesReview(row, spec));
+      for (const reverse of [false, true]) {
+        const rows = filtered.filter(({claim}) =>
+          keys.has(reverse ? Q.objectKey(claim.object) : claim.subject.id));
+        for (const item of options('predicate', rows)) {
+          items.push({...item, key: (reverse ? '<' : '>') + item.key,
+            name: (reverse ? 'Incoming ← ' : 'Outgoing → ') + item.name});
+        }
+      }
+      change = key => replace(i, {from, predicate: key.slice(1), reverse: key.startsWith('<')});
+      chosen = steps[i] && (steps[i].reverse ? '<' : '>') + steps[i].predicate;
+      clear = undefined;
+      heading = steps[i] ? 'Edit condition' : 'Add a condition';
+    } else throw Error();
+    const found = Q.findChoices(items, search);
+    const offset = Math.min(page * 20, Math.max(0, Math.floor((found.length - 1) / 20) * 20));
+    return {...reply, heading, clear, total: found.length, offset,
+      choices: found.slice(offset, offset + 20).map(({key, name, count}) =>
+        ({name, key, count, selected: chosen === key, spec: change(key)}))};
+  }
+  if (picker === 'sparql') {
+    const sparql = require(path.join(directory, 'library_sparql.js'));
+    return {...reply, sparql: sparql.select(spec)};
+  }
+  const {rows, partial, width = 1} = data.run(spec);
+  const total = rows.length / width;
+  const offset = Math.min(page * 12, Math.max(0, Math.floor((total - 1) / 12) * 12));
+  return {...reply, total, offset, partial, width,
+    rows: rows.slice(offset * width, (offset + 12) * width).map(({claim, pins, path, step, group}) => ({
+      id: claim.id, verb: Q.verb(claim.predicate),
+      pins: pins.map(pin => claim.evidence.indexOf(pin)), path, step, group
+    }))};
+}
+
+if (require.main === module) {
+  try {
+    const request = JSON.parse(fs.readFileSync(0, 'utf8'));
+    process.stdout.write(JSON.stringify(present(process.argv[2], request)));
+  } catch {
+    process.stdout.write(JSON.stringify({version: 1, error: 'Questions unavailable. Check KNOT and Node versions.'}));
+  }
+}
+module.exports = {present};

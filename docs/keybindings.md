@@ -62,6 +62,8 @@ terminal input and agent escape keys.
 
 | Keys | Action |
 | --- | --- |
+| `SPC n k` | Open [KNOT](knot.md#keyboard-reference) for a configured profile |
+| KNOT only · `C-c 1 / 2 / 3` | Library, Graph or Questions. The tab names are clickable |
 | `SPC n a`, `SPC n w` | Open Today or the current ISO weeknote |
 | `SPC n f`, `SPC n i`, `SPC n b` | Find a node, insert a link or toggle backlinks |
 | `SPC n c` | Capture a note, decision or meeting |

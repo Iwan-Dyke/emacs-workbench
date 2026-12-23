@@ -35,6 +35,7 @@ test:
       -l test/unit/test-files.el \
       -l test/unit/test-coding.el \
       -l test/unit/test-session.el \
+      -l test/unit/test-knot.el \
       -l test/unit/test-ai.el \
       -l test/unit/test-ai-context.el \
       -l test/unit/test-trace.el \
