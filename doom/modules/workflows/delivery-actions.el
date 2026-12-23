@@ -25,7 +25,9 @@
 (declare-function workbench-delivery--id "delivery-plan")
 (declare-function workbench-delivery--flows "delivery-plan")
 (declare-function workbench-delivery--by-id "delivery-plan")
-(declare-function workbench-delivery--planned-count "delivery-plan")
+(declare-function workbench-delivery--capacity "delivery-model")
+(declare-function workbench-delivery--task-p "delivery-tasks")
+(declare-function workbench-delivery--task-count "delivery-tasks")
 (declare-function workbench-delivery--issue "delivery-model")
 (declare-function workbench-delivery--known-p "delivery-model")
 (declare-function workbench-delivery--keys "delivery-model")
@@ -107,10 +109,12 @@
   (pcase workbench-delivery--page
     ((or 'detail 'source) workbench-delivery--ticket)
     ('board (or (plist-get workbench-cc-canvas--state :selected) workbench-delivery--target))
-    ((or 'queue 'ready 'stories 'signals 'backlog 'yesterday 'workflow)
+    ((or 'queue 'ready 'stories 'signals 'tasks 'backlog 'yesterday 'workflow)
      (or (cdr-safe workbench-delivery--target) workbench-delivery--target))
-    ('overview (or (cdr-safe workbench-delivery--target)
-                   (plist-get (plist-get (workbench-delivery--row) :focus) :key)))))
+    ('overview (let ((row (workbench-delivery--row)))
+                 (or (cdr-safe workbench-delivery--target)
+                     (car (plist-get row :feature-keys))
+                     (plist-get (plist-get row :focus) :key))))))
 
 (defun workbench-delivery-open-jira ()
   "Explicitly open the original issue using the existing Jira client."
@@ -155,9 +159,11 @@
     (workbench-delivery--save 'lead id lead)
     (workbench-delivery-render)))
 
-(defun workbench-delivery--exception ()
+(defun workbench-delivery--exception (&optional label)
   "Require an explicit local reason when exceeding a workflow's limit."
-  (let ((reason (workbench-delivery--read "WIP limit reached. Exception reason (empty cancels): ")))
+  (let ((reason (workbench-delivery--read
+                 (concat (or label "Feature WIP limit reached")
+                         ". Exception reason (empty cancels): "))))
     (if (string-empty-p reason) (user-error "WIP limit unchanged") reason)))
 
 (defun workbench-delivery--start (key &optional prepared)
@@ -169,9 +175,17 @@ Release only Jira-verified completions. Never pull another Story automatically."
          (checked (plist-get workbench-cc--data :checked))
          (items (plist-get row :items))
          (issue (workbench-delivery--issue workbench-cc--data key))
+         (task (workbench-delivery--task-p issue))
+         (task-count (workbench-delivery--task-count
+                      (cons issue (plist-get row :tasks)) (cons key (plist-get flow :items))))
          (done (cl-loop for i in items when (eq (plist-get i :state) 'done)
                         collect (plist-get i :key)))
-         (count (+ (plist-get row :wip) (if (member key (plist-get row :observed)) 0 1))))
+         (capacity (workbench-delivery--capacity
+                    (plist-get row :feature-objects) (cons issue items)
+                    (append (plist-get row :members) (plist-get row :support)) nil))
+         (count (plist-get capacity :wip))
+         (stories (plist-get capacity :story-count))
+         (people (plist-get capacity :story-limit)))
     (unless (and checked (workbench-delivery--known-p workbench-cc--data :wip)
                  (<= (- (float-time) checked) workbench-jira-refresh-interval)
                  (not (eq (plist-get row :state) 'unknown)))
@@ -179,6 +193,9 @@ Release only Jira-verified completions. Never pull another Story automatically."
     (when (or (not key) (memq (plist-get issue :state) '(done unknown)))
       (user-error "Choose an open Jira item"))
     (when (member key (plist-get flow :items)) (user-error "Already current"))
+    (when (and task (not (plist-get row :tasks-known)))
+      (user-error "Refresh before changing Tasks. The current Task count is incomplete"))
+    (setf (plist-get capacity :task-excess) (and task (> task-count 1)))
     (when (plist-get flow :outcome)
       (user-error "Release the local outcome before choosing current work"))
     (when (member (plist-get issue :type) workbench-delivery-feature-types)
@@ -186,12 +203,16 @@ Release only Jira-verified completions. Never pull another Story automatically."
     (when (seq-some (lambda (other)
                       (and (not (equal id (plist-get other :id)))
                            (or (member key (workbench-delivery--keys (plist-get other :items)))
+                               (member key (workbench-delivery--keys (plist-get other :tasks)))
                                (and (plist-get issue :parent)
                                     (member (plist-get issue :parent)
                                             (plist-get other :feature-keys))))))
                     (plist-get workbench-delivery--model :rows))
       (user-error "This work belongs to a different workflow"))
-    (when (and (plist-get row :feature-keys)
+    (when (and task (plist-get issue :parent)
+               (not (member key (workbench-delivery--keys (plist-get row :tasks)))))
+      (user-error "Check the Jira parent before linking this Task"))
+    (when (and (not task) (plist-get row :feature-keys)
                (not (and (member (plist-get issue :parent) (plist-get row :feature-keys))
                          (member (plist-get issue :type) workbench-delivery-story-types))))
       (user-error "Select a direct Story of this Feature"))
@@ -201,11 +222,18 @@ Release only Jira-verified completions. Never pull another Story automatically."
         (user-error "Inspect Next first. A ranked Story, value and acceptance criteria are required")))
     (when (eq (plist-get issue :state) 'backlog)
       (user-error "Backlog stays separate. Choose a Story from Next"))
-    (let ((reason (when (> count (plist-get flow :limit)) (workbench-delivery--exception))))
+    (let* ((over (delq nil (list (and (> count (plist-get flow :limit)) "Feature WIP limit reached")
+                                 (and (plist-get capacity :task-excess)
+                                      (format "%d active Tasks for a limit of 1" task-count))
+                                 (and (plist-get capacity :story-excess)
+                                      (format "%d Stories for %d participants" stories people)))))
+           (reason (and over (workbench-delivery--exception (string-join over " · ")))))
       (when (yes-or-no-p
-             (format "Start %s in %s locally (WIP %s/%s)? Jira stays unchanged. "
-                     key (plist-get flow :name) count (plist-get flow :limit)))
-        (workbench-delivery--save 'start id key done reason)
+             (format "Start %s in %s locally (WIP %s/%s%s)? Jira stays unchanged. "
+                     key (plist-get flow :name) count (plist-get flow :limit)
+                     (cond (task (format ", Tasks %d/1" task-count))
+                           ((> stories 0) (format ", Stories %d/%d" stories people)) (t ""))))
+        (workbench-delivery--save 'start id key done reason capacity)
         (workbench-delivery-overview)))))
 
 (defun workbench-delivery-start ()
@@ -222,7 +250,7 @@ Release only Jira-verified completions. Never pull another Story automatically."
       (workbench-delivery--register)
     (workbench-delivery--current-flow)
     (workbench-delivery--start
-     (if (memq workbench-delivery--page '(detail source stories signals))
+     (if (memq workbench-delivery--page '(detail source stories signals tasks))
          (workbench-delivery--key)
        (workbench-delivery--choose "Current Jira ticket: " (workbench-delivery--issue-options t))))))
 
@@ -275,11 +303,16 @@ Release only Jira-verified completions. Never pull another Story automatically."
                                                 (plist-get flow :exception))))
            (workbench-delivery--save 'exception id (unless (string-empty-p reason) reason))))
         ('limit
-         (let ((limit (read-number "Active work limit: " (plist-get flow :limit))))
+         (let* ((row (workbench-delivery--row))
+                (limit (read-number "Feature WIP limit: " (plist-get flow :limit))))
+           (when (eq (plist-get row :state) 'unknown)
+             (user-error "Refresh before changing the WIP limit"))
            (workbench-delivery--save 'limit id limit
-                                     (when (> (max (workbench-delivery--planned-count flow)
-                                                   (plist-get (workbench-delivery--row) :wip)) limit)
-                                       (workbench-delivery--exception)))))
+                                     (cond ((> (plist-get row :wip) limit)
+                                            (workbench-delivery--exception))
+                                           ((plist-get row :story-excess)
+                                            (plist-get flow :exception)))
+                                     row)))
         ('release
          (let ((key (unless (plist-get flow :outcome)
                       (workbench-delivery--choose "Remove from local plan: "

@@ -1,149 +1,123 @@
 # Team delivery in Command Centre
 
-Open the work profile or run `M-x workbench-cc-open` there. Start with the
-people and the outcome, then follow the Feature to its Stories and Jira
-evidence. Every plan change in this view is local. Jira owns issue status,
-assignees, descriptions and comments.
+Run `M-x workbench-cc-open` in the work profile. The dashboard opens with
+one folded card per workflow. Scan the people, Feature, current Story,
+yesterday and Next. The right side separates working time from the last
+comment and issue update. Jira owns the facts. The local plan owns the
+choices about who works together and what to pull next.
+
+## From dashboard to report
+
+- **Scan.** `j` and `k` move through workflows. `i` or `I` on a workflow
+  reads its Feature and comments inside Emacs. If several Features are
+  linked, choose one. A workflow without a Feature uses its current item.
+- **Look inside.** Press `RET` or `l`, then `j` or `k` to move through
+  that workflow's Stories. `i` reads the selected Story, `RET` shows
+  evidence. `q` returns to the same selection. `h` or `q` on a Story
+  returns to its workflow and closes a temporary look.
+- **Compare.** `Tab` pins the selected workflow open, keeping the cursor
+  on the workflow. Move to another and press `Tab` again. `Shift-Tab`
+  opens them all or folds the full report. `Tab` closes one pinned group.
+  On Canvas, click a workflow name or disclosure arrow to toggle it.
+  `q` at workflow level folds the report before quitting.
+- **Read down the page.** Story rows run vertically in each open group.
+  Current Stories come first, with violations first, then ranked Next and
+  completed Stories. Each row keeps the title beside its status, Jira
+  assignee, working time or readiness, last visible comment and update.
+  Narrow panes stack the metadata. Scroll the report with the wheel or
+  Page Up and Page Down. Long groups keep the heading in view on Canvas.
+- **Investigate.** `T` lists this workflow's open Tasks and the two
+  separate warnings for age and simultaneous work. `t` lists team
+  exceptions, outside work, commitments and recent resolutions. Use `i`
+  on an item to read its original description and discussion.
+
+Expanding, folding and moving the selection use the existing snapshot.
+The open workflows follow their local IDs through a refresh or reorder.
+They are a view preference in this buffer. Nothing about which sections
+are open enters the plan, Jira or Org.
 
 ## Try the six-person example
 
-Run `just demo-delivery` from a synced graphical Workbench checkout with the
+Run `just demo-delivery` from a synced graphical checkout with the
 [behaviour test prerequisites](testing-strategy.md#doom-behaviour-tests).
-The demo creates a temporary home, a separate Doom daemon and offline Jira
-CLI and API responses. It discards its private plan when the frame closes.
+The demo uses a temporary home, a separate Doom daemon, a disposable plan
+and synthetic Jira CLI and API responses.
 
-1. On **Reconciliation**, two people are matching settlements. Use `Tab` to
-   see one current Story, two ranked To Do Stories and one completed Story.
-   The fifth Story is in the separate Backlog. `RET` opens the outcome.
-   `v` shows the benefit to Finance. `c` jumps to the original comments.
-2. Press `o`, then `j RET` for **Ingestion**. The amber `>24h` marker means
-   the open Story was created more than a day ago. Read the access request,
-   Platform contact and latest comment. Harper is the Jira assignee.
-   Noor leads the work. Press `i` for the complete description and discussion.
-   `Tab` selects a related ticket. `RET` reads it here and `q` goes back.
-3. Press `o j p` for Jules in **Reporting**. Use `s j RET` to support
-   Ingestion. Jules keeps a home in Reporting. Return with `o k` to see
-   Ingestion with three home members, one helper and WIP of **1/1**.
-4. `j n` opens Reporting's candidates. Inspect one with `RET` and return
+1. Press `Tab` on **Reconciliation**, then `j Tab` on **Ingestion**.
+   Reconciliation shares one Story between two people and has multiple
+   Next candidates. The Backlog stays separate. Use `k l i` to read the
+   settlement Story and its benefit to Finance. Press `c` for the comment.
+2. Press `q h j l i` to inspect the ingestion Story. Its recorded dependency
+   is a request for access. Compare the verified working time with the last
+   comment. Noor is the local lead and Harper the Jira assignee.
+3. Press `q h T`. Two active Tasks under the same workflow exceed its
+   limit. One is past a working day. Inspect it with `i` and return with
+   `q q`. The Feature still consumes one slot.
+4. Press `j p` to select Jules in **Reporting**. Use `s j RET` to support
+   Ingestion. Jules keeps a home in Reporting. Press `o k` to see Ingestion
+   with three home members and one helper. Jira ownership and status stay
+   unchanged.
+5. `j n` opens Reporting's candidates. Inspect one with `RET` and return
    with `q`. Press `n` on the prepared Story to choose it. `S` previews
-   starting the agreed Story locally. Confirm to reserve the slot. The
-   completed Story remains Done in Jira and the new one remains To Do.
-5. `t` shows the unrelated work, aged Stories, commitments and resolutions.
-   `y` shows yesterday's sources by workflow. Use `j k RET` on an event
-   to see its original issue and `q` to return to the same event. `u` is
-   Backlog. `b` is the reference board. Use `o` to return to the overview.
-6. Press `p A` and search with `/` for Jordan. Try `m j q` to preview
-   Ingestion and cancel. Repeat with `m j RET` to add Jordan. The team gains
-   one collaborator and the workflow still has just one active Story.
+   starting the agreed Story locally. Confirm the start. The previous
+   Story stays Done in Jira and the new one remains To Do until Jira changes.
 
-## See who is delivering
+## How work joins a workflow
 
-Yesterday shows every ticket Jira resolved yesterday for anyone in the
-workflow. It doesn't matter whether the ticket was planned here or sits under
-the Feature. Each person in the card's tree then says one of:
+`F` records a Feature key. A Feature in progress in this project assigned to
+a linked home member also appears automatically, using exact Jira account
+IDs. An explicit link wins over a person's assignment elsewhere. Supporting
+members contribute Story capacity without importing their home Feature.
+Name-only members participate locally. Workbench never infers a Jira
+identity from a name. More than one active Feature is an exception. `O`
+shows the separate workflow page with assigned work and Feature cards.
 
-- `delivered 2 yesterday`
-- `nothing yesterday  ·  3 working days since WB-123`
-- `nothing yesterday  ·  none in 28 days`
+A Story belongs under its direct Jira Feature parent. Backlog stays in `u`.
+A current local Story is reserved in the plan while still showing its real
+Jira status. If Jira puts it under another planned Feature, check the
+allocation before starting more work.
 
-The Yesterday column totals this: `Everyone delivered yesterday`,
-`1 of 2 delivered yesterday`, or `Nothing yesterday` with the working days since
-anyone in the workflow last delivered. Saturdays and Sundays don't count unless
-`workbench-delivery-count-weekends` is set.
-
-Workbench reads the last 28 days of resolutions in one request for every
-linked person, using their exact Jira account IDs and Jira's own resolution
-time. It reuses the Jira Cloud connection and `JIRA_API_TOKEN`, as the people
-picker does, and repeats at most once per refresh interval. A name-only person
-has no account, so nothing is claimed for them. If Jira can't be read the card
-says `Delivery history unavailable`, never a clean record.
-
-## Open a workflow
-
-`RET` on a workflow opens its page. The Feature sits across the top with its
-progress. Below it, cards show the active work its people hold in Jira (plus
-anything planned here), then the ranked Next candidates, then recently Done
-Stories. Each card shows the key, status, type, summary, owner and age. Work
-outside the Feature is tagged. `j k` or `h l` move between cards, `RET` reads a
-ticket and `q` returns with the same card selected. Each Feature is a card too,
-at the top, and `j k` reach it the same way. `RET` on it reads the Feature. A short window lists the
-same sections as a native page, and a section that does not fit says how many
-more there are.
-
-## Features come from the people
-
-Each workflow should be working on one Feature: the one In Progress and
-assigned to someone in it. Workbench reads every Feature in progress in your
-project that is assigned to the people in a workflow and links it for you. The
-card shows it and its Stories, and the workflow page says `held by Mina`.
-Nothing is saved, so the link follows the assignments. A Feature in To Do or
-Backlog is not being worked on, and a Feature in another project is not this
-team's, so both are ignored: they neither link, warn nor count toward WIP.
-
-It is one Jira request for the whole team, matched by exact account ID, repeated
-at most once per refresh interval. When the set of Features changes, Workbench
-refreshes once so the Stories of the new Feature are read straight away. If the
-read fails, Features in the people's active work are used instead. A name-only
-person has no account, so they cannot hold one. Only home members count, not
-people who support.
-
-**More than one Feature in progress is a warning.** The card reads
-`Features WB-1, WB-2` with `Exception: 2 Features in this workflow` in amber.
-The workflow page lists every Feature as its own amber card with who holds it
-and its status (three fit, and `+1 more Feature` says how many more). The
-overview header counts them, for example `1 Feature exception`. The same
-warning applies when you link a Feature by hand with `F` and a person is working
-on a different one. A Feature linked by hand to one workflow is never claimed by
-another. With no Feature in progress, the card says `F  Link a Feature` and
-nothing warns.
+Only issues of type `Task` count towards the Task rule. A local planning
+key takes precedence, followed by an explicit parent Story or Feature.
+An unparented Task can follow a verified home account. A supporting role,
+matching display name, subtask or hyperlink cannot reserve another slot.
+A Task under an unrelated parent stays outside the planned workflow.
+An overdue Task can be waiting in To Do. It only occupies active capacity
+when in progress or explicitly started locally.
 
 ## Choose a layout
 
-| Layout | Best use | How it behaves |
-| --- | --- | --- |
-| Rows (default) | See every workflow without paging or sideways scrolling | One full-width strip per workflow, stacked top to bottom. Each card shows people, Feature progress, current work, yesterday and Next, then a tree of its people and their active work (In Progress). A card shows six lines. `Tab` lifts the limit on the selected card. |
-| Cards | Compare the team at the start of the day | Up to three workflows share a row with aligned people, progress, yesterday, current outcome and Next. Move to page through more. |
-| Cards with a Story branch | Talk through one Feature without losing the other workflows | `Tab` replaces the secondary lists with the selected branch. `f` opens every returned Story in the working set. |
-| Native tree | Small panes, terminals, screen readers and scanning keys | `e` cycles rows, cards and tree. `Tab` expands one workflow. Move onto a child to open its evidence. Very small panes collapse the other summaries. |
+`rows` is the default dashboard and report on Emacs 32 with Canvas. `e`
+cycles stacked workflows, the earlier side-by-side cards and native text.
+`P` toggles more assignment detail on the overview. `O` opens the separate
+workflow page. `f` opens the list of direct Stories. `b` shows the reference
+Jira board. The four stages are Backlog, Next for development, In Progress
+and Done.
 
-Active work assigned to your people appears inside each workflow card,
-grouped by person. Jira is read once per refresh for each linked person by
-exact account ID, limited to the In Progress status category, so To Do,
-Selected for Development and Backlog stay out. A Story with no Feature,
-outside the workflow's Feature is tagged `not under this Feature` (or
-`Feature KEY` when Jira returned a different parent) and still listed.
-jira-cli search output omits the parent, so Workbench checks the
-Feature's own Story list instead. A name-only person has no account to read, so the tree
-says to link one with `p A` and `C`. Workbench never matches by display name.
-
-Set `workbench-delivery-initial-layout` to `rows`, `auto`, `cards`,
-`expanded` or `tree`. Automatic layout starts on cards with the branch closed. If a split would
-show only one of several workflows it switches to the compact tree. `e`
-overrides that choice in this buffer. Use a prefix argument with
-`M-x workbench-delivery-tree` to resume automatic layout. Explicit zoom
-or `'cards` keeps a one-card pager until a whole card cannot fit. Automatic fit and
-manual zoom reuse the [Canvas sizing rules](../design_decisions/0075-separate-jira-zoom-from-display-density.md).
-Native pages wrap, accept ordinary Emacs scrolling and use the active theme.
-Use Doom's theme switcher when moving between light and dark themes.
-Stacking themes with `load-theme` can leave the old Solaire background
-under the new text colours.
+Use `-`, `+` and `0` to shrink, enlarge and restore automatic sizing.
+Zoom and display density are independent. The report favours readable
+rows and vertical scrolling. When only 75% would fit, automatic sizing
+switches to native text. You can still explicitly choose 75%. Terminals
+and non-Canvas builds also use the tree. Explicit `auto` retains the earlier cards
+and switches to a native tree when a split would show only one card.
+The `expanded` preset shows the earlier cards and assignment detail.
 
 ## Keyboard reference
 
 Keys are local to Command Centre, including Evil normal state.
 
-| Task | Keys |
+| Goal | Keys |
 | --- | --- |
-| Select or inspect | `j k` or arrows move. `h l` move across cards or collapse and expand the tree. `RET` opens the selection. |
-| Expand, read or return | `Tab` toggles the branch. `e` switches between cards and tree. `f` shows the Feature. `q` goes back or quits at the root. `o` returns to the overview. `?` lists commands. |
-| Read a ticket | `i` or `I` opens the issue in Emacs from a workflow, Story, list, evidence page or board. `RET` on evidence also opens the reader. `/` or `C-s` finds a loaded issue. `J` explicitly opens Jira. |
-| Inspect evidence | `v` jumps to value, `d` to the description and `c` to comments. In the reader, `M` loads older comments when offered, `Tab` selects a related key and `RET` follows it. `q` retraces your steps. `R` reloads this issue. |
-| Plan workflows | `W` creates a workflow. `w` offers rename, reorder, archive, purpose, lead, WIP limit, exception, outcome, release and clearing Next. `F` links a Feature by key. Clear the field to unlink. |
-| Allocate people | `p` opens People. `a` adds a name. `A` browses Jira. On a person, `m` or `RET` picks a home, `s` picks temporary support. Use `j` and `k` to move, `RET` to confirm or `q` to cancel. The last row can clear an existing allocation. `L` names a lead. `D` forgets a person after confirmation, only when they have no home or support. It never changes Jira. |
-| Find a Jira account | `/` searches by name in the picker. Clear the search to see the project list. `[` and `]` change range. `R` retries. `C` connects a selected account to a name-only entry after confirmation. |
-| Plan work | Outside People, `a` associates existing work. `n` shows the selected workflow's ranked candidates. `n` again nominates the highlighted Story. `S` starts the agreed work after confirmation. No automatic pull. |
-| Check the team | `y` yesterday, `t` team signals, `N` team Next, `u` separate Backlog, `b` [reference board](workflows.md#review-the-jira-board). The graphical board uses its own keys. `q` returns to workflows. |
-| Size or refresh | `-`, `+` or `=`, `0` shrink, enlarge or fit. Canvas supports pinch and Mac Command shortcuts. `r` redraws cached data. `R` requests a refresh. |
+| Scan workflows | `j k` or arrows, `i` or `I` reads the Feature |
+| Look inside | `l` or `RET` enters Stories, `j k` selects, `i` reads, `RET` shows evidence, `h` or `q` goes up |
+| Build a report | `Tab` toggles one section, `Shift-Tab` toggles all, wheel or Page Up and Page Down scroll |
+| Explore | `T` workflow Tasks, `t` team signals, `y` yesterday, `f` Stories, `O` workflow, `P` assignments |
+| Inspect | `/` or `C-s` finds a loaded ticket, `v` value, `c` comments, `d` description, `M` older comments, `Tab` next link, `RET` follows it. Only `J` opens Jira externally |
+| Plan | `W` create, `w` rename, reorder, archive, change limit or exception, purpose or local outcome, release or clear Next. `F` links or clears a Feature. `a` associates current work |
+| Choose next | `n` candidates, `n` again to nominate, `S` confirm a prepared local start. `N` team Next, `u` Backlog, `b` [board](workflows.md#review-the-jira-board) |
+| Allocate | `p` People, `a` add name, `A` Jira directory, `m` move home, `s` support, `j k RET` choose and confirm, `L` lead, `D` forget an unallocated entry |
+| Directory | `/` search, `[` and `]` change range, `C` connect a local name to a selected account |
+| Display | `e` layout, `- + 0` zoom or fit, `r` redraw, `R` refresh, `q` back, `o` overview, `?` help |
 
 ## Set up a real plan
 
@@ -161,7 +135,7 @@ actual Jira field ID. Restart the work daemon after changing settings.
         ;; Set workbench-jira-team-id here to scope board queries to a team.
         workbench-jira-team-wip-limit 3
         workbench-delivery-default-limit 1
-        workbench-delivery-initial-layout 'auto   ; or 'cards, 'expanded, 'tree
+        workbench-delivery-initial-layout 'rows
         workbench-delivery-initial-zoom nil        ; automatic, or e.g. 85
         workbench-delivery-feature-types '("Feature")
         workbench-delivery-story-types '("Story")
@@ -205,7 +179,14 @@ show their IDs for disambiguation. You never have to type an ID.
 
 A person can have one home and support another workflow. Moving a lead
 out of their home removes that lead role. The list of people without a
-home makes it easy to allocate capacity. It carries no performance judgement.
+home makes it easy to allocate capacity. In a narrow Canvas card a plus
+before a name marks temporary support.
+
+`P` shows Jira assignments separately from workflow membership. A person
+listed with no active Jira assignment can still be sharing a Story. Where
+available, the last resolved issue under a linked account is shown by key
+and date. This tells you which ticket to inspect. It cannot establish who
+did the work or when they contributed.
 Archiving releases local allocations and retains the archived record.
 No command in this view transitions, assigns or comments on Jira issues.
 
@@ -220,7 +201,8 @@ your site requires a search term, use `/`. One result page is reused in
 memory for the dashboard refresh interval. A failed search labels cached
 results or offers verified assignees from issues opened here.
 
-The picker and incomplete comment threads use `curl` with the work
+The picker, assigned work, timing, history and incomplete comment threads
+use `curl` with the work
 daemon's existing Jira Cloud connection. Workbench reads simple top-level
 `server`, `login`, `installation` and `auth_type` settings from an absolute
 local `JIRA_CONFIG_FILE` or `$XDG_CONFIG_HOME/.jira/.config.yml`
@@ -236,27 +218,58 @@ allocation remain available. No startup or scheduled directory scan runs.
 
 ## What each signal measures
 
-All counts use distinct issue keys in the visible Jira scope. Team queries
-use the configured project and optional team ID. Linked Features and
-explicit current work use project-scoped keys, independently of formal
-team membership. Permissions can limit what the CLI returns.
+A working day means 24 hours of Monday to Friday wall time in
+`workbench-delivery-time-zone`, or Emacs local time when unset. Set it to
+the Jira account's time zone. Weekends pause these clocks, including across
+daylight saving changes. Public holidays, shifts and lunch breaks have no
+special treatment. `workbench-delivery-count-weekends` concerns resolution
+history only. It cannot change these limits.
+
+| Work | Start and stop | Target | Investigation threshold |
+| --- | --- | --- | --- |
+| Feature | Latest verified entry to In Progress while active | 5 working days, range 3–7 | Over range only after 7 days. Work under 3 days can still be in its early stages |
+| Story | Latest verified entry to In Progress while active | 1 working day | Past target after 1 day. Violation strictly after 2 days |
+| Task | Jira creation while open, including Next and Backlog | 1 working hour | Past target after 1 hour. Violation strictly after 1 working day |
+
+The thresholds use unrounded durations. A Story started on Friday at
+10:00 reaches one day on Monday at 10:00 and two on Tuesday at 10:00.
+It becomes a violation after that instant. Updating the description,
+commenting, assigning a helper or nominating the next Story never restarts
+a clock. Completed items have no open-work warning. Workbench does not
+infer the duration of completed work from its last update.
+
+An exact transition from complete Jira history takes precedence. Otherwise
+Workbench uses `statuscategorychangedate` only for the In Progress category,
+on the same issue, status and update revision. This measures time in the
+category if Jira groups multiple statuses there. A missing or inconsistent
+timestamp shows `Start unknown` or `Creation unknown`. Local starts reserve
+capacity, but a Story in To Do has no Jira progress clock. `t` lists unknown
+clocks and verified exceptions separately. A plus indicates a lower bound,
+and `—` or `?` means the count could not be verified.
+
+All counts use distinct keys visible to the current Jira account. Team
+queries use the configured project and optional team ID. Linked work can
+include other people in the same project.
 
 | Signal | Definition and source |
 | --- | --- |
-| Active workflows | Workflows with at least one current item divided by all unarchived workflows. An empty plan is distinct from a failed read. |
-| Workflow WIP | Local outcomes plus current issue keys until verified Done, including a local start and unplanned In Progress Stories under linked Features. Count each key once across workflows. The top denominator is `workbench-jira-team-wip-limit`. Each card has its own limit, initially one. A Feature that is In Progress in Jira counts as the workflow's one item until a Story under it is started, so a workflow working on its Feature reads `1/1`. It never adds to started work, and starting the first Story is not blocked by it. Two Features in progress read `2/1` and show as over the limit. People, support and candidate Stories add no slots. |
-| Feature progress | Direct Jira children matching the configured Story types. Done, In Progress and left use Jira's status category when returned and the configured status names otherwise. Left includes To Do and Backlog. The bar uses all returned direct Stories as denominator. Unmapped statuses are shown separately. Incomplete families suppress totals. |
-| Decision and dependency notes | Current issues with a non-empty mapped field or section. `t` quotes the original words. A note describes recorded context only. Neither a link nor an old timestamp changes the Jira stage. |
-| Next and Backlog | Multiple To Do Stories in ascending Jira Rank, with one optional local nomination. The team queue reads the To Do category, excludes Backlog and matches the configured names. The Feature queue uses its own ranked children. `u` lists the team Backlog separately. A local start stays at its actual Jira stage in Feature totals. |
-| Prepared | A fresh ranked candidate with both a stated value and acceptance criteria. Blank and placeholder text such as TBD do not qualify. This checks presence only. Open a candidate for full fields if the search result lacks evidence. A missing queue or uncertain WIP prevents a start. |
-| Outside workflows | Team In Progress keys outside current workflow work and linked Feature parents. The reference board counts all issues in its Jira queues, including parents. Its Team and Board gauges compare those raw counts with their configured limits. |
-| Yesterday | Resolutions from the prior Jira calendar day for current keys or direct Stories of linked Features. If none are returned, show an actual recent comment or the last update from that day when available. These events describe the current plan. They cannot reconstruct historical staffing or all edits. Match the optional time zone to Jira for calendar grouping. |
-| `>24h` | Strictly more than 86,400 seconds since Jira creation on an open Story. This is lifecycle age, including time waiting to start. It can flag a To Do Story before anyone starts it. The team list excludes Backlog. |
-| Inactivity | Elapsed time since Jira `updated`. Work older than `workbench-jira-stale-days` (default 14) is highlighted. Comment age uses the latest actual comment's creation time and author separately. An old timestamp is a prompt to ask a question. |
-| Time in status | Only the last transition into the current status from a complete returned changelog. Otherwise shown as unavailable. No delivery time or ETA is inferred from issue age. |
-| Due next 7 days | Visible non-subtask issues outside Done with a due date from today's start through the next six dates in Jira's time zone. Open the ticket for its exact date when supplied. |
-| Done past 7 days | Visible non-subtask issues currently in the Done category with `resolved` from `-7d` through `now()`. Work closed without a resolution date is absent. This measures resolved issues of all top-level types. It is neither story points nor a count of people. |
-| Freshness | Last complete collection across requested queues and evidence. A partial result, failed worker or age beyond the five-minute default interval is labelled. Unknown counts use `—` or `?`. `100+` or another `+` count is a lower bound from a capped read. |
+| Active workflows | Workflows with current Feature capacity in use divided by unarchived workflows |
+| Feature WIP | One slot per active Feature, including all its active and locally started Stories together. An active Feature still occupies one slot between Stories. Standalone planned work and a local outcome each use a slot. Tasks have a separate limit. The denominator is the workflow limit, initially one. The team header uses `workbench-jira-team-wip-limit` or the sum of workflow limits |
+| Story capacity | Active and locally started Stories compared with distinct home and supporting participants. A shared Story and up to one Story per participant are both valid. Unallocated people add no capacity. This check makes no claims about individual effort |
+| Task capacity | Active Tasks compared with one across the entire workflow. More than one is flagged independently of age. Recording a local exception requires a reason. A Jira change can exceed the limit without a local edit |
+| Timing totals | Distinct active workflow Stories over two working days and visible open Tasks over one working day. The latter includes unmatched team Tasks. `t` also lists Features beyond seven working days |
+| Feature progress | Direct children of configured Story types. Jira category or configured status determines Done, In Progress and left. Left includes Next and Backlog. A partial family read suppresses totals. `i` on the Feature shows the breakdown |
+| Next and Backlog | Multiple To Do Stories in Jira rank order, with one optional local nomination. `u` keeps Backlog separate. Local choices never change Jira board counts |
+| Prepared | A recently verified ranked candidate with stated value and acceptance criteria. Empty or placeholder text does not qualify. This checks presence only. Inspect the full ticket if a search omitted fields |
+| Outside workflows | Distinct team In Progress issues outside planned items, mapped Tasks and workflow Features. The secondary board has its own raw Jira counts |
+| Yesterday | Prior calendar day in Jira for current keys, linked children and verified resolutions of linked home accounts. `y` also shows recorded comments or updates for current work. Current allocations cannot reconstruct historical staffing |
+| Resolution history | The optional assignment view uses the latest resolution visible in a 28-day read of linked home accounts. The workflow summary counts distinct issues resolved yesterday or gives the last resolution date or age. This age counts dates after resolution through today, skipping weekends by default. A partial read cannot establish absence |
+| Issue age | Elapsed calendar time since Jira creation. The ticket header can show this alongside a shorter weekday clock |
+| Inactivity | Time since `updated`. Open issues beyond `workbench-jira-stale-days`, normally 14 calendar days, show Stale. Last comment uses the latest visible comment's own creation time and author. Neither timestamp proves how much work took place |
+| Evidence | `t` shows quoted decisions and dependencies recorded on current issues. A note or an old timestamp never creates a delivery stage |
+| Due next 7 days | Non-subtasks outside Done with a due date from today's start through the next six calendar dates in Jira |
+| Done past 7 days | Non-subtasks in Done with a resolution date in the rolling seven days ending now. The count includes all returned top-level types. Closed work without resolution dates is absent |
+| Freshness | Time of the last complete shared collection. Partial data, failure and an age beyond the refresh interval are flagged separately. The default interval is five minutes. Optional history and ticket reads report their own availability |
 
 ## Evidence and limits
 
@@ -275,6 +288,22 @@ direct Stories, up to five pages of 100. A repeated page, missing parent,
 wrong type or failed page marks the family read incomplete. List commands
 without paging are capped at 100 results by the supported CLI. The API can
 return fewer results because of permissions or server limits.
+
+One project-scoped search reads up to 100 open Tasks, oldest first. Its
+scope is the configured team, linked Features and their direct Stories,
+current planning keys and active Tasks of linked people. Without a team ID
+the query stays with the linked work. Without either scope Task counts are
+unavailable. A capped result is incomplete.
+Workbench retains summaries and the latest comment timestamp and author
+for scanning children, without keeping every comment body.
+
+For up to 30 linked accounts the Cloud connection reads assigned work in
+one project-scoped request. A CLI-only configuration can fall back to an
+exact-account search per person. A separate bounded search reads the last
+28 days of resolutions for the linked accounts. Changed active Features
+and Stories missing starts share at most one Cloud search for status,
+category-change time and update version, up to 100 keys. Cloud timing
+is optional. A failed or stale response cannot supply a new start.
 
 Current work and nominated Stories take priority in one batch of up to
 100 additional keys, with remaining capacity for WIP and previews. Verified
@@ -307,57 +336,44 @@ had no value statement. Missing issue data is labelled unavailable.
   `.bak` and preserves replaced bytes as `.replaced`. Keep all three private.
   Jira exports, descriptions and comments stay out of the plan.
 - On an existing linked installation, apply the patch to the matching
-  checkout with `git apply --check /path/to/emacs-workbench-delivery.patch`
-  then `git apply /path/to/emacs-workbench-delivery.patch`. Skip this step
+  checkout with `git apply --check /path/to/emacs-workbench-delivery-report.patch`
+  then `git apply /path/to/emacs-workbench-delivery-report.patch`. Skip this step
   when the files are already present. No new Doom package is required.
   Save buffers before `just restart work`. Use `just work` to open a frame.
 - For a view-only rollback set `workbench/command-centre-view` to
   `'jira-canvas` inside the work guard and restart work. For a full patch
-  rollback, check `git apply -R --check /path/to/emacs-workbench-delivery.patch`
-  before applying `git apply -R /path/to/emacs-workbench-delivery.patch`.
-  Remove any explicit `'delivery` override. Restart work. Both methods
-  preserve the private plan.
+  rollback, check `git apply -R --check /path/to/emacs-workbench-delivery-report.patch`
+  before applying `git apply -R /path/to/emacs-workbench-delivery-report.patch`.
+  Restore prior profile overrides and restart work. Both methods
+  preserve the private plan. Keep a private backup before downgrading.
+  Older versions may reject a saved workflow with several current Stories
+  because they counted every ticket as a separate slot.
 
 See [the design decision](../design_decisions/0076-team-delivery.md) for
 sources and [test instructions](testing-strategy.md#doom-behaviour-tests)
 for the regression suites.
 
-## Read a Feature or Story in full
+## Read a Feature, Story or Task in full
 
-`RET` on any card opens its evidence. `i` (or `RET` again) reads the original
-issue: Workbench asks Jira for it when you open it, and keeps it until the next
-refresh sees the issue change.
+Use `i` or `I` from the relevant workflow or ticket row. `RET` on a
+Story opens evidence, and `RET` again reads the original issue. The full
+reader caches the result until the issue changes.
 
-In a graphical Emacs the page opens with a drawn header. It shows the type and
-key, a coloured status pill (green Done, blue In Progress, red Blocked), the
-title, the owner's avatar and chips for priority, created and updated age, due
-date and when it was resolved. The updated chip turns amber when the ticket is
-stale. A Feature adds one bar that splits its children into done, in progress
-and the rest, with the counts under it. In a terminal the same facts appear as
-text lines.
+The graphical header shows the key, title, type, status, Jira owner,
+priority, dates and update age. On a Feature it includes a progress bar
+and counts for its direct children. The terminal shows the same facts
+as text. When the graphical header scrolls out of view a short header
+keeps the key, status, owner and title visible.
 
-Below the header the page is text, so it scrolls, searches and copies:
+The text below the header supports normal search, scrolling and copying.
+Workbench preserves headings, lists, links, code and quotations from
+Atlassian Document Format. Plain descriptions remain readable as supplied.
+Prose wraps at 100 columns and code keeps its line breaks.
 
-- **Description.** Headings are larger, bold and in the keyword colour, and the
-  two biggest levels carry a rule, so sections such as Goal, Value and Context
-  are easy to find. A bold label ending in a colon (`**Value:**`) gets the same
-  colour. Text wraps at 100 columns however wide the window is. Bullets hang
-  under their text and change shape when nested (`•`, `◦`, `▪`). Code is shaded
-  and never wrapped. A link shows its text and the site it goes to, such as
-  `↗ confluence.example`, not the whole address. Lines an author broke by hand
-  in the middle of a sentence are joined, while breaks after a full stop or
-  colon, and before a list, are kept.
-- **Children** (Features). Grouped as In progress, To do, Backlog, Done and
-  Discarded. Each is a link: `TAB` moves to the next and `RET` reads it. Stories
-  come from the Feature's Story list. If its children are another type, such as
-  Sub-tasks, Workbench uses the statuses Jira returns with the Feature.
-- **Comments**, with `M` for older ones, then any linked issues.
-- **A header line** with the key, type, status, owner and title appears once the
-  drawn header has scrolled out of view.
-
-Jira Cloud stores a description as a structured document, not markdown.
-Workbench converts it to markdown, so headings, lists, nested lists, code,
-quotes, tables, links and bold or italic text keep their shape. The page styles
-them with your theme: headings in the keyword colour, code in the string colour,
-links with their address in brackets after them. A plain-text description from
-an older Jira is shown as written.
+- Use `d` for the description and source fields.
+- Child links are grouped by stage, including a separate Backlog. If the
+  children are another type, such as Sub-tasks, the reader uses the
+  statuses supplied with the parent. Press `Tab` to visit a linked issue
+  and `RET` to read it inside Emacs.
+- Use `c` for comments and `M` for an older page. Links to related issues
+  follow the discussion.

@@ -9,7 +9,7 @@ import sys
 
 home = Path.home()
 now = (datetime.fromtimestamp((home / "delivery-clock").stat().st_mtime, timezone.utc)
-       if __name__ == "__main__" else datetime.now(timezone.utc))
+       if (home / "delivery-clock").exists() else datetime.now(timezone.utc))
 
 
 def stamp(**delta):
@@ -69,7 +69,7 @@ Acceptance criteria: Support can see settled returns.""", stamp(days=1), [
           """Value: Support can explain refund decisions.
 Acceptance criteria: Each refund links to a recorded reason.""", stamp(days=1)),
     issue("WB-106", "To Do", "Validate month-end adjustments", None,
-          "Acceptance criteria: Adjustments appear once.", stamp(days=4)),
+          "Acceptance criteria: Adjustments appear once.", stamp(days=16)),
     issue("WB-107", "Backlog", "Retire legacy exports", None, None, stamp(days=22)),
 ]
 issues.extend([
@@ -89,15 +89,42 @@ for i, parent in zip(issues, [10, 20, 30, None, 30, 10, 10, 10, 20, 10, 20, 30])
     if parent:
         f["parent"] = {"key": f"WB-{parent}"}
     if i["key"] == "WB-102":
-        f["created"] = stamp(days=3, hours=2)
+        f["created"] = stamp(days=8)
     if i["key"] not in ("WB-102", "WB-104", "WB-106", "WB-107") and f["status"]["name"] != "Done":
         f["created"] = stamp(hours=12)
         if i["key"] == "WB-105":
             f["updated"] = stamp(hours=5)
+issues[0]["fields"]["statuscategorychangedate"] = stamp(hours=7)
+issues[1]["fields"]["statuscategorychangedate"] = stamp(days=5, hours=2)
+if (home / "parallel").exists():
+    for key, title, name, age, updated in [
+            ("WB-113", "Validate incoming balances", "Ivo", 1, stamp(hours=3)),
+            ("WB-114", "Check regional delivery windows", "Pia", 1, stamp(hours=2)),
+            ("WB-115", "Replay the missing partitions", "Dev", 1, stamp(minutes=45))]:
+        story = issue(key, "In Progress", title, name, None, updated,
+                      [comment(name, "Sample from the new feed checked.", hours=5)])
+        story["fields"].update(parent={"key": "WB-10" if name == "Ivo" else "WB-20"},
+                               issuetype={"name": "Story"},
+                               statuscategorychangedate=stamp(days=age, hours=4))
+        issues.append(story)
 for key, summary in [(10, "Settlement accuracy"), (20, "Daily orders feed"), (30, "Returns insight")]:
     feature = issue(f"WB-{key}", "In Progress", summary, None, None, stamp(days=3))
     feature["fields"]["issuetype"] = {"name": "Feature"}
+    feature["fields"]["statuscategorychangedate"] = stamp(days={10: 6, 20: 12, 30: 7}[key])
+    feature["fields"]["description"] = "Outcome: " + summary
     issues.append(feature)
+# An old and a new Task on different parents still share one workflow limit.
+for key, parent, title, name, age in [
+        ("WB-201", "WB-20", "Verify feed permissions", "Pia", timedelta(days=5)),
+        ("WB-202", "WB-102", "Replay one partition", "Dev", timedelta(minutes=38)),
+        ("WB-203", "WB-10", "Check sample totals", "Ivo", timedelta(minutes=24))]:
+    task = issue(key, "In Progress", title, name,
+                 "Value: Detect missing source data before the next run.",
+                 stamp(minutes=15), [comment(name, "The sample is ready to verify.", minutes=15)])
+    task["fields"]["assignee"]["accountId"] = {"Pia": "five", "Dev": "four", "Ivo": "two"}[name]
+    task["fields"].update(parent={"key": parent}, issuetype={"name": "Task"},
+                          created=stamp(seconds=age.total_seconds()))
+    issues.append(task)
 issues[1]["fields"]["issuelinks"] = [
     {"type": {"inward": "depends on"}, "inwardIssue": {
         "key": "WB-210", "fields": {"summary": "Grant read access"}}}]
@@ -125,14 +152,28 @@ def main(args):
     elif args[:2] == ["issue", "list"]:
         jql = args[args.index("--jql") + 1] if "--jql" in args else ""
         if "--raw" in args:
-            if "parent in" in jql:
+            if "assignee =" in jql:
+                record("assigned-cli")
+                account = re.fullmatch(r'assignee = "([a-z0-9:_-]+)" AND statusCategory = "In Progress"', jql)
+                assert account
+                result = []
+            elif jql.startswith('issuetype = "Task"'):
+                record("tasks")
+                assert "statusCategory != Done" in jql and "parent in (" in jql
+                assert args[args.index("--order-by") + 1] == "created" and "--reverse" in args
+                assert args[args.index("--paginate") + 1] == "0:100"
+                if (home / "fail-tasks").exists():
+                    sys.exit(1)
+                result = [i for i in issues if i["fields"]["issuetype"]["name"] == "Task"]
+            elif "parent in" in jql:
                 record("stories")
                 assert args[args.index("--order-by") + 1] == "Rank" and "--reverse" in args
                 if (home / "fail-stories").exists():
                     sys.exit(1)
                 keys = re.search(r"parent in \(([^)]+)\)", jql).group(1).split(",")
                 result = [i for i in issues if i["key"] in keys or
-                          i["fields"].get("parent", {}).get("key") in keys]
+                          (i["fields"]["issuetype"]["name"] == "Story" and
+                           i["fields"].get("parent", {}).get("key") in keys)]
             else:
                 record("batch")
                 keys = re.fullmatch(r"key in \((WB-\d+(?:,WB-\d+)*)\)", jql).group(1).split(",")
@@ -141,6 +182,7 @@ def main(args):
                 # jira-cli search serializes a reduced set of fields.
                 fields = item["fields"]
                 fields["issueType"] = fields.pop("issuetype")
+                fields.pop("statuscategorychangedate", None)
                 fields.pop("duedate", None)
                 fields.pop("resolutiondate", None)
                 fields["status"].pop("statusCategory")

@@ -23,8 +23,7 @@
 (declare-function workbench-delivery--api-comments "delivery-api")
 (declare-function workbench-delivery--api-history "delivery-api")
 (declare-function workbench-delivery--history-rows "delivery-model")
-(declare-function workbench-delivery--held-rows "delivery-model")
-(declare-function workbench-delivery--api-held "delivery-api")
+(defvar workbench/profile)
 (declare-function workbench-delivery--comment-page "delivery-evidence")
 (declare-function workbench-delivery-render "delivery")
 (declare-function workbench-delivery--by-id "delivery-plan")
@@ -46,12 +45,9 @@
 (defvar-local workbench-delivery--plan-error nil)
 (defvar-local workbench-delivery--model nil)
 (defvar-local workbench-delivery--resolutions nil
-  "Recent resolutions by the linked people: (:rows :fetched :limited :accounts :error).
+  "Recent Jira resolutions for the linked people.
 Not the page return stack, which is `workbench-delivery--history'.")
 (defvar-local workbench-delivery--resolutions-pending nil)
-(defvar-local workbench-delivery--held nil
-  "Features assigned to the linked people: (:rows :keys :fetched :accounts :error).")
-(defvar-local workbench-delivery--held-pending nil)
 (defvar workbench-jira-refresh-interval)
 (defvar workbench-jira-project)
 (defvar-local workbench-delivery--page 'overview)
@@ -63,7 +59,11 @@ Not the page return stack, which is `workbench-delivery--history'.")
 (defvar-local workbench-delivery--pending nil)
 (defvar-local workbench-delivery--detail-error nil)
 (defvar-local workbench-delivery--new-page nil)
-(defvar-local workbench-delivery--expanded nil)
+(defvar-local workbench-delivery--expanded nil "Show the selected workflow's people and assigned work.")
+(defvar-local workbench-delivery--open-flows nil
+  "Workflow IDs kept open in the report. Never written to the planning file.")
+(defvar-local workbench-delivery--story-offsets nil
+  "First visible Story index per open workflow in this view.")
 (defvar-local workbench-delivery--layout-mode 'auto)
 (defvar-local workbench-delivery--canvas nil)
 (defvar-local workbench-delivery--zoom nil)
@@ -114,31 +114,34 @@ Not the page return stack, which is `workbench-delivery--history'.")
   (workbench-delivery--by-id (plist-get workbench-delivery--model :rows)
                              workbench-delivery--selected))
 
+(defun workbench-delivery--open-p (row)
+  "Return non-nil if ROW is pinned open or contains the current Story."
+  (let ((id (plist-get row :id)))
+    (or (member id workbench-delivery--open-flows)
+        (and (consp workbench-delivery--target) (equal id (car workbench-delivery--target))))))
+
 (defun workbench-delivery--arguments ()
   "Pass only issue references and update stamps into the collection worker."
   (with-current-buffer workbench-cc--buffer-name
     (workbench-delivery--ensure-plan)
-    (let ((flows (workbench-delivery--flows workbench-delivery--plan)))
-      (list (cl-loop for f in flows append (copy-sequence (plist-get f :items)))
+    (let* ((flows (workbench-delivery--flows workbench-delivery--plan))
+           (current (cl-loop for f in flows append (copy-sequence (plist-get f :items))))
+           (features (delq nil (mapcar (lambda (f) (plist-get f :feature)) flows))))
+      (list current
             (delq nil (mapcar (lambda (f) (plist-get f :next)) flows))
-            (workbench-delivery--known workbench-cc--data)
-            ;; Features by hand, plus the ones the people are assigned in this project.
-            (delete-dups
-             (append (delq nil (mapcar (lambda (f) (plist-get f :feature)) flows))
-                     (seq-filter (lambda (key) (string-prefix-p (concat workbench-jira-project "-") key))
-                                 (plist-get workbench-delivery--held :keys))))
-            (cl-loop for person in (plist-get workbench-delivery--plan :people)
-                     for id = (plist-get person :id)
-                     when (string-prefix-p "jira:" id) collect (substring id 5))))))
+            (workbench-delivery--known workbench-cc--data (append current features))
+            features (workbench-delivery--history-accounts)))))
 
 (defun workbench-delivery--worker-setup ()
   "Set up only the read path in a clean asynchronous child."
   `(progn
+     (load ,(expand-file-name "modules/tools/async-eval.el" doom-user-dir) nil t)
      ,@(mapcar (lambda (file) `(load ,(expand-file-name
                                        (concat "modules/workflows/delivery-" file ".el")
                                        doom-user-dir) nil t))
-               '("evidence" "stories" "data"))
-     (setq workbench-delivery-fields ',workbench-delivery-fields
+               '("evidence" "api" "stories" "data"))
+     (setq workbench/profile ,workbench/profile
+           workbench-delivery-fields ',workbench-delivery-fields
            workbench-delivery-headings ',workbench-delivery-headings
            workbench-delivery-feature-types ',workbench-delivery-feature-types
            workbench-delivery-story-types ',workbench-delivery-story-types
@@ -261,69 +264,56 @@ Reject a late response even if the user has since selected the same key."
            for id = (plist-get person :id)
            when (string-prefix-p "jira:" id) collect (substring id 5)))
 
+(defun workbench-delivery--cancel-history ()
+  "Release the optional history request and invalidate its callback first."
+  (when workbench-delivery--resolutions-pending
+    (setq workbench-delivery--resolutions-pending nil)
+    (workbench-async-cancel 'delivery-history)))
+
 (defun workbench-delivery--request-history (&optional force)
-  "Read recent resolutions for the planned people in one request.
-Skip while a request is pending or the last answer is fresh and covers the
-same people. FORCE ignores freshness."
-  (let* ((accounts (workbench-delivery--history-accounts))
+  "Read recent resolutions once for the plan. FORCE skips a fresh answer.
+A different owner, account set, project or refresh invalidates the reply."
+  (let* ((accounts (and (equal workbench/profile "work") (workbench-delivery--history-accounts)))
+         (scope (and accounts (workbench-delivery--scope)))
+         (request (list workbench-cc--latest-refresh scope accounts))
          (owner (current-buffer))
-         (fresh (and (not force) (plist-get workbench-delivery--resolutions :fetched)
-                     (equal accounts (plist-get workbench-delivery--resolutions :accounts))
-                     (< (- (float-time) (plist-get workbench-delivery--resolutions :fetched))
-                        workbench-jira-refresh-interval))))
+         (history workbench-delivery--resolutions)
+         (fresh (and (not force) (plist-get history :fetched)
+                     (equal accounts (plist-get history :accounts))
+                     (equal scope (plist-get history :scope))
+                     (< (- (float-time) (plist-get history :fetched)) workbench-jira-refresh-interval))))
+    (unless (equal request workbench-delivery--resolutions-pending)
+      (workbench-delivery--cancel-history))
     (cond
      ((null accounts) (setq workbench-delivery--resolutions nil))
      ((or fresh workbench-delivery--resolutions-pending))
      (t
-      (setq workbench-delivery--resolutions-pending accounts)
+      (setq workbench-delivery--resolutions-pending request)
       (workbench-delivery--api-history
        accounts
        (lambda (reply)
          (when (workbench-cc--owner-p owner)
            (with-current-buffer owner
-             (setq workbench-delivery--resolutions-pending nil)
-             (setq workbench-delivery--resolutions
-                   (if (hash-table-p reply)
-                       (list :rows (workbench-delivery--history-rows reply) :accounts accounts
-                             :fetched (float-time)
-                             :limited (eq (gethash "isLast" reply) :false))
-                     (list :error reply :accounts accounts)))
-             (workbench-delivery-render)))))))))
-
-(defun workbench-delivery--request-held (&optional force)
-  "Read the Features assigned to the planned people, in one request.
-Skip while one is pending or the last answer is fresh for the same people. When
-the set of Features changes, refresh once so their Stories are read too."
-  (let* ((accounts (workbench-delivery--history-accounts))
-         (owner (current-buffer))
-         (fresh (and (not force) (plist-get workbench-delivery--held :fetched)
-                     (equal accounts (plist-get workbench-delivery--held :accounts))
-                     (< (- (float-time) (plist-get workbench-delivery--held :fetched))
-                        workbench-jira-refresh-interval))))
-    (cond
-     ((null accounts) (setq workbench-delivery--held nil))
-     ((or fresh workbench-delivery--held-pending))
-     (t
-      (setq workbench-delivery--held-pending accounts)
-      (workbench-delivery--api-held
-       accounts
-       (lambda (reply)
-         (when (workbench-cc--owner-p owner)
-           (with-current-buffer owner
-             (setq workbench-delivery--held-pending nil)
-             (let* ((rows (and (hash-table-p reply) (workbench-delivery--held-rows reply)))
-                    (keys (sort (delete-dups (mapcar (lambda (r) (plist-get r :key)) rows)) #'string<))
-                    (changed (and (hash-table-p reply)
-                                  (not (equal keys (plist-get workbench-delivery--held :keys))))))
-               (setq workbench-delivery--held
-                     (if (hash-table-p reply)
-                         (list :rows rows :keys keys :accounts accounts :fetched (float-time)
-                               :limited (eq (gethash "isLast" reply) :false))
-                       (list :error reply :accounts accounts
-                             :keys (plist-get workbench-delivery--held :keys))))
-               (workbench-delivery-render)
-               ;; Read a new Feature's Stories now, not at the next scheduled refresh.
-               (when changed (workbench-cc-refresh)))))))))))
+             (when (eq request workbench-delivery--resolutions-pending)
+               (setq workbench-delivery--resolutions-pending nil)
+               (when (and workbench-delivery--active (equal workbench/profile "work")
+                          (eq (car request) workbench-cc--latest-refresh)
+                          (equal scope (workbench-delivery--scope))
+                          (equal accounts (workbench-delivery--history-accounts)))
+                 (let* ((issues (and (hash-table-p reply) (gethash "issues" reply)))
+                        (rows (and (vectorp issues) (workbench-delivery--history-rows reply))))
+                   (setq workbench-delivery--resolutions
+                         (if (and (vectorp issues) (= (length rows) (length issues))
+                                  (cl-every (lambda (r)
+                                              (and (member (plist-get r :account-id) accounts)
+                                                   (string-prefix-p (concat workbench-jira-project "-")
+                                                                    (plist-get r :key))))
+                                            rows))
+                             (list :rows rows :accounts accounts :scope scope :fetched (float-time)
+                                   :limited (or (eq (gethash "isLast" reply) :false)
+                                                (gethash "nextPageToken" reply)))
+                           (list :error 'unavailable :accounts accounts :scope scope))))
+                 (workbench-delivery-render)))))))))))
 
 (defun workbench-delivery--after-refresh ()
   "Top up changed evidence for the one open issue and report partial reads."
@@ -331,7 +321,6 @@ the set of Features changes, refresh once so their Stories are read too."
     (workbench-delivery--request-detail (equal workbench-delivery--detail-error
                                                 workbench-delivery--ticket)))
   (workbench-delivery--request-history)
-  (workbench-delivery--request-held)
   (message "%s" (plist-get workbench-delivery--model :freshness)))
 
 (provide 'workbench-delivery-session)

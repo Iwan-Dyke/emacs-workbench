@@ -14,7 +14,7 @@
 (declare-function workbench-jira-valid-key-p "../tools/jira")
 
 (defcustom workbench-delivery-default-limit 1
-  "Default limit for concurrent outcomes on a new workflow."
+  "Default limit for concurrent Features or standalone outcomes."
   :type 'integer :group 'workbench)
 
 (defcustom workbench-delivery-state-directory nil
@@ -79,7 +79,7 @@ or ~/.local/state/emacs-workbench."
        (not (string-match-p "[[:cntrl:]]" value)) (<= (length value) (or length 200))))
 
 (defun workbench-delivery--planned-count (flow)
-  "Count explicit work references in FLOW, including any local outcome."
+  "Conservative reservation count for FLOW when no Jira snapshot is available."
   (+ (length (plist-get flow :items)) (if (plist-get flow :outcome) 1 0)))
 
 (defun workbench-delivery--check-fields (record allowed)
@@ -105,7 +105,7 @@ or ~/.local/state/emacs-workbench."
       (workbench-delivery--check-fields
        flow '(:id :name :intent :limit :lead :feature :items :outcome :next :exception :archived))
       (let ((id (plist-get flow :id)) (name (plist-get flow :name))
-            (limit (plist-get flow :limit)) (exception (plist-get flow :exception)))
+            (limit (plist-get flow :limit)))
         (unless (and (workbench-delivery--text-p id) (not (member id ids))
                      (workbench-delivery--text-p name 80)
                      (memq (plist-get flow :archived) '(t nil))
@@ -119,8 +119,9 @@ or ~/.local/state/emacs-workbench."
             (user-error "Use one line of planning text, up to 500 characters")))
         (when (and (plist-get flow :outcome) (plist-get flow :items))
           (user-error "Finish the local outcome before starting a ticket"))
-        (when (and (> (workbench-delivery--planned-count flow) limit) (not exception))
-          (user-error "WIP limit reached. Record a reason to make an exception"))
+        ;; Ticket references alone cannot establish WIP on restore. Siblings
+        ;; can share a parent, and membership/status can change outside Emacs.
+        ;; Check capacity when adding work or lowering the limit instead.
         (dolist (key (append (when-let* ((feature (plist-get flow :feature))) (list feature))
                              (plist-get flow :items)
                              (when-let* ((next (plist-get flow :next))) (list next))))
@@ -171,7 +172,8 @@ either update a known slot or replace the record in its parent as well."
 
 (defun workbench-delivery--change (original action &rest args)
   "Apply local ACTION with ARGS to a copy of ORIGINAL. Return the valid plan.
-The caller supplies verified completed keys when starting another item."
+On start, the caller supplies completed keys and may supply a live capacity
+projection as the fifth argument.  Never save that projection in the plan."
   (let* ((plan (workbench-delivery--editable-copy original))
          (id (car args)) (value (cadr args))
          (flow (unless (memq action '(create register move support connect forget))
@@ -248,6 +250,13 @@ The caller supplies verified completed keys when starting another item."
                (plist-get flow :exception) reason)
          (when (equal value (plist-get flow :next)) (setf (plist-get flow :next) nil))))
       (_ (user-error "Unknown planning action")))
+    (when (and (memq action '(start limit)) (not (plist-get flow :exception)))
+      (let* ((capacity (nth (if (eq action 'start) 4 3) args))
+             (count (or (plist-get capacity :wip) (workbench-delivery--planned-count flow))))
+        (when (or (> count (plist-get flow :limit))
+                  (and (eq action 'start)
+                       (or (plist-get capacity :story-excess) (plist-get capacity :task-excess))))
+          (user-error "Capacity reached. Record a reason to make an exception"))))
     (when (and (eq action 'release) (integerp (plist-get flow :limit))
                (<= (workbench-delivery--planned-count flow) (plist-get flow :limit)))
       (setf (plist-get flow :exception) nil))

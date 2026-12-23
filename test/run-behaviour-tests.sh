@@ -318,12 +318,24 @@ test_delivery() {
     delivery_check "open to team outcomes and separate outside WIP" '(wb-delivery-overview-p)'
     delivery_check "one ranked Story read and one evidence batch replace per-ticket requests" \
         '(and (= 1 (wb-delivery-calls "stories")) (= 1 (wb-delivery-calls "batch"))
+              (= 1 (wb-delivery-calls "starts")) (= 1 (wb-delivery-calls "assigned"))
+              (= 1 (wb-delivery-calls "tasks")) (= 0 (wb-delivery-calls "assigned-cli"))
               (= 0 (wb-delivery-calls "detail")) (= 0 (wb-delivery-calls "unexpected")))'
     delivery_check "the Org cache gets only personal WIP" \
         '(equal (workbench-delivery--keys (workbench-jira-cache-tickets)) (quote ("WB-101")))'
+    delivery_check "Enter or l enters Stories, i inspects the selection, h or q returns to its Feature" \
+        '(wb-delivery-branch)'
+    delivery_check "Tab pins separate reports and Shift-Tab folds all after a refresh" \
+        '(wb-delivery-report)'
+    delivery_check "one batch clocks parallel Stories, recovers and keeps Feature WIP at one" \
+        '(wb-delivery-parallel)'
+    delivery_check "Task limits span the workflow and T i q returns to the selected Story" \
+        '(wb-delivery-tasks)'
+    delivery_check "a failed Task search is incomplete until a verified refresh" \
+        '(wb-delivery-tasks-failure)'
     delivery_check "narrow window and zoom preserve the selected workflow" '(wb-delivery-resize)'
     delivery_check "expand the native tree and return to the overview" \
-        '(and (wb-delivery-key "e" "TAB") (wb-delivery-seen "WB-110")
+        '(and (wb-delivery-key "e" "e" "TAB") (wb-delivery-seen "WB-110")
               (wb-delivery-seen "Dependency")
               (wb-delivery-key "TAB" "e") (wb-delivery-overview-p))'
     delivery_check "yesterday's comment opens its own evidence and returns to the same event" \
@@ -380,7 +392,7 @@ test_delivery() {
     delivery_check "a partial thread fetches older full comments on demand, in order" \
         '(wb-delivery-thread)'
     delivery_check "the active older Story still counts once and has a separate owner" \
-        '(and (wb-delivery-key "j") (wb-delivery-detail) (wb-delivery-seen ">24h")
+        '(and (wb-delivery-key "j") (wb-delivery-detail) (wb-delivery-seen "Violation")
               (wb-delivery-seen "Harper") (wb-delivery-seen "Grant read access")
               (wb-delivery-seen "Jira assignee") (wb-delivery-seen "Platform access team"))'
     delivery_check "support, move and return without issuing a Jira request" '(wb-delivery-allocation)'
@@ -2955,10 +2967,14 @@ if [[ "$SUITE" == knot* ]]; then
         command -v xvfb-run >/dev/null || die "knot-mouse needs a private Xvfb display"
         command -v node >/dev/null || die "Questions needs Node"
         unset WAYLAND_DISPLAY
+        # The child must expand DISPLAY after xvfb-run selects its private server.
+        # shellcheck disable=SC2016
         GDK_BACKEND=x11 timeout 180 xvfb-run -a -s "-screen 0 1600x1040x24 -nolisten tcp" \
             sh -c 'export KNOT_XTEST_DISPLAY=$DISPLAY; exec emacs -g 163x46+0+0 -l "$WORKBENCH_KNOT_DRIVER"'
     elif [[ "$SUITE" == knot-text ]]; then
         command -v script >/dev/null || die "knot-text requires util-linux script"
+        # Let the child shell expand the exported, quoted driver path.
+        # shellcheck disable=SC2016
         TERM=xterm-256color timeout 90 script -eqc \
             'stty rows 36 cols 120; exec emacs -nw -l "$WORKBENCH_KNOT_DRIVER"' /dev/null >/dev/null
     else

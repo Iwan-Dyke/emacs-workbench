@@ -62,8 +62,11 @@ change roots, timeouts or concurrency.
 Use `M-x workbench-cc-open` in either profile. Work opens
 [Team delivery](delivery.md) with a card per workflow. Read yesterday's
 evidence, today's outcome and the next few ranked Stories together. Use
-`Tab` to expand the selected Feature, `e` for a native tree, `RET` for
-evidence and `i` to read the issue in Emacs. `p a` adds a name, `p A`
+`Tab` to pin or fold a workflow and `Shift-Tab` to toggle the whole report.
+`l` or `RET` enters the vertical Story list, `j k` selects a Story and
+`h` or `q` goes up. `i` reads the Feature or selected issue in Emacs.
+`T` opens workflow Tasks and `t` opens team signals. `e` cycles layouts.
+`p a` adds a name, `p A`
 [browses Jira](delivery.md#add-someone-without-an-account-id). Press
 `m` on a person, pick a workflow with `j` or `k` and confirm with `RET`.
 `u` opens the separate
@@ -104,8 +107,10 @@ tells you where you are. Every issue returned by Jira CLI is reachable,
 including older Backlog and Done items.
 
 **Team WIP** and **Board WIP** on the reference board count Jira issues
-in progress, including Features. The overview's **Workflow WIP** counts
-current work across workflows. Each has its own scope. Green means below capacity,
+in progress, including Features. The dashboard counts a Feature and its
+active Stories together as one reservation. Tasks use an independent
+workflow limit of one. See the [timing and capacity rules](delivery.md#what-each-signal-measures).
+On the board, green means below capacity,
 amber means at capacity and red means over. Without `workbench-jira-team-id`
 you see the whole project and only the board limit. An empty query counts
 as zero. A failed count shows `?`. Set the limits with

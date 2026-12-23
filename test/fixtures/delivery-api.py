@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import runpy
 from urllib.parse import parse_qs, urlparse
 
 home = Path.home()
@@ -44,6 +45,50 @@ def run():
     assert match
     url = urlparse(match[1])
     query = parse_qs(url.query, keep_blank_values=True, strict_parsing=True)
+    if url.path == "/rest/api/3/search/jql":
+        assert query["maxResults"] == ["100"]
+        jql = query["jql"][0]
+        fields = query["fields"][0].split(",")
+        assert jql.startswith("project = WB AND ")
+        results = []
+        if "key in (" in jql:
+            record("starts")
+            if (home / "fail-starts").exists():
+                reply({}, 403)
+            assert fields == ["status", "statuscategorychangedate", "updated"]
+            keys = re.fullmatch(r'project = WB AND key in \((WB-\d+(?:,WB-\d+)*)\) AND '
+                                r'statusCategory = "In Progress"', jql)[1].split(",")
+            issues = runpy.run_path(str(Path(__file__).with_name("delivery-jira.py")))["issues"]
+            for issue in issues:
+                if issue["key"] in keys:
+                    assert issue["key"] != "WB-104"
+                    assert issue["fields"]["status"]["name"] == "In Progress"
+                    results.append({"key": issue["key"],
+                                    "fields": {k: issue["fields"][k] for k in fields}})
+            assert len(keys) == len(results)
+        elif "resolved >=" in jql:
+            record("history")
+            assert "assignee in (" in jql and "resolutiondate" in fields
+            for key, name, uid in (("WB-108", "Ivo", "two"), ("WB-109", "Dev", "four"),
+                                   ("WB-103", "Jules", "six")):
+                if f'"{uid}"' in jql:
+                    clock = datetime.fromtimestamp((home / "delivery-clock").stat().st_mtime, timezone.utc)
+                    results.append({"key": key, "fields": {
+                        "assignee": user(name, uid), "issuetype": {"name": "Story"},
+                        "resolutiondate": (clock - timedelta(days=1)).isoformat()}})
+        else:
+            record("assigned")
+            assert "assignee in (" in jql and 'statusCategory = "In Progress"' in jql
+            assert set(fields) == {"assignee", "issuetype", "parent", "summary",
+                                   "status", "updated", "statuscategorychangedate"}
+            issues = runpy.run_path(str(Path(__file__).with_name("delivery-jira.py")))["issues"]
+            for issue in issues:
+                source = issue["fields"]
+                uid = (source["assignee"] or {}).get("accountId")
+                if uid and f'"{uid}"' in jql and source["status"]["name"] == "In Progress":
+                    results.append({"key": issue["key"],
+                                    "fields": {k: source[k] for k in fields if k in source}})
+        reply({"issues": results, "isLast": True})
     start = int(query["startAt"][0])
     if url.path == "/rest/api/3/user/assignable/multiProjectSearch":
         assert query["projectKeys"] == ["WB"] and query["maxResults"] == ["100"]

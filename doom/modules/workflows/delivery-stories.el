@@ -54,14 +54,18 @@ Standard board status names are also used."
               ((equal status workbench-jira-status-wip) 'doing)
               (t 'unknown)))))
 
-(defun workbench-delivery--over-day-p (date)
-  "Return t strictly after 24 elapsed hours from a timestamp DATE."
-  (when-let* ((stamp (workbench-delivery--time date))) (> (- (float-time) stamp) 86400)))
-
 (defun workbench-delivery--outline (issue)
   "Keep only the child-list fields from ISSUE when crossing the worker boundary."
-  (cl-loop for field in '(:key :parent :type :summary :status :category :created :updated)
-           append (list field (plist-get issue field))))
+  (let ((latest (plist-get issue :latest)))
+    (append
+     (cl-loop for field in '(:key :parent :type :summary :status :category :created :updated
+                             :assignee :assignee-known :status-since :progress-since :comment-state)
+              append (list field (plist-get issue field)))
+     (when (and (equal (plist-get issue :type) "Task") (not (plist-get issue :parent)))
+       (list :account-id (plist-get issue :account-id)))
+     ;; Enough to scan every Story without exporting another comment body.
+     (when latest (list :latest (list :author (plist-get latest :author)
+                                      :created (plist-get latest :created)))))))
 
 (defun workbench-delivery--families (keys)
   "Read KEYS and their direct Stories together, independent of Jira membership.
@@ -121,19 +125,18 @@ Never equate a missing parent, failed page or a hard cap with completion."
                                         (and (equal key (plist-get i :parent))
                                              (member (plist-get i :type)
                                                      workbench-delivery-story-types))) items)))
-           (result (list :key key :summary (plist-get parent :summary)
+           (result (list :key key :type (plist-get parent :type) :summary (plist-get parent :summary)
+                         :status (plist-get parent :status) :category (plist-get parent :category)
+                         :updated (plist-get parent :updated) :created (plist-get parent :created)
+                         :status-since (plist-get parent :status-since)
+                         :progress-since (plist-get parent :progress-since)
                          :wrong-type (and parent (not valid))
                          :complete complete :total (length children))))
       (dolist (child children)
-        (let* ((group (workbench-delivery--story-group child))
-               (field (pcase group ('doing :doing) ('done :done) ('left :left) (_ :unknown)))
-               (age (and (memq group '(doing left))
-                         (workbench-delivery--over-day-p (plist-get child :created))))
-               (story (plist-put (copy-sequence child) :over-day age)))
-          (when (and age (not (equal (plist-get story :status) workbench-jira-status-backlog)))
-            (push story (plist-get result :over-day)))
-          (push story (plist-get result field))))
-      (dolist (field '(:doing :done :left :unknown :over-day))
+        (let ((field (pcase (workbench-delivery--story-group child)
+                       ('doing :doing) ('done :done) ('left :left) (_ :unknown))))
+          (push child (plist-get result field))))
+      (dolist (field '(:doing :done :left :unknown))
         (setf (plist-get result field) (nreverse (plist-get result field))))
       (setf (plist-get result :todo)
             (seq-filter #'workbench-delivery--todo-p (plist-get result :left))

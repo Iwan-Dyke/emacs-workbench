@@ -9,7 +9,9 @@
 (load! "delivery-evidence")
 (load! "delivery-api")
 (load! "delivery-stories")
+(load! "delivery-pace")
 (load! "delivery-data")
+(load! "delivery-tasks")
 (load! "delivery-model")
 (load! "delivery-session")
 (load! "delivery-actions")
@@ -83,10 +85,13 @@ even at one card per page when it fits."
     (remove-hook 'post-command-hook #'workbench-delivery--follow-point t)
     (workbench-delivery--cancel-detail)
     (workbench-delivery--cancel-people)
+    (workbench-delivery--cancel-history)
+    (setq workbench-delivery--resolutions nil)
     (workbench-delivery--clear-highlight)
     (setq workbench-delivery--active nil workbench-delivery--canvas nil
           workbench-delivery--directory nil workbench-delivery--allocation nil
           workbench-delivery--history nil workbench-delivery--page 'overview
+          workbench-delivery--open-flows nil workbench-delivery--story-offsets nil
           workbench-delivery--target nil workbench-delivery--ticket nil
           workbench-cc-canvas--image nil)
     (kill-local-variable 'evil-normal-state-cursor)
@@ -108,12 +113,20 @@ even at one card per page when it fits."
       (setq workbench-delivery--active t
             workbench-delivery--model (workbench-delivery--model
                                        workbench-delivery--plan
-                                       (plist-put (plist-put (copy-sequence workbench-cc--data)
-                                                             :history workbench-delivery--resolutions)
-                                                  :held workbench-delivery--held)))
+                                       (plist-put (copy-sequence workbench-cc--data)
+                                                  :history workbench-delivery--resolutions)))
+      (let ((live (mapcar (lambda (r) (plist-get r :id)) (plist-get workbench-delivery--model :rows))))
+        (setq workbench-delivery--open-flows (seq-intersection workbench-delivery--open-flows live #'equal)
+              workbench-delivery--story-offsets
+              (seq-filter (lambda (pair) (member (car pair) live)) workbench-delivery--story-offsets)))
       (unless (workbench-delivery--row)
         (setq workbench-delivery--selected
               (plist-get (car (plist-get workbench-delivery--model :rows)) :id)))
+      ;; A ticket that moved to Backlog or another workflow during refresh
+      ;; must not redirect the next keystroke to an unrelated Story.
+      (when (and (workbench-delivery--inside-p)
+                 (not (member workbench-delivery--target (workbench-delivery--children))))
+        (setq workbench-delivery--target nil))
       (let* ((inhibit-read-only t)
              (viewport (workbench-delivery--viewport window))
              (graphic (nth 2 viewport))
@@ -124,11 +137,15 @@ even at one card per page when it fits."
                                                                workbench-delivery--zoom)))
              (canvas (or canvas
                          (and graphic (eq workbench-delivery--page 'overview)
-                          (if (eq workbench-delivery--layout-mode 'rows)
+                          (if (or (eq workbench-delivery--layout-mode 'rows)
+                                  workbench-delivery--open-flows (workbench-delivery--inside-p))
                               (workbench-delivery--rows-layout viewport workbench-delivery--model
                                                                workbench-delivery--selected
                                                                workbench-delivery--zoom
-                                                               workbench-delivery--expanded)
+                                                               workbench-delivery--expanded
+                                                               (cdr-safe workbench-delivery--target)
+                                                               workbench-delivery--open-flows
+                                                               workbench-delivery--story-offsets)
                             (workbench-delivery--layout viewport workbench-delivery--model
                                                         workbench-delivery--selected
                                                         workbench-delivery--zoom
@@ -142,9 +159,8 @@ even at one card per page when it fits."
           (kill-local-variable 'line-spacing)
           (workbench-cc--render-jira-canvas workbench-cc--data workbench-delivery--target))
          (canvas
-          ;; An invisible child must not take precedence over the visible card.
-          (setq workbench-delivery--target
-                (and (eq workbench-delivery--page 'workflow) (plist-get canvas :target)))
+          (when (eq workbench-delivery--page 'workflow)
+            (setq workbench-delivery--target (plist-get canvas :target)))
           (workbench-delivery--render-canvas canvas))
          (t
           (setq workbench-cc-canvas--image nil)
@@ -198,8 +214,12 @@ even at one card per page when it fits."
           (goto-char (min (point-max) (nth 4 entry)))
           (when (eq (current-buffer) (window-buffer))
             (set-window-start nil (min (point-max) (nth 5 entry)) t))))
-    (if (eq workbench-delivery--page 'overview) (quit-window)
-      (workbench-delivery-overview))))
+    (cond ((workbench-delivery--inside-p) (workbench-delivery--up-level))
+          ((and (eq workbench-delivery--page 'overview)
+                (or workbench-delivery--open-flows workbench-delivery--expanded))
+           (workbench-delivery--fold-dashboard))
+          ((eq workbench-delivery--page 'overview) (quit-window))
+          (t (workbench-delivery-overview)))))
 
 (defun workbench-delivery--owner (key)
   "Find the local workflow for KEY without using its Jira assignee.
@@ -210,6 +230,7 @@ general ready queue is never evidence of ownership."
       (or (cl-loop for row in rows for flow = (plist-get row :flow)
                    when (or (member key (plist-get flow :items))
                             (equal key (plist-get flow :next))
+                            (member key (workbench-delivery--keys (plist-get row :tasks)))
                             (member key (plist-get row :feature-keys)))
                    return (plist-get row :id))
           (cl-loop for row in rows for feature = (plist-get row :feature)
@@ -237,11 +258,32 @@ general ready queue is never evidence of ownership."
             workbench-delivery--target (and (consp id) id))
     (setq workbench-delivery--target id)))
 
+(defun workbench-delivery--inside-p ()
+  "Whether the overview is currently navigating one workflow's Stories."
+  (and (eq workbench-delivery--page 'overview) (consp workbench-delivery--target)))
+
+(defun workbench-delivery--children ()
+  "Return stable (WORKFLOW . KEY) selections for this Story level."
+  (mapcar (lambda (story) (cons workbench-delivery--selected (plist-get story :key)))
+          (plist-get (workbench-delivery--row) :story-cards)))
+
+(defun workbench-delivery--up-level ()
+  "Keep the workflow selected and return to the parent level."
+  (workbench-delivery--select workbench-delivery--selected)
+  (workbench-delivery-render))
+
+(defun workbench-delivery-workflow ()
+  "Open the separate full workflow page, including assigned work."
+  (interactive)
+  (workbench-delivery--current-flow)
+  (workbench-delivery--goto 'workflow (cdr-safe workbench-delivery--target)))
+
 (defun workbench-delivery--move (step)
   "Move STEP rows or workflows. Ordinary detail pages use line motions."
   (let* ((options (cond ((and workbench-delivery--canvas (eq workbench-delivery--page 'workflow))
                          (plist-get workbench-delivery--canvas :order))
-                        (workbench-delivery--canvas
+                        ((workbench-delivery--inside-p) (workbench-delivery--children))
+                        ((eq workbench-delivery--page 'overview)
                          (mapcar (lambda (r) (plist-get r :id))
                                  (plist-get workbench-delivery--model :rows)))
                         (t (mapcar #'car workbench-delivery--positions))))
@@ -251,7 +293,10 @@ general ready queue is never evidence of ownership."
       (let ((id (nth (mod (+ (or index 0) step) (length options)) options))
             (old workbench-delivery--selected))
         (workbench-delivery--select id)
-        (cond ((and workbench-delivery--canvas (eq workbench-delivery--page 'workflow))
+        (cond ((workbench-delivery--inside-p)
+               (cond ((not workbench-delivery--canvas) (workbench-delivery--highlight))
+                     ((not (workbench-delivery--repaint-story)) (workbench-delivery-render))))
+              ((and workbench-delivery--canvas (eq workbench-delivery--page 'workflow))
                (workbench-delivery-render))
               (workbench-delivery--canvas
                (unless (workbench-delivery--repaint-focus old) (workbench-delivery-render)))
@@ -263,14 +308,49 @@ general ready queue is never evidence of ownership."
 (defun workbench-delivery-down () "Move to the next item." (interactive) (workbench-delivery--move 1))
 (defun workbench-delivery-up () "Move to the previous item." (interactive) (workbench-delivery--move -1))
 
+(defun workbench-delivery--fold-dashboard ()
+  "Fold the report in place, preserving the selected workflow."
+  (setq workbench-delivery--target nil workbench-delivery--expanded nil
+        workbench-delivery--open-flows nil workbench-delivery--story-offsets nil)
+  (workbench-delivery-render))
+
+(defun workbench-delivery--toggle-row (id)
+  "Pin or fold the workflow with ID independently of the current view."
+  (let* ((row (workbench-delivery--by-id (plist-get workbench-delivery--model :rows) id))
+         (open (workbench-delivery--open-p row)))
+    (workbench-delivery--select id)
+    (setq workbench-delivery--story-offsets
+          (assoc-delete-all id workbench-delivery--story-offsets))
+    (cond (open (setq workbench-delivery--open-flows (remove id workbench-delivery--open-flows)))
+          ((plist-get row :story-cards) (push id workbench-delivery--open-flows))
+          (t (message "No Stories to expand. Use O for the workflow page.")))
+    (workbench-delivery-render)))
+
+(defun workbench-delivery-report ()
+  "Expand every Story group or fold the entire report. Else move up."
+  (interactive)
+  (if (not (eq workbench-delivery--page 'overview)) (workbench-delivery-up)
+    (let ((ids (cl-loop for r in (plist-get workbench-delivery--model :rows)
+                        when (plist-get r :story-cards) collect (plist-get r :id))))
+      (if (seq-difference ids workbench-delivery--open-flows #'equal)
+          (progn
+            (setq workbench-delivery--open-flows ids)
+            (workbench-delivery-render))
+        (workbench-delivery--fold-dashboard)))))
+
+(defun workbench-delivery-assignments ()
+  "Toggle the selected workflow's Jira assignment tree."
+  (interactive)
+  (if (eq workbench-delivery--page 'overview)
+      (progn (setq workbench-delivery--expanded (not workbench-delivery--expanded))
+             (workbench-delivery-render))
+    (workbench-delivery-people)))
+
 (defun workbench-delivery-expand ()
   "Expand Stories, cycle through related Jira keys or move through a list."
   (interactive)
   (pcase workbench-delivery--page
-    ('overview
-     (setq workbench-delivery--target nil
-           workbench-delivery--expanded (not workbench-delivery--expanded))
-     (workbench-delivery-render))
+    ('overview (workbench-delivery--toggle-row workbench-delivery--selected))
     ('source
      (let ((start (if (get-text-property (point) 'delivery-link)
                       (next-single-property-change (point) 'delivery-link nil (point-max))
@@ -283,7 +363,9 @@ general ready queue is never evidence of ownership."
 (defun workbench-delivery-tree (&optional auto)
   "Cycle rows, cards and tree. With prefix AUTO resume automatic layout."
   (interactive "P")
-  (setq workbench-delivery--layout-mode
+  (setq workbench-delivery--open-flows nil workbench-delivery--story-offsets nil
+        workbench-delivery--expanded nil
+        workbench-delivery--layout-mode
         (cond (auto 'auto)
               (t (pcase workbench-delivery--layout-mode ('rows 'cards) ('cards 'tree) (_ 'rows)))))
   (workbench-delivery-overview))
@@ -291,17 +373,20 @@ general ready queue is never evidence of ownership."
 (defun workbench-delivery-left ()
   "Move left on the card strip or collapse the tree."
   (interactive)
-  (cond (workbench-delivery--canvas (workbench-delivery-up))
-        ((and (eq workbench-delivery--page 'overview) workbench-delivery--expanded)
+  (cond ((workbench-delivery--inside-p) (workbench-delivery--up-level))
+        ((and workbench-delivery--canvas (eq workbench-delivery--page 'workflow)) (workbench-delivery-up))
+        ((and (eq workbench-delivery--page 'overview)
+              (member workbench-delivery--selected workbench-delivery--open-flows))
          (workbench-delivery-expand))
+        ((and (eq workbench-delivery--page 'overview) workbench-delivery--expanded)
+         (workbench-delivery-assignments))
         ((not (eq workbench-delivery--page 'overview)) (workbench-delivery-back))))
 
 (defun workbench-delivery-right ()
   "Move right on the card strip or expand a workflow."
   (interactive)
-  (cond (workbench-delivery--canvas (workbench-delivery-down))
-        ((and (eq workbench-delivery--page 'overview) (not workbench-delivery--expanded))
-         (workbench-delivery-expand))
+  (cond ((and workbench-delivery--canvas (eq workbench-delivery--page 'workflow))
+         (workbench-delivery-down))
         (t (workbench-delivery-enter))))
 
 (defun workbench-delivery-enter ()
@@ -309,11 +394,13 @@ general ready queue is never evidence of ownership."
   (interactive)
   (pcase workbench-delivery--page
     ('overview
-     (if (workbench-delivery--row)
-         (if-let* ((key (cdr-safe workbench-delivery--target)))
-             (workbench-delivery--open-detail key)
-           (workbench-delivery--goto 'workflow))
-       (workbench-delivery-create)))
+     (cond ((not (workbench-delivery--row)) (workbench-delivery-create))
+           ((workbench-delivery--inside-p)
+            (workbench-delivery--open-detail (cdr workbench-delivery--target)))
+           ((workbench-delivery--children)
+            (workbench-delivery--select (car (workbench-delivery--children)))
+            (workbench-delivery-render))
+           (t (workbench-delivery-workflow))))
     ('workflow
      (if-let* ((key workbench-delivery--target))
          (workbench-delivery--open-detail key)
@@ -342,9 +429,17 @@ general ready queue is never evidence of ownership."
 (defun workbench-delivery-inspect ()
   "Read the selected Jira issue and comments in Emacs, without opening a URL."
   (interactive)
-  (if-let* ((key (or (get-text-property (point) 'delivery-link) (workbench-delivery--key))))
-      (workbench-delivery--goto 'source nil key (workbench-delivery--owner key))
-    (user-error "Select a ticket first")))
+  (let* ((features (and (eq workbench-delivery--page 'overview) (not (workbench-delivery--inside-p))
+                        (plist-get (workbench-delivery--row) :feature-objects)))
+         (key (if (cdr features)
+                  (workbench-delivery--choose
+                   "Inspect Feature: "
+                   (mapcar (lambda (f)
+                             (cons (concat (plist-get f :key) "   " (plist-get f :summary))
+                                   (plist-get f :key))) features))
+                (or (get-text-property (point) 'delivery-link) (workbench-delivery--key)))))
+    (unless key (user-error "Select a ticket first"))
+    (workbench-delivery--goto 'source nil key (workbench-delivery--owner key))))
 
 (defun workbench-delivery-source ()
   "Jump to the original description and mapped fields."
@@ -370,6 +465,12 @@ general ready queue is never evidence of ownership."
   (workbench-delivery--current-flow) (workbench-delivery--goto 'stories))
 (defun workbench-delivery-yesterday () "Inspect the previous day's resolutions." (interactive)
   (workbench-delivery--goto 'yesterday))
+(defun workbench-delivery-tasks ()
+  "Inspect open Jira Tasks across the selected workflow."
+  (interactive)
+  (workbench-delivery--current-flow)
+  (workbench-delivery--goto 'tasks))
+
 (defun workbench-delivery-signals () "Show commitments, outside WIP and completions." (interactive)
   (workbench-delivery--goto 'signals))
 (defun workbench-delivery-ready () "Show the team's Next queue." (interactive)
@@ -421,6 +522,62 @@ general ready queue is never evidence of ownership."
               (setq workbench-delivery--zoom zoom)
               (workbench-delivery-render))))))))
 
+(declare-function mwheel-scroll "mwheel")
+
+(defun workbench-delivery--report-targets ()
+  "List the folded headers and the visible branches in report order."
+  (cl-loop for row in (plist-get workbench-delivery--model :rows)
+           for id = (plist-get row :id)
+           collect id
+           when (workbench-delivery--open-p row)
+           append (mapcar (lambda (story) (cons id (plist-get story :key)))
+                          (plist-get row :story-cards))))
+
+(defun workbench-delivery--scroll-report (step)
+  "Scroll STEP rows through the open report without wrapping at the ends."
+  (let* ((targets (workbench-delivery--report-targets))
+         (current (workbench-delivery--selection))
+         (pos (or (cl-position current targets :test #'equal) 0))
+         (next (nth (max 0 (min (1- (length targets)) (+ pos step))) targets)))
+    (when (and next (not (equal current next)))
+      (workbench-delivery--select next)
+      (unless (and (consp next) (equal (car-safe current) (car next))
+                   (workbench-delivery--repaint-story))
+        (workbench-delivery-render)))))
+
+(defun workbench-delivery--scroll-page (direction)
+  "Move through one screen in DIRECTION in the report or the native buffer."
+  (cond
+   ((eq (plist-get workbench-delivery--canvas :mode) 'rows)
+    (let ((n (cl-loop for (_ . table) in (plist-get workbench-delivery--canvas :tables)
+                      sum (1+ (plist-get table :count)))))
+      (workbench-delivery--scroll-report (* direction (max 1 (1- n))))))
+   (workbench-delivery--canvas (workbench-delivery--move direction))
+   ((> direction 0) (scroll-up-command))
+   (t (scroll-down-command))))
+
+(defun workbench-delivery-page-down ()
+  "Scroll the report or native text down a page."
+  (interactive)
+  (workbench-delivery--scroll-page 1))
+
+(defun workbench-delivery-page-up ()
+  "Scroll the report or native text up a page."
+  (interactive)
+  (workbench-delivery--scroll-page -1))
+
+(defun workbench-delivery-wheel (event)
+  "Scroll the current Canvas level with EVENT. Keep native scrolling in text."
+  (interactive "e")
+  (let ((window (posn-window (event-start event))))
+    (when (window-live-p window)
+      (with-selected-window window
+        (let ((step (if (memq (event-basic-type event) '(wheel-up mouse-4)) -1 1)))
+          (cond ((not workbench-delivery--canvas) (mwheel-scroll event))
+                ((eq (plist-get workbench-delivery--canvas :mode) 'rows)
+                 (workbench-delivery--scroll-report step))
+                (t (workbench-delivery--move step))))))))
+
 (defun workbench-delivery-click (event)
   "Select a text row or activate a Canvas target at mouse EVENT."
   (interactive "e")
@@ -438,6 +595,10 @@ general ready queue is never evidence of ownership."
             ((and (integerp point) (get-text-property point 'delivery-link))
              (goto-char point)
              (workbench-delivery-inspect))
+            ((eq (car-safe (car hit)) 'fold)
+             (workbench-delivery--toggle-row (cdar hit)))
+            ((eq (car-safe (car hit)) 'tasks)
+             (workbench-delivery--goto 'tasks nil nil (cdar hit)))
             ((functionp (car hit)) (call-interactively (car hit)))
             ((car hit)
              (if (equal (car hit) (workbench-delivery--selection)) (workbench-delivery-enter)
@@ -449,8 +610,12 @@ general ready queue is never evidence of ownership."
   "Apply the same BIND table to local and Evil maps."
   (cl-flet ((keys (command &rest bindings)
               (dolist (key bindings) (funcall bind (if (stringp key) (kbd key) key) command))))
-    (keys #'workbench-delivery-up "k" "<up>" "<backtab>")
+    (keys #'workbench-delivery-up "k" "<up>")
+    (keys #'workbench-delivery-report "<backtab>" "<S-tab>")
+    (keys #'workbench-delivery-assignments "P")
     (keys #'workbench-delivery-down "j" "<down>")
+    (keys #'workbench-delivery-page-down "<next>")
+    (keys #'workbench-delivery-page-up "<prior>")
     (keys #'workbench-delivery-left "h" "<left>")
     (keys #'workbench-delivery-right "l" "<right>")
     (keys #'workbench-delivery-expand "TAB" "<tab>")
@@ -459,12 +624,14 @@ general ready queue is never evidence of ownership."
     (keys #'workbench-delivery-tree "e")
     (keys #'workbench-delivery-back "q")
     (keys #'workbench-delivery-overview "o")
+    (keys #'workbench-delivery-workflow "O")
     (keys #'workbench-delivery-board "b")
     (keys #'workbench-delivery-ready "N")
     (keys #'workbench-delivery-backlog "u")
     (keys #'workbench-delivery-stories "f" [remap evil-snipe-f])
     (keys #'workbench-delivery-yesterday "y")
     (keys #'workbench-delivery-signals "t" [remap evil-snipe-t])
+    (keys #'workbench-delivery-tasks "T" [remap evil-snipe-T])
     (keys #'workbench-delivery-people "p")
     (keys #'workbench-delivery-move "m")
     (keys #'workbench-delivery-support "s" [remap evil-snipe-s])
@@ -490,6 +657,7 @@ general ready queue is never evidence of ownership."
     (keys #'workbench-delivery-fit "0" "s-0" "C-0" "C-x C-0")
     (keys #'workbench-delivery-pinch [pinch])
     (keys #'workbench-delivery-click [mouse-1])
+    (keys #'workbench-delivery-wheel [wheel-up] [wheel-down] [mouse-4] [mouse-5])
     (keys #'workbench-delivery-help "?")))
 
 (defvar workbench-delivery-mode-map

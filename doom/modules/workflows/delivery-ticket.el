@@ -1,6 +1,7 @@
 ;;; workflows/delivery-ticket.el --- Read the original ticket in Emacs -*- lexical-binding: t; -*-
 
 (require 'subr-x)
+(require 'color)
 (defvar workbench/profile)
 (defvar workbench-cc--data)
 (defvar workbench-cc--buffer-name)
@@ -16,13 +17,15 @@
 (defvar-local workbench-delivery--sticky nil "Cons of the sticky header text and whether a graphic header exists.")
 (declare-function workbench-delivery--hero-image "delivery-paint")
 (declare-function workbench-delivery--feature "delivery-stories")
+(declare-function workbench-delivery--signal "delivery-model")
 (declare-function workbench-cc--owner-p "command-centre")
 (declare-function workbench-delivery--fetch-ticket "delivery-session")
 (declare-function workbench-delivery--cancel-detail "delivery-session")
 (declare-function workbench-delivery--issue "delivery-model")
 (declare-function workbench-delivery--age-label "delivery-model")
 (declare-function workbench-delivery--time "delivery-evidence")
-(declare-function workbench-delivery--over-day-p "delivery-stories")
+(declare-function workbench-delivery--pace-label "delivery-pace")
+(declare-function workbench-delivery--pace-tone "delivery-pace")
 (declare-function workbench-delivery--stale-p "delivery-model")
 (declare-function workbench-delivery--comment-summary "delivery-model")
 (declare-function workbench-delivery--section "delivery-text")
@@ -198,7 +201,7 @@ Code lines and lines that already fit are left alone."
                 'face `(:inherit ,face :weight bold :inverse-video t))))
 
 (defun workbench-delivery--header-line (key issue)
-  "Return a header line that keeps KEY, its status and owner in view while scrolling."
+  "Keep KEY, its status and owner in view while scrolling through ISSUE."
   (concat " " (propertize key 'face '(:inherit font-lock-keyword-face :weight bold))
           (when-let* ((type (plist-get issue :type)))
             (propertize (concat "  ·  " type) 'face 'shadow))
@@ -224,7 +227,7 @@ FAILED distinguishes an unsuccessful read from an explicitly empty field."
     (insert (workbench-delivery--status-badge status)
             (workbench-delivery--muted "   Priority  ") (or (plist-get issue :priority) "Unknown")
             (workbench-delivery--muted (if (< workbench-delivery--text-width 94)
-                                            "\nAssignee   " "   ·   Assignee  "))
+                                            "\nJira assignee   " "   ·   Jira assignee  "))
             (or (plist-get issue :assignee)
                 (if (plist-get issue :assignee-known) "Unassigned" "Unknown"))
             ;; A due date matters only when there is one.
@@ -235,11 +238,23 @@ FAILED distinguishes an unsuccessful read from an explicitly empty field."
     (workbench-delivery--field "Created" (workbench-delivery--date (plist-get issue :created)))
     (workbench-delivery--field "Last update" (workbench-delivery--date (plist-get issue :updated))
                                (and (workbench-delivery--stale-p issue) 'warning)))
-    ;; jira-cli omits the changelog, so say nothing rather than "unavailable" every time.
-    (when history
-      (workbench-delivery--field "In this status" (workbench-delivery--date history)
-                                 (and (eq (plist-get issue :state) 'active)
-                                      (workbench-delivery--over-day-p history) 'warning)))
+    (if-let* ((pace (plist-get issue :pace)))
+        (let ((start (plist-get pace :since))
+              (task (eq (plist-get pace :kind) 'task)))
+          (workbench-delivery--field
+           (if task "Working time" "Working days")
+           (concat (workbench-delivery--pace-label pace)
+                   (pcase (plist-get pace :kind)
+                     ('task (when start (concat "   ·   Created " (workbench-delivery--date start))))
+                     (_ (when start (concat "   ·   In progress since " (workbench-delivery--date start))))))
+           (pcase (workbench-delivery--pace-tone pace)
+             (:bad 'error) (:warn 'warning) (_ nil)))
+          (unless (eq (plist-get pace :kind) 'feature)
+            (workbench-delivery--field
+             "Policy" (if task "1h target   ·   Violation after 1 working day open"
+                        "1 working day target   ·   Violation after 2 working days in progress"))))
+      (when history
+        (workbench-delivery--field "In this status" (workbench-delivery--date history))))
     (when-let* (((not workbench-delivery--hero-shown)) (resolved (plist-get issue :resolved)))
       (workbench-delivery--field "Resolved" (workbench-delivery--date resolved)))
     (workbench-delivery--field "Latest comment" (if failed "Comments unavailable"
@@ -351,6 +366,11 @@ Keep the last recorded text visibly labelled if the read FAILED."
   "Render ISSUE with its actual description and thread. Label FAILED reads."
   (insert "\n")
   (workbench-delivery--metadata issue failed)
+  (when (and (plist-get issue :full)
+             (not (workbench-delivery--signal (plist-get issue :evidence) :value)))
+    (workbench-delivery--field
+     "Business value" (if (or failed (not (plist-get issue :description-known)))
+                          "Value unavailable" "Value not recorded") 'shadow))
   (workbench-delivery--field "Reporter" (plist-get issue :reporter))
   (when-let* ((labels (plist-get issue :labels)))
     (workbench-delivery--field "Labels" (string-join labels "   ·   ")))
@@ -401,7 +421,9 @@ Keep the last recorded text visibly labelled if the read FAILED."
        (if hero "" (or (plist-get issue :summary) key))
        '("d" "description" "c" "comments" "v" "value" "R" "reload" "J" "open Jira"))
       (when hero
-        (insert "\n" (propertize " " 'display (car hero) 'pointer 'arrow) "\n"))
+        ;; Retain searchable, copyable text behind the graphical heading.
+        (insert "\n" (propertize (or (plist-get issue :summary) key)
+                                   'display (car hero) 'pointer 'arrow) "\n"))
       ;; Keep the ticket in view once the graphic header has scrolled away.
       (setq workbench-delivery--sticky (cons (workbench-delivery--header-line key issue) (and hero t)))
       (setq-local header-line-format

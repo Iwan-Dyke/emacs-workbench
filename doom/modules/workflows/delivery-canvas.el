@@ -8,10 +8,14 @@
 (defvar workbench-cc-canvas--zoom-levels)
 (defvar workbench-cc-canvas--image)
 (defvar workbench-delivery--model)
+(declare-function workbench-delivery--tree-shape "delivery-paint")
 (defvar workbench-delivery--canvas)
 (defvar workbench-delivery--plan-error)
 (defvar workbench-delivery--selected)
+(defvar workbench-delivery--target)
 (defvar workbench-delivery--expanded)
+(defvar workbench-delivery--open-flows)
+(defvar workbench-delivery--story-offsets)
 (defvar evil-normal-state-cursor)
 (declare-function workbench-cc-canvas--fonts "command-centre-canvas-paint")
 (declare-function workbench-cc-canvas--measure "command-centre-canvas-paint")
@@ -76,57 +80,122 @@ Return nil for a native tree when even one complete card cannot fit."
               :unit unit :pad pad :gap gap :top top :bottom bottom :area area
               :first first :position pos :cards cards :hits hits :expanded expanded)))))
 
-(defun workbench-delivery--rows-layout (viewport model selected preferred expanded)
-  "Stack the workflows in MODEL as full-width cards inside logical VIEWPORT.
-Each card holds its people and their open Stories, so cards differ in height.
-Choose the largest zoom up to PREFERRED that fits every card, keeping SELECTED
-in view. Page by whole cards only when even the smallest zoom cannot show them
-all. EXPANDED lifts the line limit of the selected card's tree. Return nil when
-not even one card fits, so the caller shows the native tree."
+(defconst workbench-delivery--heading-height 139)
+(defconst workbench-delivery--table-height 34)
+(defconst workbench-delivery--story-height 62)
+
+(defun workbench-delivery--row-heading (row width people)
+  "Measure the heading of ROW at WIDTH, including optional PEOPLE."
+  (if (not people) workbench-delivery--heading-height
+    (pcase-let ((`(,lines ,_ ,more) (workbench-delivery--tree-shape row width t)))
+      (+ workbench-delivery--heading-height (* lines 22)
+         (if (> more 0) 18 0) (if (> lines 0) 10 0)))))
+
+(defun workbench-delivery--row-size (row width people open room)
+  "Determine how many whole Story rows to show for ROW in ROOM.
+WIDTH and ROOM use design pixels. PEOPLE opens the assignment tree.
+When OPEN keep the heading visible while scrolling the Stories."
+  (let* ((heading (workbench-delivery--row-heading row width people))
+         (total (length (plist-get row :story-cards)))
+         (table (and open (> total 0)))
+         (count (if table (min total (floor (- room heading workbench-delivery--table-height)
+                                            workbench-delivery--story-height)) 0))
+         (height (+ heading (if table workbench-delivery--table-height 0)
+                    (* count workbench-delivery--story-height))))
+    (when (and (or (not table) (> count 0)) (<= height room))
+      (list :height height :heading heading :total total :count count))))
+
+(defun workbench-delivery--story-table (row rect size key offset)
+  "Lay out the vertical Story table in ROW's RECT with measured SIZE.
+Follow KEY, retaining OFFSET when the focused row is still visible."
+  (pcase-let* ((`(,x ,y ,w ,_) rect)
+               (items (plist-get row :story-cards))
+               (total (plist-get size :total)) (count (plist-get size :count))
+               (index (and key (cl-position key items :test #'equal
+                                            :key (lambda (i) (plist-get i :key)))))
+               (first (if (= count 0) 0
+                        (max 0 (- (1+ (or index 0)) count)
+                             (min (- total count) (or offset 0) (or index total)))))
+               (visible (seq-take (nthcdr first items) count))
+               (top (+ y (plist-get size :heading) workbench-delivery--table-height)))
+    (append size
+            (list :first first :position index
+                  :cards (cl-loop for issue in visible for dy from top by workbench-delivery--story-height
+                                  collect (list issue (+ x 12) dy (- w 24)
+                                                (- workbench-delivery--story-height 5)))))))
+
+(defun workbench-delivery--fit-rows (choices)
+  "Choose the largest readable scale showing the most workflow headings.
+Opening a long report must not shrink text to fit all of its Stories.
+Use the native text tree when a split would require automatic 75% zoom."
+  (let ((best (car choices)) (visible 0))
+    (pcase-dolist (`(,zoom ,unit ,_ ,gap ,_ ,_ ,room ,sizes) choices)
+      (let ((n (min (length sizes) (floor (+ room gap)
+                                           (+ (* unit workbench-delivery--heading-height) gap)))))
+        (when (> n visible)
+          (setq visible n best (assq zoom choices)))))
+    best))
+
+(defun workbench-delivery--rows-layout (viewport model selected preferred people
+                                                &optional key opened offsets)
+  "Lay out a folded dashboard or open report for MODEL in VIEWPORT.
+Keep SELECTED and its Story KEY visible. Respect PREFERRED zoom, PEOPLE,
+the OPENED workflow IDs and each table's scroll position in OFFSETS.
+All targets share the geometry used for drawing."
   (pcase-let* ((`(,width ,height ,k ,columns) viewport)
-               (rows (plist-get model :rows)) (n (length rows))
+               (rows (plist-get model :rows))
+               (pos (or (cl-position selected rows :key (lambda (r) (plist-get r :id)) :test #'equal) 0))
                (levels (reverse workbench-cc-canvas--zoom-levels))
-               (limit (or preferred 115))
-               (gap-u 10) (top-u 138) (pad-u 18)
-               (heights (lambda (u)
-                          (mapcar (lambda (r)
-                                    (workbench-delivery--row-height
-                                     r (/ (- width (* 2 pad-u u)) u)
-                                     (and expanded (equal (plist-get r :id) selected))))
-                                  rows)))
-               (need (lambda (u hs) (+ top-u pad-u (apply #'+ hs) (* gap-u (max 0 (1- (length hs)))))))
-               (fits (lambda (z all)
-                       (let* ((u (/ z 100.0)) (hs (funcall heights u)))
-                         (and (<= z limit) (>= width (* 700 u))
-                              (>= height (* u (if rows (funcall need u (if all hs (list (car hs))))
-                                                 (+ top-u pad-u 340))))))))
-               (zoom (or (cl-loop for z in levels when (funcall fits z t) return z)
-                         (cl-loop for z in levels when (funcall fits z nil) return z))))
-    (when zoom
-      (let* ((unit (/ zoom 100.0))
-             (pad (round (* pad-u unit))) (gap (round (* gap-u unit)))
-             (top (round (* unit top-u)))
-             (hs (mapcar (lambda (h) (round (* unit h))) (funcall heights unit)))
-             (room (- height top pad))
-             (pos (or (cl-position selected rows :key (lambda (r) (plist-get r :id)) :test #'equal) 0))
-             (first 0))
-        ;; Scroll by whole cards until the selected card is on screen.
-        (while (and (< first pos)
-                    (> (+ (apply #'+ (seq-subseq hs first (1+ pos))) (* gap (- pos first))) room))
-          (cl-incf first))
-        (let* ((y top) (cw (- width (* 2 pad))) cards)
-          (cl-loop for r in (nthcdr first rows) for h in (nthcdr first hs)
-                   while (or (null cards) (<= (+ y h) (+ top room)))
-                   do (push (cons r (list pad y cw h)) cards)
-                      (setq y (+ y h gap)))
-          (setq cards (nreverse cards))
-          (let* ((hits (mapcar (lambda (card) (cons (plist-get (car card) :id) (cdr card))) cards))
-                 (bottom y) (area (- height bottom pad)))
-            (when (>= area (* 66 unit))
-              (push (cons #'workbench-delivery-signals (list pad bottom cw area)) hits))
-            (list :mode 'rows :width width :height height :k k :columns columns :zoom zoom
-                  :unit unit :pad pad :gap gap :top top :bottom bottom :area area
-                  :first first :position pos :cards cards :hits hits :expanded nil)))))))
+               (limit (or preferred (if (< width 1420) 100 115)))
+               (measure
+                (lambda (z)
+                  (let* ((unit (/ z 100.0)) (pad (round (* 18 unit)))
+                         (gap (round (* 13 unit))) (top (round (* 140 unit)))
+                         (cw (- width (* 2 pad))) (room (- height top (round (* 12 unit)))))
+                    (when (and (or (>= z 85) (eql preferred 75))
+                               (<= z limit) (>= cw (* 663 unit)))
+                      (let ((sizes
+                             (cl-loop for row in rows for id = (plist-get row :id)
+                                      for here = (equal selected id)
+                                      collect (workbench-delivery--row-size
+                                               row (/ cw unit) (and people here)
+                                               (or (and here key) (member id opened)) (/ room unit)))))
+                        (when (if rows (nth pos sizes) (>= room (* 340 unit)))
+                          (list z unit pad gap top cw room sizes)))))))
+               (choices (delq nil (mapcar measure levels)))
+               (choice (if preferred (car choices) (workbench-delivery--fit-rows choices))))
+    (when choice
+      (pcase-let* ((`(,zoom ,unit ,pad ,gap ,top ,cw ,room ,sizes) choice)
+                   (hs (mapcar (lambda (size) (if size (round (* unit (plist-get size :height)))
+                                                (1+ room))) sizes))
+                   (scale (lambda (rect) (mapcar (lambda (n) (round (* unit n))) rect)))
+                   (first pos) (used (or (nth pos hs) 0))
+                   (y top) (cards nil) (hits nil) (tables nil))
+        (while (and (> first 0) (<= (+ used gap (nth (1- first) hs)) room))
+          (cl-decf first)
+          (cl-incf used (+ gap (nth first hs))))
+        (cl-loop for row in (nthcdr first rows) for size in (nthcdr first sizes)
+                 for h in (nthcdr first hs) for id = (plist-get row :id)
+                 while (<= (+ y h) (+ top room))
+                 do (let* ((rect (list pad y cw h))
+                           (table (workbench-delivery--story-table
+                                   row (mapcar (lambda (n) (/ n unit)) rect)
+                                   size (and (equal id selected) key) (cdr (assoc id offsets)))))
+                      (push (cons row rect) cards)
+                      (push (cons id table) tables)
+                      (push (cons id rect) hits)
+                      (when (plist-get row :story-cards)
+                        (push (list (cons 'fold id) pad y (round (* cw 0.32)) (round (* unit 102))) hits))
+                      (push (list (cons 'tasks id) pad (+ y (round (* unit 103)))
+                                  (round (* cw 0.32)) (round (* unit 33))) hits)
+                      (dolist (item (plist-get table :cards))
+                        (push (cons (cons id (plist-get (car item) :key)) (funcall scale (cdr item)))
+                              hits)))
+                    (cl-incf y (+ h gap)))
+        (list :mode 'rows :width width :height height :k k :columns columns :zoom zoom
+              :unit unit :pad pad :gap gap :top top :bottom y :area (- height y pad)
+              :first first :position pos :cards (nreverse cards) :hits hits
+              :tables tables :people people :child key :opened opened)))))
 
 (defun workbench-delivery--workflow-layout (viewport row selected preferred)
   "Lay out the page for workflow ROW in logical VIEWPORT with SELECTED in view.
@@ -198,10 +267,11 @@ caller shows the native page."
 
 (load! "delivery-paint")
 
-(defun workbench-delivery--paint (layout data &optional old)
+(defun workbench-delivery--paint (layout data &optional old previous)
   "Paint LAYOUT in the Canvas pixel vector DATA.
-When OLD is a previous selection on the same page, only two cards and
-the open branch change. Full redraws always start with a clean surface."
+OLD limits drawing to the old and current workflow. PREVIOUS is the
+prior layout for a Story move. Repaint only the two changed Story rows
+if they are still in the same viewport."
   (let* ((k (plist-get layout :k)) (zoom (plist-get layout :zoom))
          (width (plist-get layout :width)) (height (plist-get layout :height))
          (unit (plist-get layout :unit))
@@ -221,21 +291,52 @@ the open branch change. Full redraws always start with a clean surface."
              (selected (equal id workbench-delivery--selected)))
         (when (or (not old) selected (equal id old))
           (if (eq (plist-get layout :mode) 'rows)
-              (workbench-delivery--paint-row
-               brush (car card) selected (mapcar (lambda (number) (/ number unit)) (cdr card))
-               workbench-delivery--expanded)
+              (let ((table (cdr (assoc id (plist-get layout :tables)))))
+                (unless (and previous
+                             (workbench-delivery--paint-story-focus
+                              brush (car card) table (cdr (assoc id (plist-get previous :tables)))))
+                  (workbench-delivery--paint-row
+                   brush (car card) selected (mapcar (lambda (number) (/ number unit)) (cdr card))
+                   table (and selected (plist-get layout :people)))))
             (workbench-delivery--paint-card
              brush (car card) selected (mapcar (lambda (number) (/ number unit)) (cdr card)))))))
     (cond ((null cards) (workbench-delivery--paint-empty brush w))
+          ((eq (plist-get layout :mode) 'rows))
           ((< area 66))
           ((plist-get layout :expanded)
            (workbench-delivery--paint-branch brush (workbench-delivery--row) bottom w area))
           ((not old) (workbench-delivery--paint-signals brush model bottom w area)))))
 
+(defun workbench-delivery--remember-canvas (layout)
+  "Keep each open workflow's scroll position when LAYOUT changes."
+  (setq workbench-delivery--canvas layout)
+  (pcase-dolist (`(,id . ,table) (plist-get layout :tables))
+    (setf (alist-get id workbench-delivery--story-offsets nil nil #'equal) (plist-get table :first))))
+
+(defun workbench-delivery--repaint-story ()
+  "Update just the active Story table, its hit targets and focus outline.
+Changing levels, pages or geometry still goes through the full renderer."
+  (let* ((layout workbench-delivery--canvas)
+         (viewport (mapcar (lambda (k) (plist-get layout k)) '(:width :height :k :columns)))
+         (key (cdr-safe workbench-delivery--target)))
+    (when (and key workbench-cc-canvas--image (plist-get layout :child))
+      (let ((next (workbench-delivery--rows-layout
+                   viewport workbench-delivery--model workbench-delivery--selected
+                   (plist-get layout :zoom) (plist-get layout :people) key
+                   workbench-delivery--open-flows workbench-delivery--story-offsets)))
+        (when (and (equal (plist-get layout :cards) (plist-get next :cards))
+                   (assoc workbench-delivery--target (plist-get next :hits)))
+          (workbench-delivery--remember-canvas next)
+          (workbench-delivery--paint next (plist-get (cdr workbench-cc-canvas--image) :data)
+                                     workbench-delivery--selected layout)
+          (workbench-cc-canvas--refresh workbench-cc-canvas--image)
+          t)))))
+
 (defun workbench-delivery--repaint-focus (old)
   "Refresh only the changed cards on the current page. Return nil if it changed."
   (let ((layout workbench-delivery--canvas))
-    (when (and workbench-cc-canvas--image
+    (when (and workbench-cc-canvas--image (not (plist-get layout :people))
+               (not (plist-get layout :child))
                (>= (plist-get layout :width) (* 690 (plist-get layout :unit)))
                (assoc workbench-delivery--selected (plist-get layout :hits)))
       (workbench-delivery--paint layout (plist-get (cdr workbench-cc-canvas--image) :data) old)
@@ -255,7 +356,7 @@ the open branch change. Full redraws always start with a clean surface."
     (workbench-cc--prepare-text 0)
     (setq-local truncate-lines t word-wrap nil line-spacing nil cursor-type nil
                 cursor-in-non-selected-windows nil evil-normal-state-cursor '(nil))
-    (setq workbench-delivery--canvas layout)
+    (workbench-delivery--remember-canvas layout)
     (insert (propertize " " 'display image 'pointer 'arrow) "\n")
     (let* ((width (- (plist-get layout :columns) 3))
            (zoom-controls (workbench-cc-canvas--zoom-controls zoom (- width 28)))
@@ -263,12 +364,16 @@ the open branch change. Full redraws always start with a clean surface."
       (insert "  " zoom-controls)
       (dolist (item (if (eq (plist-get layout :mode) 'workflow)
                         '(("j/k" . "move") ("RET" . "ticket") ("F" . "link Feature") ("n" . "next")
-                          ("S" . "start") ("p" . "people") ("f" . "stories") ("?" . "help")
+                          ("S" . "start") ("p" . "people") ("f" . "stories") ("T" . "Tasks") ("?" . "help")
                           ("q" . "back") ("R" . "refresh"))
-                      `(("j/k" . "move") ("RET" . "open workflow") ("i" . "ticket") ("?" . "help")
-                        ("Tab" . ,(if (plist-get layout :expanded) "collapse" "expand")) ("p" . "people")
-                        ("n" . "next") ("e" . "layout") ("w" . "workflow") ("b" . "board")
-                        ("u" . "backlog") ("R" . "refresh") ("f" . "stories") ("/" . "find"))))
+                      (append
+                       (if (plist-get layout :child)
+                           '(("j/k" . "Stories") ("h/q" . "back") ("i" . "ticket") ("RET" . "evidence"))
+                         '(("j/k" . "workflows") ("RET/l" . "Stories") ("i" . "Feature")))
+                       '(("Tab" . "toggle") ("S-Tab" . "all") ("T" . "Tasks") ("?" . "help")
+                         ("p" . "people") ("n" . "next") ("t" . "signals") ("P" . "assignments") ("O" . "workflow")
+                         ("e" . "layout") ("w" . "manage") ("b" . "board")
+                         ("u" . "backlog") ("R" . "refresh") ("f" . "stories") ("/" . "find")))))
         (let ((entry (concat (propertize (car item) 'face 'font-lock-keyword-face)
                              " " (cdr item) "   ")))
           (when (<= (length entry) room)

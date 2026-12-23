@@ -271,8 +271,10 @@
                        (workbench-delivery--assigned-summary (list :assigned failed))))))))
 
 (ert-deftest delivery/assigned-read-accepts-only-exact-account-ids ()
-  (let ((workbench-jira-project "WB") (workbench-jira-status-backlog "Backlog") jql)
-    (cl-letf (((symbol-function 'workbench-delivery--raw)
+  (let ((workbench-jira-project "WB") (workbench-jira-status-backlog "Backlog")
+        (workbench/profile "work") jql)
+    (cl-letf (((symbol-function 'workbench-delivery--worker-search) (lambda (&rest _) 'configuration))
+              ((symbol-function 'workbench-delivery--raw)
                (lambda (args &optional _kind) (setq jql (nth 6 args)) [])))
       (should-not (workbench-delivery--assigned nil))
       (should-not (workbench-delivery--assigned '("bad id\" OR 1=1")))
@@ -280,10 +282,11 @@
     (should (string-match-p "assignee = \"712020:abc\"" jql))
     (should (string-match-p "statusCategory = \"In Progress\"" jql))
     (should-not (string-match-p "Backlog" jql))
-    (cl-letf (((symbol-function 'workbench-delivery--raw) (lambda (&rest _) nil)))
+    (cl-letf (((symbol-function 'workbench-delivery--worker-search) (lambda (&rest _) 'configuration))
+              ((symbol-function 'workbench-delivery--raw) (lambda (&rest _) nil)))
       (should (workbench-jira-error-p (workbench-delivery--assigned '("acc-1")))))))
 
-(ert-deftest delivery/one-day-marker-and-verified-status-are-separate ()
+(ert-deftest delivery/verified-status-and-creation-age-are-separate ()
   (let ((json "{\"changelog\":{\"total\":1,\"histories\":[{\"created\":\"2025-02-01T12:00:00Z\",
                   \"items\":[{\"field\":\"status\",\"toString\":\"In Progress\"}]}]}}"))
     (should (equal "2025-02-01T12:00:00Z"
@@ -294,9 +297,8 @@
   (cl-letf (((symbol-function 'float-time)
              (let ((original (symbol-function 'float-time)))
                (lambda (&optional time) (if time (funcall original time) 86400.0)))))
-    (should-not (workbench-delivery--over-day-p "1970-01-01T00:00:00Z"))
-    (should (workbench-delivery--over-day-p "1969-12-31T23:59:59Z"))
-    (should-not (workbench-delivery--over-day-p "unavailable"))
+    (should (= 1 (workbench-delivery--age "1970-01-01T00:00:00Z")))
+    (should-not (workbench-delivery--age "unavailable"))
     (should-not (workbench-delivery--age "2027-01-01T00:00:00Z"))))
 
 (ert-deftest delivery/collection-batches-changes-and-skips-verified-unchanged-fields ()
@@ -528,7 +530,7 @@
     (let ((workbench-delivery-count-weekends t))
       (should (= 5 (workbench-delivery--days-without "2026-12-18" "2026-12-23"))))))
 
-(ert-deftest delivery/yesterday-and-the-counter-follow-each-person-by-account-id ()
+(ert-deftest delivery/yesterday-uses-distinct-issues-and-linking-uses-only-account-ids ()
   (test-delivery--work
     (let* ((workbench-delivery-time-zone "UTC") (workbench-delivery-count-weekends nil)
            (workbench-jira-status-wip "In Progress")
@@ -537,48 +539,47 @@
                       (:id "local:x" :name "Pia")))
            (rows (workbench-delivery--history-rows
                   (test-delivery--history
-                   ;; Mina delivered twice yesterday. Ivo last delivered Friday 18 Dec.
+                   ;; Two issues linked to Mina resolved yesterday and one to Ivo on Friday.
                    '("WB-1" "acc-1" "2026-12-22T10:00:00.000+0000")
                    '("WB-2" "acc-1" "2026-12-22T15:30:00.000+0000")
                    '("WB-3" "acc-2" "2026-12-18T09:00:00.000+0000")
                    ;; Someone outside this workflow with the same display name never counts.
                    '("WB-4" "acc-9" "2026-12-22T11:00:00.000+0000"))))
-           (data (list :checked checked :history (list :rows rows :fetched checked)))
+           (data (list :assigned nil :checked checked :history (list :rows rows :fetched checked)))
            (people (workbench-delivery--assigned-people members nil data))
            (row (list :assigned people
                       :delivered (workbench-delivery--delivery-state members data))))
       (should (= 4 (length rows)))
-      (should (equal "delivered 2 yesterday"
-                     (car (workbench-delivery--person-delivery-text (nth 0 people)))))
-      (should (equal "nothing yesterday  ·  3 working days since WB-3"
-                     (car (workbench-delivery--person-delivery-text (nth 1 people)))))
-      (should (eq 'warn (cdr (workbench-delivery--person-delivery-text (nth 1 people)))))
-      ;; A name-only person has no account to read, so nothing is claimed for them.
-      (should-not (workbench-delivery--person-delivery-text (nth 2 people)))
-      ;; Yesterday for the workflow is everything its people resolved, planned or not.
+      (should (equal "No active Jira assignment    ·    WB-2 resolved 2026-12-22"
+                     (workbench-delivery--person-context (nth 0 people))))
+      (should (equal "No active Jira assignment    ·    WB-3 resolved 2026-12-18"
+                     (workbench-delivery--person-context (nth 1 people))))
+      (should-not (plist-get (nth 1 people) :delivered))
+      (should (equal "Link a Jira account" (workbench-delivery--person-context (nth 2 people))))
+      ;; Yesterday includes all recorded resolutions linked to the workflow's accounts.
       (should (equal '("WB-1" "WB-2")
                      (mapcar (lambda (r) (plist-get r :key))
                              (sort (copy-sequence (plist-get (plist-get row :delivered) :yesterday))
                                    (lambda (a b) (string< (plist-get a :key) (plist-get b :key)))))))
-      (should (equal "1 of 2 delivered yesterday" (car (workbench-delivery--delivery-summary row))))
-      ;; Nobody delivered: the workflow counter names the last delivery.
+      (should (equal "2 issues resolved yesterday" (workbench-delivery--delivery-summary row)))
+      ;; Without a resolution yesterday, show a dated reference at workflow level.
       (let* ((quiet (list :checked checked
                           :history (list :rows (seq-filter (lambda (r) (equal "acc-2" (plist-get r :account-id)))
                                                            rows)
                                          :fetched checked)))
              (qrow (list :assigned (workbench-delivery--assigned-people members nil quiet)
                          :delivered (workbench-delivery--delivery-state members quiet))))
-        (should (equal "Nothing yesterday  ·  3 working days since WB-3"
-                       (car (workbench-delivery--delivery-summary qrow)))))
+        (should (equal "WB-3 resolved 3 working days ago"
+                       (workbench-delivery--delivery-summary qrow))))
       ;; An unreadable history says so and never reports a clean record.
       (let* ((bad (list :checked checked :history '(:error network)))
              (brow (list :delivered (workbench-delivery--delivery-state members bad))))
-        (should (equal "Delivery history unavailable" (car (workbench-delivery--delivery-summary brow)))))
+        (should (equal "Delivery history unavailable" (workbench-delivery--delivery-summary brow))))
       ;; Nobody linked to Jira: ask for accounts, count nothing.
       (should (string-match-p "Link Jira accounts"
-                              (car (workbench-delivery--delivery-summary
-                                    (list :delivered (workbench-delivery--delivery-state
-                                                      '((:id "local:x")) data)))))))))
+                              (workbench-delivery--delivery-summary
+                               (list :delivered (workbench-delivery--delivery-state
+                                                 '((:id "local:x")) data))))))))
 
 (ert-deftest delivery/history-request-uses-only-exact-account-ids ()
   (let ((workbench-jira-project "WB") url)
@@ -897,14 +898,10 @@
         :rows (mapcar (lambda (key) (list :key key :type "Feature" :summary (concat "T " key))) keys)))
 
 (defun test-delivery--held (&rest entries)
-  "Build a Jira search reply of Features from ENTRIES of (KEY ACCOUNT STATUS)."
-  (test-delivery--read
-   (format "{\"isLast\":true,\"issues\":[%s]}"
-           (mapconcat (lambda (e)
-                        (format "{\"key\":\"%s\",\"fields\":{\"summary\":\"T %s\",\"status\":{\"name\":\"%s\"},
-                                 \"assignee\":{\"accountId\":\"%s\",\"displayName\":\"N %s\"}}}"
-                                (nth 0 e) (nth 0 e) (nth 2 e) (nth 1 e) (nth 1 e)))
-                      entries ","))))
+  "Return synthetic assigned Features from ENTRIES of (KEY ACCOUNT STATUS)."
+  (cl-loop for (key account status) in entries
+           collect (list :key key :account-id account :status status :type "Feature"
+                         :summary (concat "T " key))))
 
 (ert-deftest delivery/only-features-in-progress-in-this-project-count ()
   (test-delivery--work
@@ -916,11 +913,11 @@
                           (plist-get (workbench-delivery--model
                                       plan (plist-put (apply #'test-delivery--snapshot
                                                              (list :families (apply #'test-delivery--families families)))
-                                                      :held held))
+                                                      :assigned held))
                                      :rows)
                           id)))
            (read (lambda (&rest entries)
-                   (list :fetched 1 :rows (workbench-delivery--held-rows (apply #'test-delivery--held entries))))))
+                   (apply #'test-delivery--held entries))))
       ;; Jules (account six) has Features in Backlog and To Do, one in another project and
       ;; one In Progress here. Only the one in progress here counts.
       (let ((row (funcall feature-of
@@ -958,35 +955,42 @@
       (let ((model (workbench-delivery--model
                     plan (plist-put (test-delivery--snapshot
                                      :families (test-delivery--families "WB-70" "WB-71"))
-                                    :held (funcall read '("WB-70" "six" "In Progress") '("WB-71" "six" "In Progress"))))))
+                                    :assigned (funcall read '("WB-70" "six" "In Progress") '("WB-71" "six" "In Progress"))))))
         (should (= 1 (plist-get model :feature-exceptions)))))))
 
 (ert-deftest delivery/the-assigned-feature-read-asks-only-for-exact-accounts ()
   (let ((workbench-jira-project "WB") (workbench-delivery-feature-types '("Feature")) url)
     (cl-letf (((symbol-function 'workbench-delivery--api-get)
                (lambda (_job resource callback) (setq url resource) (funcall callback 'ok))))
-      (workbench-delivery--api-held '("712020:abc" "bad id\" OR 1=1") #'ignore)
+      (workbench-delivery--api-assigned '("712020:abc" "bad id\" OR 1=1") #'ignore)
       (let ((jql (url-unhex-string url)))
         (should (string-match-p "assignee in (\"712020:abc\")" jql))
-        (should (string-match-p "issuetype in (\"Feature\")" jql))
+        (should (string-match-p "assignee,issuetype,parent,updated,statuscategorychangedate" jql))
         (should (string-match-p "statusCategory = \"In Progress\"" jql))
         (should-not (string-match-p "OR 1=1" jql))
-        ;; Only this project's Features: another project's are not this team's.
+        ;; The project read covers both active Features and assigned Stories.
         (should (string-match-p "project = WB " jql)))
       (let (reply)
-        (workbench-delivery--api-held nil (lambda (r) (setq reply r)))
+        (workbench-delivery--api-assigned nil (lambda (r) (setq reply r)))
         (should (eq reply 'configuration))))))
 
-(ert-deftest delivery/a-delivery-today-is-not-reported-as-a-missed-day ()
-  (let ((today (list :known t :days 0 :last (list :key "WB-1") :yesterday nil))
-        (missed (list :known t :days 3 :last (list :key "WB-2") :yesterday nil)))
-    (should (equal '("delivered today" . good)
-                   (workbench-delivery--person-delivery-text (list :delivered today))))
-    (should (equal "nothing yesterday  ·  3 working days since WB-2"
-                   (car (workbench-delivery--person-delivery-text (list :delivered missed)))))
-    ;; The workflow line is about yesterday, so today is only added to it.
-    (should (equal "Nothing yesterday  ·  delivered today"
-                   (car (workbench-delivery--delivery-summary (list :delivered today :assigned nil)))))))
+(ert-deftest delivery/a-weekend-does-not-turn-a-friday-resolution-into-todays-work ()
+  (let* ((workbench-delivery-time-zone "Pacific/Kiritimati")
+         (workbench-delivery-count-weekends nil)
+         (friday (workbench-delivery--time "2026-12-18T09:00:00+1400"))
+         (sunday (workbench-delivery--time "2026-12-20T10:00:00+1400"))
+         (record (list :key "WB-1" :account-id "test" :time friday))
+         (history (list :fetched friday :rows (list record record))))
+    (cl-flet ((label (now)
+                (let ((state (workbench-delivery--delivery-state
+                              '((:id "jira:test")) (list :checked now :history history))))
+                  (workbench-delivery--delivery-summary (list :delivered state)))))
+      (should (equal "WB-1 resolved today" (label friday)))
+      (should (equal "1 issue resolved yesterday" (label (+ friday 86400))))
+      (should (equal "WB-1 resolved 2026-12-18" (label sunday)))
+      (should (equal "WB-1 resolved 1 working day ago" (label (+ sunday 86400))))
+      (setf (plist-get history :limited) t)
+      (should (equal "Partial resolution history" (label sunday))))))
 
 (ert-deftest delivery/a-feature-in-progress-is-the-workflows-one-item ()
   (test-delivery--work
@@ -997,18 +1001,16 @@
                   'create "Z" "Zed"))
            (plan (workbench-delivery--change plan 'move "jira:six" "Z"))
            (wip (lambda (&rest features)
-                  (let* ((held (list :fetched 1
-                                     :rows (workbench-delivery--held-rows
-                                            (apply #'test-delivery--held features))))
+                  (let* ((held (apply #'test-delivery--held features))
                          (model (workbench-delivery--model
                                  plan (plist-put (test-delivery--snapshot
                                                   :families (test-delivery--families "WB-70" "WB-71"))
-                                                 :held held)))
+                                                 :assigned held)))
                          (row (workbench-delivery--by-id (plist-get model :rows) "Z")))
                     row))))
       ;; One Feature in progress reads 1/1. One still in To Do or Backlog reads 0/1.
       (let ((row (funcall wip '("WB-70" "six" "In Progress") '("WB-71" "six" "To Do"))))
-        (should (= 1 (plist-get row :wip-display)))
+        (should (= 1 (plist-get row :wip)))
         (should (equal "1/1" (workbench-delivery--row-wip row)))
         (should (eq 'active (plist-get row :state)))
         ;; The card names the Feature it is working on, not "unavailable".
@@ -1020,18 +1022,17 @@
       (let ((row (funcall wip '("WB-70" "six" "In Progress") '("WB-71" "six" "In Progress"))))
         (should (equal "2/1" (workbench-delivery--row-wip row)))
         (should (string-match-p "\\+1 more" (workbench-delivery--outcome row)))
-        (should (> (plist-get row :wip-display) (plist-get (plist-get row :flow) :limit))))
-      ;; Starting work does not add a slot under the same Feature, and is never blocked by it.
+        (should (> (plist-get row :wip) (plist-get (plist-get row :flow) :limit))))
+      ;; All consumers, including the start gate, see one Feature slot.
       (let ((row (funcall wip '("WB-70" "six" "In Progress"))))
-        (should (= 0 (plist-get row :wip)))       ; the start gate still counts started items only
-        (should (= 1 (plist-get row :wip-display))))
+        (should (= 1 (plist-get row :wip)))
+        (should (zerop (plist-get row :story-count))))
       ;; The team total includes it, and the workflow counts as active.
-      (let* ((held (list :fetched 1 :rows (workbench-delivery--held-rows
-                                           (test-delivery--held '("WB-70" "six" "In Progress")))))
+      (let* ((held (test-delivery--held '("WB-70" "six" "In Progress")))
              (model (workbench-delivery--model
                                  plan (plist-put (test-delivery--snapshot
                                                   :families (test-delivery--families "WB-70" "WB-71"))
-                                                 :held held))))
+                                                 :assigned held))))
         (should (>= (plist-get model :wip) 1))
         (should (>= (plist-get model :active) 1))))))
 
@@ -1142,7 +1143,8 @@
           (should-error (workbench-delivery-start) :type 'user-error)
           (should-not saved))
         (workbench-delivery-start)
-        (should (equal saved '(start "A" "WB-2" nil "Dual-run cutover")))))))
+        (should (equal (seq-take saved 5) '(start "A" "WB-2" nil "Dual-run cutover")))
+        (should (= 2 (plist-get (nth 5 saved) :wip)))))))
 
 (ert-deftest delivery/changed-parent-does-not-reserve-the-same-story-twice ()
   (test-delivery--work
@@ -1253,9 +1255,9 @@
         (should (equal "Refresh" (readiness)))))))
 
 (ert-deftest delivery/evidence-markers-do-not-promote-links-or-create-statuses ()
-  (let ((issue (list :state 'active :over-day t :related '((:relation "depends on"))
+  (let ((issue (list :state 'active :pace '(:kind story :band violation :days 3) :related '((:relation "depends on"))
                      :evidence '(:dependency "None"))))
-    (should (equal ">24h old" (workbench-delivery--marker issue)))
+    (should (equal "Violation  ·  3d" (workbench-delivery--marker issue)))
     (setf (plist-get issue :evidence) '(:dependency "Ask Data Services" :decision "Confirm scope"))
     (should (string-match-p "Decision note" (workbench-delivery--marker issue)))
     (should (equal "Ask Data Services" (workbench-delivery--note issue :dependency)))
@@ -1287,7 +1289,7 @@
     (let* ((a '(:id "A" :flow (:id "A" :name "Reporting" :limit 1) :state empty :wip 0))
            (b '(:id "B" :flow (:id "B" :name "Ingestion" :limit 1 :exception "Joint cutover")
                 :state active :wip 2
-                :focus (:key "WB-3" :state active :over-day t
+                :focus (:key "WB-3" :state active :pace (:kind story :band violation :days 3)
                         :evidence (:dependency "Platform access"))))
            (model (list :name "Team" :rows (list a b) :freshness "Updated" :wip 2
                         :active 1 :team-limit 3)))
@@ -1303,7 +1305,7 @@
             (should (equal "B" (workbench-delivery--selection)))
             (should (equal "B" (get-text-property (point) 'delivery-row)))
             (should (equal "WB-3" (workbench-delivery--key)))
-            (dolist (s '("Dependency" ">24h" "Joint cutover" "2/1"))
+            (dolist (s '("Dependency" "Violation" "Joint cutover" "2/1"))
               (should (string-match-p (regexp-quote s) (buffer-string))))))))))
 
 (ert-deftest delivery/a-nomination-that-left-the-queue-does-not-hide-the-remaining-stories ()

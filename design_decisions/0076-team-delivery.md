@@ -25,6 +25,11 @@ Org cache. Split the implementation by responsibility.
   visible queues, personal work, time windows and changed evidence in
   batches. `delivery-evidence.el` quotes structured fields and headed
   sections. `delivery-model.el` joins that evidence to the plan by key.
+- `delivery-pace.el` applies working-time targets before display rounding.
+  `delivery-tasks.el` maps each open Task to at most one workflow using
+  planning keys, parent keys and verified account IDs. Feature slots,
+  concurrent Stories and active Tasks have separate limits. None of these
+  calculations adds a ticket store or changes a Jira assignment.
 - `delivery-session.el` guards asynchronous callbacks and stale revisions.
   `delivery-actions.el` separates local intent from issue inspection.
   `delivery-people.el` keeps Jira suggestions separate from saved members.
@@ -38,8 +43,22 @@ Org cache. Split the implementation by responsibility.
 A single team board was easy to scan by status but separated related
 Stories from the people delivering them. A full tree made the relationships
 clear at the cost of vertical space. Keep the summary cards aligned, expand
-one branch on command and offer the native tree in any pane. The secondary
-board keeps its own navigation and the four requested delivery stages.
+Story groups independently and offer the native tree in any pane.
+A quick look closes when the reader moves up to the parent. A group
+explicitly expanded with Tab stays open for comparison. Workflow IDs
+and Story keys retain the reading position through refresh. Opening
+a group needs no network traffic. The secondary board keeps its own
+navigation and the four requested delivery stages.
+
+The dashboard borrows the parent and child movement of the
+[W3C tree pattern](https://www.w3.org/WAI/ARIA/apg/patterns/treeview/)
+and the progressive disclosure of
+[Carbon expandable rows](https://carbondesignsystem.com/components/data-table/usage/).
+A workflow stays readable on its own. The expanded report aligns metadata
+across rows and stacks columns before the text becomes too small. Every
+warning has a text equivalent following the W3C guidance on
+[use of colour](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html).
+This is a native keyboard interface with an Emacs text fallback.
 
 ## Evidence and tradeoffs
 
@@ -59,15 +78,33 @@ can retrieve a single original on demand. The
 differ in pagination support. A repeated page cannot prove a total.
 Time in status requires an actual transition. Yesterday's evidence uses
 the plan as it exists now, so it cannot reconstruct previous allocation.
+Keep account IDs for joins and use resolution dates as ticket evidence.
+A single assignee can represent a Story shared by the whole group.
+Give warnings to issues and workflow capacity. Avoid per-person ratings
+and counts of days without recorded work.
 
-The CLI lacks a project directory command. `delivery-api.el` adds two
-optional asynchronous HTTPS GETs via curl under the work profile. Jira's
+The CLI lacks a project directory command. `delivery-api.el` supplies
+optional read-only HTTPS requests via curl under the work profile. Jira's
 [project search](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-user-search/#api-rest-api-3-user-assignable-multiprojectsearch-get)
 offers assignable accounts on demand. Only a confirmed selection joins
 the plan. A name-only entry has its own ID until explicitly linked.
 The [comments endpoint](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/#api-rest-api-3-issue-issueidorkey-comment-get)
 fills an incomplete thread for one open issue. Credentials and search
 terms stay off the command line. Neither read runs for every ticket.
+
+Use Jira's [issue search](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/#api-rest-api-3-search-jql-get)
+to read active assignments in one batch and, if needed, category-change
+times for active Features and Stories missing a start. A change of
+category can corroborate the start of In Progress in the team's four
+stages. It cannot time a transition within that category. Prefer a
+complete status history. Only attach a date when the issue key, status
+and update instant match. Keep a failed read eligible for retry.
+
+Jira supports [custom hierarchies](https://support.atlassian.com/jira-cloud-administration/docs/configure-the-issue-type-hierarchy/).
+Use configured issue types and explicit direct parents. Count a Feature
+once even when several participants pursue different Stories under it.
+A weekday clock follows local wall time and excludes weekends. The
+[metric definitions](../docs/delivery.md) specify each start and boundary.
 
 Changes to the local plan cannot update remote tickets.
 The [synthetic journey](../test/fixtures/delivery-steps.el) exercises real

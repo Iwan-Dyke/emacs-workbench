@@ -188,7 +188,7 @@ Reuse a recent response for the same scope unless FORCE is non-nil."
 
 (defun workbench-delivery-forget ()
   "Remove the selected person from the local plan after confirmation.
-Only people with no home or support allocation can be forgotten. Jira is untouched."
+Only unallocated people can be forgotten. Jira is untouched."
   (interactive)
   (unless (eq workbench-delivery--page 'people) (user-error "Open People to forget someone"))
   (let ((person (workbench-delivery--person workbench-delivery--plan workbench-delivery--target)))

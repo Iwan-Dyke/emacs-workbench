@@ -52,6 +52,7 @@ test:
       -l test/unit/test-command-centre-canvas.el \
       -l test/unit/test-delivery.el \
       -l test/unit/test-delivery-api.el \
+      -l test/unit/test-delivery-flow.el \
       -l test/unit/test-interface.el \
       -l test/unit/test-keybindings.el \
       -f ert-run-tests-batch-and-exit

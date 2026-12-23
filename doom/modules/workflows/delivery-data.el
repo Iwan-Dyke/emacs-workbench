@@ -1,13 +1,18 @@
 ;;; workflows/delivery-data.el --- Bounded Jira reads and snapshot merge -*- lexical-binding: t; -*-
 
 ;; Loaded by the asynchronous Command Centre worker, without the UI or plan.
-;; Requests use the existing authenticated CLI. No transport or credential
-;; configuration is duplicated here.
+;; Use the existing CLI and scoped Cloud client.  No duplicate credentials.
 (require 'cl-lib)
 (require 'json)
 (require 'seq)
 
 (defvar workbench-jira-project)
+(defvar workbench/profile)
+(defvar workbench-delivery-story-types)
+(defvar workbench-delivery-feature-types)
+(declare-function workbench-delivery--worker-search "delivery-api")
+(declare-function workbench-delivery--api-assigned "delivery-api")
+(declare-function workbench-delivery--api-starts "delivery-api")
 (defvar workbench-jira-status-wip)
 (defvar workbench-jira-status-backlog)
 (defvar workbench-jira-status-done)
@@ -99,17 +104,37 @@ Keep a verified empty page distinct from a failed read."
         (error nil)))))
 
 (defun workbench-delivery--assigned (accounts)
-  "Read active work assigned to each Jira account in ACCOUNTS.
-Active means the In Progress status category, so To Do, Selected for
-Development and Backlog stay out of the cards.
-jira-cli search output omits the assignee's account ID, so ask once per
-exact account and stamp that ID on its results. Never match display names.
-Return nil when no account is linked, or an error plist if any read fails."
-  (let ((ids (seq-take (seq-filter (lambda (id)
-                                     (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
-                                   (delete-dups (copy-sequence accounts)))
-                       30))
-        rows failed)
+  "Read active work once for exact ACCOUNTS. Retain CLI-only installations."
+  (let ((ids (seq-filter (lambda (id)
+                           (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
+                         (delete-dups (copy-sequence accounts)))))
+    (when (and ids (equal workbench/profile "work"))
+      (let* ((reply (and (<= (length ids) 30)
+                         (workbench-delivery--worker-search #'workbench-delivery--api-assigned ids)))
+             (issues (and (hash-table-p reply) (gethash "issues" reply))))
+        (cond
+         ;; The legacy CLI cannot project accountId. Only use its per-account
+         ;; queries when the Cloud client is not configured, never after denial.
+         ((eq reply 'configuration)
+          (workbench-delivery--assigned-cli ids))
+         ((or (not (vectorp issues)) (eq :false (gethash "isLast" reply))
+              (gethash "nextPageToken" reply))
+          '(:error "Assigned work unavailable or incomplete"))
+         (t
+          (let ((rows (mapcar #'workbench-delivery--parse-issue issues)))
+            (if (cl-every (lambda (issue)
+                            (and (member (plist-get issue :account-id) ids)
+                                 (string-prefix-p (concat workbench-jira-project "-")
+                                                  (plist-get issue :key))
+                                 (plist-get issue :type)
+                                 (equal "indeterminate" (plist-get issue :category))))
+                          rows)
+                rows
+              '(:error "Assigned work could not be verified")))))))))
+
+(defun workbench-delivery--assigned-cli (ids)
+  "Read active work for exact IDS when only the CLI is configured."
+  (let (rows failed)
     (dolist (id ids)
       (unless failed
         (let ((page (and workbench-jira-project
@@ -118,12 +143,53 @@ Return nil when no account is linked, or an error plist if any read fails."
                                 (format "assignee = %s AND statusCategory = \"In Progress\""
                                         (prin1-to-string id)))
                           'page))))
-          (if page
-              (dolist (story (delq nil (append page nil)))
+          (if (and page (< (length page) 100) (cl-every #'identity page))
+              (dolist (story (append page nil))
                 (push (plist-put (copy-sequence story) :account-id id) rows))
             (setq failed t)))))
     (cond (failed '(:error "Assigned Stories unavailable"))
           (ids (nreverse rows)))))
+
+(defun workbench-delivery--open-tasks (families current assigned)
+  "Read only open Tasks in scope, oldest first, in one bounded query.
+Include team work, children of FAMILIES (including Stories), CURRENT
+planning keys and active Tasks from ASSIGNED. Never use a display name."
+  (let* ((valid (lambda (key)
+                  (and (workbench-jira-valid-key-p key)
+                       (string-prefix-p (concat workbench-jira-project "-") key))))
+         (parents (seq-filter valid
+                              (mapcar (lambda (i) (plist-get i :key))
+                                      (plist-get families :rows))))
+         (keys (delete-dups
+                (seq-filter valid
+                            (append current
+                                    (unless (workbench-jira-error-p assigned)
+                                      (cl-loop for i in assigned
+                                               when (equal (plist-get i :type) "Task")
+                                               collect (plist-get i :key)))))))
+         (scope (delq nil
+                      (list (when workbench-jira-team-id
+                              (format "team = %s" (prin1-to-string workbench-jira-team-id)))
+                            (when parents (format "parent in (%s)" (string-join parents ",")))
+                            (when keys (format "key in (%s)" (string-join keys ",")))))))
+    (cond
+     ((not (equal workbench/profile "work")) nil)
+     ((not (and scope workbench-jira-project)) '(:error "No Task scope available"))
+     (t
+      (let* ((query (format "issuetype = \"Task\" AND statusCategory != Done AND (%s)"
+                            (string-join scope " OR ")))
+             (page (workbench-delivery--raw
+                    (list "issue" "list" "-p" workbench-jira-project "--raw" "--jql" query
+                          "--order-by" "created" "--reverse" "--paginate" "0:100") 'page)))
+        (if (and (vectorp page)
+                 (cl-every (lambda (i) (and (funcall valid (plist-get i :key))
+                                            (equal (plist-get i :type) "Task")
+                                            (plist-get i :status)
+                                            (not (equal (plist-get i :category) "done"))
+                                            (not (equal (plist-get i :status) workbench-jira-status-done))))
+                           page))
+            (append page nil)
+          '(:error "Open Tasks unavailable")))))))
 
 (defun workbench-delivery--read-issue (key)
   "Fetch one original issue after a user selects KEY. Never called in a loop."
@@ -136,23 +202,32 @@ Return nil when no account is linked, or an error plist if any read fails."
   (let ((rows (plist-get data field)))
     (unless (workbench-jira-error-p rows) rows)))
 
+(defun workbench-delivery--outlines (data)
+  "Return scoped raw rows or their retained outlines from DATA."
+  (append (plist-get (plist-get data :families) :rows)
+          (workbench-delivery--rows data :tasks)))
+
 (defun workbench-delivery--index (data)
   "Index issue keys in DATA by the last successful status query."
   (let ((table (make-hash-table :test 'equal)))
     (dolist (q workbench-delivery--queues)
       (dolist (row (workbench-delivery--rows data q))
         (puthash (plist-get row :key) (cons q row) table)))
-    (dolist (story (plist-get (plist-get data :families) :rows))
+    (dolist (story (workbench-delivery--outlines data))
       (let* ((key (plist-get story :key))
              (entry (gethash key table)))
         (if entry
             ;; Keep the precise Jira version from the family alongside the
             ;; later CSV observation, which only has whole seconds.
-            (puthash key (append entry (list :family-version (plist-get story :updated)
-                                             :parent (plist-get story :parent)
-                                             :type (plist-get story :type)
-                                             :created (plist-get story :created))) table)
-          (puthash key (cons (if (workbench-delivery--todo-p story) :todo :story) story) table))))
+            (let ((compatible (workbench-delivery--consistent-p table story)))
+              (puthash key (append entry (list :family-version (plist-get story :updated)
+                                               :parent (plist-get story :parent)
+                                               :type (plist-get story :type)
+                                               :created (plist-get story :created))
+                                   (when compatible (workbench-delivery--outline story))) table))
+          (puthash key (cons (cond ((workbench-delivery--todo-p story) :todo)
+                                   ((equal (plist-get story :type) "Task") :task)
+                                   (t :story)) story) table))))
     table))
 
 (defun workbench-delivery--signature (index key)
@@ -176,15 +251,21 @@ as verified evidence for a different queue."
       (:next (workbench-delivery--todo-p issue))
       (_ t))))
 
+(defun workbench-delivery--timed-p (issue)
+  "Return non-nil for in-progress Features and Stories in this project."
+  (and (or (member (plist-get issue :type) workbench-delivery-feature-types)
+           (member (plist-get issue :type) workbench-delivery-story-types))
+       (equal workbench-jira-status-wip (plist-get issue :status))
+       (string-prefix-p (concat workbench-jira-project "-") (plist-get issue :key))))
+
 (defun workbench-delivery--batch (data current next known)
   "Fetch changed evidence in one request, prioritising CURRENT then NEXT.
 KNOWN contains only verified update stamps, never text or assignments."
   (let* ((index (workbench-delivery--index data))
          (keys (delete-dups
                 (append current
-                        (cl-loop for story in (plist-get (plist-get data :families) :rows)
-                                 when (and (plist-get story :parent)
-                                           (equal workbench-jira-status-wip (plist-get story :status)))
+                        (cl-loop for story in (workbench-delivery--outlines data)
+                                 when (equal workbench-jira-status-wip (plist-get story :status))
                                  collect (plist-get story :key))
                         next
                         (mapcar (lambda (row) (plist-get row :key))
@@ -204,7 +285,7 @@ KNOWN contains only verified update stamps, never text or assignments."
          (supplied (seq-filter (lambda (issue)
                                  (and (member (plist-get issue :key) changed)
                                       (workbench-delivery--consistent-p index issue)))
-                               (plist-get (plist-get data :families) :rows)))
+                               (workbench-delivery--outlines data)))
          (provided (mapcar (lambda (i) (plist-get i :key)) supplied))
          (missing (seq-remove (lambda (id) (member id provided)) changed))
          (requested (seq-take missing 100))
@@ -223,6 +304,61 @@ KNOWN contains only verified update stamps, never text or assignments."
           :deferred (nthcdr 100 missing)
           :missed (seq-remove (lambda (key) (member key seen)) requested))))
 
+(defun workbench-delivery--same-status-version-p (a b)
+  "Only combine A and B if they describe the same Jira version and status."
+  (and (equal (plist-get a :key) (plist-get b :key))
+       (plist-get a :status) (equal (plist-get a :status) (plist-get b :status))
+       (when-let* ((updated (workbench-delivery--time (plist-get a :updated))))
+         (equal updated (workbench-delivery--time (plist-get b :updated))))))
+
+(defun workbench-delivery--add-start (issue source)
+  "Add only a matching, dated In Progress start from SOURCE to ISSUE."
+  (when (workbench-delivery--same-status-version-p issue source)
+    (dolist (field '(:status-since :progress-since))
+      (let ((date (plist-get source field)))
+        (when (and (not (workbench-delivery--time (plist-get issue field)))
+                   (workbench-delivery--time date))
+          (setq issue (plist-put issue field date))))))
+  issue)
+
+(defun workbench-delivery--with-starts (batch current families assigned)
+  "Enrich changed active work in BATCH from ASSIGNED or one scoped read.
+Only CURRENT items and the workflow FAMILIES need clocks. Never send
+Backlog, Next, completed or unrelated queue keys. Do not replace fields
+or comments from another clock read, even when its revision is newer."
+  (let ((scope (append current (mapcar (lambda (r) (plist-get r :key))
+                                       (plist-get families :rows))))
+        (people (unless (workbench-jira-error-p assigned) assigned))
+        missing)
+    (pcase-dolist (`(,key . ,issue) (plist-get batch :evidence))
+      (when (and (member key scope)
+                 (workbench-delivery--timed-p issue)
+                 (not (or (workbench-delivery--time (plist-get issue :status-since))
+                          (workbench-delivery--time (plist-get issue :progress-since)))))
+        (let* ((held (seq-find (lambda (r) (equal key (plist-get r :key))) people))
+               (row (workbench-delivery--add-start issue held)))
+          (if (or (workbench-delivery--time (plist-get row :status-since))
+                  (workbench-delivery--time (plist-get row :progress-since)))
+              (setcdr (assoc key (plist-get batch :evidence)) row)
+            (push key missing)))))
+    (when missing
+      (let* ((keys (seq-take missing 100))
+             (answer (workbench-delivery--worker-search #'workbench-delivery--api-starts keys))
+             (raw (and (hash-table-p answer) (gethash "issues" answer)))
+             (records (and (vectorp raw) (mapcar #'workbench-delivery--parse-issue raw))))
+        (dolist (key missing)
+          (let* ((entry (assoc key (plist-get batch :evidence)))
+                 (matches (seq-filter (lambda (r) (equal key (plist-get r :key))) records))
+                 (source (and (member key keys) (not (cdr matches)) (car matches)))
+                 (row (workbench-delivery--add-start (cdr entry) source)))
+            ;; No Cloud integration is a known limitation, not a failed
+            ;; refresh. Retry transient failure or version skew next time.
+            (when (and (not (eq answer 'configuration))
+                       (not (workbench-delivery--same-status-version-p row source)))
+              (setq row (plist-put row :clock-failed t)))
+            (setcdr entry (plist-put row :clock-checked t))))))
+    batch))
+
 (defun workbench-delivery--collect (current next known &optional features accounts)
   "Collect the four stages, ranked Stories, evidence and bounded date windows.
 ACCOUNTS are the linked Jira account IDs whose open Stories are listed."
@@ -234,10 +370,12 @@ ACCOUNTS are the linked Jira account IDs whose open Stories are listed."
                              when (member (plist-get story :type) workbench-delivery-feature-types)
                              collect (plist-get story :key))))
          (families (workbench-delivery--families (delete-dups (append features held))))
+         (tasks (workbench-delivery--open-tasks families current assigned))
          (base (append (workbench-cc--collect-jira-canvas #'workbench-delivery--next-queue t)
                        (list :queues workbench-delivery--queues :next-label "Next for development"
-                             :families families)))
-         (batch (workbench-delivery--batch base current next known))
+                             :families families :tasks tasks)))
+         (batch (workbench-delivery--with-starts
+                 (workbench-delivery--batch base current next known) current families assigned))
          (top "issuetype not in subTaskIssueTypes() AND ")
          (due (workbench-delivery--query
                (concat top "statusCategory != Done AND due >= startOfDay()"
@@ -253,16 +391,25 @@ ACCOUNTS are the linked Jira account IDs whose open Stories are listed."
           (setf (plist-get families :state) 'partial))
         (setf (plist-get families :rows)
               (mapcar #'workbench-delivery--outline (plist-get families :rows)))))
+    (unless (workbench-jira-error-p tasks)
+      (setf (plist-get base :tasks) (mapcar #'workbench-delivery--outline tasks)))
     (append base batch (list :due due :recent recent
                              :assigned assigned
-                             :yesterday (workbench-delivery--yesterday current features)
+                             :yesterday (workbench-delivery--yesterday current (delete-dups (append features held)))
                              :checked (float-time)))))
 
-(defun workbench-delivery--known (data)
-  "Return only usable evidence signatures. Retry missing or partial comments."
+(defun workbench-delivery--known (data &optional current)
+  "Return only usable signatures. CURRENT may bring new keys into scope.
+A queue item cached before it joined the workflow still needs its first
+timing check. A failed read or partial thread must be retried."
   (cl-loop for (key . issue) in (plist-get data :evidence)
            when (and (plist-get issue :signature)
                      (not (plist-get issue :unavailable))
+                     (not (plist-get issue :clock-failed))
+                     (not (and (member key current) (workbench-delivery--timed-p issue)
+                               (not (or (plist-get issue :clock-checked)
+                                        (workbench-delivery--time (plist-get issue :status-since))
+                                        (workbench-delivery--time (plist-get issue :progress-since))))))
                      (memq (plist-get issue :comment-state) '(verified empty)))
            collect (cons key (plist-get issue :signature))))
 
@@ -282,12 +429,18 @@ Retain earlier excerpts explicitly marked unavailable after a comment error."
          (not (plist-get previous :unavailable))
          (memq (plist-get previous :comment-state) '(verified empty))
          (workbench-delivery--time (plist-get previous :updated))
+         (equal (plist-get previous :status) (plist-get fresh :status))
          (equal (plist-get previous :updated) (plist-get fresh :updated)))
-    (plist-put (copy-sequence previous) :signature (plist-get fresh :signature)))
-   ((and previous (eq (plist-get fresh :comment-state) 'unavailable)
-         (plist-get previous :comments))
-    (plist-put (copy-sequence fresh) :comments (plist-get previous :comments)))
-   (t fresh)))
+    (let ((copy (workbench-delivery--add-start (copy-sequence previous) fresh)))
+      (setq copy (plist-put copy :clock-failed (plist-get fresh :clock-failed)))
+      (when (plist-get fresh :clock-checked) (setq copy (plist-put copy :clock-checked t)))
+      (plist-put copy :signature (plist-get fresh :signature))))
+   (t
+    (let ((copy (workbench-delivery--add-start (copy-sequence fresh) previous)))
+      (if (and (eq (plist-get fresh :comment-state) 'unavailable)
+               (plist-get previous :comments))
+          (plist-put copy :comments (plist-get previous :comments))
+        copy)))))
 
 (defun workbench-delivery--merge (previous result request)
   "Merge RESULT from REQUEST without silently converting failures to emptiness.
@@ -304,7 +457,8 @@ Keep the last verified rows separately so board error states stay intact."
           (new (plist-get result :evidence))
           (last (copy-sequence (plist-get previous :last-rows)))
           (failures nil) limited saved)
-      (dolist (q workbench-delivery--sources)
+      (dolist (q (if (plist-member result :tasks) (cons :tasks workbench-delivery--sources)
+                   workbench-delivery--sources))
         (if (or (not (plist-member result q)) (workbench-jira-error-p (plist-get result q)))
             (push q failures)
           (when (>= (length (plist-get result q)) 100) (push q limited))
@@ -331,6 +485,8 @@ Keep the last verified rows separately so board error states stay intact."
                        (plist-get issue :full) (plist-get issue :signature)
                        (equal (plist-get issue :signature) (workbench-delivery--signature index key)))
               (push entry saved)))))
+      (when (seq-some (lambda (entry) (plist-get (cdr entry) :clock-failed)) saved)
+        (push :timing failures))
       (when (or (plist-get result :missed) (plist-get result :deferred)
                 (seq-some (lambda (entry)
                             (or (plist-get (cdr entry) :unavailable)

@@ -1,9 +1,11 @@
-;;; workflows/delivery-api.el --- Two scoped Jira Cloud reads -*- lexical-binding: t; -*-
+;;; workflows/delivery-api.el --- Scoped Jira Cloud reads -*- lexical-binding: t; -*-
 
-;; jira-cli has no user search command.  Keep the existing client for
-;; issue reads.  Only the picker and an incomplete issue thread need REST.
+;; Use the existing credentials for fields the CLI search projection omits,
+;; the project directory and partial comment threads. No mutation endpoints.
 (require 'subr-x)
 (require 'json)
+(require 'cl-lib)
+(require 'seq)
 (require 'url-util)
 (defvar workbench/profile)
 (defvar workbench-jira-project)
@@ -116,7 +118,6 @@ Do not load .curlrc, accept redirects, invoke a shell or write response files."
              (url-hexify-string query))
      callback)))
 
-(defvar workbench-delivery-feature-types)
 (defconst workbench-delivery--history-days 28
   "How many days of resolutions to read for the delivery counter.")
 
@@ -124,8 +125,8 @@ Do not load .curlrc, accept redirects, invoke a shell or write response files."
   "Read what the Jira ACCOUNTS resolved recently, in one request, for CALLBACK.
 Exact account IDs only. Jira's own resolution date is the only source of a date."
   (let ((ids (seq-filter (lambda (id) (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
-                         (seq-take (delete-dups (copy-sequence accounts)) 30))))
-    (if (not (and ids (stringp workbench-jira-project)
+                         (delete-dups (copy-sequence accounts)))))
+    (if (not (and ids (<= (length ids) 30) (stringp workbench-jira-project)
                   (string-match-p "\\`[A-Za-z][A-Za-z0-9_]*\\'" workbench-jira-project)))
         (funcall callback 'configuration)
       (workbench-delivery--api-get
@@ -137,27 +138,51 @@ Exact account IDs only. Jira's own resolution date is the only source of a date.
                         workbench-delivery--history-days)))
        callback))))
 
-(defun workbench-delivery--api-held (accounts callback)
-  "Read the Features in progress in this project that are assigned to ACCOUNTS.
-One request, for CALLBACK. Exact account IDs only. A Feature in To Do or Backlog
-is not being worked on, and another project's Feature is not this team's, so
-neither is read."
-  (let ((ids (seq-filter (lambda (id) (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
-                         (seq-take (delete-dups (copy-sequence accounts)) 30)))
-        (types (seq-filter (lambda (type) (and (stringp type) (string-match-p "\\`[A-Za-z][A-Za-z -]*\\'" type)))
-                           workbench-delivery-feature-types)))
-    (if (not (and ids types (stringp workbench-jira-project)
+(defun workbench-delivery--api-assigned (accounts callback)
+  "Read active Features and Stories for exact ACCOUNTS in one project.
+Use Jira IDs from this reply, never match on the returned display name."
+  (let ((ids (seq-filter (lambda (id)
+                           (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
+                         (delete-dups (copy-sequence accounts)))))
+    (if (not (and ids (<= (length ids) 30) (stringp workbench-jira-project)
                   (string-match-p "\\`[A-Za-z][A-Za-z0-9_]*\\'" workbench-jira-project)))
         (funcall callback 'configuration)
       (workbench-delivery--api-get
-       'delivery-held
-       (format "search/jql?jql=%s&fields=summary,status,assignee,issuetype&maxResults=100"
+       'delivery-assigned
+       (format (concat "search/jql?jql=%s&fields=summary,status,assignee,issuetype,parent,"
+                       "updated,statuscategorychangedate&maxResults=100")
                (url-hexify-string
-                (format "project = %s AND assignee in (%s) AND issuetype in (%s) AND statusCategory = \"In Progress\" ORDER BY updated DESC"
-                        workbench-jira-project
-                        (mapconcat #'prin1-to-string ids ",")
-                        (mapconcat #'prin1-to-string types ","))))
+                (format "project = %s AND assignee in (%s) AND statusCategory = \"In Progress\" ORDER BY updated DESC"
+                        workbench-jira-project (mapconcat #'prin1-to-string ids ","))))
        callback))))
+
+(defun workbench-delivery--api-starts (keys callback)
+  "Read only the status, category change and version of active KEYS.
+CALLBACK receives a single bounded page, never one request per ticket."
+  (if (not (and keys (<= (length keys) 100) (stringp workbench-jira-project)
+                (string-match-p "\\`[A-Za-z][A-Za-z0-9_]*\\'" workbench-jira-project)
+                (cl-every (lambda (key)
+                            (and (workbench-jira-valid-key-p key)
+                                 (string-prefix-p (concat workbench-jira-project "-") key)))
+                          keys)))
+      (funcall callback 'configuration)
+    (workbench-delivery--api-get
+     'delivery-starts
+     (format "search/jql?jql=%s&fields=status,statuscategorychangedate,updated&maxResults=100"
+             (url-hexify-string
+              (format "project = %s AND key in (%s) AND statusCategory = \"In Progress\""
+                      workbench-jira-project (string-join keys ","))))
+     callback)))
+
+(defun workbench-delivery--worker-search (reader keys)
+  "Run bounded READER on KEYS inside the existing collection worker.
+Use the same HTTPS client and deadline as interactive reads. No second
+refresh owner or independent callback can race the snapshot merge."
+  (let ((deadline (+ (float-time) 16)) result)
+    (funcall reader keys (lambda (reply) (setq result (or reply 'invalid))))
+    (while (and (not result) (< (float-time) deadline))
+      (accept-process-output nil 0.05))
+    (or result 'network)))
 
 (defun workbench-delivery--api-comments (key offset callback)
   "Read the next visible comments for selected issue KEY at OFFSET into CALLBACK."

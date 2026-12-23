@@ -30,8 +30,11 @@ class JiraFixture(BaseHTTPRequestHandler):
             return [i for i in issues if i["fields"].get("resolutiondate")]
         if "due >=" in jql:
             return [i for i in issues if i["fields"].get("duedate")]
+        if 'issuetype = "Task"' in jql:
+            return [i for i in issues if i["fields"]["issuetype"]["name"] == "Task"]
         if "parent in" in jql:
-            return [i for i in issues if i["key"] != "WB-104"]
+            return [i for i in issues if i["key"] != "WB-104" and
+                    i["fields"]["issuetype"]["name"] in ("Feature", "Story")]
         batch = re.search(r"key in \(([^)]*)\)", jql)
         if batch:
             return [i for i in issues if i["key"] in batch.group(1).split(",")]
@@ -97,7 +100,13 @@ class DeliveryClient(unittest.TestCase):
             self.assertEqual(server.calls.count("detail"), 1)
             self.assertEqual(server.calls[-1], "detail")
             self.assertEqual(sum("key in (WB-104)" in q for q in server.calls), 1)
-            families = [q for q in server.calls if "parent in" in q and "resolved" not in q]
+            tasks = [q for q in server.calls if 'issuetype = "Task"' in q]
+            self.assertEqual(len(tasks), 2)
+            for query in tasks:
+                self.assertIn("statusCategory != Done", query)
+                self.assertIn("ORDER BY created ASC", query)
+                self.assertIn("WB-102", query)
+            families = [q for q in server.calls if "parent in" in q and "resolved" not in q and q not in tasks]
             self.assertEqual(len(families), 2)
             for query in families:
                 self.assertIn("parent in (WB-10,WB-20,WB-30)", query)

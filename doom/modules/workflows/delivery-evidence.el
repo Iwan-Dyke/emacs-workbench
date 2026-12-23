@@ -2,6 +2,7 @@
 
 ;; Pure extraction used in both the batch collector and explicit issue reads.
 ;; JSON keys remain strings. Unrecognised fields are discarded at this boundary.
+(require 'calendar)
 (require 'cl-lib)
 (require 'seq)
 (require 'json)
@@ -113,11 +114,29 @@ Keep paragraph, list and heading boundaries. Never execute embedded content."
         (push (cons (car entry) (cdr entry)) sources)))
     (plist-put sections :sources sources)))
 
+(defconst workbench-delivery--stamp-format
+  (rx bos (= 4 digit) "-" (= 2 digit) "-" (= 2 digit) (any " T")
+      (or (seq (any "01") digit) (seq "2" (in "0-3"))) ":" (in "0-5") digit
+      (optional ":" (in "0-5") digit (optional (group "." (+ digit))))
+      (optional (optional " ")
+                (or "Z" (seq (any "+-") (or (seq "0" digit) (seq "1" (in "0-4")))
+                             (optional ":") (in "0-5") digit))) eos)
+  "Dated Jira timestamps and the CLI's local calendar time.")
+
 (defun workbench-delivery--time (stamp)
-  "Return a numeric instant for a parseable, dated Jira STAMP, otherwise nil."
-  (when (and (stringp stamp)
-             (string-match-p "\\`[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9][ T][0-9][0-9]:[0-9][0-9]" stamp))
-    (condition-case nil (float-time (date-to-time stamp)) (error nil))))
+  "Return a numeric instant for Jira STAMP, or nil for invalid evidence."
+  (when (and (stringp stamp) (string-match workbench-delivery--stamp-format stamp))
+    ;; date-to-time accepts impossible dates and loses fractional seconds.
+    ;; Check the date and retain the fraction for Jira revision comparisons.
+    (let* ((fraction (match-string 1 stamp))
+           (seconds (if fraction (replace-match "" t t stamp 1) stamp))
+           (date (list (string-to-number (substring stamp 5 7))
+                       (string-to-number (substring stamp 8 10))
+                       (string-to-number (substring stamp 0 4)))))
+      (when (calendar-date-is-valid-p date)
+        (condition-case nil
+            (+ (float-time (date-to-time seconds)) (if fraction (string-to-number fraction) 0))
+          (error nil))))))
 
 (defun workbench-delivery--comments (fields &optional full)
   "Return verified recent comments or a precise missing/partial state.
@@ -361,6 +380,8 @@ lists, code, quotes, tables, links and emphasis. Nothing in VALUE is executed."
                                                      (workbench-delivery--array fields "labels"))))
                  :created (text "created") :updated (text "updated") :due (text "duedate")
                  :resolved (text "resolutiondate") :status-since (workbench-delivery--status-since object status)
+                 :progress-since (and (equal "indeterminate" (workbench-delivery--get category "key"))
+                                      (text "statuscategorychangedate"))
                  :evidence (workbench-delivery--extract fields description)
                  :description (and full description)
                  :description-md (and full (workbench-delivery--markdown (gethash "description" fields)))
