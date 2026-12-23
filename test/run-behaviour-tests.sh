@@ -480,6 +480,37 @@ test_startup_workspaces() {
 
     assert_true "repos workspace exists" \
         '(not (null (+workspace-exists-p "repos")))'
+
+    assert_true "the profile home leads the ordered startup workspaces" \
+        '(let ((home (if (equal workbench/profile "work") "PACE" "main")))
+           (and (equal +workspaces-main home)
+                (equal (+workspace-list-names) (list home "agenda" "repos" "files" "ai"))))'
+
+    assert_true "retrying startup leaves the active workspace and running agent intact" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let ((name (+workspace-current-name))
+                 (agent (get-buffer (format "*%s*" workbench/default-ai-tool))))
+             (cl-letf (((symbol-function (quote workbench--startup-destination))
+                        (lambda (&rest _) (throw (quote duplicate) nil))))
+               (catch (quote duplicate)
+                 (workbench/open-startup-workspaces)
+                 (and (equal (+workspace-current-name) name)
+                      (buffer-live-p agent)
+                      (eq agent (get-buffer (format "*%s*" workbench/default-ai-tool))))))))'
+
+    assert_true "home returns to the right profile without a second Jira request" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let ((refreshes 0))
+             (cl-letf (((symbol-function (quote workbench-cc-refresh))
+                        (lambda () (cl-incf refreshes))))
+               (+workspace-switch "repos")
+               (set-buffer (window-buffer))
+               (call-interactively (key-binding (kbd "SPC w h")))
+               (and (equal (+workspace-current-name) +workspaces-main)
+                    (zerop refreshes)
+                    (if (equal workbench/profile "work")
+                        (eq (window-buffer) (get-buffer "*command-centre*"))
+                      (not (get-buffer "*command-centre*")))))))'
 }
 
 test_command_centre() {
@@ -1086,7 +1117,7 @@ test_popup_terminal() {
     # Switch to a project workspace first
     eval_or_fail "setup workspace" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
-        (+workspace-switch "main" t)
+        (+workspace-switch +workspaces-main t)
         t)'
 
     # Toggle popup terminal ON
@@ -1161,7 +1192,7 @@ test_popup_terminal() {
                     (process (get-buffer-process buffer))
                     (key (workbench-popup-key)))
                (workbench/toggle-popup-terminal)
-               (+workspace-switch "main")
+               (+workspace-switch +workspaces-main)
                (+workspace-kill workspace t)
                (and (buffer-live-p buffer)
                     (process-live-p process)
@@ -1190,7 +1221,7 @@ test_files_workspace() {
     # Switch away and back — should rebuild
     eval_or_fail "switch away" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
-        (+workspace-switch "main" t)
+        (+workspace-switch +workspaces-main t)
         t)'
 
     sleep 1

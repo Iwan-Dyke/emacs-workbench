@@ -135,7 +135,7 @@ FILL, RADIUS, STROKE and THICKNESS are shared by every card."
              (if narrow last
                (string-join
                 (delq nil
-                      (list (if report "Delivery report" "Team dashboard")
+                      (list (if report "PACE   /   Delivery report" "PACE   /   Team dashboard")
                             (when (< visible n)
                               (if (= visible 1) (format "Workflow %d of %d" first n)
                                 (format "Workflows %d–%d of %d" first (+ first visible -1) n)))

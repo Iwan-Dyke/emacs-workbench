@@ -764,4 +764,19 @@ select-main-window runs, a split-window-right is called."
       (should split-called)
       (should dashboard-opened))))
 
+(ert-deftest coding/repos-routes-to-the-selected-checkout-without-a-prompt ()
+  (with-temp-buffer
+    (setq major-mode 'workbench-repos-mode)
+    (let (opened)
+      (cl-letf (((symbol-function 'read-directory-name)
+                 (lambda (&rest _) (ert-fail "Unexpected directory prompt")))
+                ((symbol-function 'workbench-repos--selected-checkout) (lambda (_) "/selected"))
+                ((symbol-function 'workbench/open-project-workspace)
+                 (lambda (directory) (push directory opened)))
+                ((symbol-function 'workbench--full-layout-active-p) (lambda (_) t))
+                ((symbol-function 'workbench--select-main-window) #'ignore))
+        (workbench/open-project-workspace-dwim)
+        (workbench/open-project-workspace-full-layout)
+        (should (equal opened '("/selected" "/selected")))))))
+
 ;;; test/unit/test-coding.el ends here

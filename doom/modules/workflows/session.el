@@ -1,11 +1,20 @@
 ;;; workflows/session.el -*- lexical-binding: t; -*-
 
 (require 'subr-x)
+(require 'cl-lib)
 (declare-function workbench/open-files "../tools/files")
 (declare-function workbench/open-files-full-frame "../tools/files")
 (declare-function workbench/open-default-ai-workspace "ai")
 (declare-function workbench/open-knot "knot")
+(declare-function workbench-org/open-weeknote "org")
+(declare-function workbench-org/open-agenda "org")
+(declare-function workbench-cc-open "command-centre")
+(declare-function workbench-delivery-overview "delivery")
 (declare-function workbench-repos-refresh "repos")
+(defvar workbench-cc--buffer-name)
+(defvar workbench/profile)
+(defvar workbench/command-centre-view)
+(defvar +workspaces-main)
 
 (declare-function safe-persp-name "ext:persp-mode")
 (defvar workbench--workspace-directories)
@@ -38,6 +47,8 @@
 Only rename Workbench-owned buffers with their original generated names.
 A user can keep buffers alive when closing a workspace.  Release the old
 names without killing those buffers or their terminal processes."
+  (when (and new (boundp '+workspaces-main) (equal old +workspaces-main))
+    (setq +workspaces-main new))
   (when-let* ((dir (gethash old workbench--workspace-directories)))
     (remhash old workbench--workspace-directories)
     (when new (puthash new dir workbench--workspace-directories)))
@@ -63,49 +74,79 @@ names without killing those buffers or their terminal processes."
 (add-hook 'persp-renamed-functions #'workbench--workspace-state-change)
 (add-hook 'persp-before-kill-functions #'workbench--workspace-before-kill)
 
+(defvar workbench-startup-workspaces '(agenda knot repos files ai)
+  "Ordered startup destinations after the profile home.
+Supported entries are agenda, weeknote, knot, repos, files and ai.
+KNOT still needs the personal startup grant.  A weeknote is opt-in.")
+
+(defun workbench/open-home ()
+  "Return to the profile home.  Reuse the live PACE overview on work."
+  (interactive)
+  (+workspace-switch +workspaces-main t)
+  (when (equal workbench/profile "work")
+    (let ((buffer (get-buffer workbench-cc--buffer-name)))
+      (if (and buffer (with-current-buffer buffer (derived-mode-p 'workbench-cc-mode)))
+          (progn
+            (switch-to-buffer buffer)
+            (when (eq workbench/command-centre-view 'delivery)
+              (workbench-delivery-overview)))
+        (workbench-cc-open)))))
+
+(defun workbench/open-weeknote-workspace ()
+  "Open this week's note without replacing the active editor or team view."
+  (interactive)
+  (+workspace-switch "weeknote" t)
+  (workbench-org/open-weeknote))
+
+(defun workbench--startup-destination (step)
+  "Open STEP using the same commands as the interactive workspaces."
+  (pcase step
+    ('agenda
+     (+workspace-switch "agenda" t)
+     (workbench-org/open-agenda))
+    ('weeknote (workbench/open-weeknote-workspace))
+    ('knot (workbench/open-knot))
+    ('repos
+     (+workspace-switch "repos" t)
+     (workbench-repos-refresh)
+     (switch-to-buffer (get-buffer-create "*repos*"))
+     (delete-other-windows))
+    ('files
+     (+workspace-switch "files" t)
+     (workbench/open-files))
+    ('ai (workbench/open-default-ai-workspace))
+    (_ (user-error "Unknown startup workspace"))))
+
+(defvar workbench--failed-startup-steps nil
+  "Destinations to retry even if their workspace was partially created.")
+
 (defun workbench/open-startup-workspaces ()
-  "Open the agenda, AI agent, Files, Repos and optional personal KNOT.
-Leaves the original (dashboard) workspace selected.
-Each step is wrapped in condition-case so a failure in one workspace
-(e.g. vterm unavailable for AI) doesn't prevent the others from being created."
+  "Prepare missing profile workspaces in order, then restore the caller.
+Isolate failed openers and leave existing editors and terminals alone."
   (interactive)
   (unless (and (fboundp '+workspace-switch)
                (fboundp '+workspace-current-name))
     (user-error "Doom workspaces are not available"))
   (let ((starting-workspace (+workspace-current-name)))
-    ;; Agenda workspace
-    (condition-case err
-        (progn
-          (+workspace-switch "agenda" t)
-          (when (fboundp 'workbench-org/open-agenda)
-            (workbench-org/open-agenda)))
-      (error (message "Workbench: failed to create agenda workspace: %s" (error-message-string err))))
-    ;; AI workspace
-    (condition-case err
-        (workbench/open-default-ai-workspace)
-      (error (message "Workbench: failed to create AI workspace: %s" (error-message-string err))))
-    ;; Files workspace
-    (condition-case err
-        (progn
-          (+workspace-switch "files" t)
-          (workbench/open-files))
-      (error (message "Workbench: failed to create files workspace: %s" (error-message-string err))))
-    ;; Repos workspace
-    (condition-case err
-        (progn
-          (+workspace-switch "repos" t)
-          (workbench-repos-refresh)
-          (switch-to-buffer (get-buffer-create "*repos*"))
-          (delete-other-windows))
-      (error (message "Workbench: failed to create repos workspace: %s" (error-message-string err))))
-    (when (and (bound-and-true-p workbench-knot-startup)
-               (equal workbench/profile "personal"))
-      (condition-case nil
-          (workbench/open-knot)
-        (error (message "Workbench: check personal KNOT configuration"))))
-    ;; Return to dashboard
-    (+workspace-switch starting-workspace t)
-    (+workspace/display)))
+    (unwind-protect
+        (dolist (step (delete-dups (copy-sequence workbench-startup-workspaces)))
+          (condition-case err
+              (let ((name (if (eq step 'knot) "KNOT" (symbol-name step))))
+                (when (and (or (not (eq step 'knot))
+                               (and (bound-and-true-p workbench-knot-startup)
+                                    (equal workbench/profile "personal")))
+                           (or (memq step workbench--failed-startup-steps)
+                               (not (+workspace-exists-p name))))
+                  (workbench--startup-destination step)
+                  (setq workbench--failed-startup-steps
+                        (delq step workbench--failed-startup-steps))))
+            (error
+             (cl-pushnew step workbench--failed-startup-steps)
+             (if (eq step 'knot)
+                 (message "Workbench: check personal KNOT configuration")
+               (message "Workbench: failed to open %s: %s" step (error-message-string err))))))
+      (+workspace-switch starting-workspace t)
+      (+workspace/display))))
 
 (defvar workbench--startup-workspaces-opened nil
   "Whether startup workspaces have been opened for this Emacs process.")

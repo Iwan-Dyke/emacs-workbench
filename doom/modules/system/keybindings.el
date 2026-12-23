@@ -8,6 +8,9 @@
       :desc "Toggle project tree" "e" #'workbench/open-project-tree
 
       (:prefix-map ("w" . "workbench")
+       :desc "Home (PACE at work)" "h" #'workbench/open-home
+       :desc "Weeknote workspace" "n" #'workbench/open-weeknote-workspace
+       :desc "Project dashboard" "d" #'workbench/show-project-dashboard
        :desc "Show profile" "p" #'workbench/show-profile
        :desc "Show default AI tool" "a" #'workbench/show-default-ai-tool
        :desc "Open startup workspaces" "s" #'workbench/open-startup-workspaces

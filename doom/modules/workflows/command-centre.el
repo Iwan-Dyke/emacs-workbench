@@ -68,6 +68,7 @@
 ;;; ── Lifecycle ──────────────────────────────────────────────────────────────
 
 (defvar workbench-cc--buffer-name "*command-centre*")
+(defvar +workspaces-main)
 (defvar workbench-cc--timer nil "Auto-refresh timer.")
 (defvar workbench-cc--data nil "Cached dashboard data.")
 
@@ -314,7 +315,7 @@ Continue when hidden so Org consumers receive current personal tickets."
      (lambda (key binding) (define-key map key binding)))
     map))
 
-(define-derived-mode workbench-cc-mode special-mode "CommandCentre"
+(define-derived-mode workbench-cc-mode special-mode "PACE"
   "Mode for the workbench command centre."
   (workbench-view-highlight-rows #'workbench-cc--ticket-on-line)
   (setq-local cursor-type nil)
@@ -411,18 +412,21 @@ Self-removing — runs once then removes itself. Deferred with `run-at-time'
 so it executes after all frame/persp hooks have settled."
   (advice-remove 'workbench/open-startup-workspaces
                  #'workbench-cc--after-startup-workspaces)
-  (run-at-time 0.1 nil #'workbench-cc--show-on-frame))
+  (let ((frame (selected-frame)))
+    (run-at-time 0.1 nil
+                 (lambda ()
+                   (when (frame-live-p frame)
+                     (with-selected-frame frame
+                       (when (equal (+workspace-current-name) +workspaces-main)
+                         (workbench-cc--show-on-frame))))))))
 
 (defun workbench-cc--show-on-frame ()
   "Render and show the command centre in the new frame.
 Uses async fetch so the frame is responsive immediately.
-Switches to the main (dashboard) workspace first so the command centre
-replaces the Doom dashboard rather than appearing in whatever workspace
-happens to be current."
+Target the named home even if the user has reordered their workspaces."
   (remove-hook 'server-after-make-frame-hook #'workbench-cc--show-on-frame)
-  ;; Ensure we're in the first/default workspace
-  (when (fboundp '+workspace/switch-to)
-    (+workspace/switch-to 0))
+  (when (and (bound-and-true-p +workspaces-main) (fboundp '+workspace-switch))
+    (+workspace-switch +workspaces-main t))
   ;; Switching away is sufficient. A same-named buffer may belong to the user.
   ;; Show a placeholder buffer immediately so the user sees something
   (let ((buf (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode)))

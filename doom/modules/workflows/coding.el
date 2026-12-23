@@ -11,6 +11,7 @@
 (declare-function workbench/open-project-dashboard "project-dashboard")
 (declare-function workbench--show-project-ai "ai")
 (declare-function workbench--project-ai-window "ai")
+(declare-function workbench-repos--selected-checkout "repos")
 
 (defun workbench--project-identity-name (directory)
   "Return a workspace name for DIRECTORY: the bare directory name.
@@ -77,12 +78,26 @@ directory registry (for when the buffer has been killed)."
                target)
       (equal (gethash workspace-name workbench--workspace-directories) target))))
 
+(defun workbench--project-choice ()
+  "Resolve the selected checkout or file, asking only outside a listing."
+  (cond ((derived-mode-p 'workbench-repos-mode)
+         (workbench-repos--selected-checkout nil))
+        ((derived-mode-p 'dired-mode)
+         (workbench--project-directory-for-path (workbench--selected-path)))
+        (t (read-directory-name "Project directory: " nil nil t))))
+
 (defun workbench/open-project-workspace-dwim ()
   "Open a project workspace from the selected path, or by prompting."
   (interactive)
-  (if (derived-mode-p 'dired-mode)
-      (workbench/open-selected-path-as-project-workspace)
-    (call-interactively #'workbench/open-project-workspace)))
+  (workbench/open-project-workspace (workbench--project-choice)))
+
+(defun workbench/show-project-dashboard ()
+  "Return to the current project's dashboard without rebuilding its layout."
+  (interactive)
+  (let ((root (gethash (+workspace-current-name) workbench--workspace-directories)))
+    (unless root (user-error "Open a project with SPC p o first"))
+    (workbench--select-main-window)
+    (workbench/open-project-dashboard root)))
 
 (defun workbench--project-editor-window (directory)
   "Return an ordinary window editing a file under DIRECTORY."
@@ -143,13 +158,10 @@ Falls back to `other-window 1' from Treemacs if heuristic fails."
 
 (defun workbench/open-project-workspace-full-layout ()
   "Open Treemacs, an editor or project dashboard, and the profile AI pane.
-Use the selected path in Dired. Else prompt for a project directory.
+Use the selected path in Dired or Repos. Else prompt for a directory.
 Preserve existing editor splits when bringing back a missing tool."
   (interactive)
-  (let ((directory (if (derived-mode-p 'dired-mode)
-                       (workbench--project-directory-for-path
-                        (workbench--selected-path))
-                     (read-directory-name "Project directory: " nil nil t))))
+  (let ((directory (workbench--project-choice)))
     (let ((workbench--suppress-initial-dashboard t))
       (workbench/open-project-workspace directory))
     (if (workbench--full-layout-active-p directory)

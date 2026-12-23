@@ -120,7 +120,7 @@
   (if (< workbench-delivery--text-width 82)
       (insert (workbench-delivery--ink label 'font-lock-keyword-face)
               (if (> (+ (string-width label) 30) workbench-delivery--text-width) "\n" "   ·   "))
-    (insert (workbench-delivery--ink "TEAM DELIVERY" 'font-lock-keyword-face)
+    (insert (workbench-delivery--ink "PACE" 'font-lock-keyword-face)
             (workbench-delivery--muted (concat "   /   " label "      ·      "))))
   (insert (workbench-delivery--ink (plist-get workbench-delivery--model :freshness)
                                    (if (plist-get workbench-delivery--model :partial)

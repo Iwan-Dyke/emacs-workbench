@@ -146,6 +146,7 @@
 (defun workbench-test--startup-events (&optional fail)
   "Record the startup sequence, optionally failing the opener named FAIL."
   (let ((workbench-test--current-workspace "main")
+        (workbench--failed-startup-steps nil)
         (existing (get-buffer "*repos*"))
         events)
     (cl-flet ((opened (step)
@@ -175,7 +176,48 @@
 
 (ert-deftest session/startup-workspaces/creates-correct-workspaces ()
   (should (equal (workbench-test--startup-events)
-                 '("agenda" agenda ai "files" files "repos" repos "main" display))))
+                 '("agenda" agenda "repos" repos "files" files ai "main" display))))
+
+(defvar workbench-knot-startup)
+(defvar +workspaces-main)
+(defvar workbench-cc--buffer-name)
+(ert-deftest session/daily-order-respects-profile-and-grant ()
+  (let ((workbench-startup-workspaces '(knot weeknote repos ai repos files))
+        (workbench-test--workspaces '("ai"))
+        (workbench-knot-startup t)
+        (workbench/profile "work") visits)
+    (cl-letf (((symbol-function 'workbench/open-knot) (lambda () (push 'knot visits)))
+              ((symbol-function 'workbench-org/open-weeknote) (lambda () (push 'note visits))))
+      (should (equal (workbench-test--startup-events)
+                     '("weeknote" "repos" repos "files" files "main" display)))
+      (should (equal visits '(note)))
+      (setq workbench/profile "personal")
+      (workbench-test--startup-events)
+      (should (equal visits '(note knot note)))
+      (setq workbench-knot-startup nil)
+      (workbench-test--startup-events)
+      (should (equal visits '(note note knot note))))))
+
+(ert-deftest session/home-uses-a-name-and-never-opens-jira-on-personal ()
+  (let ((+workspaces-main "main") (workbench/profile "personal")
+        (workbench-cc--buffer-name "*test-pace*") calls)
+    (cl-letf (((symbol-function '+workspace-switch)
+               (lambda (name &optional _create) (push name calls)))
+              ((symbol-function 'workbench-cc-open) (lambda () (push 'open calls))))
+      (workbench/open-home)
+      (should (equal calls '("main")))
+      (setq +workspaces-main "PACE" workbench/profile "work")
+      (workbench/open-home)
+      (should (equal calls '(open "PACE" "main"))))))
+
+(ert-deftest session/startup-restores-workspace-after-quit ()
+  (let ((workbench-startup-workspaces '(weeknote))
+        (workbench-test--current-workspace "editing"))
+    (cl-letf (((symbol-function '+workspace-switch)
+               (lambda (name &optional _create) (setq workbench-test--current-workspace name)))
+              ((symbol-function 'workbench-org/open-weeknote) (lambda () (signal 'quit nil))))
+      (condition-case nil (workbench/open-startup-workspaces) (quit nil))
+      (should (equal workbench-test--current-workspace "editing")))))
 
 (ert-deftest session/startup-workspaces/errors-without-workspace-support ()
   "Signals error when workspace functions are missing."
@@ -192,7 +234,7 @@
   "A single failed opener must not prevent the other steps or final return."
   (dolist (failure '(agenda ai files repos))
     (should (equal (workbench-test--startup-events failure)
-                   '("agenda" agenda ai "files" files "repos" repos "main" display)))))
+                   '("agenda" agenda "repos" repos "files" files ai "main" display)))))
 
 ;;; ── Regression tests ────────────────────────────────────────────────────────
 
