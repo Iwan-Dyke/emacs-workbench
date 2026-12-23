@@ -61,8 +61,7 @@
         (should (cl-every (lambda (r) (and (zerop (plist-get r :behind))
                                             (equal "incoming" (plist-get r :last-msg))))
                           workbench-repos--statuses))
-        ;; Allow for the timestamp probes on opposite sides of a function call.
         (should (cl-loop for (a b) on launches while b
-                         always (>= (- a b) (- workbench-repos-network-interval 0.002))))))))
+                         always (>= (- a b) workbench-repos-network-interval)))))))
 
 ;;; test-repos-bulk.el ends here

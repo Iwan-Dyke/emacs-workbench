@@ -73,6 +73,20 @@
                    (append (make-list 127 'pull) (make-list 127 'fetch))))
     (cl-loop for (a b) on starts while b do (should (>= (- (car a) (car b)) 3)))))
 
+(ert-deftest repos-queue/process-setup-time-never-spends-the-next-slot ()
+  (workbench-test--paced 2
+    (let ((clock (symbol-function 'workbench-repos--now)) (overhead 0))
+      (cl-letf (((symbol-function 'workbench-repos--now) (lambda () (+ overhead (funcall clock))))
+                ((symbol-function 'workbench-repos--git-job)
+                 (lambda (_kind _row done)
+                   (setq overhead 0.4)
+                   (push (workbench-repos--now) starts)
+                   (funcall done t))))
+        (workbench-repos-fetch-all)
+        (funcall scheduled)
+        (should (= 2 (length starts)))
+        (should (>= (- (car starts) (cadr starts)) 3))))))
+
 (ert-deftest repos-queue/filtered-fetch-owns-its-initial-scope-and-uses-the-shared-budget ()
   (workbench-test--paced 127
     (let ((workbench-repos--current-search "example-12")

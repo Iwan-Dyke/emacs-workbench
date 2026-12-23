@@ -207,9 +207,11 @@ Never publish the remote, its output or credentials."
                       (workbench-repos--pull-refusal (plist-get repo :path) repo)
                     (error t)))
         (funcall done 'skipped)
-      (setq workbench-repos--next-start (+ (workbench-repos--now) (workbench-queue-interval job)))
       (if pull (workbench-repos--git-job 'pull repo done)
-        (workbench-repos--fetch-one repo done)))))
+        (workbench-repos--fetch-one repo done))
+      ;; The dispatcher guards reentry, including synchronous failure.
+      ;; Account for time spent preparing the process before Git starts.
+      (setq workbench-repos--next-start (+ (workbench-repos--now) (workbench-queue-interval job))))))
 
 (defun workbench-repos--dispatch (job)
   "Start eligible work or arm one timer. Never catch up missed slots in bursts."
