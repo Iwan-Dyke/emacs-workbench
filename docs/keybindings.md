@@ -36,18 +36,24 @@ terminal input and agent escape keys.
 | --- | --- | --- |
 | [Team delivery](delivery.md#keyboard-reference) | `j` `k`, `Tab`, `e`, `RET` | Select a workflow, expand its Stories, toggle tree or inspect work |
 | Team delivery | `f`, `y`, `t`, `v`, `c`, `d` | Feature, yesterday, team signals, value, comments, source |
+| Team delivery | `i` or `I` | Read the ticket and full comments in Emacs |
+| Ticket reader | `d`, `c`, `M`, `Tab`, `RET`, `q` | Description, comments, load older, select related key, follow, back |
 | Team delivery | `p`, `m`, `s`, `L` | People, move home, temporary support, choose lead |
+| People | `a`, `A`, `m`, `j` `k`, `RET`, `q` | Add a name, browse Jira, move, choose workflow, confirm, cancel |
+| Jira people | `/`, `[` `]`, `C`, `R` | Search names, change range, link a local name, retry |
 | Team delivery | `W`, `w`, `F`, `a` | Create, manage, link Feature, add current work or a person |
 | Team delivery | `n`, `n` again, `S` | View ranked options, nominate one, confirm a local start |
 | Team delivery | `N`, `u`, `b`, `q`, `o` | Team Next, Backlog, reference board, back, overview |
 | Individual and Team Lead | `Tab`, `Shift-Tab`, `RET` | Move between text tickets, open one or choose a ticket |
+| Work text fallback | `i` or `I` | Read the ticket under point or choose one to read in Emacs |
 | [Jira board](workflows.md#review-the-jira-board) | `Tab`, `Shift-Tab`, arrows, `h` `j` `k` `l` | Move between tickets and queues |
 | Jira board | `-`, `+` or `=`, trackpad pinch | Shrink or enlarge the cards and their text |
 | Jira board | `0` or click the zoom percentage | Fit the board to the window |
 | Jira board | `/` or `C-s`, `s` | Find a ticket or cycle through stale work |
 | Jira board | `Page Up`, `Page Down`, range arrows, mouse wheel | Browse a long queue |
-| Jira board | `i` or `?` | Read the full ticket, copy its key and see controls |
-| Jira board | `RET`, mouse-1 on a card | Open the issue in Jira |
+| Jira board | `i` or `I`, `?` | Read in Emacs, show help and copy key |
+| Delivery board | `RET` or click, `J` | Read the card in Emacs, explicitly open Jira |
+| Standalone `jira-canvas` | `RET` or click | Open the issue in Jira |
 | Command Centre | `r`, `R`, `q` | Redraw cached data, refresh sources, go back or quit the top-level view |
 | Project | `Tab`, `Shift-Tab`, `RET` | Move between buttons and activate |
 | Project | `f`, `s`, `g`, `t` | Find a file, search, open Magit or toggle the terminal |

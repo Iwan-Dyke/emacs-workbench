@@ -140,6 +140,7 @@ prepare_environment() {
     export GIT_ALLOW_PROTOCOL=file
     # A socket probe during startup must never launch a fallback editor.
     unset ALTERNATE_EDITOR EMACS_SERVER_FILE
+    unset JIRA_CONFIG_FILE JIRA_API_TOKEN JIRA_AUTH_TYPE JIRA_SERVER JIRA_LOGIN JIRA_INSTALLATION
     unset DOOMLOCALDIR DOOMPROFILE DOOMPROFILELOADFILE DOOMPROFILELOADPATH
     SOCKET="$RUN_DIR/socket"
 
@@ -203,8 +204,14 @@ case "$*" in
 esac
 SH
     if [[ "$SUITE" = delivery ]]; then
-        cp "$REPO_ROOT/test/fixtures/"delivery-{jira.py,plan.el,steps.el} "$HOME/bin/" ||
+        cp "$REPO_ROOT/test/fixtures/"delivery-{api.py,jira.py,plan.el,steps.el} "$HOME/bin/" ||
             die "Cannot copy delivery fixtures"
+        export JIRA_CONFIG_FILE="$HOME/fixture.yml" JIRA_API_TOKEN=synthetic JIRA_AUTH_TYPE=basic
+        printf 'server: https://fixture.atlassian.net\nlogin: fixture@example.invalid\n' > "$JIRA_CONFIG_FILE"
+        cat > "$HOME/bin/curl" <<'SH'
+#!/bin/sh
+exec python3 -I "$HOME/bin/delivery-api.py" "$@"
+SH
         touch "$HOME/delivery-clock"
         printf '(setq workbench-jira-team-name "Example Data Engineering" workbench-jira-team-wip-limit 3 workbench-delivery-time-zone "UTC")\n' >> "$DOOMDIR/profiles/local.el"
     fi
@@ -365,6 +372,12 @@ test_delivery() {
            (and (wb-delivery-detail) (wb-delivery-key "r") (wb-delivery-refresh)
                 (= details (wb-delivery-calls "detail")) (= batches (wb-delivery-calls "batch"))
                 (wb-delivery-key "o")))'
+    delivery_check "i and Return show the full issue inside Emacs without a second read" \
+        '(wb-delivery-ticket-check)'
+    delivery_check "Tab follows the parent in Emacs and q returns to the selected link" \
+        '(wb-delivery-follow-link)'
+    delivery_check "a partial thread fetches older full comments on demand, in order" \
+        '(wb-delivery-thread)'
     delivery_check "the active older Story still counts once and has a separate owner" \
         '(and (wb-delivery-key "j") (wb-delivery-detail) (wb-delivery-seen ">24h")
               (wb-delivery-seen "Harper") (wb-delivery-seen "Grant read access")
@@ -382,6 +395,12 @@ test_delivery() {
         '(wb-delivery-failure "next")'
     delivery_check "failed comments are distinct from no comments" '(wb-delivery-failure "comments")'
     delivery_check "a failed Feature read leaves progress unknown" '(wb-delivery-failure "stories")'
+    delivery_check "I and Return on the board preserve the selected ticket on return" \
+        '(wb-delivery-board-inspect)'
+    delivery_check "search and page Jira people, cancel, then m j k Return saves one local revision" \
+        '(wb-delivery-directory-check)'
+    delivery_check "directory refusal keeps verified suggestions and permits a name-only move" \
+        '(wb-delivery-directory-denied)'
 
     info "Restarting the isolated daemon against the same private plan"
     timeout 3 emacsclient --socket-name "$SOCKET" --eval "(kill-emacs)" >/dev/null 2>&1 || true
@@ -395,6 +414,15 @@ test_delivery() {
         '(and (wb-delivery-support-check)
               (equal (plist-get (plist-get (wb-delivery-row "C") :flow) :items) (quote ("WB-105")))
               (= 3 (plist-get workbench-delivery--model :wip)))'
+    delivery_check "only chosen Jira and name-only allocations survive restart" \
+        '(and (= 8 (length (plist-get workbench-delivery--plan :people)))
+              (equal "A" (plist-get (workbench-delivery--person workbench-delivery--plan "jira:nine") :home))
+              (let ((local (car (last (plist-get workbench-delivery--plan :people)))))
+                (and (string-prefix-p "local:" (plist-get local :id))
+                     (equal "Alex" (plist-get local :name)) (equal "C" (plist-get local :home))))
+              (not workbench-delivery--directory))'
+    delivery_check "explicit linking keeps the local workflow without adding a duplicate" \
+        '(wb-delivery-connect)'
     delivery_check "create a first workflow, link a Feature, allocate a lead and rename" \
         '(wb-delivery-setup)'
 }
@@ -504,6 +532,7 @@ test_command_centre() {
         '(with-selected-window (get-buffer-window "*command-centre*" t)
            (if (not (workbench-cc-canvas-available-p))
                (and (not (workbench-cc-canvas-active-p))
+                    (eq (key-binding "i") (quote workbench-cc--inspect-ticket-at-point))
                     (not (eq (key-binding "/") (quote workbench-cc-canvas-find)))
                     (not (eq (key-binding (kbd "C-s")) (quote workbench-cc-canvas-find)))
                     (not (eq (key-binding "s") (quote workbench-cc-canvas-stale))))

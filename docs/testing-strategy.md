@@ -117,8 +117,10 @@ can be staged using `WORKBENCH_TEST_VTERM_MODULE`. When Pandoc is available
 the suite renders a themed HTML document in memory.
 
 The [delivery](delivery.md) suite opens a seeded six-person plan in a real
-work frame. A synthetic CLI records request kinds and rejects unexpected
-operations. Checks cover card fit, the text tree, ordered evidence, the
+work frame. Synthetic Jira CLI and curl commands record request kinds
+and reject unexpected operations. Checks cover card fit, the text tree,
+full ticket inspection, related issue navigation, paginated comments,
+person searches, duplicates, local linking, permission failures, the
 separate Backlog, support and home moves, a deliberate local start, failures,
 the Org boundary, reopening the plan after a daemon restart and creating a
 workflow from an empty plan. The interactive

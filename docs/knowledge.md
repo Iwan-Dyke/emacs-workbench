@@ -31,7 +31,9 @@ the Jira timer when configured. The default interval is five minutes.
 with the Org export. Moving or supporting a workflow, choosing a Story and
 starting it locally never change an assignee or add a ticket to your agenda.
 The private plan lives outside Org and the checkout. The dashboard reads
-fields and comments into memory and leaves them out of the plan.
+fields and comments into memory and leaves them out of the plan. Use `i`
+to inspect a ticket inside Emacs. `p a` adds a local name, while `p A`
+opens the [project account picker](delivery.md#jira-cloud-access).
 
 Each successful queue updates independently. A successful empty result
 clears that queue. An unavailable queue retains its last good data and
@@ -41,7 +43,8 @@ threshold, 14 days by default.
 
 Use `M-x workbench-org/sync-jira` to refresh the export from the cache.
 If the active queue is stale, this also requests fresh data. Use `R` in
-Command Centre to request a full collection.
+the overview to request a full collection. In the ticket reader and
+project picker `R` retries just that read.
 
 ## Design decisions
 

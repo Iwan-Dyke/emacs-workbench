@@ -40,6 +40,7 @@
 (declare-function workbench-delivery--after-refresh "delivery-session")
 (declare-function workbench-delivery--viewport "delivery")
 (declare-function workbench-delivery--leave "delivery")
+(declare-function workbench-delivery--cancel-people "delivery-people")
 (declare-function workbench-delivery--cancel-detail "delivery-session")
 (defvar workbench-jira--timer)
 (defvar workbench-cc-canvas--state)
@@ -362,6 +363,7 @@ Continue when hidden so Org consumers receive current personal tickets."
 (defun workbench-cc--cancel-timer-on-kill ()
   "Clean up command centre timers and return refresh ownership to Jira."
   (workbench-delivery--cancel-detail)
+  (workbench-delivery--cancel-people)
   (when (timerp workbench-cc--timer)
     (cancel-timer workbench-cc--timer))
   (setq workbench-cc--timer nil

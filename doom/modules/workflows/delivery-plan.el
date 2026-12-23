@@ -174,7 +174,7 @@ either update a known slot or replace the record in its parent as well."
 The caller supplies verified completed keys when starting another item."
   (let* ((plan (workbench-delivery--editable-copy original))
          (id (car args)) (value (cadr args))
-         (flow (unless (memq action '(create register move support))
+         (flow (unless (memq action '(create register move support connect))
                  (workbench-delivery--flow plan id))))
     (pcase action
       ('create
@@ -185,7 +185,22 @@ The caller supplies verified completed keys when starting another item."
       ('register
        (setf (plist-get plan :people)
              (append (plist-get plan :people) (list (list :id id :name value)))))
+      ('connect
+       (let ((person (workbench-delivery--person plan id)))
+         (unless (and (string-prefix-p "local:" id)
+                      (stringp value) (string-prefix-p "jira:" value) (> (length value) 5)
+                      (not (workbench-delivery--by-id (plist-get plan :people) value)))
+           (user-error "Choose an unregistered Jira account and a name-only person"))
+         (setf (plist-get person :id) value (plist-get person :name) (nth 2 args))
+         (dolist (old (plist-get plan :flows))
+           (when (equal (plist-get old :lead) id) (setf (plist-get old :lead) value)))))
       ((or 'move 'support)
+       ;; A directory choice remains a preview until the destination is
+       ;; confirmed. Registration and allocation are one validated revision.
+       (when (nth 2 args)
+         (setf (plist-get plan :people)
+               (append (plist-get plan :people)
+                       (list (list :id id :name (nth 2 args) :home nil :support nil)))))
        (let ((person (workbench-delivery--person plan id)))
          (if (eq action 'support)
              (setf (plist-get person :support) value)

@@ -12,6 +12,9 @@
 (defvar workbench-delivery--target)
 (defvar workbench-delivery--ticket)
 (defvar workbench-delivery--allocation)
+(defvar workbench-delivery--directory)
+(defvar workbench-delivery--people-request)
+(defvar workbench-delivery--people-page-size)
 (defvar workbench-delivery--expanded)
 (defvar workbench-delivery--positions)
 (defvar workbench-delivery--new-page)
@@ -22,10 +25,17 @@
 
 (declare-function workbench-cc--prepare-text "command-centre-text")
 (declare-function workbench-cc-canvas--column-name "command-centre-canvas-model")
+(declare-function workbench-delivery--source-text "delivery-ticket")
+(declare-function workbench-delivery--metadata "delivery-ticket")
+(declare-function workbench-delivery--comments-text "delivery-ticket")
+(declare-function workbench-delivery--related-text "delivery-ticket")
+(declare-function workbench-delivery--date "delivery-ticket")
 (declare-function workbench-delivery--row "delivery-session")
 (declare-function workbench-delivery--person "delivery-plan")
 (declare-function workbench-delivery--by-id "delivery-plan")
+(declare-function workbench-delivery--display-name "delivery-plan")
 (declare-function workbench-delivery--person-name "delivery-actions")
+(declare-function workbench-delivery--name-only "delivery-people")
 (declare-function workbench-delivery--selection "delivery")
 (declare-function workbench-delivery--select "delivery")
 (declare-function workbench-delivery--age-label "delivery-model")
@@ -339,7 +349,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
                     (workbench-delivery--count-label model :due)))
     (workbench-delivery--keys-label
      `("Tab" ,(if workbench-delivery--expanded "collapse" "expand")
-       "RET" "detail" "?" "keys" "e" "cards"))
+       "RET" "detail" "i" "ticket" "?" "keys" "e" "cards"))
     (if rows
         (dolist (row rows)
           (insert "\n")
@@ -352,7 +362,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
     (workbench-delivery--start-text
      "OVERVIEW" (plist-get model :name)
      `("Tab" ,(if workbench-delivery--expanded "collapse" "expand")
-       "RET" "detail" "p" "people" "n" "next" "f" "feature" "b" "board"))
+       "RET" "detail" "i" "ticket" "p" "people" "n" "next" "f" "feature" "b" "board"))
     (insert "\n" (format "%s/%d active    WIP %s/%s    %s outside    %s due next 7d    %s done past 7d\n"
                           (if (plist-get model :uncertain) "?" (plist-get model :active))
                           (length rows) (if (plist-get model :uncertain) "?" (plist-get model :wip))
@@ -374,12 +384,15 @@ RANKED queues show the recorded readiness check, not a confidence score."
   "Group people by home, including those without a current allocation."
   (let ((model workbench-delivery--model) (people (plist-get workbench-delivery--plan :people)))
     (workbench-delivery--start-text "PEOPLE" "Team allocation"
-                                    '("m" "move" "s" "support" "L" "lead" "a" "add" "A" "from Jira"))
+                                    '("m" "move" "s" "support" "L" "lead" "a" "add name" "A" "browse Jira"))
     (insert "\n" (workbench-delivery--muted
                    (format (if (< workbench-delivery--text-width 72)
                                "%s people  ·  %s available  ·  Local plan\n"
                              "%s people     ·     %s available     ·     Local planning only\n")
                            (length people) (length (plist-get model :free)))))
+    (unless people
+      (insert "\nPress " (workbench-delivery--ink "A" 'bold) " to choose from Jira or "
+              (workbench-delivery--ink "a" 'bold) " to type a name. No account ID needed.\n"))
     (dolist (row (append (plist-get model :rows) '(nil)))
       (let ((flow (plist-get row :flow)))
         (workbench-delivery--section
@@ -396,7 +409,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
             (let ((id (plist-get p :id))
                   (support (workbench-delivery--home-name (plist-get p :support))))
               (workbench-delivery--line
-               id "    " (workbench-delivery--ink (format "%-20s" (workbench-delivery--person-name p))
+               id "    " (workbench-delivery--ink (format "%-18s  " (workbench-delivery--person-name p))
                                                    'bold)
                (workbench-delivery--muted (cond ((equal id (plist-get flow :lead)) "Work lead")
                                                 (flow "Collaborator") (support "Supporting")
@@ -409,64 +422,116 @@ RANKED queues show the recorded readiness check, not a confidence score."
           (insert (workbench-delivery--muted "    Joining temporarily    ")
                   (mapconcat #'workbench-delivery--person-name helpers ", ") "\n"))))))
 
+(defun workbench-delivery--directory-text ()
+  "Show one page of suggestions with clear provenance and stable IDs."
+  (let* ((page workbench-delivery--directory)
+         (people (plist-get page :people))
+         (roster (plist-get workbench-delivery--plan :people))
+         (query (plist-get page :query))
+         (offset (or (plist-get page :offset) 0))
+         (failure (plist-get page :error))
+         (time (plist-get page :verified))
+         (compact (< workbench-delivery--text-width 74)))
+    (workbench-delivery--start-text
+     "PEOPLE   /   JIRA" "Choose a person"
+     '("/" "search" "j k" "select" "m / RET" "move" "s" "support" "a" "add name"))
+    (insert "\n" (workbench-delivery--muted "Project suggestions only. Moves stay local.\n"))
+    (when (workbench-delivery--name-only)
+      (workbench-delivery--keys-label '("C" "link to an existing local name")))
+    (unless (string-empty-p (or query ""))
+      (workbench-delivery--field "Name search" query))
+    (cond
+     (workbench-delivery--people-request
+      (insert (workbench-delivery--muted "Reading the project directory…\n")))
+     (failure
+      (insert (workbench-delivery--ink
+               (pcase failure
+                 ('configuration "Jira Cloud directory unavailable. Check the jira-cli configuration.")
+                 ('credentials "Directory sign-in unavailable. Check Jira Cloud authentication.")
+                 ('permission "Jira denied the project directory request.")
+                 ('query "Jira needs a name. Press / to search.")
+                 ('rate "Jira has limited requests. Retry later.")
+                 (_ "Jira directory unavailable."))
+               'warning)
+              (workbench-delivery--muted "    R retry\n"))))
+    (when (or time failure)
+      (workbench-delivery--section
+       (if time (format "%s   ·   %d   ·   %s"
+                        (if failure "Last project results" "Assignable in Jira") (length people)
+                        (format-time-string "%H:%M" (seconds-to-time time)))
+         "From tickets opened here"))
+      (unless people
+        (insert (workbench-delivery--muted
+                 (if time "No matches in this range. Try another range or / to search.\n"
+                   "No matching assignees. Press a to add someone by name.\n"))))
+      (dolist (person people)
+        (let* ((id (plist-get person :id))
+               (known (workbench-delivery--by-id roster id))
+               (flow (workbench-delivery--home-name (plist-get known :home)))
+               (label (workbench-delivery--display-name (list :people people) person)))
+          (workbench-delivery--line
+           id (workbench-delivery--ink (format (if compact "%-18s" "%-28s") label) 'bold)
+           (if (and compact (> (string-width label) 24)) "\n   " "   ")
+           (workbench-delivery--muted (cond (flow (plist-get flow :name))
+                                            (known "In plan   ·   No home")
+                                            (t "Add to plan"))))))
+      (when time
+        (insert "\n" (workbench-delivery--muted
+                      (format "Jira range %d–%d before filtering\n"
+                              (1+ offset) (+ offset workbench-delivery--people-page-size))))
+        (workbench-delivery--keys-label '("[" "previous range" "]" "next range" "R" "refresh"))))))
+
 (defun workbench-delivery--allocate-text ()
   "Show a keyboard allocation preview with the exact effect before Return."
-  (let* ((action (car workbench-delivery--allocation))
-         (person (workbench-delivery--person workbench-delivery--plan
-                                             (cdr workbench-delivery--allocation)))
+  (let* ((action (plist-get workbench-delivery--allocation :action))
+         (candidate (plist-get workbench-delivery--allocation :new))
+         (person (or candidate (workbench-delivery--person workbench-delivery--plan
+                                                           (plist-get workbench-delivery--allocation :id))))
          (support (eq action 'support))
          (home (workbench-delivery--home-name (plist-get person :home)))
-         (name (workbench-delivery--person-name person)))
+         (compact (< workbench-delivery--text-width 84))
+         (indent (if compact "\n   " "\n       "))
+         (name (if candidate
+                   (workbench-delivery--display-name
+                    (list :people (plist-get workbench-delivery--directory :people)) person)
+                 (workbench-delivery--person-name person))))
     (workbench-delivery--start-text
-     (if support "PEOPLE    /    TEMPORARY SUPPORT" "PEOPLE    /    CHANGE HOME")
+     (cond (support "PEOPLE    /    TEMPORARY SUPPORT")
+           (candidate "PEOPLE    /    ADD TO WORKFLOW") (t "PEOPLE    /    CHANGE HOME"))
      (format (if support "Where can %s help?" "Where will %s work?") name)
      '("j k" "choose workflow" "RET" "confirm" "q" "cancel"))
     (insert "\n" (workbench-delivery--ink
                    (cond ((and support home) (format "%s stays in %s." name (plist-get home :name)))
                          (support "No home workflow will be assigned.")
+                         (candidate "New to your local plan.")
                          (home (format "Current home    %s" (plist-get home :name)))
                          (t "No current home.")) 'bold)
-            (workbench-delivery--muted "     Jira assignees, statuses and WIP stay unchanged.\n"))
+            (workbench-delivery--muted
+             (if compact "\nJira and WIP stay unchanged.\n"
+               "     Jira assignees, statuses and WIP stay unchanged.\n")))
+    (when (and home (not support) (equal (plist-get home :lead) (plist-get person :id)))
+      (insert (workbench-delivery--ink "Moving out of this workflow also clears its lead.\n" 'warning)))
     (workbench-delivery--section (if support "Support a workflow" "Choose a home"))
     (dolist (row (plist-get workbench-delivery--model :rows))
       (let* ((flow (plist-get row :flow)) (id (plist-get row :id)))
         (unless (and support (equal id (plist-get person :home)))
           (insert "\n")
           (workbench-delivery--line
-           id "    " (workbench-delivery--ink (format "%-22s" (plist-get flow :name)) 'bold)
+           id (if compact "" "    ")
+           (workbench-delivery--ink (format "%-20s  " (plist-get flow :name)) 'bold)
            (workbench-delivery--ink (format "WIP %s" (workbench-delivery--row-wip row))
                                     'font-lock-constant-face)
-           "      " (workbench-delivery--outcome row)
-           "\n       " (workbench-delivery--muted (workbench-delivery--people-label row)))
-          (insert "\n"))))
-    (workbench-delivery--line 'clear "    " (workbench-delivery--muted
-                                              (if support "End temporary support" "Remove home allocation")))
+           (if compact indent "      ") (workbench-delivery--outcome row)
+           indent (workbench-delivery--muted (workbench-delivery--people-label row)))
+          (unless compact (insert "\n")))))
+    (when (plist-get person (if support :support :home))
+      (when compact (insert "\n"))
+      (workbench-delivery--line
+       'clear (if compact "" "    ")
+       (workbench-delivery--muted (if support "End temporary support" "Remove home allocation"))))
+    (unless workbench-delivery--positions
+      (insert (workbench-delivery--muted "No other workflow is available to support.\n")))
     (insert "\n" (workbench-delivery--muted "Local plan only. Press q to leave without saving.\n"))))
-
-(defun workbench-delivery--date (date)
-  "Show DATE in local time with its independent elapsed age."
-  (if-let* ((stamp (workbench-delivery--time date)))
-      (format "%s  (%s)" (format-time-string "%d %b %Y, %H:%M" (seconds-to-time stamp))
-              (workbench-delivery--age-label date))
-    "Unknown"))
-
-(defun workbench-delivery--comments-text (issue failed)
-  "Insert chronological excerpts for ISSUE. FAILED keeps old data labelled."
-  (let ((state (plist-get issue :comment-state))
-        (comments (plist-get issue :comments)))
-    (workbench-delivery--section "Recent comments" 'comments)
-    (cond ((or failed (memq state '(nil unavailable)))
-           (insert (workbench-delivery--ink
-                    (if comments "Comments unavailable    ·    Last recorded excerpts\n"
-                      "Comments unavailable\n") 'warning)))
-          ((eq state 'empty) (insert (workbench-delivery--muted "No comments\n")))
-          ((eq state 'partial)
-           (insert (workbench-delivery--ink "Partial comments    ·    Latest unverified\n" 'warning))))
-    (dolist (comment comments)
-      (insert (workbench-delivery--ink (or (plist-get comment :author) "Unknown author") 'bold)
-              (workbench-delivery--muted
-               (concat "     " (workbench-delivery--date (plist-get comment :created)) "\n"))
-              (plist-get comment :body) "\n"))))
 
 (defun workbench-delivery--detail-text (row)
   "Insert the current ticket, evidence and source controls for ROW."
@@ -480,14 +545,12 @@ RANKED queues show the recorded readiness check, not a confidence score."
                       (member key (plist-get flow :items))
                       (and (plist-get flow :feature)
                            (equal (plist-get flow :feature) (plist-get issue :parent)))))
-         (failed (and key (equal key workbench-delivery--detail-error)))
-         (status (plist-get issue :status))
-         (history (plist-get issue :status-since)))
+         (failed (and key (equal key workbench-delivery--detail-error))))
     (workbench-delivery--start-text
      (if context (upcase (or (plist-get flow :name) "WORKFLOW")) "ISSUE EVIDENCE")
      (or (plist-get evidence :outcome) (plist-get issue :summary)
          (plist-get flow :outcome) (plist-get flow :intent) "No current ticket")
-     '("v" "value" "c" "comments" "d" "source" "J" "Jira" "f" "feature"))
+     '("i" "full ticket" "v" "value" "c" "comments" "d" "description" "J" "Jira" "f" "feature"))
     (when context
       (insert "\n" (workbench-delivery--ink (workbench-delivery--people-label row) 'bold)
               (workbench-delivery--muted
@@ -519,31 +582,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
               (or (and (< workbench-delivery--text-width 72) (plist-get issue :over-day)
                        (workbench-delivery--ink "   >24h" 'warning))
                   (workbench-delivery--story-age issue) "") "\n")
-      (when (or failed workbench-delivery--pending (plist-get issue :unavailable))
-        (insert (workbench-delivery--ink
-                 (cond (failed "Detail unavailable. Showing the last verified fields. R retries.\n")
-                       (workbench-delivery--pending "Reading the original issue…\n")
-                       (t "Issue fields unavailable. R retries.\n"))
-                 (if workbench-delivery--pending 'shadow 'warning))))
-      (insert (workbench-delivery--ink (or status "Status unknown") 'font-lock-keyword-face)
-              (workbench-delivery--muted "     Priority  ") (or (plist-get issue :priority) "Unknown")
-              (workbench-delivery--muted (if (< workbench-delivery--text-width 94)
-                                              "\nJira assignee   " "     Jira assignee  "))
-              (or (plist-get issue :assignee)
-                  (if (plist-get issue :assignee-known) "Unassigned" "Unknown"))
-              (workbench-delivery--muted "     Due  ")
-              (or (plist-get issue :due) (if (plist-get issue :full) "Not recorded" "Unknown")) "\n")
-      (workbench-delivery--field "Created" (workbench-delivery--date (plist-get issue :created)))
-      (workbench-delivery--field "Last update" (workbench-delivery--date (plist-get issue :updated))
-                                 (and (workbench-delivery--stale-p issue) 'warning))
-      (workbench-delivery--field "In this status" (if history (workbench-delivery--date history)
-                                                    "History unavailable")
-                                 (and (eq (plist-get issue :state) 'active)
-                                      (workbench-delivery--over-day-p history) 'warning))
-      (when-let* ((resolved (plist-get issue :resolved)))
-        (workbench-delivery--field "Resolved" (workbench-delivery--date resolved)))
-      (workbench-delivery--field "Latest comment" (if failed "Comments unavailable"
-                                                    (workbench-delivery--comment-summary issue)))
+      (workbench-delivery--metadata issue failed)
       (workbench-delivery--section "Value and outcome" 'value)
       (workbench-delivery--field "Value" (workbench-delivery--value issue))
       (dolist (item '((:customer . "For") (:outcome . "Outcome") (:acceptance . "Acceptance")
@@ -551,12 +590,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
                       (:helper . "Who can help") (:action . "Next action")))
         (workbench-delivery--field (cdr item) (plist-get evidence (car item))))
       (workbench-delivery--comments-text issue failed)
-      (when related
-        (workbench-delivery--section "Related work")
-        (dolist (link related)
-          (workbench-delivery--field (plist-get link :relation)
-                                     (string-trim (concat (plist-get link :key) "    "
-                                                          (plist-get link :summary)))))))
+      (workbench-delivery--related-text related))
     (when context
       (workbench-delivery--section "Workflow plan")
       (workbench-delivery--field "Yesterday" (workbench-delivery--delivery-day row))
@@ -565,35 +599,19 @@ RANKED queues show the recorded readiness check, not a confidence score."
       (workbench-delivery--keys-label '("n" "choose next" "S" "start agreed" "p" "people")))
     (insert "\n")))
 
-(defun workbench-delivery--source-text ()
-  "Insert direct Jira source sections or field IDs, without guessed content."
-  (let* ((issue (workbench-delivery--issue workbench-cc--data workbench-delivery--ticket))
-         (e (plist-get issue :evidence)))
-    (workbench-delivery--start-text "JIRA SOURCE" workbench-delivery--ticket '("J" "open original"))
-    (workbench-delivery--section "Mapped Jira fields")
-    (dolist (pair (plist-get e :sources))
-      (workbench-delivery--field (cdr pair) (plist-get e (car pair))))
-    (unless (plist-get e :sources)
-      (insert (workbench-delivery--muted "No custom fields returned\n")))
-    (workbench-delivery--section "Description")
-    (insert (or (plist-get issue :description)
-                (if (plist-get issue :full) "No description recorded" "Description unavailable"))
-            "\n")
-    (workbench-delivery--comments-text issue workbench-delivery--detail-error)))
-
 (defun workbench-delivery--lists-text (row)
   "Render one of the keyboard-selectable lists for ROW."
   (let* ((model workbench-delivery--model)
          (flow (plist-get row :flow)) (feature (plist-get row :feature))
          (name (or (plist-get flow :name) "Team"))
-         (common '("j k" "move" "RET" "evidence" "J" "Jira")))
+         (common '("j k" "move" "RET" "evidence" "i" "ticket" "J" "Jira")))
     (pcase workbench-delivery--page
       ('stories
        (workbench-delivery--start-text
         (upcase name) (if feature (concat (plist-get feature :key) "   "
                                            (or (plist-get feature :summary) "Feature unavailable"))
                        "No Feature linked")
-        '("RET" "evidence" "n" "next" "F" "link Feature" "u" "backlog"))
+        '("RET" "evidence" "i" "ticket" "n" "next" "F" "link Feature" "u" "backlog"))
        (let ((known (plist-get feature :complete)))
          (insert "\n" (workbench-delivery--progress feature))
          (when known
@@ -626,12 +644,14 @@ RANKED queues show the recorded readiness check, not a confidence score."
                   (workbench-delivery--line
                    (cons (list (plist-get r :id) (plist-get event :stamp) index) key)
                    "   " (workbench-delivery--ink key 'font-lock-constant-face)
-                   (if body (format "    %s commented\n      %s" who body) "    Updated in Jira")))))
+                   (if body
+                       (format "    %s commented\n      %s" who (truncate-string-to-width body 520 nil nil "…"))
+                     "    Updated in Jira")))))
       ((or 'queue 'ready)
        (let ((local (eq workbench-delivery--page 'queue)))
          (workbench-delivery--start-text
           (if local (upcase name) "TEAM QUEUE") "Next for development"
-          (if local '("RET" "evidence" "n" "choose next" "S" "start agreed") common))
+          (if local '("RET" "evidence" "i" "ticket" "n" "choose next" "S" "start agreed") common))
          (insert "\n" (workbench-delivery--muted
                         "Jira rank order. Prepared requires both value and acceptance criteria.\n"))
          (when-let* ((previous (and local (plist-get row :previous-choice))))
@@ -667,7 +687,8 @@ RANKED queues show the recorded readiness check, not a confidence score."
                                  (numberp (plist-get model :recent-count))))
       ((or 'board 'backlog)
        (let ((board (eq workbench-delivery--page 'board)))
-         (workbench-delivery--start-text "TEAM" (if board "Jira board" "Backlog") common)
+         (workbench-delivery--start-text "TEAM" (if board "Jira board" "Backlog")
+                                         (if board '("j k" "move" "i / RET" "ticket" "J" "Jira") common))
          (dolist (q (if board workbench-delivery--queues '(:backlog)))
            (workbench-delivery--list (if (eq q :next) "Next for development"
                                        (workbench-cc-canvas--column-name q))
@@ -679,11 +700,12 @@ RANKED queues show the recorded readiness check, not a confidence score."
   "Show local Evil actions and mark the only external navigation command."
   (workbench-delivery--start-text "HELP" "Delivery keys" '("R" "refresh" "r" "redraw"))
   (dolist (section '(("Workflow" "h j k l" "move" "Tab" "expand" "e" "tree / cards"
-                      "RET" "detail" "f" "Feature Stories" "y" "yesterday" "t" "team signals")
-                     ("Evidence" "/" "find" "v" "value" "c" "comments" "d" "source" "J" "open in Jira")
+                      "RET" "detail" "i" "ticket" "f" "Feature Stories" "y" "yesterday" "t" "team signals")
+                     ("Evidence" "/" "find" "v" "value" "c" "comments" "d" "description" "M" "older comments" "J" "open in Jira")
                      ("Plan" "W" "new workflow" "w" "manage" "F" "link Feature" "a" "link current"
                       "n" "Next, then n to choose" "S" "start agreed")
-                     ("People" "p" "people" "a" "add" "A" "from Jira" "m" "move" "s" "support" "L" "lead")
+                     ("People" "p" "people" "a" "add name" "A" "browse Jira" "/" "search Jira names"
+                      "m" "move" "s" "support" "L" "lead" "j k" "choose workflow" "RET" "confirm")
                      ("Team views" "N" "ranked Next" "u" "backlog" "b" "board" "+ − 0" "zoom / fit")))
     (workbench-delivery--section (car section))
     (workbench-delivery--keys-label (cdr section)))
@@ -708,6 +730,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
                                               (plist-get workbench-delivery--model :rows))
          (workbench-delivery--tree-text)))
       ('people (workbench-delivery--people-text))
+      ('directory (workbench-delivery--directory-text))
       ('allocate (workbench-delivery--allocate-text))
       ('detail (workbench-delivery--detail-text row))
       ('source (workbench-delivery--source-text))

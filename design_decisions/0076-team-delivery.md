@@ -27,6 +27,8 @@ Org cache. Split the implementation by responsibility.
   sections. `delivery-model.el` joins that evidence to the plan by key.
 - `delivery-session.el` guards asynchronous callbacks and stale revisions.
   `delivery-actions.el` separates local intent from issue inspection.
+  `delivery-people.el` keeps Jira suggestions separate from saved members.
+  `delivery-ticket.el` renders the original issue and its discussion.
   `delivery.el` owns selection, return paths and keymaps.
 - `delivery-canvas.el` and `delivery-paint.el` draw responsive cards using
   the existing Canvas image, bitmap fonts, density and zoom helpers.
@@ -58,8 +60,15 @@ differ in pagination support. A repeated page cannot prove a total.
 Time in status requires an actual transition. Yesterday's evidence uses
 the plan as it exists now, so it cannot reconstruct previous allocation.
 
-The design adds private planning state and requires a supported Jira CLI.
-It avoids an additional Jira client, credential store, model service and
-diagram runtime. Changes to the local plan cannot update remote tickets.
+The CLI lacks a project directory command. `delivery-api.el` adds two
+optional asynchronous HTTPS GETs via curl under the work profile. Jira's
+[project search](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-user-search/#api-rest-api-3-user-assignable-multiprojectsearch-get)
+offers assignable accounts on demand. Only a confirmed selection joins
+the plan. A name-only entry has its own ID until explicitly linked.
+The [comments endpoint](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/#api-rest-api-3-issue-issueidorkey-comment-get)
+fills an incomplete thread for one open issue. Credentials and search
+terms stay off the command line. Neither read runs for every ticket.
+
+Changes to the local plan cannot update remote tickets.
 The [synthetic journey](../test/fixtures/delivery-steps.el) exercises real
 Doom keymaps and daemon restart with no live Jira account.

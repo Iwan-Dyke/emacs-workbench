@@ -7,12 +7,15 @@
 (load! "delivery-plan")
 (load! "delivery-store")
 (load! "delivery-evidence")
+(load! "delivery-api")
 (load! "delivery-stories")
 (load! "delivery-data")
 (load! "delivery-model")
 (load! "delivery-session")
 (load! "delivery-actions")
+(load! "delivery-people")
 (load! "delivery-text")
+(load! "delivery-ticket")
 (load! "delivery-canvas")
 
 (defvar workbench-cc--data)
@@ -25,6 +28,7 @@
 (defvar workbench-cc-canvas--pinch-start)
 (defvar workbench-delivery-mode-map)
 (defvar workbench-delivery-board-map)
+(defvar workbench-delivery-directory-map)
 (defvar evil-normal-state-cursor)
 (defvar-local workbench-delivery--positions nil)
 
@@ -76,8 +80,12 @@ Cards and expanded keep Canvas even at one card per page when it fits."
   (when workbench-delivery--active
     (remove-hook 'post-command-hook #'workbench-delivery--follow-point t)
     (workbench-delivery--cancel-detail)
+    (workbench-delivery--cancel-people)
     (workbench-delivery--clear-highlight)
     (setq workbench-delivery--active nil workbench-delivery--canvas nil
+          workbench-delivery--directory nil workbench-delivery--allocation nil
+          workbench-delivery--history nil workbench-delivery--page 'overview
+          workbench-delivery--target nil workbench-delivery--ticket nil
           workbench-cc-canvas--image nil)
     (kill-local-variable 'evil-normal-state-cursor)
     (kill-local-variable 'cursor-in-non-selected-windows)
@@ -117,7 +125,7 @@ Cards and expanded keep Canvas even at one card per page when it fits."
         (cond
          (board
           (kill-local-variable 'line-spacing)
-          (workbench-cc--render-jira-canvas workbench-cc--data))
+          (workbench-cc--render-jira-canvas workbench-cc--data workbench-delivery--target))
          (canvas
           ;; An invisible child must not take precedence over the visible card.
           (setq workbench-delivery--target nil)
@@ -128,14 +136,21 @@ Cards and expanded keep Canvas even at one card per page when it fits."
           (kill-local-variable 'cursor-in-non-selected-windows)
           (workbench-delivery--render-text window)))
         (setq workbench-cc--last-viewport viewport workbench-delivery--new-page nil)
-        (workbench-delivery--use-map (if board workbench-delivery-board-map
-                                       workbench-delivery-mode-map))
+        (workbench-delivery--use-map
+         (cond (board workbench-delivery-board-map)
+               ((eq workbench-delivery--page 'directory) workbench-delivery-directory-map)
+               (t workbench-delivery-mode-map)))
         (set-buffer-modified-p nil)))
     buf))
 
 (defun workbench-delivery--goto (page &optional target ticket workflow)
   "Show PAGE with TARGET and TICKET in WORKFLOW, keeping a local return path."
-  (unless (eq page workbench-delivery--page)
+  (when (or (not (eq page workbench-delivery--page))
+            (and (eq page 'source) (not (equal ticket workbench-delivery--ticket))))
+    (when (eq workbench-delivery--page 'directory)
+      (workbench-delivery--cancel-people))
+    (when (and (eq workbench-delivery--page 'board) workbench-cc-canvas--state)
+      (setq workbench-delivery--target (plist-get workbench-cc-canvas--state :selected)))
     (push (list workbench-delivery--page workbench-delivery--selected workbench-delivery--target
                 workbench-delivery--ticket (point) (window-start))
           workbench-delivery--history))
@@ -229,14 +244,21 @@ general ready queue is never evidence of ownership."
 (defun workbench-delivery-up () "Move to the previous item." (interactive) (workbench-delivery--move -1))
 
 (defun workbench-delivery-expand ()
-  "Expand Stories inline on the overview, or move through a list."
+  "Expand Stories, cycle through related Jira keys or move through a list."
   (interactive)
-  (if (eq workbench-delivery--page 'overview)
-      (progn
-        (setq workbench-delivery--target nil
-              workbench-delivery--expanded (not workbench-delivery--expanded))
-        (workbench-delivery-render))
-    (workbench-delivery-down)))
+  (pcase workbench-delivery--page
+    ('overview
+     (setq workbench-delivery--target nil
+           workbench-delivery--expanded (not workbench-delivery--expanded))
+     (workbench-delivery-render))
+    ('source
+     (let ((start (if (get-text-property (point) 'delivery-link)
+                      (next-single-property-change (point) 'delivery-link nil (point-max))
+                    (point))))
+       (goto-char (or (text-property-not-all start (point-max) 'delivery-link nil)
+                      (text-property-not-all (point-min) (point-max) 'delivery-link nil)
+                      (user-error "No linked issues returned")))))
+    (_ (workbench-delivery-down))))
 
 (defun workbench-delivery-tree (&optional auto)
   "Toggle between cards and tree. With prefix AUTO resume automatic layout."
@@ -275,15 +297,16 @@ general ready queue is never evidence of ownership."
            (workbench-delivery--open-detail
             (or (cdr-safe workbench-delivery--target) (plist-get (plist-get row :focus) :key)))
          (workbench-delivery-create))))
-    ('people (workbench-delivery-move))
+    ((or 'people 'directory) (workbench-delivery-move))
     ('allocate (workbench-delivery--confirm-allocation))
-    ((or 'source 'detail) (workbench-delivery-open-jira))
+    ((or 'source 'detail 'board) (workbench-delivery-inspect))
     (_ (when-let* ((key (workbench-delivery--key)))
          (workbench-delivery--open-detail key)))))
 
 (defun workbench-delivery--jump (field)
   "Jump to FIELD in the active ticket, selecting it first if necessary."
-  (unless (eq workbench-delivery--page 'detail)
+  (unless (or (eq workbench-delivery--page 'detail)
+              (and (eq workbench-delivery--page 'source) (memq field '(description comments))))
     (if-let* ((key (workbench-delivery--key)))
         (workbench-delivery--open-detail key)
       (user-error "Select a ticket first")))
@@ -295,9 +318,33 @@ general ready queue is never evidence of ownership."
   (workbench-delivery--jump 'comments))
 (defun workbench-delivery-value () "Inspect recorded value." (interactive)
   (workbench-delivery--jump 'value))
-(defun workbench-delivery-source () "Inspect source text and field IDs." (interactive)
-  (if-let* ((key (workbench-delivery--key))) (workbench-delivery--goto 'source nil key)
+(defun workbench-delivery-inspect ()
+  "Read the selected Jira issue and comments in Emacs, without opening a URL."
+  (interactive)
+  (if-let* ((key (or (get-text-property (point) 'delivery-link) (workbench-delivery--key))))
+      (workbench-delivery--goto 'source nil key (workbench-delivery--owner key))
     (user-error "Select a ticket first")))
+
+(defun workbench-delivery-source ()
+  "Jump to the original description and mapped fields."
+  (interactive)
+  (unless (eq workbench-delivery--page 'source) (workbench-delivery-inspect))
+  (workbench-delivery--jump 'description))
+
+(defun workbench-delivery-refresh ()
+  "Retry the current Jira read, or refresh the shared dashboard."
+  (interactive)
+  (pcase workbench-delivery--page
+    ('directory (workbench-delivery--people-page 0))
+    ('source (workbench-delivery--request-detail t) (workbench-delivery-render))
+    (_ (workbench-cc-refresh))))
+
+(defun workbench-delivery-previous-people ()
+  "Browse the previous range of Jira accounts." (interactive)
+  (workbench-delivery--people-page -1))
+(defun workbench-delivery-next-people ()
+  "Browse the next range of Jira accounts." (interactive)
+  (workbench-delivery--people-page 1))
 (defun workbench-delivery-stories () "Expand the linked Feature." (interactive)
   (workbench-delivery--current-flow) (workbench-delivery--goto 'stories))
 (defun workbench-delivery-yesterday () "Inspect the previous day's resolutions." (interactive)
@@ -367,6 +414,9 @@ general ready queue is never evidence of ownership."
                                   (plist-get workbench-delivery--canvas :hits))))
            (id (and (integerp point) (get-text-property point 'delivery-row))))
       (cond (zoom (workbench-delivery--zoom zoom))
+            ((and (integerp point) (get-text-property point 'delivery-link))
+             (goto-char point)
+             (workbench-delivery-inspect))
             ((functionp (car hit)) (call-interactively (car hit)))
             ((car hit)
              (if (equal (car hit) workbench-delivery--selected) (workbench-delivery-enter)
@@ -384,6 +434,7 @@ general ready queue is never evidence of ownership."
     (keys #'workbench-delivery-right "l" "<right>")
     (keys #'workbench-delivery-expand "TAB" "<tab>")
     (keys #'workbench-delivery-enter "RET" "<return>")
+    (keys #'workbench-delivery-inspect "i" "I")
     (keys #'workbench-delivery-tree "e")
     (keys #'workbench-delivery-back "q")
     (keys #'workbench-delivery-overview "o")
@@ -406,11 +457,12 @@ general ready queue is never evidence of ownership."
     (keys #'workbench-delivery-feature "F" [remap evil-snipe-F])
     (keys #'workbench-delivery-find "/" "C-s")
     (keys #'workbench-delivery-comments "c")
+    (keys #'workbench-delivery-more-comments "M")
     (keys #'workbench-delivery-value "v")
     (keys #'workbench-delivery-source "d")
     (keys #'workbench-delivery-open-jira "J")
     (keys #'workbench-cc-redraw "r")
-    (keys #'workbench-cc-refresh "R")
+    (keys #'workbench-delivery-refresh "R")
     (keys #'workbench-delivery-zoom-out "-" "s--" "C--" "C-x C--")
     (keys #'workbench-delivery-zoom-in "+" "=" "s-+" "s-=" "C-+" "C-=" "C-x C-+" "C-x C-=")
     (keys #'workbench-delivery-fit "0" "s-0" "C-0" "C-x C-0")
@@ -426,15 +478,31 @@ general ready queue is never evidence of ownership."
 (defvar workbench-delivery-board-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map workbench-cc-mode-map)
+    (define-key map (kbd "RET") #'workbench-delivery-inspect)
+    (define-key map [return] #'workbench-delivery-inspect)
+    (define-key map "J" #'workbench-delivery-open-jira)
     (dolist (k '("q" "o" "b")) (define-key map k #'workbench-delivery-overview))
+    map))
+
+(defvar workbench-delivery-directory-map
+  (let ((map (make-sparse-keymap)))
+    (set-keymap-parent map workbench-delivery-mode-map)
+    (define-key map "C" #'workbench-delivery-connect)
+    (define-key map "[" #'workbench-delivery-previous-people)
+    (define-key map "]" #'workbench-delivery-next-people)
     map))
 
 (after! evil
   (workbench-delivery--bindings
    (lambda (key binding) (evil-define-key 'normal workbench-delivery-mode-map key binding)))
   (evil-define-key 'normal workbench-delivery-board-map
+    (kbd "RET") #'workbench-delivery-inspect [return] #'workbench-delivery-inspect
+    "J" #'workbench-delivery-open-jira
     "o" #'workbench-delivery-overview "q" #'workbench-delivery-overview
-    "b" #'workbench-delivery-overview))
+    "b" #'workbench-delivery-overview)
+  (evil-define-key 'normal workbench-delivery-directory-map
+    "C" #'workbench-delivery-connect
+    "[" #'workbench-delivery-previous-people "]" #'workbench-delivery-next-people))
 
 (provide 'workbench-delivery)
 ;;; delivery.el ends here

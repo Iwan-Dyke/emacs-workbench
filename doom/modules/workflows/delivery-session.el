@@ -20,6 +20,8 @@
 (declare-function workbench-jira--config-form "../tools/jira")
 (declare-function workbench-async-eval "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
+(declare-function workbench-delivery--api-comments "delivery-api")
+(declare-function workbench-delivery--comment-page "delivery-evidence")
 (declare-function workbench-delivery-render "delivery")
 (declare-function workbench-delivery--by-id "delivery-plan")
 (declare-function workbench-delivery--scope "delivery-plan")
@@ -140,7 +142,8 @@
   "Invalidate outstanding detail reads without cancelling a shared refresh."
   (when workbench-delivery--pending
     (setq workbench-delivery--pending nil)
-    (workbench-async-cancel 'delivery-issue)))
+    (workbench-async-cancel 'delivery-issue)
+    (workbench-async-cancel 'delivery-comments)))
 
 (defun workbench-delivery--accept-detail (key issue)
   "Merge one explicitly requested ISSUE for KEY with verified evidence."
@@ -156,21 +159,17 @@
             (plist-get workbench-cc--data :evidence)
             (cons (cons key fresh) (assoc-delete-all key (copy-sequence entries)))))))
 
-(defun workbench-delivery--request-detail (&optional force)
-  "Read one original issue on drilldown, unless cached or pending.
-FORCE retries an explicit request. A newer dashboard refresh or selection
-invalidates the previous response, including when a key is selected twice."
-  (let* ((key workbench-delivery--ticket)
-         (cached (cdr (assoc key (plist-get workbench-cc--data :evidence))))
-         (owner (current-buffer))
-         (generation workbench-cc--latest-refresh)
-         (request (cons key generation)))
-    (when (and (memq workbench-delivery--page '(detail source)) key
-               (not (equal workbench-delivery--pending request))
-               (or force (not (plist-get cached :full)) (plist-get cached :unavailable)
-                   (memq (plist-get cached :comment-state) '(unavailable partial))))
-      (workbench-delivery--cancel-detail)
-      (setq workbench-delivery--pending request workbench-delivery--detail-error nil)
+(defun workbench-delivery--fetch-ticket (key callback &optional more)
+  "Read original KEY. Deliver (issue waiting-for-comments) to CALLBACK.
+If the raw issue has a partial thread, publish its fields immediately and
+request just the first page. With MORE, extend that issue by one page."
+  (cl-labels
+      ((comments (issue offset)
+         (workbench-delivery--api-comments
+          key offset
+          (lambda (page)
+            (funcall callback (workbench-delivery--comment-page issue page offset) nil)))))
+    (if more (comments more (plist-get more :comment-offset))
       (workbench-async-eval
        'delivery-issue
        `(progn
@@ -180,15 +179,61 @@ invalidates the previous response, including when a key is selected twice."
           ,(workbench-delivery--worker-setup)
           (workbench-delivery--read-issue ,key))
        (lambda (result)
+         (if (and (equal (plist-get result :key) key)
+                  (memq (plist-get result :comment-state) '(partial unavailable)))
+             (when (funcall callback result t) (comments result 0))
+           (funcall callback result nil)))
+       30 "Jira detail"))))
+
+(defun workbench-delivery--request-detail (&optional force more)
+  "Read the selected issue unless cached or pending.
+FORCE retries an explicit request. MORE extends a partial comment thread.
+Reject a late response even if the user has since selected the same key."
+  (let* ((key workbench-delivery--ticket)
+         (cached (cdr (assoc key (plist-get workbench-cc--data :evidence))))
+         (owner (current-buffer))
+         (generation workbench-cc--latest-refresh)
+         ;; A user can leave after the issue arrives but before the first
+         ;; thread page does. Resume only that page on the next visit.
+         (thread (or more
+                     (and (not force) (plist-get cached :full)
+                          (not (or (plist-get cached :unavailable)
+                                   (plist-get cached :comment-offset)
+                                   (plist-get cached :comment-error)))
+                          (memq (plist-get cached :comment-state) '(partial unavailable))
+                          (plist-put (copy-sequence cached) :comment-offset 0))))
+         (request (cons key generation)))
+    (when (and workbench-delivery--pending (not (equal workbench-delivery--pending request)))
+      (workbench-delivery--cancel-detail))
+    (when (and (memq workbench-delivery--page '(detail source)) key
+               (not workbench-delivery--pending)
+               (or force thread (not (plist-get cached :full)) (plist-get cached :unavailable)))
+      (setq workbench-delivery--pending request workbench-delivery--detail-error nil)
+      (workbench-delivery--fetch-ticket
+       key
+       (lambda (result waiting)
          (when (workbench-cc--owner-p owner)
            (with-current-buffer owner
              (when (eq request workbench-delivery--pending)
-               (setq workbench-delivery--pending nil)
-               (when (and (eq generation workbench-cc--latest-refresh)
-                          (equal key workbench-delivery--ticket))
+               (if (not (and (eq generation workbench-cc--latest-refresh)
+                             (equal key workbench-delivery--ticket)))
+                   (setq workbench-delivery--pending nil)
                  (workbench-delivery--accept-detail key result)
-                 (workbench-delivery-render))))))
-       30 "Jira detail"))))
+                 (unless (and waiting (not workbench-delivery--detail-error))
+                   (setq workbench-delivery--pending nil))
+                 (workbench-delivery-render)
+                 (eq request workbench-delivery--pending))))))
+       thread))))
+
+(defun workbench-delivery-more-comments ()
+  "Load one earlier page of the current ticket's comments."
+  (interactive)
+  (let ((issue (cdr (assoc workbench-delivery--ticket (plist-get workbench-cc--data :evidence)))))
+    (unless (and (eq workbench-delivery--page 'source) (plist-get issue :comment-offset)
+                 (not (plist-get issue :unavailable)))
+      (user-error "No earlier page of comments available"))
+    (workbench-delivery--request-detail nil issue)
+    (workbench-delivery-render)))
 
 (defun workbench-delivery--after-refresh ()
   "Top up changed evidence for the one open issue and report partial reads."

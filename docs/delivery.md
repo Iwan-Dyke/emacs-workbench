@@ -9,8 +9,8 @@ assignees, descriptions and comments.
 
 Run `just demo-delivery` from a synced graphical Workbench checkout with the
 [behaviour test prerequisites](testing-strategy.md#doom-behaviour-tests).
-The demo creates a temporary home, a separate Doom daemon and a fake Jira
-CLI. It reads synthetic data and discards the plan when its frame closes.
+The demo creates a temporary home, a separate Doom daemon and offline Jira
+CLI and API responses. It discards its private plan when the frame closes.
 
 1. On **Reconciliation**, two people are matching settlements. Use `Tab` to
    see one current Story, two ranked To Do Stories and one completed Story.
@@ -19,7 +19,8 @@ CLI. It reads synthetic data and discards the plan when its frame closes.
 2. Press `o`, then `j RET` for **Ingestion**. The amber `>24h` marker means
    the open Story was created more than a day ago. Read the access request,
    Platform contact and latest comment. Harper is the Jira assignee.
-   Noor leads the work.
+   Noor leads the work. Press `i` for the complete description and discussion.
+   `Tab` selects a related ticket. `RET` reads it here and `q` goes back.
 3. Press `o j p` for Jules in **Reporting**. Use `s j RET` to support
    Ingestion. Jules keeps a home in Reporting. Return with `o k` to see
    Ingestion with three home members, one helper and WIP of **1/1**.
@@ -31,6 +32,9 @@ CLI. It reads synthetic data and discards the plan when its frame closes.
    `y` shows yesterday's sources by workflow. Use `j k RET` on an event
    to see its original issue and `q` to return to the same event. `u` is
    Backlog. `b` is the reference board. Use `o` to return to the overview.
+6. Press `p A` and search with `/` for Jordan. Try `m j q` to preview
+   Ingestion and cancel. Repeat with `m j RET` to add Jordan. The team gains
+   one collaborator and the workflow still has just one active Story.
 
 ## Choose a layout
 
@@ -59,9 +63,11 @@ Keys are local to Command Centre, including Evil normal state.
 | --- | --- |
 | Select or inspect | `j k` or arrows move. `h l` move across cards or collapse and expand the tree. `RET` opens the selection. |
 | Expand, read or return | `Tab` toggles the branch. `e` switches between cards and tree. `f` shows the Feature. `q` goes back or quits at the root. `o` returns to the overview. `?` lists commands. |
-| Inspect sources | `/` or `C-s` finds a loaded issue. `v` jumps to value, `c` to comments, `d` to the source description and mapped fields. `J` opens the issue in Jira. `RET` on the evidence page also opens Jira. |
+| Read a ticket | `i` or `I` opens the issue in Emacs from a workflow, Story, list, evidence page or board. `RET` on evidence also opens the reader. `/` or `C-s` finds a loaded issue. `J` explicitly opens Jira. |
+| Inspect evidence | `v` jumps to value, `d` to the description and `c` to comments. In the reader, `M` loads older comments when offered, `Tab` selects a related key and `RET` follows it. `q` retraces your steps. `R` reloads this issue. |
 | Plan workflows | `W` creates a workflow. `w` offers rename, reorder, archive, purpose, lead, WIP limit, exception, outcome, release and clearing Next. `F` links a Feature by key. Clear the field to unlink. |
-| Allocate people | `p` opens People. `a` adds a person. `A` offers exact accounts from tickets already opened. `m` or `RET` changes home. `s` changes temporary support. `j k RET` selects and confirms, `q` cancels. The last row clears that allocation. `L` names a lead. |
+| Allocate people | `p` opens People. `a` adds a name. `A` browses Jira. On a person, `m` or `RET` picks a home, `s` picks temporary support. Use `j` and `k` to move, `RET` to confirm or `q` to cancel. The last row can clear an existing allocation. `L` names a lead. |
+| Find a Jira account | `/` searches by name in the picker. Clear the search to see the project list. `[` and `]` change range. `R` retries. `C` connects a selected account to a name-only entry after confirmation. |
 | Plan work | Outside People, `a` associates existing work. `n` shows the selected workflow's ranked candidates. `n` again nominates the highlighted Story. `S` starts the agreed work after confirmation. No automatic pull. |
 | Check the team | `y` yesterday, `t` team signals, `N` team Next, `u` separate Backlog, `b` [reference board](workflows.md#review-the-jira-board). The graphical board uses its own keys. `q` returns to workflows. |
 | Size or refresh | `-`, `+` or `=`, `0` shrink, enlarge or fit. Canvas supports pinch and Mac Command shortcuts. `r` redraws cached data. `R` requests a refresh. |
@@ -111,13 +117,49 @@ flags the old choice and shows the other ranked candidates. Check its
 actual status with `/`. Use `n` to choose again or `w` to clear the old
 choice. A Jira change never rewrites the saved plan.
 
-Add people in `p`. Supply a Jira account ID when available. Leaving it
-blank creates a distinct local ID. Identical names are disambiguated by ID.
+### Add someone without an account ID
+
+Use `p a` and enter a name. The new person appears under **No home workflow**
+with a private local ID. Press `m`, select a home with `j` or `k` and press
+`RET`. This path works offline.
+
+Use `p A` to choose from Jira Cloud. Only people you confirm enter the
+plan. Selecting an existing account moves that person. If you started
+with just a name, highlight their verified Jira entry and press `C`.
+Choose the local person and confirm. Their home, support and lead roles
+follow the account. Workbench never links people by name. Duplicate names
+show their IDs for disambiguation. You never have to type an ID.
+
 A person can have one home and support another workflow. Moving a lead
 out of their home removes that lead role. The list of people without a
 home makes it easy to allocate capacity. It carries no performance judgement.
 Archiving releases local allocations and retains the archived record.
 No command in this view transitions, assigns or comments on Jira issues.
+
+### Jira Cloud access
+
+The directory uses Jira Cloud's [assignable user search](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-user-search/#api-rest-api-3-user-assignable-multiprojectsearch-get)
+for the configured project only. It requires Browse Projects. Assignable
+people may include colleagues outside your team and exclude others.
+Jira filters after selecting a range of up to 100 accounts, through the
+first 1,000. Even an empty range can have matches in the next one. If
+your site requires a search term, use `/`. One result page is reused in
+memory for the dashboard refresh interval. A failed search labels cached
+results or offers verified assignees from issues opened here.
+
+The picker and incomplete comment threads use `curl` with the work
+daemon's existing Jira Cloud connection. Workbench reads simple top-level
+`server`, `login`, `installation` and `auth_type` settings from an absolute
+local `JIRA_CONFIG_FILE` or `$XDG_CONFIG_HOME/.jira/.config.yml`
+(normally `~/.config/.jira/.config.yml`). The CLI's `JIRA_SERVER`,
+`JIRA_LOGIN`, `JIRA_INSTALLATION` and `JIRA_AUTH_TYPE` overrides apply.
+Only HTTPS Atlassian Cloud sites and the Cloud ID API gateway are accepted.
+Requests use `JIRA_API_TOKEN` with basic or bearer authentication, or
+`~/.netrc` for basic authentication. Never put a token in this checkout.
+
+Keychain-only CLI authentication, custom domains and Jira Data Center are
+outside this optional REST path. The CLI ticket reader and name-only
+allocation remain available. No startup or scheduled directory scan runs.
 
 ## What each signal measures
 
@@ -166,8 +208,13 @@ Current work and nominated Stories take priority in one batch of up to
 unchanged items reuse their fields and comments. Opening an issue can read
 one full original using `jira issue view KEY --raw`. Some CLI versions omit
 custom fields, comment bodies, dates, account IDs or history from searches.
-Comments show up to three chronological excerpts, each at most 520 display
-columns. Only an explicit empty array with a zero total means no comments.
+Evidence shows up to three chronological excerpts, each at most 520 display
+columns. The `i` reader shows every returned body in full, in time order.
+If the raw issue omits comments or returns a partial thread, a single
+[comment request](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/#api-rest-api-3-issue-issueidorkey-comment-get)
+asks for the newest 50 visible comments. Each `M` requests one older page.
+Gaps, changed totals or duplicate IDs leave the thread marked partial.
+Only an explicit empty array with a zero total means no comments.
 A partial page has no verified latest comment. A failed read says
 **Comments unavailable**. `Value not recorded` means the returned evidence
 had no value statement. Missing issue data is labelled unavailable.

@@ -135,7 +135,7 @@ the open branch change. Full redraws always start with a clean surface."
            (zoom-controls (workbench-cc-canvas--zoom-controls zoom (- width 28)))
            (room (- width (length zoom-controls))))
       (insert "  " zoom-controls)
-      (dolist (item `(("j/k" . "move") ("RET" . "detail") ("?" . "help")
+      (dolist (item `(("j/k" . "move") ("RET" . "detail") ("i" . "ticket") ("?" . "help")
                       ("Tab" . ,(if (plist-get layout :expanded) "collapse" "expand")) ("p" . "people")
                       ("n" . "next") ("e" . "tree") ("w" . "workflow") ("b" . "board")
                       ("u" . "backlog") ("R" . "refresh") ("f" . "stories") ("/" . "find")))

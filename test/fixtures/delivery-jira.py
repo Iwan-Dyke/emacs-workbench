@@ -90,7 +90,7 @@ for i, parent in zip(issues, [10, 20, 30, None, 30, 10, 10, 10, 20, 10, 20, 30])
         f["parent"] = {"key": f"WB-{parent}"}
     if i["key"] == "WB-102":
         f["created"] = stamp(days=3, hours=2)
-    if i["key"] not in ("WB-102", "WB-104", "WB-106") and f["status"]["name"] != "Done":
+    if i["key"] not in ("WB-102", "WB-104", "WB-106", "WB-107") and f["status"]["name"] != "Done":
         f["created"] = stamp(hours=12)
         if i["key"] == "WB-105":
             f["updated"] = stamp(hours=5)
@@ -115,6 +115,10 @@ def main(args):
         item = next(i for i in issues if i["key"] == args[2])
         if (home / "fail-detail").exists():
             sys.exit(1)
+        item["fields"]["reporter"] = {"displayName": "Morgan"}
+        item["fields"]["labels"] = ["finance", "daily"]
+        if args[2] == "WB-107":
+            item["fields"]["comment"] = {"total": 4, "comments": [], "startAt": 0}
         if (home / "fail-comments").exists():
             item["fields"].pop("comment")
         print(json.dumps(item))

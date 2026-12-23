@@ -9,13 +9,15 @@
 (defvar workbench-delivery--page)
 (defvar workbench-delivery--selected)
 (defvar workbench-delivery--target)
-(defvar workbench-delivery--allocation)
+(defvar workbench-cc-canvas--state)
 (defvar workbench-delivery--new-page)
 (defvar workbench-delivery--ticket)
 (defvar workbench-delivery--model)
 (defvar workbench-jira-refresh-interval)
 (defvar workbench-delivery-story-types)
 (defvar workbench-delivery-feature-types)
+(declare-function workbench-delivery--register "delivery-people")
+(declare-function workbench-delivery-search-people "delivery-people")
 (declare-function workbench-delivery--row "delivery-session")
 (declare-function workbench-delivery--save "delivery-session")
 (declare-function workbench-delivery--person "delivery-plan")
@@ -95,14 +97,17 @@
 (defun workbench-delivery-find ()
   "Find a ticket in the current snapshot. Read only the selected issue."
   (interactive)
-  (workbench-delivery--open-detail
-   (workbench-delivery--choose "Ticket: " (workbench-delivery--issue-options))))
+  (if (eq workbench-delivery--page 'directory)
+      (workbench-delivery-search-people)
+    (workbench-delivery--open-detail
+     (workbench-delivery--choose "Ticket: " (workbench-delivery--issue-options)))))
 
 (defun workbench-delivery--key ()
   "Return the key in focus, independently of the Jira assignee."
   (pcase workbench-delivery--page
     ((or 'detail 'source) workbench-delivery--ticket)
-    ((or 'queue 'ready 'stories 'signals 'backlog 'board 'yesterday)
+    ('board (or (plist-get workbench-cc-canvas--state :selected) workbench-delivery--target))
+    ((or 'queue 'ready 'stories 'signals 'backlog 'yesterday)
      (or (cdr-safe workbench-delivery--target) workbench-delivery--target))
     ('overview (or (cdr-safe workbench-delivery--target)
                    (plist-get (plist-get (workbench-delivery--row) :focus) :key)))))
@@ -209,43 +214,14 @@ Release only Jira-verified completions. Never pull another Story automatically."
     (unless key (user-error "Use n to choose a next Story first"))
     (workbench-delivery--start key t)))
 
-(defun workbench-delivery--register ()
-  "Register a collaborator with an explicit Jira ID or a new local ID."
-  (let* ((name (workbench-delivery--read "Display name: "))
-         (account (workbench-delivery--read "Jira account ID (empty for a local ID): "))
-         (id (if (string-empty-p account) (workbench-delivery--id) (concat "jira:" account))))
-    (workbench-delivery--save 'register id name)
-    (setq workbench-delivery--target id)
-    (workbench-delivery-render)))
-
-(defun workbench-delivery-add-account ()
-  "Add an exact Jira account from already opened tickets, with no directory scan."
-  (interactive)
-  (unless (eq workbench-delivery--page 'people) (user-error "Open People with p first"))
-  (let (options)
-    (dolist (entry (plist-get workbench-cc--data :evidence))
-      (let* ((issue (cdr entry))
-             (account (plist-get issue :account-id))
-             (name (plist-get issue :assignee))
-             (id (and account (concat "jira:" account))))
-        (when (and name id (plist-get issue :full) (not (plist-get issue :unavailable))
-                   (not (workbench-delivery--by-id (plist-get workbench-delivery--plan :people) id)))
-          (cl-pushnew (cons (format "%s   [%s]" name account) (cons id name)) options :test #'equal))))
-    (unless options
-      (user-error "No new verified accounts. Inspect a ticket first or use a to add a person"))
-    (let ((choice (workbench-delivery--choose "Add Jira account locally: " options)))
-      (workbench-delivery--save 'register (car choice) (cdr choice))
-      (setq workbench-delivery--target (car choice))
-      (workbench-delivery-render))))
-
 (defun workbench-delivery-add ()
   "Register a person on People or associate existing current work."
   (interactive)
-  (if (eq workbench-delivery--page 'people)
+  (if (memq workbench-delivery--page '(people directory))
       (workbench-delivery--register)
     (workbench-delivery--current-flow)
     (workbench-delivery--start
-     (if (memq workbench-delivery--page '(detail stories signals))
+     (if (memq workbench-delivery--page '(detail source stories signals))
          (workbench-delivery--key)
        (workbench-delivery--choose "Current Jira ticket: " (workbench-delivery--issue-options t))))))
 
@@ -315,41 +291,6 @@ Release only Jira-verified completions. Never pull another Story automatically."
            (workbench-delivery--save 'archive id)
            (workbench-delivery-overview))))
       (workbench-delivery-render))))
-
-(defun workbench-delivery-people ()
-  "Show allocations with the selected workflow's members in reach."
-  (interactive)
-  (let ((member (car (plist-get (workbench-delivery--row) :members))))
-    (workbench-delivery--goto 'people (plist-get member :id))))
-
-(defun workbench-delivery--allocate (action)
-  "Preview local ACTION on a person with a keyboard-driven workflow picker."
-  (let* ((id (if (eq workbench-delivery--page 'people) workbench-delivery--target
-               (workbench-delivery--choose-person
-                (plist-get workbench-delivery--plan :people) "Collaborator: ")))
-         (person (workbench-delivery--person workbench-delivery--plan id)))
-    (setq workbench-delivery--allocation (cons action (plist-get person :id)))
-    (workbench-delivery--goto 'allocate)))
-
-(defun workbench-delivery-move ()
-  "Choose a new local home or remove a home allocation."
-  (interactive)
-  (workbench-delivery--allocate 'move))
-
-(defun workbench-delivery-support ()
-  "Choose temporary support or end it without moving the home allocation."
-  (interactive)
-  (workbench-delivery--allocate 'support))
-
-(defun workbench-delivery--confirm-allocation ()
-  "Save exactly one local move or support request from the picker."
-  (let ((action (car workbench-delivery--allocation))
-        (id (cdr workbench-delivery--allocation))
-        (target workbench-delivery--target))
-    (unless target (user-error "Select a workflow or clear the allocation"))
-    (workbench-delivery--save action id (unless (eq target 'clear) target))
-    (workbench-delivery-back)
-    (unless (eq workbench-delivery--page 'people) (workbench-delivery--goto 'people id))))
 
 (provide 'workbench-delivery-actions)
 ;;; delivery-actions.el ends here

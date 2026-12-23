@@ -13,6 +13,7 @@
 (declare-function workbench-jira-valid-key-p "../tools/jira")
 (declare-function workbench-cc-canvas-active-p "command-centre-canvas")
 (declare-function workbench-cc-canvas-open-selected "command-centre-canvas")
+(declare-function workbench-delivery-read-board-ticket "delivery-ticket")
 (declare-function workbench-cc-canvas-move "command-centre-canvas")
 
 (defvar workbench-cc--buffer-name)
@@ -115,6 +116,12 @@
     (user-error "Invalid ticket key format: %s" key))
   (start-process "jira-open" nil "jira" "open" key)
   (message "Opening %s..." key))
+
+(defun workbench-cc--inspect-ticket-at-point ()
+  "Read a work ticket inside Emacs on the legacy text fallback."
+  (interactive)
+  (when-let* ((key (or (workbench-cc--ticket-on-line) (workbench-cc--choose-ticket))))
+    (workbench-delivery-read-board-ticket key)))
 
 (defun workbench-cc--open-ticket-at-point ()
   "Open the current ticket or choose one from the visible queues."

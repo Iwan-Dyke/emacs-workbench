@@ -63,7 +63,10 @@ Use `M-x workbench-cc-open` in either profile. Work opens
 [Team delivery](delivery.md) with a card per workflow. Read yesterday's
 evidence, today's outcome and the next few ranked Stories together. Use
 `Tab` to expand the selected Feature, `e` for a native tree, `RET` for
-evidence and `p` to plan who is working together. `u` opens the separate
+evidence and `i` to read the issue in Emacs. `p a` adds a name, `p A`
+[browses Jira](delivery.md#add-someone-without-an-account-id). Press
+`m` on a person, pick a workflow with `j` or `k` and confirm with `RET`.
+`u` opens the separate
 Backlog. `o` returns to the overview. Run `just demo-delivery` to try this
 with a synthetic team and a disposable plan.
 
@@ -125,8 +128,9 @@ warning. Press `R` to retry.
 | Visit every ticket in order | `Tab` or `Shift-Tab` |
 | Page through a long queue | `Page Up`, `Page Down` or the range arrows |
 | Scroll the queue under the pointer | Mouse wheel |
-| Read the full ticket, copy its key or check available commands | `i` or `?`, then `q` to return |
-| Open a ticket in Jira | `RET` or click its card |
+| Read the full ticket and comments in Emacs | `i` or `I`, then `q` to return to the same card |
+| Copy the key or see controls | `?` |
+| Read a card on the delivery board | `RET` or click. `J` explicitly opens Jira. The standalone `jira-canvas` view retains `RET` or click for Jira. |
 | Redraw from cache or fetch new data | `r` or `R` |
 
 Moving between cards shows the selected ticket in the echo area as native

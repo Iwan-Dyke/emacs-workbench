@@ -224,7 +224,7 @@ A last edit is a timestamp, never an inferred delivery or a claim of effort."
               (seen nil))
           (when (and (not (plist-get issue :unknown)) (not (plist-get issue :unavailable)))
             (when (memq (plist-get issue :comment-state) '(verified partial))
-              (dolist (comment (plist-get issue :comments))
+              (dolist (comment (last (plist-get issue :comments) 3))
                 (when (matches (plist-get comment :stamp))
                   (setq seen t)
                   (push (cons key comment) events))))

@@ -119,8 +119,9 @@ Keep paragraph, list and heading boundaries. Never execute embedded content."
              (string-match-p "\\`[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9][ T][0-9][0-9]:[0-9][0-9]" stamp))
     (condition-case nil (float-time (date-to-time stamp)) (error nil))))
 
-(defun workbench-delivery--comments (fields)
+(defun workbench-delivery--comments (fields &optional full)
   "Return verified recent comments or a precise missing/partial state.
+Keep every returned body intact for a FULL, user-selected ticket only.
 jira-cli emits null comments even for an omitted field. Only an explicit
 empty array with a zero total establishes that there were no comments."
   (let* ((page (workbench-delivery--get fields "comment"))
@@ -134,17 +135,58 @@ empty array with a zero total establishes that there were no comments."
                    for body = (workbench-delivery--string
                                (workbench-delivery--plain (workbench-delivery--get entry "body")))
                    when (and stamp body)
-                   collect (list :author (workbench-delivery--string
+                   collect (list :id (and full (workbench-delivery--string
+                                                (workbench-delivery--get entry "id")))
+                                 :author (workbench-delivery--string
                                           (workbench-delivery--get author "displayName"))
                                  :created created :stamp stamp
-                                 :body (truncate-string-to-width body 520 nil nil "…"))))
+                                 :body (if full body (truncate-string-to-width body 520 nil nil "…")))))
          (ordered (sort comments (lambda (a b) (< (plist-get a :stamp) (plist-get b :stamp)))))
+         (ids (and full (delq nil (mapcar (lambda (c) (plist-get c :id)) ordered))))
          (complete (and entries (natnump total) (= total (length entries) (length ordered))
+                        (= (length ids) (length (delete-dups ids)))
                         (equal (or (workbench-delivery--get page "startAt") 0) 0))))
     (list :comment-state (cond ((and complete (zerop total)) 'empty)
                                (complete 'verified) (ordered 'partial) (t 'unavailable))
-          :comments (last ordered 3)
+          :comment-total (and (natnump total) total)
+          :comments (if full ordered (last ordered 3))
           :latest (and complete (car (last ordered))))))
+
+(defun workbench-delivery--comment-page (issue page offset)
+  "Combine ISSUE with one newest-first PAGE at OFFSET or keep the last read.
+Reject gaps, duplicate IDs and a changing total. Do not report a verified
+latest comment until the complete sequence is known."
+  (let* ((fields (make-hash-table :test 'equal))
+         (entries (workbench-delivery--array page "comments"))
+         (total (workbench-delivery--get page "total"))
+         (previous (and (> offset 0) (plist-get issue :comments)))
+         (parsed (progn (puthash "comment" page fields)
+                        (workbench-delivery--comments fields t)))
+         (rows (append (plist-get parsed :comments) previous))
+         (ids (delq nil (mapcar (lambda (row) (plist-get row :id)) rows)))
+         (count (length rows))
+         (fresh (copy-sequence issue)))
+    (if (and entries (natnump total) (<= count total)
+             (equal offset (workbench-delivery--get page "startAt"))
+             (= count (+ offset (length entries)))
+             (or (= 0 total) (> (length entries) 0))
+             (= offset (length previous))
+             (or (not (eq 'partial (plist-get issue :comment-state)))
+                 (not (plist-get issue :comment-total))
+                 (equal total (plist-get issue :comment-total)))
+             (or (and (zerop offset) (= count total) (null ids))
+                 (= count (length (delete-dups ids))))
+             (or (not previous) (<= (plist-get (car (last (plist-get parsed :comments))) :stamp)
+                                    (plist-get (car previous) :stamp))))
+        (setf (plist-get fresh :comments) rows
+              (plist-get fresh :comment-total) total
+              (plist-get fresh :comment-state) (cond ((zerop total) 'empty)
+                                                      ((= count total) 'verified) (t 'partial))
+              (plist-get fresh :latest) (when (= count total) (car (last rows)))
+              (plist-get fresh :comment-offset) (when (< count total) count)
+              (plist-get fresh :comment-error) nil)
+      (setf (plist-get fresh :comment-error) t))
+    fresh))
 
 (defun workbench-delivery--status-since (issue status)
   "Return the last change to STATUS only with a complete changelog on ISSUE."
@@ -209,12 +251,18 @@ empty array with a zero total establishes that there were no comments."
                  :category (workbench-delivery--string (workbench-delivery--get category "key"))
                  :assignee (workbench-delivery--string (workbench-delivery--get assignee "displayName"))
                  :account-id (workbench-delivery--string (workbench-delivery--get assignee "accountId"))
+                 :reporter (and full (workbench-delivery--string
+                                      (workbench-delivery--get (gethash "reporter" fields) "displayName")))
+                 :labels (and full (delq nil (mapcar #'workbench-delivery--string
+                                                     (workbench-delivery--array fields "labels"))))
                  :created (text "created") :updated (text "updated") :due (text "duedate")
                  :resolved (text "resolutiondate") :status-since (workbench-delivery--status-since object status)
                  :evidence (workbench-delivery--extract fields description)
-                 :description (and full description) :full full
+                 :description (and full description)
+                 :description-known (and full (not (eq (gethash "description" fields 'absent) 'absent)))
+                 :full full
                  :related (workbench-delivery--related fields))
-           (workbench-delivery--comments fields)))))))
+           (workbench-delivery--comments fields full)))))))
 
 (provide 'workbench-delivery-evidence)
 ;;; delivery-evidence.el ends here

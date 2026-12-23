@@ -16,11 +16,15 @@
 (declare-function workbench-canvas-make-surface "../tools/canvas-draw")
 (declare-function workbench-cc-canvas--paint "command-centre-canvas-paint")
 (declare-function canvas-refresh nil)
+(declare-function workbench-delivery-inspect "delivery")
+(declare-function workbench-cc--inspect-ticket-at-point "command-centre-text")
+(declare-function workbench-delivery-read-board-ticket "delivery-ticket")
 
 (defvar evil-normal-state-cursor)
 (defvar workbench-cc--buffer-name)
 (defvar workbench-cc--last-viewport)
 (defvar workbench-jira-stale-days)
+(defvar workbench/profile)
 
 (defcustom workbench-cc-canvas-echo-selection t
   "Show the newly selected Jira card as native text in the echo area.
@@ -123,12 +127,14 @@ taller than another copy, so compute the available height independently."
                                      ("R" "refresh") ("q" "quit") ("?" "help")))
                    ((>= width 72) '(("Tab" "move") ("/" "find") ("s" "stale")
                                     ("i" "details") ("RET" "open") ("R" "refresh") ("?" "help")))
-                   ((>= width 44) '(("/" "find") ("s" "stale") ("RET" "open") ("?" "help")))
-                   ((>= width 28) '(("/" "find") ("RET" "open") ("?" "help")))
+                   ((>= width 44) '(("/" "find") ("s" "stale") ("i" "read") ("?" "help")))
+                   ((>= width 28) '(("/" "find") ("i" "read") ("?" "help")))
                    (t '(("?" "help")))))
          (hints (mapcar (pcase-lambda (`(,key ,label))
                           (concat (propertize key 'face 'font-lock-keyword-face) " "
-                                  (if (and embedded (equal key "q")) "back" label)))
+                                  (cond ((and embedded (equal key "q")) "back")
+                                        ((equal key "RET") (if embedded "read" "Jira"))
+                                        (t label))))
                         actions)))
     (string-join hints "   ")))
 
@@ -216,15 +222,15 @@ taller than another copy, so compute the available height independently."
 
 ;;; ── Rendering ──────────────────────────────────────────────────────────────
 
-(defun workbench-cc--render-jira-canvas (data)
-  "Display the Jira board for DATA as one canvas image filling the window."
+(defun workbench-cc--render-jira-canvas (data &optional restore)
+  "Display DATA as one canvas board and RESTORE the ticket after inspection."
   (let* ((buffer (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode))
          (window (workbench-view-window buffer))
          (viewport (workbench-cc-canvas--viewport window))
          (k (nth 2 viewport))
          (model (workbench-cc-canvas--model data workbench-jira-stale-days))
          (previous (buffer-local-value 'workbench-cc-canvas--state buffer))
-         (old (plist-get previous :selected))
+         (old (or (plist-get previous :selected) restore))
          (wip (seq-find (lambda (col) (eq (plist-get col :queue) :wip))
                         (plist-get model :columns)))
          (selected (or (and old (workbench-cc-canvas--position model old) old)
@@ -463,8 +469,10 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
                    ("Mouse wheel" "Scroll the queue under the pointer")
                    ("/ or C-s" "Find a key, summary, owner or status")
                    ("s" "Cycle stale tickets, oldest first")
-                   ("RET or click" "Open in Jira")
-                   ("i or ?" "Show ticket details and controls")
+                   ("i or I" "Read the full ticket and comments in Emacs")
+                   ("RET or click" ,(if (plist-get model :embedded)
+                                        "Read in Emacs. J opens Jira explicitly." "Open in Jira"))
+                   ("?" "Show board controls")
                    ("r / R" "Redraw / fetch fresh data")
                    ("q" ,(if (plist-get model :embedded) "Return to workflows" "Close this window"))))
     (insert (propertize (format "%-19s" (car entry)) 'face 'font-lock-keyword-face)
@@ -474,7 +482,16 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
                             'face 'shadow) "\n"))
 
 (defun workbench-cc-canvas-info ()
-  "Show full ticket text, links, status messages and controls in a native window."
+  "Read the selected ticket in Emacs. Keep the board as the return point."
+  (interactive)
+  (let* ((state workbench-cc-canvas--state)
+         (key (plist-get state :selected)))
+    (cond ((not key) (workbench-cc-canvas-help))
+          ((plist-get (plist-get state :model) :embedded) (workbench-delivery-inspect))
+          (t (workbench-delivery-read-board-ticket key)))))
+
+(defun workbench-cc-canvas-help ()
+  "Show card summary, status messages and controls in a native window."
   (interactive)
   (let* ((state workbench-cc-canvas--state)
          (model (plist-get state :model))
@@ -563,7 +580,9 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
                                (plist-get layout :columns))))
           (cond
            (key (workbench-cc-canvas-select key)
-                (workbench-cc--open-ticket key))
+                (if (plist-get (plist-get workbench-cc-canvas--state :model) :embedded)
+                    (workbench-delivery-inspect)
+                  (workbench-cc--open-ticket key)))
            (lane
             (let* ((rect (plist-get lane :more))
                    (left (< x (+ (car rect) (/ (nth 2 rect) 2))))
@@ -573,7 +592,9 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
 
 (defun workbench-cc-canvas--binding (command)
   "Let other views handle the key unless COMMAND applies to a visible board."
-  (and (workbench-cc-canvas-active-p) command))
+  (cond ((workbench-cc-canvas-active-p) command)
+        ((and (eq command #'workbench-cc-canvas-info) (equal workbench/profile "work"))
+         #'workbench-cc--inspect-ticket-at-point)))
 
 (defun workbench-cc-canvas-bind-keys (bind)
   "Call BIND with each board-only key and a dynamically filtered command."
@@ -588,7 +609,8 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
     (keys #'workbench-cc-canvas-pinch [pinch])
     ;; Doom's Evil Snipe takes precedence over normal state maps.
     (keys #'workbench-cc-canvas-stale "s" [remap evil-snipe-s])
-    (keys #'workbench-cc-canvas-info "i" "?")
+    (keys #'workbench-cc-canvas-info "i" "I")
+    (keys #'workbench-cc-canvas-help "?")
     (keys #'workbench-cc-canvas-page-up [prior])
     (keys #'workbench-cc-canvas-page-down [next])
     (keys #'workbench-cc-canvas-wheel [wheel-up] [wheel-down] [mouse-4] [mouse-5])
