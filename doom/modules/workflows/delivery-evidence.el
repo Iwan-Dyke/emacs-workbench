@@ -132,8 +132,11 @@ empty array with a zero total establishes that there were no comments."
                    for created = (workbench-delivery--get entry "created")
                    for stamp = (workbench-delivery--time created)
                    for author = (workbench-delivery--get entry "author")
-                   for body = (workbench-delivery--string
-                               (workbench-delivery--plain (workbench-delivery--get entry "body")))
+                   for raw = (workbench-delivery--get entry "body")
+                   ;; An image-only comment has a document but no text. Keep it
+                   ;; so the thread count still matches Jira's total.
+                   for body = (or (workbench-delivery--string (workbench-delivery--plain raw))
+                                  (and (hash-table-p raw) "[no text: image or attachment]"))
                    when (and stamp body)
                    collect (list :id (and full (workbench-delivery--string
                                                 (workbench-delivery--get entry "id")))

@@ -225,6 +225,16 @@
       (should (eq (plist-get (workbench-delivery--comments (test-delivery--read (car pair)))
                              :comment-state) (cdr pair))))))
 
+(ert-deftest delivery/image-only-comment-keeps-the-thread-complete ()
+  (let* ((text "{\"comment\":{\"total\":2,\"comments\":[
+                 {\"created\":\"2025-02-03T12:30:00Z\",\"author\":{\"displayName\":\"B\"},
+                  \"body\":{\"type\":\"doc\",\"content\":[{\"type\":\"mediaSingle\",\"content\":[]}]}},
+                 {\"created\":\"2025-02-02T10:00:00Z\",\"author\":{\"displayName\":\"A\"},\"body\":\"First\"}]}}")
+         (parsed (workbench-delivery--comments (test-delivery--read text))))
+    (should (eq (plist-get parsed :comment-state) 'verified))
+    (should (= 2 (length (plist-get parsed :comments))))
+    (should (equal "[no text: image or attachment]" (plist-get (plist-get parsed :latest) :body)))))
+
 (ert-deftest delivery/one-day-marker-and-verified-status-are-separate ()
   (let ((json "{\"changelog\":{\"total\":1,\"histories\":[{\"created\":\"2025-02-01T12:00:00Z\",
                   \"items\":[{\"field\":\"status\",\"toString\":\"In Progress\"}]}]}}"))
