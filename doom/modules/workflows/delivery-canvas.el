@@ -15,7 +15,7 @@
 (defvar workbench-delivery--target)
 (defvar workbench-delivery--expanded)
 (defvar workbench-delivery--open-flows)
-(defvar workbench-delivery--story-offsets)
+(defvar workbench-delivery--ticket-offsets)
 (defvar evil-normal-state-cursor)
 (declare-function workbench-cc-canvas--fonts "command-centre-canvas-paint")
 (declare-function workbench-cc-canvas--measure "command-centre-canvas-paint")
@@ -74,7 +74,7 @@ Return nil for a native tree when even one complete card cannot fit."
                              collect (cons r (list (+ pad (* n (+ cw gap))) top cw ch))))
              (hits (mapcar (lambda (card) (cons (plist-get (car card) :id) (cdr card))) cards)))
         (when (>= area (* 66 unit))
-          (push (cons (if expanded #'workbench-delivery-stories #'workbench-delivery-signals)
+          (push (cons (if expanded #'workbench-delivery-workflow #'workbench-delivery-signals)
                       (list pad bottom (- width (* 2 pad)) area)) hits))
         (list :width width :height height :k k :columns columns :zoom zoom
               :unit unit :pad pad :gap gap :top top :bottom bottom :area area
@@ -82,34 +82,36 @@ Return nil for a native tree when even one complete card cannot fit."
 
 (defconst workbench-delivery--heading-height 139)
 (defconst workbench-delivery--table-height 34)
-(defconst workbench-delivery--story-height 62)
+(defconst workbench-delivery--ticket-height 62)
 
 (defun workbench-delivery--row-heading (row width people)
   "Measure the heading of ROW at WIDTH, including optional PEOPLE."
-  (if (not people) workbench-delivery--heading-height
-    (pcase-let ((`(,lines ,_ ,more) (workbench-delivery--tree-shape row width t)))
-      (+ workbench-delivery--heading-height (* lines 22)
-         (if (> more 0) 18 0) (if (> lines 0) 10 0)))))
+  (+ workbench-delivery--heading-height
+     (if (plist-get row :type-violations) 24 0)
+     (if people
+         (pcase-let ((`(,lines ,_ ,more) (workbench-delivery--tree-shape row width t)))
+           (+ (* lines 22) (if (> more 0) 18 0) (if (> lines 0) 10 0)))
+       0)))
 
 (defun workbench-delivery--row-size (row width people open room)
-  "Determine how many whole Story rows to show for ROW in ROOM.
+  "Determine how many whole ticket rows to show for ROW in ROOM.
 WIDTH and ROOM use design pixels. PEOPLE opens the assignment tree.
-When OPEN keep the heading visible while scrolling the Stories."
+When OPEN keep the heading visible while scrolling the tickets."
   (let* ((heading (workbench-delivery--row-heading row width people))
-         (total (length (plist-get row :story-cards)))
+         (total (length (plist-get row :tickets)))
          (table (and open (> total 0)))
          (count (if table (min total (floor (- room heading workbench-delivery--table-height)
-                                            workbench-delivery--story-height)) 0))
-         (height (+ heading (if table workbench-delivery--table-height 0)
-                    (* count workbench-delivery--story-height))))
+                                            workbench-delivery--ticket-height)) 0))
+         (height (+ heading (if open workbench-delivery--table-height 0)
+                    (* count workbench-delivery--ticket-height))))
     (when (and (or (not table) (> count 0)) (<= height room))
-      (list :height height :heading heading :total total :count count))))
+      (list :height height :heading heading :total total :count count :open (and open t)))))
 
-(defun workbench-delivery--story-table (row rect size key offset)
-  "Lay out the vertical Story table in ROW's RECT with measured SIZE.
+(defun workbench-delivery--ticket-table (row rect size key offset)
+  "Lay out the vertical ticket table in ROW's RECT with measured SIZE.
 Follow KEY, retaining OFFSET when the focused row is still visible."
   (pcase-let* ((`(,x ,y ,w ,_) rect)
-               (items (plist-get row :story-cards))
+               (items (plist-get row :tickets))
                (total (plist-get size :total)) (count (plist-get size :count))
                (index (and key (cl-position key items :test #'equal
                                             :key (lambda (i) (plist-get i :key)))))
@@ -120,13 +122,13 @@ Follow KEY, retaining OFFSET when the focused row is still visible."
                (top (+ y (plist-get size :heading) workbench-delivery--table-height)))
     (append size
             (list :first first :position index
-                  :cards (cl-loop for issue in visible for dy from top by workbench-delivery--story-height
+                  :cards (cl-loop for issue in visible for dy from top by workbench-delivery--ticket-height
                                   collect (list issue (+ x 12) dy (- w 24)
-                                                (- workbench-delivery--story-height 5)))))))
+                                                (- workbench-delivery--ticket-height 5)))))))
 
 (defun workbench-delivery--fit-rows (choices)
   "Choose the largest readable scale showing the most workflow headings.
-Opening a long report must not shrink text to fit all of its Stories.
+Opening a long report must not shrink text to fit all of its tickets.
 Use the native text tree when a split would require automatic 75% zoom."
   (let ((best (car choices)) (visible 0))
     (pcase-dolist (`(,zoom ,unit ,_ ,gap ,_ ,_ ,room ,sizes) choices)
@@ -139,7 +141,7 @@ Use the native text tree when a split would require automatic 75% zoom."
 (defun workbench-delivery--rows-layout (viewport model selected preferred people
                                                 &optional key opened offsets)
   "Lay out a folded dashboard or open report for MODEL in VIEWPORT.
-Keep SELECTED and its Story KEY visible. Respect PREFERRED zoom, PEOPLE,
+Keep SELECTED and its ticket KEY visible. Respect PREFERRED zoom, PEOPLE,
 the OPENED workflow IDs and each table's scroll position in OFFSETS.
 All targets share the geometry used for drawing."
   (pcase-let* ((`(,width ,height ,k ,columns) viewport)
@@ -178,14 +180,13 @@ All targets share the geometry used for drawing."
                  for h in (nthcdr first hs) for id = (plist-get row :id)
                  while (<= (+ y h) (+ top room))
                  do (let* ((rect (list pad y cw h))
-                           (table (workbench-delivery--story-table
+                           (table (workbench-delivery--ticket-table
                                    row (mapcar (lambda (n) (/ n unit)) rect)
                                    size (and (equal id selected) key) (cdr (assoc id offsets)))))
                       (push (cons row rect) cards)
                       (push (cons id table) tables)
                       (push (cons id rect) hits)
-                      (when (plist-get row :story-cards)
-                        (push (list (cons 'fold id) pad y (round (* cw 0.32)) (round (* unit 102))) hits))
+                      (push (list (cons 'fold id) pad y (round (* cw 0.32)) (round (* unit 102))) hits)
                       (push (list (cons 'tasks id) pad (+ y (round (* unit 103)))
                                   (round (* cw 0.32)) (round (* unit 33))) hits)
                       (dolist (item (plist-get table :cards))
@@ -197,114 +198,12 @@ All targets share the geometry used for drawing."
               :first first :position pos :cards (nreverse cards) :hits hits
               :tables tables :people people :child key :opened opened)))))
 
-(defun workbench-delivery--workflow-layout (viewport row selected preferred)
-  "Lay out the page for workflow ROW in logical VIEWPORT with SELECTED in view.
-The Feature sits on top. Cards for active work, Next and Done follow in a
-grid sized to the window. Return nil when the window is too small, so the
-caller shows the native page."
-  (pcase-let* ((`(,width ,height ,k ,columns) viewport))
-    (when row
-      (let* ((levels (reverse workbench-cc-canvas--zoom-levels))
-             (limit (or preferred 115))
-             (zoom (cl-loop for z in levels
-                            for u = (/ z 100.0)
-                            when (and (<= z limit) (>= width (* 520 u))
-                                      (>= height (* u (+ 110 96 12 18 28 104))))
-                            return z)))
-        (when zoom
-          (let* ((unit (/ zoom 100.0))
-                 (wd (/ width unit)) (hd (/ height unit))
-                 (pad 18) (gap 12) (card-h 104) (title-h 28)
-                 (cols (max 1 (min 5 (floor (+ (- wd (* 2 pad)) gap) (+ 300 gap)))))
-                 (card-w (/ (- wd (* 2 pad) (* gap (1- cols))) cols))
-                 (groups (workbench-delivery--workflow-cards row))
-                 (budget (- hd 110 96 gap pad))
-                 (y (+ 110 96 gap))
-                 ;; Each Feature is a card of its own, selectable like a Story.
-                 (objects (seq-take (plist-get row :feature-objects) 3))
-                 (fcount (length objects))
-                 (fw (if (> fcount 0)
-                         (/ (- wd (* 2 pad) (* gap (1- fcount))) fcount)
-                       (- wd (* 2 pad))))
-                 (feature-cards (cl-loop for object in objects for i from 0
-                                         collect (cons object (list (+ pad (* i (+ fw gap))) 100 fw 86))))
-                 sections cards order)
-            (dolist (spec '((:active "ACTIVE") (:next "NEXT") (:done "DONE")))
-              (let* ((items (plist-get groups (car spec)))
-                     (rows-needed (ceiling (length items) cols))
-                     (fit (floor (- budget title-h) (+ card-h gap)))
-                     (rows (if (and (null items) (eq (car spec) :active)) 0
-                             (min rows-needed (max 0 fit)))))
-                (when (or items (eq (car spec) :active))
-                  (when (>= budget (+ title-h (if (> rows 0) card-h 24)))
-                    (let ((shown (seq-take items (* rows cols))))
-                      (push (list :title (cadr spec) :y y :total (length items)
-                                  :shown (length shown) :empty (null items))
-                            sections)
-                      (cl-loop for card in shown for i from 0
-                               for x = (+ pad (* (% i cols) (+ card-w gap)))
-                               for cy = (+ y title-h (* (/ i cols) (+ card-h gap)))
-                               do (push (cons card (list x cy card-w card-h)) cards)
-                                  (push (plist-get card :key) order))
-                      (let ((used (+ title-h (if shown (* (ceiling (length shown) cols) (+ card-h gap)) 28))))
-                        (cl-decf budget used) (cl-incf y used)))))))
-            (setq cards (nreverse cards) order (nreverse order) sections (nreverse sections))
-            (setq order (append (mapcar (lambda (f) (plist-get (car f) :key)) feature-cards) order))
-            (let* ((target (if (member selected order) selected (car order)))
-                   (scale (lambda (rect) (mapcar (lambda (n) (round (* n unit))) rect)))
-                   (hits (append
-                          (mapcar (lambda (c) (cons (plist-get (car c) :key) (funcall scale (cdr c))))
-                                  (append feature-cards cards))
-                          ;; With no Feature, the panel itself links one by hand.
-                          (unless feature-cards
-                            (list (cons #'workbench-delivery-feature
-                                        (funcall scale (list pad 100 (- wd (* 2 pad)) 86))))))))
-              (list :mode 'workflow :width width :height height :k k :columns columns :zoom zoom
-                    :unit unit :pad pad :gap gap :cards cards :feature-cards feature-cards
-                    :more-features (max 0 (- (length (plist-get row :feature-objects)) 3))
-                    :sections sections :order order
-                    :target target :hits hits :first 0 :position 0))))))))
-
-(defun workbench-delivery--grid-step (layout key direction &optional from)
-  "Return (KEY . RECT) for the card reached from KEY in DIRECTION on LAYOUT.
-DIRECTION is `left', `right', `up' or `down'. FROM is the rectangle the
-selection is on when KEY has several cards, as a Feature that is also
-active work does. Sideways moves stay on the same row. Vertical moves go
-to the nearest row and the card whose left edge is closest, so a wide
-card leads to the first card below it. At an edge return the current
-card. Without a known KEY return the first card."
-  (let* ((cards (cl-loop for (id . rect) in (plist-get layout :hits)
-                         when (stringp id) collect (cons id rect)))
-         (here (or (and from (member (cons key from) cards) from)
-                   (cdr (assoc key cards)))))
-    (if (not here) (car cards)
-      (pcase-let* ((`(,x ,y ,w ,_) here)
-                   (centre (+ x (/ w 2.0)))
-                   (sign (if (memq direction '(right down)) 1 -1))
-                   (best nil) (score nil))
-        (dolist (card cards)
-          (pcase-let* ((`(,_ ,cx ,cy ,cw ,_) card)
-                       (dx (- (+ cx (/ cw 2.0)) centre)) (dy (- cy y))
-                       (s (cond ((equal (cdr card) here) nil)
-                                ((memq direction '(left right))
-                                 (and (= dy 0) (> (* sign dx) 0) (list (abs dx))))
-                                (t (and (> (* sign dy) 0) (list (abs dy) (abs (- cx x))))))))
-            (when (and s (or (not score) (workbench-delivery--closer-p s score)))
-              (setq best card score s))))
-        (or best (cons key here))))))
-
-(defun workbench-delivery--closer-p (a b)
-  "Compare distance lists A and B lexicographically, nearest first."
-  (cond ((null a) nil) ((null b) t)
-        ((< (car a) (car b)) t) ((> (car a) (car b)) nil)
-        (t (workbench-delivery--closer-p (cdr a) (cdr b)))))
-
 (load! "delivery-paint")
 
 (defun workbench-delivery--paint (layout data &optional old previous)
   "Paint LAYOUT in the Canvas pixel vector DATA.
 OLD limits drawing to the old and current workflow. PREVIOUS is the
-prior layout for a Story move. Repaint only the two changed Story rows
+prior layout for a ticket move. Repaint only the two changed ticket rows
 if they are still in the same viewport."
   (let* ((k (plist-get layout :k)) (zoom (plist-get layout :zoom))
          (width (plist-get layout :width)) (height (plist-get layout :height))
@@ -327,7 +226,7 @@ if they are still in the same viewport."
           (if (eq (plist-get layout :mode) 'rows)
               (let ((table (cdr (assoc id (plist-get layout :tables)))))
                 (unless (and previous
-                             (workbench-delivery--paint-story-focus
+                             (workbench-delivery--paint-ticket-focus
                               brush (car card) table (cdr (assoc id (plist-get previous :tables)))))
                   (workbench-delivery--paint-row
                    brush (car card) selected (mapcar (lambda (number) (/ number unit)) (cdr card))
@@ -345,10 +244,10 @@ if they are still in the same viewport."
   "Keep each open workflow's scroll position when LAYOUT changes."
   (setq workbench-delivery--canvas layout)
   (pcase-dolist (`(,id . ,table) (plist-get layout :tables))
-    (setf (alist-get id workbench-delivery--story-offsets nil nil #'equal) (plist-get table :first))))
+    (setf (alist-get id workbench-delivery--ticket-offsets nil nil #'equal) (plist-get table :first))))
 
-(defun workbench-delivery--repaint-story ()
-  "Update just the active Story table, its hit targets and focus outline.
+(defun workbench-delivery--repaint-ticket ()
+  "Update just the active ticket table, its hit targets and focus outline.
 Changing levels, pages or geometry still goes through the full renderer."
   (let* ((layout workbench-delivery--canvas)
          (viewport (mapcar (lambda (k) (plist-get layout k)) '(:width :height :k :columns)))
@@ -357,7 +256,7 @@ Changing levels, pages or geometry still goes through the full renderer."
       (let ((next (workbench-delivery--rows-layout
                    viewport workbench-delivery--model workbench-delivery--selected
                    (plist-get layout :zoom) (plist-get layout :people) key
-                   workbench-delivery--open-flows workbench-delivery--story-offsets)))
+                   workbench-delivery--open-flows workbench-delivery--ticket-offsets)))
         (when (and (equal (plist-get layout :cards) (plist-get next :cards))
                    (assoc workbench-delivery--target (plist-get next :hits)))
           (workbench-delivery--remember-canvas next)
@@ -378,13 +277,11 @@ Changing levels, pages or geometry still goes through the full renderer."
       t)))
 
 (defun workbench-delivery--render-canvas (layout)
-  "Render the live overview or workflow page using a real Canvas and LAYOUT."
+  "Render the live dashboard or report using a real Canvas and LAYOUT."
   (let* ((k (plist-get layout :k)) (zoom (plist-get layout :zoom))
          (image (workbench-cc-canvas--image (* (plist-get layout :width) k)
                                             (* (plist-get layout :height) k) k)))
-    (if (eq (plist-get layout :mode) 'workflow)
-        (workbench-delivery--paint-workflow layout (plist-get (cdr image) :data))
-      (workbench-delivery--paint layout (plist-get (cdr image) :data)))
+    (workbench-delivery--paint layout (plist-get (cdr image) :data))
     (workbench-cc-canvas--refresh image)
     (erase-buffer)
     (workbench-cc--prepare-text 0)
@@ -396,18 +293,14 @@ Changing levels, pages or geometry still goes through the full renderer."
            (zoom-controls (workbench-cc-canvas--zoom-controls zoom (- width 28)))
            (room (- width (length zoom-controls))))
       (insert "  " zoom-controls)
-      (dolist (item (if (eq (plist-get layout :mode) 'workflow)
-                        '(("j/k" . "move") ("RET" . "ticket") ("F" . "link Feature") ("n" . "next")
-                          ("S" . "start") ("p" . "people") ("f" . "stories") ("T" . "Tasks") ("?" . "help")
-                          ("q" . "back") ("R" . "refresh"))
-                      (append
-                       (if (plist-get layout :child)
-                           '(("j/k" . "Stories") ("h/q" . "back") ("i" . "ticket") ("RET" . "evidence"))
-                         '(("j/k" . "workflows") ("RET/l" . "Stories") ("i" . "Feature")))
-                       '(("Tab" . "toggle") ("S-Tab" . "all") ("T" . "Tasks") ("?" . "help")
-                         ("p" . "people") ("n" . "next") ("t" . "signals") ("P" . "assignments") ("O" . "workflow")
-                         ("e" . "layout") ("w" . "manage") ("b" . "board")
-                         ("u" . "backlog") ("R" . "refresh") ("f" . "stories") ("/" . "find")))))
+      (dolist (item (append
+                     (if (plist-get layout :child)
+                         '(("j/k" . "move") ("h/q" . "back") ("i" . "ticket") ("RET" . "evidence"))
+                       '(("j/k" . "move") ("RET/l" . "tickets") ("i" . "Feature")))
+                     '(("Tab" . "toggle") ("S-Tab" . "all") ("T" . "Tasks") ("?" . "help")
+                       ("p" . "people") ("n" . "next") ("t" . "signals") ("P" . "assignments")
+                       ("e" . "layout") ("w" . "manage") ("b" . "board")
+                       ("u" . "backlog") ("R" . "refresh") ("f" . "stories") ("/" . "find"))))
         (let ((entry (concat (propertize (car item) 'face 'font-lock-keyword-face)
                              " " (cdr item) "   ")))
           (when (<= (length entry) room)

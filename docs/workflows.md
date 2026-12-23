@@ -61,10 +61,13 @@ change roots, timeouts or concurrency.
 
 Use `M-x workbench-cc-open` in either profile. Work opens
 [Team delivery](delivery.md) with a card per workflow. Read yesterday's
-evidence, today's outcome and the next few ranked Stories together. Use
+evidence, today's outcome and the next ranked work together. Use
 `Tab` to pin or fold a workflow and `Shift-Tab` to toggle the whole report.
-`l` or `RET` enters the vertical Story list, `j k` selects a Story and
-`h` or `q` goes up. `i` reads the Feature or selected issue in Emacs.
+`l` or `RET` on a workflow always opens its tickets inline, even with no
+Stories. Features stay in the heading. Other ticket types outside the
+[approved list](delivery.md#how-work-joins-a-workflow) stay visible with
+a warning. `j k` follow visible rows and `h` or `q` goes up. `i` reads
+the Feature or selected ticket in Emacs.
 `T` opens workflow Tasks and `t` opens team signals. `e` cycles layouts.
 `p a` adds a name, `p A`
 [browses Jira](delivery.md#add-someone-without-an-account-id). Press

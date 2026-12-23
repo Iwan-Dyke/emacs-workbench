@@ -62,8 +62,8 @@ Not the page return stack, which is `workbench-delivery--history'.")
 (defvar-local workbench-delivery--expanded nil "Show the selected workflow's people and assigned work.")
 (defvar-local workbench-delivery--open-flows nil
   "Workflow IDs kept open in the report. Never written to the planning file.")
-(defvar-local workbench-delivery--story-offsets nil
-  "First visible Story index per open workflow in this view.")
+(defvar-local workbench-delivery--ticket-offsets nil
+  "First visible ticket index per open workflow in this view.")
 (defvar-local workbench-delivery--layout-mode 'auto)
 (defvar-local workbench-delivery--canvas nil)
 (defvar-local workbench-delivery--zoom nil)
@@ -115,7 +115,7 @@ Not the page return stack, which is `workbench-delivery--history'.")
                              workbench-delivery--selected))
 
 (defun workbench-delivery--open-p (row)
-  "Return non-nil if ROW is pinned open or contains the current Story."
+  "Return non-nil if ROW is pinned open or contains the current ticket."
   (let ((id (plist-get row :id)))
     (or (member id workbench-delivery--open-flows)
         (and (consp workbench-delivery--target) (equal id (car workbench-delivery--target))))))

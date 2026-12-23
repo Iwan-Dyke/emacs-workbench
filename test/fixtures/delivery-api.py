@@ -80,7 +80,7 @@ def run():
             record("assigned")
             assert "assignee in (" in jql and 'statusCategory = "In Progress"' in jql
             assert set(fields) == {"assignee", "issuetype", "parent", "summary",
-                                   "status", "updated", "statuscategorychangedate"}
+                                   "status", "updated", "statuscategorychangedate", "subtasks"}
             issues = runpy.run_path(str(Path(__file__).with_name("delivery-jira.py")))["issues"]
             for issue in issues:
                 source = issue["fields"]

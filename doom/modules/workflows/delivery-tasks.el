@@ -47,6 +47,7 @@ a team summary including unallocated Tasks. Only ROWS is modified."
         (parents (make-hash-table :test 'equal))
         (planned (make-hash-table :test 'equal))
         (assigned (workbench-delivery--rows data :assigned))
+        (families (plist-get (plist-get data :families) :rows))
         (known (and (workbench-delivery--known-p data :tasks)
                     (not (eq (plist-get (plist-get data :families) :state) 'partial))
                     (not (memq :assigned (plist-get data :failures)))
@@ -64,10 +65,16 @@ a team summary including unallocated Tasks. Only ROWS is modified."
                                       (plist-get feature :done) (plist-get feature :left)
                                       (plist-get feature :unknown)))))
           (puthash key row parents))))
+    ;; A Task under another direct child (for example a Bug) still belongs
+    ;; to the Feature. An explicit local start on that parent takes priority.
+    (dolist (item families)
+      (when-let* ((owner (gethash (plist-get item :parent) parents)))
+        (puthash (plist-get item :key) owner parents)))
     ;; Even if the open-Task search failed, retain verified active work from
     ;; other reads. In this case every count is only a lower bound.
     (dolist (raw (workbench-delivery--distinct
                   (append (workbench-delivery--rows data :tasks)
+                          families
                           (cl-loop for r in rows append (copy-sequence (plist-get r :items)))
                           (cl-loop for i in (append (workbench-delivery--rows data :wip)
                                                     (workbench-delivery--rows data :next))

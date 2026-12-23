@@ -147,7 +147,7 @@ Keep a verified empty page distinct from a failed read."
               (dolist (story (append page nil))
                 (push (plist-put (copy-sequence story) :account-id id) rows))
             (setq failed t)))))
-    (cond (failed '(:error "Assigned Stories unavailable"))
+    (cond (failed '(:error "Assigned tickets unavailable"))
           (ids (nreverse rows)))))
 
 (defun workbench-delivery--open-tasks (families current assigned)
@@ -235,9 +235,13 @@ planning keys and active Tasks from ASSIGNED. Never use a display name."
   (when-let* ((entry (gethash key index))
               (updated (plist-get (cdr entry) :updated))
               ((workbench-delivery--time updated)))
-    (if-let* ((raw (plist-get (cdr entry) :family-version)))
-        (list (car entry) updated raw)
-      (cons (car entry) updated))))
+    ;; Jira's CSV clock can identify two different revisions by the same
+    ;; second. Keep a change of type or parent from inheriting old policy.
+    (let ((row (cdr entry)))
+      (if (or (plist-get row :family-version) (memq (car entry) '(:story :task :todo)))
+          (list (car entry) updated (plist-get row :family-version)
+                (plist-get row :type) (plist-get row :parent))
+        (cons (car entry) updated)))))
 
 (defun workbench-delivery--consistent-p (index issue)
   "Check a family ISSUE against subsequent queue reads in INDEX.
@@ -360,11 +364,11 @@ or comments from another clock read, even when its revision is newer."
     batch))
 
 (defun workbench-delivery--collect (current next known &optional features accounts)
-  "Collect the four stages, ranked Stories, evidence and bounded date windows.
-ACCOUNTS are the linked Jira account IDs whose open Stories are listed."
+  "Collect the four stages, ranked children, evidence and bounded date windows.
+ACCOUNTS are the linked Jira account IDs whose active tickets are listed."
   (let* ((assigned (workbench-delivery--assigned accounts))
          ;; A Feature a linked person holds joins the workflow's Features, so its
-         ;; Stories are read together with any Feature linked by hand.
+         ;; children are read together with any Feature linked by hand.
          (held (and (not (workbench-jira-error-p assigned))
                     (cl-loop for story in assigned
                              when (member (plist-get story :type) workbench-delivery-feature-types)
@@ -430,6 +434,10 @@ Retain earlier excerpts explicitly marked unavailable after a comment error."
          (memq (plist-get previous :comment-state) '(verified empty))
          (workbench-delivery--time (plist-get previous :updated))
          (equal (plist-get previous :status) (plist-get fresh :status))
+         (or (null (plist-get fresh :type))
+             (equal (plist-get previous :type) (plist-get fresh :type)))
+         (or (null (plist-get fresh :parent))
+             (equal (plist-get previous :parent) (plist-get fresh :parent)))
          (equal (plist-get previous :updated) (plist-get fresh :updated)))
     (let ((copy (workbench-delivery--add-start (copy-sequence previous) fresh)))
       (setq copy (plist-put copy :clock-failed (plist-get fresh :clock-failed)))

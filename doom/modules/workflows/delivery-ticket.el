@@ -18,6 +18,8 @@
 (declare-function workbench-delivery--hero-image "delivery-paint")
 (declare-function workbench-delivery--feature "delivery-stories")
 (declare-function workbench-delivery--signal "delivery-model")
+(declare-function workbench-delivery--type-violation-p "delivery-report")
+(declare-function workbench-delivery--approved-ticket-types "delivery-report")
 (declare-function workbench-cc--owner-p "command-centre")
 (declare-function workbench-delivery--fetch-ticket "delivery-session")
 (declare-function workbench-delivery--cancel-detail "delivery-session")
@@ -223,6 +225,12 @@ FAILED distinguishes an unsuccessful read from an explicitly empty field."
                                                        "Reading the original issue…\n"))
                      (t "Issue fields unavailable. R retries.\n"))
                (if workbench-delivery--pending 'shadow 'warning))))
+    (when (workbench-delivery--type-violation-p issue)
+      (workbench-delivery--field
+       "Type violation"
+       (format "%s   ·   Approved for delivery   %s" (plist-get issue :type)
+               (string-join (workbench-delivery--approved-ticket-types) ", "))
+       'error))
     (unless workbench-delivery--hero-shown
     (insert (workbench-delivery--status-badge status)
             (workbench-delivery--muted "   Priority  ") (or (plist-get issue :priority) "Unknown")

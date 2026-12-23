@@ -316,14 +316,14 @@ test_delivery() {
     assert_true "the shared worker has finished" \
         '(progn (load (expand-file-name "~/bin/delivery-steps.el") nil t) (wb-delivery-ready))'
     delivery_check "open to team outcomes and separate outside WIP" '(wb-delivery-overview-p)'
-    delivery_check "one ranked Story read and one evidence batch replace per-ticket requests" \
+    delivery_check "one ranked child search and one evidence batch replace per-ticket requests" \
         '(and (= 1 (wb-delivery-calls "stories")) (= 1 (wb-delivery-calls "batch"))
               (= 1 (wb-delivery-calls "starts")) (= 1 (wb-delivery-calls "assigned"))
               (= 1 (wb-delivery-calls "tasks")) (= 0 (wb-delivery-calls "assigned-cli"))
               (= 0 (wb-delivery-calls "detail")) (= 0 (wb-delivery-calls "unexpected")))'
     delivery_check "the Org cache gets only personal WIP" \
         '(equal (workbench-delivery--keys (workbench-jira-cache-tickets)) (quote ("WB-101")))'
-    delivery_check "Enter or l enters Stories, i inspects the selection, h or q returns to its Feature" \
+    delivery_check "Enter or l enters tickets, i inspects the selection, h or q returns to its Feature" \
         '(wb-delivery-branch)'
     delivery_check "Tab pins separate reports and Shift-Tab folds all after a refresh" \
         '(wb-delivery-report)'
@@ -331,6 +331,8 @@ test_delivery() {
         '(wb-delivery-parallel)'
     delivery_check "Task limits span the workflow and T i q returns to the selected Story" \
         '(wb-delivery-tasks)'
+    delivery_check "a workflow without Stories opens all non-Features in place and flags unapproved types" \
+        '(wb-delivery-mixed-work)'
     delivery_check "a failed Task search is incomplete until a verified refresh" \
         '(wb-delivery-tasks-failure)'
     delivery_check "narrow window and zoom preserve the selected workflow" '(wb-delivery-resize)'
@@ -436,7 +438,7 @@ test_delivery() {
               (not workbench-delivery--directory))'
     delivery_check "explicit linking keeps the local workflow without adding a duplicate" \
         '(wb-delivery-connect)'
-    delivery_check "create a first workflow, link a Feature, allocate a lead and rename" \
+    delivery_check "expand an empty workflow in place, link a Feature, allocate a lead and rename" \
         '(wb-delivery-setup)'
 }
 

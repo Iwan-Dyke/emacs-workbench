@@ -243,7 +243,8 @@ latest comment until the complete sequence is known."
                                               (workbench-delivery--get fields "status") "name"))
                                     :type (workbench-delivery--string
                                            (workbench-delivery--get
-                                            (workbench-delivery--get fields "issuetype") "name")))
+                                            (or (workbench-delivery--get fields "issuetype")
+                                               (workbench-delivery--get fields "issueType")) "name")))
                               rows))))))
       (add "Parent" (gethash "parent" fields))
       (seq-doseq (child (or (workbench-delivery--array fields "subtasks")

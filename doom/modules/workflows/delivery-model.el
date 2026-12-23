@@ -35,6 +35,7 @@
 (declare-function workbench-delivery--pace-label "delivery-pace")
 (declare-function workbench-delivery--task-p "delivery-tasks")
 (declare-function workbench-delivery--task-map "delivery-tasks")
+(declare-function workbench-delivery--report-rows "delivery-report")
 (declare-function workbench-delivery--add-start "delivery-data")
 (defvar workbench-delivery-time-zone)
 
@@ -118,6 +119,7 @@
      ((member (plist-get issue :type) workbench-delivery-story-types)
       (pcase (workbench-delivery--story-group issue)
         ('doing 'active) ('done 'done) (_ 'unknown)))
+     ((equal (plist-get issue :category) "indeterminate") 'active)
      (t 'unknown))))
 
 (defun workbench-delivery--issue (data key &optional index)
@@ -194,7 +196,7 @@ INDEX is an optional index of the most recent queue observations."
           (format "%s%s" (or (plist-get first :summary) (plist-get first :key))
                   (if (cdr features) (format "   +%d more" (length (cdr features))) "")))
         (pcase (plist-get row :state)
-          ('empty "No current work")
+          ('empty (if (plist-get row :tickets) "No planned work" "No current work"))
           ('done "Choose the next Story")
           (_ "Current work unavailable")))))
 
@@ -445,43 +447,6 @@ One Feature is returned unchanged. Several carry `:multiple', an exception."
     (concat "WIP  " (workbench-delivery--row-wip row)
             (when (and count (> count 0)) (format "   ·   %d active" count)))))
 
-(defun workbench-delivery--ticket-card (issue &optional owner note)
-  "Project ISSUE onto the fields a ticket card needs. OWNER and NOTE are optional."
-  (list :key (plist-get issue :key) :type (plist-get issue :type)
-        :status (plist-get issue :status) :summary (plist-get issue :summary)
-        :owner (or owner (plist-get issue :assignee)) :updated (plist-get issue :updated)
-        :note (or note (plist-get issue :note)) :pace (plist-get issue :pace)
-        :comment-state (plist-get issue :comment-state) :latest (plist-get issue :latest)
-        :state (plist-get issue :state) :parent (plist-get issue :parent)))
-
-(defun workbench-delivery--workflow-cards (row)
-  "Return ROW's ticket cards as (:active :next :done), each a list of cards.
-Active work is what its people hold in Jira plus anything planned here."
-  (let* (seen
-         (take (lambda (card) (unless (member (plist-get card :key) seen)
-                                (push (plist-get card :key) seen) card)))
-         (active (delq nil
-                       (append
-                        (cl-loop for person in (plist-get row :assigned)
-                                 append (mapcar (lambda (s)
-                                                  (funcall take (workbench-delivery--ticket-card
-                                                                 s (plist-get person :name))))
-                                                (plist-get person :stories)))
-                        (mapcar (lambda (i)
-                                  (unless (eq (plist-get i :state) 'done)
-                                    (funcall take (workbench-delivery--ticket-card i))))
-                                (plist-get row :items)))))
-         (chosen (plist-get (plist-get row :next) :key))
-         (next (mapcar (lambda (i)
-                         (workbench-delivery--ticket-card
-                          i nil (and (equal chosen (plist-get i :key)) "Chosen")))
-                       (plist-get row :candidates)))
-         (done (workbench-delivery--distinct
-                (mapcar #'workbench-delivery--ticket-card
-                        (append (plist-get (plist-get row :feature) :done)
-                                (plist-get (plist-get row :delivered) :recent))))))
-    (list :active active :next next :done done)))
-
 (defun workbench-delivery--people-label (row &optional compact)
   "Summarise home and supporting people from ROW. Use + when COMPACT."
   (let* ((lead (plist-get (plist-get row :flow) :lead))
@@ -536,7 +501,8 @@ A last edit is a timestamp, never an inferred delivery or a claim of effort."
 
 (defun workbench-delivery--feature-active-p (feature)
   "Use only Jira's In Progress status or category on FEATURE."
-  (and (not (equal (plist-get feature :category) "done"))
+  (and (not (plist-get feature :wrong-type))
+       (not (equal (plist-get feature :category) "done"))
        (or (equal (plist-get feature :status) workbench-jira-status-wip)
            (equal (plist-get feature :category) "indeterminate"))))
 
@@ -557,6 +523,10 @@ A last edit is a timestamp, never an inferred delivery or a claim of effort."
       (dolist (field '(:type :summary :status :category :status-since :progress-since
                        :created :updated :comment-state :latest))
         (setf (plist-get feature field) (plist-get dated field))))
+    (when (and (plist-get feature :type)
+               (not (member (plist-get feature :type) workbench-delivery-feature-types)))
+      (setf (plist-get feature :wrong-type) t
+            (plist-get feature :complete) nil))
     (when (workbench-delivery--feature-active-p feature)
       (setf (plist-get feature :state) 'active
             (plist-get feature :pace) (unless (plist-get data :refresh-failed)
@@ -589,35 +559,14 @@ PEOPLE includes home and supporting participants, never Jira assignees."
   "Return a capacity label for ROW without implying one task per person."
   (let ((count (or (plist-get row :story-count) 0))
         (limit (or (plist-get row :story-limit) 0)))
-    (cond ((eq (plist-get row :state) 'unknown) "Stories unknown")
+    (cond ((plist-get (plist-get row :feature) :wrong-type) "Check Feature type · F to relink")
+          ((eq (plist-get row :state) 'unknown) "Stories unknown")
           ((plist-get row :story-excess)
            (format "%d %s · limit %d" count (if (= 1 count) "Story" "Stories") limit))
           ((plist-get row :pull-ready) "Ready to pull · no active Stories")
           ((zerop count) "No active Stories")
           ((= count 1) (if (> limit 1) (format "1 active Story · up to %d" limit) "1 active Story"))
           (t (format "%d active Stories · up to %d" count limit)))))
-
-(defun workbench-delivery--story-deck (open candidates done data index)
-  "Order Story cards for a workflow. Include OPEN work, ranked CANDIDATES
-and completed Stories from DONE. Use only cached DATA and INDEX.
-Never fill this list with Backlog, subtasks or issues held elsewhere."
-  (let* ((active (cl-loop for i in open
-                          when (member (plist-get i :type) workbench-delivery-story-types)
-                          collect (if (eq (plist-get i :state) 'next)
-                                      (plist-put (copy-sequence i) :local t) i)))
-         (recent (seq-sort-by (lambda (i) (or (workbench-delivery--time
-                                                (plist-get i :updated)) 0))
-                              #'> done)))
-    (workbench-delivery--distinct
-     (append (seq-sort-by (lambda (i)
-                            (pcase (plist-get (plist-get i :pace) :band)
-                              ('violation 0) ('past-target 1) (_ 2)))
-                          #'< active)
-             (seq-filter (lambda (i) (member (plist-get i :type) workbench-delivery-story-types))
-                         candidates)
-             (cl-loop for item in recent
-                      when (member (plist-get item :type) workbench-delivery-story-types)
-                      collect (workbench-delivery--issue data (plist-get item :key) index))))))
 
 (defun workbench-delivery--workflow (plan flow data index ready &optional reserved)
   "Project FLOW onto DATA. PLAN holds only local choices.
@@ -666,9 +615,14 @@ A direct Story already planned elsewhere must never reserve two slots."
                       ((or issues (plist-get feature :done)) 'done)
                       (t 'empty)))
          (candidates (if feature
-                         (cl-loop for story in (plist-get feature :todo)
-                                  for key = (plist-get story :key)
-                                  for issue = (workbench-delivery--issue data key index)
+                         (cl-loop for child in (plist-get (plist-get data :families) :rows)
+                                  for key = (plist-get child :key)
+                                  for issue = (when (and (member (plist-get child :parent) feature-keys)
+                                                         (workbench-delivery--todo-p child)
+                                                         (or (member (plist-get child :type)
+                                                                     workbench-delivery-story-types)
+                                                             (workbench-delivery--task-p child)))
+                                                (workbench-delivery--issue data key index))
                                   when (and (eq (plist-get issue :state) 'next)
                                             (not (member key keys)) (not (member key foreign))
                                             (not (member key other-plans)))
@@ -693,12 +647,7 @@ A direct Story already planned elsewhere must never reserve two slots."
     (append capacity
             (list :id id :flow flow :state state :focus focus :items issues
           :tasks nil :tasks-known nil :task-count 0 :task-excess nil
-          :story-cards (workbench-delivery--story-deck
-                        (plist-get capacity :open-stories)
-                        (and queue-known candidates)
-                        (append (plist-get feature :done)
-                                (seq-filter (lambda (i) (eq (plist-get i :state) 'done)) issues))
-                        data index)
+          :tickets nil :type-violations nil
           :pull-ready (and current-done (not local) queue-known candidates t)
           :feature feature
           :observed (seq-difference doing planned #'equal)
@@ -729,7 +678,10 @@ A direct Story already planned elsewhere must never reserve two slots."
 
 (defun workbench-delivery--headline (row)
   "Use the most urgent active Story in ROW, then the planned outcome."
-  (or (and (plist-get row :open-stories) (car (plist-get row :story-cards)))
+  (or (seq-find (lambda (ticket)
+                  (and (or (eq (plist-get ticket :state) 'active) (plist-get ticket :local))
+                       (not (plist-get ticket :also-assigned))))
+                (plist-get row :tickets))
       (plist-get row :focus)))
 
 (defun workbench-delivery--row-label (row)
@@ -737,6 +689,11 @@ A direct Story already planned elsewhere must never reserve two slots."
   (let ((item (plist-get row :focus)) (flow (plist-get row :flow)))
     (cond ((plist-get row :conflict) "Check allocation")
           ((and (plist-get row :pull-ready) (not (eq (plist-get row :state) 'unknown))) "Ready to pull")
+          ((and (eq (plist-get row :state) 'empty)
+                (seq-some (lambda (i) (and (plist-get i :also-assigned)
+                                            (eq (plist-get i :state) 'active)))
+                          (plist-get row :tickets)))
+           "Other assigned work")
           ((not (eq (plist-get row :state) 'active))
            (workbench-delivery--label (plist-get row :state)))
           ((plist-get flow :outcome) "Local outcome")
@@ -751,15 +708,16 @@ A direct Story already planned elsewhere must never reserve two slots."
           (plist-get (plist-get row :flow) :limit)))
 
 (defun workbench-delivery--branch (row)
-  "Build the same ordered Story groups for both expandable views of ROW."
-  (let* ((feature (plist-get row :feature))
-         (current (plist-get row :items))
-         (done (append (plist-get feature :done)
-                       (seq-filter (lambda (i) (eq (plist-get i :state) 'done)) current))))
-    (list (cons "Local start" (seq-filter (lambda (i) (eq (plist-get i :state) 'next)) current))
-          (cons "In progress" (seq-filter (lambda (i) (eq (plist-get i :state) 'active)) current))
-          (cons "Next" (and (plist-get row :queue-known) (plist-get row :candidates)))
-          (cons "Done" (workbench-delivery--distinct done)))))
+  "Group the same inline tickets for ROW's optional compact preview."
+  (seq-group-by
+   (lambda (ticket)
+     (cond ((plist-get ticket :local) "Local start")
+           ((eq (plist-get ticket :state) 'active) "In progress")
+           ((eq (plist-get ticket :state) 'next)
+            (if (plist-get row :queue-known) "Next" "Check Next"))
+           ((eq (plist-get ticket :state) 'done) "Done")
+           (t (or (plist-get ticket :status) "Unknown"))))
+   (plist-get row :tickets)))
 
 (defun workbench-delivery--label (state)
   "Return a short text label for STATE, independently of colour."
@@ -814,10 +772,15 @@ A direct Story already planned elsewhere must never reserve two slots."
          (rows (mapcar (lambda (f) (workbench-delivery--workflow plan f data index ready reserved))
                        flows))
          (task-map (workbench-delivery--task-map rows data index))
+         (reports (workbench-delivery--report-rows rows data index))
          (stories (cl-loop for row in rows append (copy-sequence (plist-get row :open-stories))))
          (items (workbench-delivery--distinct
                  (cl-loop for row in rows append (copy-sequence (plist-get row :items)))))
          (assigned (append (workbench-delivery--keys items)
+                           (cl-loop for row in reports
+                                    append (cl-loop for i in (plist-get row :tickets)
+                                                    unless (plist-get i :also-assigned)
+                                                    collect (plist-get i :key)))
                            (cl-loop for row in rows append (workbench-delivery--keys (plist-get row :tasks)))
                            (cl-loop for row in rows append (copy-sequence (plist-get row :feature-keys)))))
          (wip (cl-loop for row in rows sum (plist-get row :wip)))
@@ -835,7 +798,9 @@ A direct Story already planned elsewhere must never reserve two slots."
                               collect (workbench-delivery--issue data key index))))
         (append task-map
                 (list :name (or workbench-jira-team-name "Team delivery")
-              :rows rows :active active
+              :rows reports :active active
+              :type-violations (cl-loop for row in reports
+                                        append (copy-sequence (plist-get row :type-violations)))
               :wip wip :capacity capacity
               :feature-exceptions (cl-count-if (lambda (r) (plist-get r :feature-warning)) rows)
               :limited (plist-get data :limited)

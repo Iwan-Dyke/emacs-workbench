@@ -33,6 +33,13 @@
           (should (= 1 (plist-get ingestion :wip)))
           (should (= 2 (plist-get ingestion :task-count)))
           (should (plist-get ingestion :task-excess))
+          ;; A real jira-cli search can spell both Subtasks and issueType
+          ;; differently from the Cloud response. Keep the child, never
+          ;; import the linked dependency, and de-duplicate Task results.
+          (should (equal '("WB-102" "WB-201" "WB-202" "WB-111" "WB-211" "WB-109")
+                         (workbench-delivery--keys (plist-get ingestion :tickets))))
+          (should (equal '("WB-211")
+                         (workbench-delivery--keys (plist-get ingestion :type-violations))))
           (should (equal '("WB-201") (workbench-delivery--keys (plist-get model :task-violations))))
           (should (equal "Dev" (plist-get (plist-get issue :latest) :author)))
           (should (equal "Value from a mapped field" (workbench-delivery--value full)))

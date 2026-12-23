@@ -139,7 +139,7 @@ Exact account IDs only. Jira's own resolution date is the only source of a date.
        callback))))
 
 (defun workbench-delivery--api-assigned (accounts callback)
-  "Read active Features and Stories for exact ACCOUNTS in one project.
+  "Read active tickets and child references for exact ACCOUNTS in one project.
 Use Jira IDs from this reply, never match on the returned display name."
   (let ((ids (seq-filter (lambda (id)
                            (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
@@ -150,7 +150,7 @@ Use Jira IDs from this reply, never match on the returned display name."
       (workbench-delivery--api-get
        'delivery-assigned
        (format (concat "search/jql?jql=%s&fields=summary,status,assignee,issuetype,parent,"
-                       "updated,statuscategorychangedate&maxResults=100")
+                       "updated,statuscategorychangedate,subtasks&maxResults=100")
                (url-hexify-string
                 (format "project = %s AND assignee in (%s) AND statusCategory = \"In Progress\" ORDER BY updated DESC"
                         workbench-jira-project (mapconcat #'prin1-to-string ids ","))))

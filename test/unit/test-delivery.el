@@ -474,41 +474,34 @@
                                     :cards))))
     (should-not (workbench-delivery--rows-layout '(380 900 1 100) model "A" nil nil))))
 
-(ert-deftest delivery/workflow-page-lists-active-work-from-jira-and-the-plan ()
+(ert-deftest delivery/inline-tickets-include-the-plan-and-jira-assignment-only-once ()
   (test-delivery--work
-    (let* ((workbench-jira-status-wip "In Progress")
-           (workbench-delivery-feature-types '("Feature"))
-           (members '((:id "jira:acc-1" :name "Mina")))
-           (data (test-delivery--snapshot
-                  :assigned (list (list :key "WB-1" :type "Story" :status "In Progress" :summary "A" :account-id "acc-1")
-                                  (list :key "WB-9" :type "Feature" :status "In Progress" :summary "Big" :account-id "acc-1"))))
-           (assigned (workbench-delivery--assigned-people members nil data))
-           (row (list :flow '(:id "F" :name "Flow" :limit 1) :assigned assigned
-                      :items (list (list :key "WB-1" :state 'active) (list :key "WB-5" :state 'active))
-                      :candidates (list (list :key "WB-7" :summary "Q")) :next '(:key "WB-7")))
-           (cards (workbench-delivery--workflow-cards row)))
+    (let* ((data (test-delivery--snapshot
+                  :assigned '((:key "WB-1" :type "Story" :status "In Progress" :summary "A"
+                               :account-id "one" :assignee "Mina")
+                              (:key "WB-9" :type "Feature" :status "In Progress" :account-id "one"))
+                  :families '(:state complete :rows ((:key "WB-9" :type "Feature" :status "In Progress")))
+                  :wip '((:key "WB-1" :type "Story" :status "In Progress")
+                         (:key "WB-5" :type "Task" :status "In Progress"))
+                  :tasks nil))
+           (plan (workbench-delivery--change (workbench-delivery--empty-plan) 'create "A" "Flow"))
+           (plan (workbench-delivery--change plan 'register "jira:one" "Mina"))
+           (plan (workbench-delivery--change plan 'move "jira:one" "A"))
+           (plan (workbench-delivery--change plan 'start "A" "WB-5"))
+           (model (workbench-delivery--model plan data))
+           (row (car (plist-get model :rows)))
+           (layout (workbench-delivery--rows-layout '(1440 800 1 100) model "A" nil nil "WB-5")))
       (should (= 2 (workbench-delivery--assigned-count row)))
       (should (string-match-p "·   2 active" (workbench-delivery--wip-label row)))
-      (should-not (string-match-p "active" (workbench-delivery--wip-label (list :flow '(:limit 1) :wip 0 :state 'empty))))
-      ;; Jira's own view first, a planned key only once, then local-only work.
-      (should (equal '("WB-1" "WB-9" "WB-5") (mapcar (lambda (c) (plist-get c :key)) (plist-get cards :active))))
-      (should (equal "Mina" (plist-get (car (plist-get cards :active)) :owner)))
-      (should (equal "Chosen" (plist-get (car (plist-get cards :next)) :note)))
-      ;; A Feature is never tagged as outside a Feature.
-      (should-not (plist-get (nth 1 (plist-get cards :active)) :note))
-      ;; The page fits, selects the first card and gives every card a hit target.
-      (let ((layout (workbench-delivery--workflow-layout '(1440 800 1 100) row nil nil)))
-        (should (equal '("WB-1" "WB-9" "WB-5") (seq-take (plist-get layout :order) 3)))
-        (should (equal "WB-1" (plist-get layout :target)))
-        (should (assoc "WB-5" (plist-get layout :hits)))
-        (dolist (pair (plist-get layout :cards))
-          (pcase-let ((`(,x ,y ,w ,h) (cdr pair)))
-            (should (and (>= x 0) (>= y 0) (<= (* (+ x w) (plist-get layout :unit)) 1440)
-                         (<= (* (+ y h) (plist-get layout :unit)) 800)))))
-        (should (equal "WB-5" (plist-get (workbench-delivery--workflow-layout
-                                          '(1440 800 1 100) row "WB-5" nil) :target))))
-      (should-not (workbench-delivery--workflow-layout '(300 800 1 100) row nil nil))
-      (should-not (workbench-delivery--workflow-layout '(1440 800 1 100) nil nil nil)))))
+      (should-not (string-match-p "active" (workbench-delivery--wip-label
+                                            (list :flow '(:limit 1) :wip 0 :state 'empty))))
+      (should (equal '("WB-1" "WB-5") (workbench-delivery--keys (plist-get row :tickets))))
+      (should (equal "Mina" (plist-get (car (plist-get row :tickets)) :assignee)))
+      (should (plist-get (car (plist-get row :tickets)) :also-assigned))
+      (should-not (plist-get (cadr (plist-get row :tickets)) :also-assigned))
+      (should (assoc '("A" . "WB-1") (plist-get layout :hits)))
+      (should (assoc '("A" . "WB-5") (plist-get layout :hits)))
+      (should-not (assoc '("A" . "WB-9") (plist-get layout :hits))))))
 
 (defun test-delivery--history (&rest entries)
   "Build a Jira search reply from ENTRIES of (KEY ACCOUNT RESOLVED)."
@@ -668,7 +661,7 @@
       (cl-letf (((symbol-function 'workbench-delivery-render) #'ignore)
                 ((symbol-function 'workbench-delivery--request-detail) #'ignore)
                 ((symbol-function 'workbench-delivery--cancel-detail) #'ignore))
-        (workbench-delivery--goto 'workflow)
+        (workbench-delivery--goto 'tasks)
         (should (equal '((:key "WB-1")) (plist-get workbench-delivery--resolutions :rows)))
         (workbench-delivery-back)
         (workbench-delivery-overview)
@@ -734,31 +727,26 @@
       (should (string-match-p "• one" shown))
       (should (string-match-p "1\\. inner" shown)))))
 
-(ert-deftest delivery/feature-cards-are-selectable-like-stories ()
-  (let* ((features (list (list :key "WB-10" :summary "One" :complete t :total 2 :done '((:key "S1")))
-                         (list :key "WB-11" :summary "Two")))
-         (row (list :flow '(:id "F" :name "Flow" :limit 1) :feature-objects features
-                    :features '(("WB-10" . explicit) ("WB-11" . "Mina"))
-                    :assigned (list (list :name "Mina" :known t :linked t
-                                          :stories (list (list :key "WB-1" :status "In Progress" :summary "A"))))))
-         (layout (workbench-delivery--workflow-layout '(1440 800 1 100) row nil nil)))
-    ;; Features come first in the keyboard order, then the tickets.
-    (should (equal '("WB-10" "WB-11" "WB-1") (plist-get layout :order)))
-    (should (equal "WB-10" (plist-get layout :target)))
-    (should (= 2 (length (plist-get layout :feature-cards))))
-    (should (assoc "WB-11" (plist-get layout :hits)))
-    (should (equal "WB-11" (plist-get (workbench-delivery--workflow-layout
-                                       '(1440 800 1 100) row "WB-11" nil) :target)))
-    ;; Two Features sit side by side inside the window.
-    (pcase-let ((`((,_ . (,x1 ,_ ,w1 ,_)) (,_ . (,x2 ,_ ,w2 ,_))) (plist-get layout :feature-cards)))
-      (should (< (+ x1 w1) x2))
-      (should (<= (* (+ x2 w2) (plist-get layout :unit)) 1440)))
-    ;; With no Feature the panel links one by hand when clicked.
-    (let ((none (workbench-delivery--workflow-layout
-                 '(1440 800 1 100) (list :flow '(:id "F" :name "Flow" :limit 1)) nil nil)))
-      (should-not (plist-get none :feature-cards))
-      (should (seq-some (lambda (hit) (eq (car hit) #'workbench-delivery-feature))
-                        (plist-get none :hits))))))
+(ert-deftest delivery/feature-inspection-stays-on-the-workflow-heading ()
+  (test-delivery--work
+    (let* ((workbench-delivery--page 'overview)
+           (workbench-delivery--target nil)
+           (workbench-delivery--selected "A")
+           (workbench-delivery--model
+            '(:rows ((:id "A" :feature-keys ("WB-10" "WB-11")
+                      :feature-objects ((:key "WB-10" :summary "One") (:key "WB-11" :summary "Two"))
+                      :tickets ((:key "WB-1" :type "Task"))))))
+           selected)
+      (cl-letf (((symbol-function 'workbench-delivery--choose)
+                 (lambda (_prompt entries) (cdr (nth 1 entries))))
+                ((symbol-function 'workbench-delivery--goto)
+                 (lambda (page _ key &optional _owner) (setq selected (cons page key)))))
+        (workbench-delivery-inspect)
+        (should (equal '(source . "WB-11") selected))
+        (should (equal '(("A" . "WB-1")) (workbench-delivery--children)))
+        (workbench-delivery--select (car (workbench-delivery--children)))
+        (workbench-delivery-inspect)
+        (should (equal '(source . "WB-1") selected))))))
 
 (ert-deftest delivery/long-text-wraps-at-a-reading-width-with-hanging-indents ()
   (let* ((long (concat (propertize "word " 'face 'bold) (mapconcat #'identity (make-list 30 "plain") " ")))
@@ -965,7 +953,7 @@
       (workbench-delivery--api-assigned '("712020:abc" "bad id\" OR 1=1") #'ignore)
       (let ((jql (url-unhex-string url)))
         (should (string-match-p "assignee in (\"712020:abc\")" jql))
-        (should (string-match-p "assignee,issuetype,parent,updated,statuscategorychangedate" jql))
+        (should (string-match-p "assignee,issuetype,parent,updated,statuscategorychangedate,subtasks" jql))
         (should (string-match-p "statusCategory = \"In Progress\"" jql))
         (should-not (string-match-p "OR 1=1" jql))
         ;; The project read covers both active Features and assigned Stories.

@@ -33,8 +33,9 @@ class JiraFixture(BaseHTTPRequestHandler):
         if 'issuetype = "Task"' in jql:
             return [i for i in issues if i["fields"]["issuetype"]["name"] == "Task"]
         if "parent in" in jql:
-            return [i for i in issues if i["key"] != "WB-104" and
-                    i["fields"]["issuetype"]["name"] in ("Feature", "Story")]
+            parents = re.search(r"parent in \(([^)]+)\)", jql).group(1).split(",")
+            return [i for i in issues if i["key"] in parents or
+                    i["fields"].get("parent", {}).get("key") in parents]
         batch = re.search(r"key in \(([^)]*)\)", jql)
         if batch:
             return [i for i in issues if i["key"] in batch.group(1).split(",")]
@@ -110,6 +111,7 @@ class DeliveryClient(unittest.TestCase):
             self.assertEqual(len(families), 2)
             for query in families:
                 self.assertIn("parent in (WB-10,WB-20,WB-30)", query)
+                self.assertNotIn("issuetype", query.lower())
                 self.assertIn("ORDER BY Rank ASC", query)
             self.assertEqual(sum('startOfDay("-1d")' in q for q in server.calls), 2)
             self.assertEqual(sum("team =" in q and "due >=" in q for q in server.calls), 2)

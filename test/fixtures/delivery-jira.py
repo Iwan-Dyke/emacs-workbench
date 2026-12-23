@@ -128,7 +128,31 @@ for key, parent, title, name, age in [
 issues[1]["fields"]["issuelinks"] = [
     {"type": {"inward": "depends on"}, "inwardIssue": {
         "key": "WB-210", "fields": {"summary": "Grant read access"}}}]
-issues[1]["fields"]["subtasks"] = [{"key": "WB-211", "fields": {"summary": "Check row counts"}}]
+child = issue("WB-211", "To Do", "Check row counts", None,
+              "Compare each delivery with the source.", stamp(hours=2))
+child["fields"].update(issuetype={"name": "Sub-task"}, parent={"key": "WB-102"})
+issues[1]["fields"]["subtasks"] = [
+    {"key": child["key"], "fields": {k: child["fields"][k] for k in ("summary", "status", "issuetype")}}]
+
+if (home / "mixed-work").exists():
+    # Reporting has one Feature and no Stories. Only the Bug is assigned
+    # directly, the Spike is visible solely through an exact account ID.
+    for item in issues:
+        fields = item["fields"]
+        if item["key"] == "WB-30":
+            fields["assignee"] = {"displayName": "Jules", "accountId": "six"}
+        elif item["key"] in ("WB-103", "WB-105"):
+            fields["issuetype"] = {"name": "Task"}
+        elif item["key"] == "WB-112":
+            fields["issuetype"] = {"name": "Bug"}
+            fields["summary"] = "Recover missing return reasons"
+            fields["description"] = "A sample import dropped the return reason."
+            fields["status"] = {"name": "In Progress", "statusCategory": {"key": "indeterminate"}}
+            fields["assignee"] = {"displayName": "Jules", "accountId": "six"}
+    extra = issue("WB-302", "In Progress", "Explore the new carrier feed", "Jules", None,
+                  stamp(hours=1), [comment("Jules", "The sample file has arrived.", hours=1)])
+    extra["fields"].update(issuetype={"name": "Spike"}, assignee={"displayName": "Jules", "accountId": "six"})
+    issues.append(extra)
 
 
 def record(kind):
@@ -139,7 +163,7 @@ def record(kind):
 def main(args):
     if args[:2] == ["issue", "view"] and args[3:] == ["--raw"]:
         record("detail")
-        item = next(i for i in issues if i["key"] == args[2])
+        item = next(i for i in [*issues, child] if i["key"] == args[2])
         if (home / "fail-detail").exists():
             sys.exit(1)
         item["fields"]["reporter"] = {"displayName": "Morgan"}
@@ -164,16 +188,17 @@ def main(args):
                 assert args[args.index("--paginate") + 1] == "0:100"
                 if (home / "fail-tasks").exists():
                     sys.exit(1)
-                result = [i for i in issues if i["fields"]["issuetype"]["name"] == "Task"]
+                result = [i for i in issues if i["fields"]["issuetype"]["name"] == "Task" and
+                          i["fields"]["status"]["name"] != "Done"]
             elif "parent in" in jql:
                 record("stories")
                 assert args[args.index("--order-by") + 1] == "Rank" and "--reverse" in args
                 if (home / "fail-stories").exists():
                     sys.exit(1)
                 keys = re.search(r"parent in \(([^)]+)\)", jql).group(1).split(",")
+                assert "issuetype" not in jql.lower()
                 result = [i for i in issues if i["key"] in keys or
-                          (i["fields"]["issuetype"]["name"] == "Story" and
-                           i["fields"].get("parent", {}).get("key") in keys)]
+                          i["fields"].get("parent", {}).get("key") in keys]
             else:
                 record("batch")
                 keys = re.fullmatch(r"key in \((WB-\d+(?:,WB-\d+)*)\)", jql).group(1).split(",")

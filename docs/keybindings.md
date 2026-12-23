@@ -34,14 +34,14 @@ terminal input and agent escape keys.
 
 | View | Keys | Action |
 | --- | --- | --- |
-| [Team delivery](delivery.md#keyboard-reference) | `j k`, `RET` or `l`, `h` or `q` | Select workflow, enter its Stories, go up |
+| [Team delivery](delivery.md#keyboard-reference) | `j k`, `RET` or `l`, `h` or `q` | Follow visible rows, enter the inline ticket list, go up |
 | Delivery report | `Tab`, `Shift-Tab`, `Page Up` and `Page Down` | Toggle one workflow, toggle all, scroll the report |
 | Team delivery | `T`, `P` | Inspect open Tasks or show workflow assignments |
-| Team delivery | `f`, `y`, `t`, `v`, `c`, `d` | Feature, yesterday, team signals, value, comments, source |
-| Team delivery | `i` or `I` | Read the ticket and full comments in Emacs |
+| Team delivery | `f`, `y`, `t`, `v`, `c`, `d` | Stories, yesterday, team signals and type violations, value, comments, source |
+| Team delivery | `i` or `I` | Read the heading’s Feature or the selected ticket and comments in Emacs |
 | Ticket reader | `d`, `c`, `M`, `Tab`, `RET`, `q` | Description, comments, load older, select related key, follow, back |
 | Team delivery | `e` | Cycle rows, cards and tree |
-| Team delivery | `O` | Open the workflow page. On it, `h` `j` `k` `l` move through the card grid, `RET` reads a ticket and `F` links a Feature by hand |
+| Team delivery | `O` | Expand the workflow inline, including when there are no Stories |
 | Team delivery | `p`, `m`, `s`, `L` | People, move home, temporary support, choose lead |
 | People | `a`, `A`, `m`, `D`, `j` `k`, `RET`, `q` | Add a name, browse Jira, move, forget, choose workflow, confirm, cancel |
 | Jira people | `/`, `[` `]`, `C`, `R` | Search names, change range, link a local name, retry |

@@ -25,6 +25,12 @@ Org cache. Split the implementation by responsibility.
   visible queues, personal work, time windows and changed evidence in
   batches. `delivery-evidence.el` quotes structured fields and headed
   sections. `delivery-model.el` joins that evidence to the plan by key.
+- `delivery-report.el` builds one ordered list per workflow. Collect every
+  direct child before applying the Story and Task rules so exceptions
+  remain visible. Use each key once across the local plan, parent links,
+  verified assignments and recent resolutions. Keep Features in the
+  heading. Explicit Jira child references can join the list. An ordinary
+  link, a matching name or a position in the team queue cannot.
 - `delivery-pace.el` applies working-time targets before display rounding.
   `delivery-tasks.el` maps each open Task to at most one workflow using
   planning keys, parent keys and verified account IDs. Feature slots,
@@ -38,16 +44,18 @@ Org cache. Split the implementation by responsibility.
 - `delivery-canvas.el` and `delivery-paint.el` draw responsive cards using
   the existing Canvas image, bitmap fonts, density and zoom helpers.
   `delivery-text.el` presents an expandable tree and keyboard-operable
-  detail pages. Both render the same model and ordered Story groups.
+  detail pages. Both render the same ordered tickets and type warnings.
 
 A single team board was easy to scan by status but separated related
 Stories from the people delivering them. A full tree made the relationships
 clear at the cost of vertical space. Keep the summary cards aligned, expand
-Story groups independently and offer the native tree in any pane.
+workflow groups independently and offer the native tree in any pane.
 A quick look closes when the reader moves up to the parent. A group
 explicitly expanded with Tab stays open for comparison. Workflow IDs
-and Story keys retain the reading position through refresh. Opening
-a group needs no network traffic. The secondary board keeps its own
+and ticket keys retain the reading position through refresh. Every
+workflow opens inline. An empty list keeps focus on the heading so a
+ticket command cannot target an invented row. Expanding needs no network
+traffic. The secondary board keeps its own
 navigation and the four requested delivery stages.
 
 The dashboard borrows the parent and child movement of the

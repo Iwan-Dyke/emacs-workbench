@@ -5,6 +5,7 @@
 (require 'subr-x)
 (defvar workbench-cc--data)
 (defvar workbench-delivery--plan)
+(defvar workbench-delivery-story-types)
 (defvar workbench-delivery--model)
 (defvar workbench-delivery--plan-error)
 (defvar workbench-delivery--page)
@@ -52,7 +53,6 @@
 (declare-function workbench-delivery--readiness "delivery-model")
 (declare-function workbench-delivery--note "delivery-model")
 (declare-function workbench-delivery--marker "delivery-model")
-(declare-function workbench-delivery--branch "delivery-model")
 (declare-function workbench-delivery--known-p "delivery-model")
 (declare-function workbench-delivery--distinct "delivery-model")
 (declare-function workbench-delivery--progress "delivery-stories")
@@ -69,7 +69,9 @@
 (declare-function workbench-delivery--assigned-summary "delivery-model")
 (declare-function workbench-delivery--delivery-summary "delivery-model")
 (declare-function workbench-delivery--person-context "delivery-model")
-(declare-function workbench-delivery--workflow-cards "delivery-model")
+(declare-function workbench-delivery--ticket-stage "delivery-report")
+(declare-function workbench-delivery--type-alert "delivery-report")
+(declare-function workbench-delivery--empty-report "delivery-report")
 (declare-function workbench-delivery--rows "delivery-data")
 (declare-function workbench-delivery--time "delivery-evidence")
 
@@ -187,9 +189,9 @@
       (overlay-put workbench-delivery--caret 'display
                    (workbench-delivery--ink "›" 'font-lock-keyword-face)))))
 
-(defun workbench-delivery--story-age (story)
-  "Return a concise working-time label for an active STORY or Feature."
-  (when-let* ((pace (plist-get story :pace)))
+(defun workbench-delivery--ticket-age (ticket)
+  "Return a concise working-time label for TICKET."
+  (when-let* ((pace (plist-get ticket :pace)))
     (workbench-delivery--ink
      (concat "   " (workbench-delivery--pace-label pace t))
      (pcase (workbench-delivery--pace-tone pace)
@@ -209,52 +211,75 @@
                              (t 'shadow)))
               "\n"))))
 
-(defun workbench-delivery--tree-stories (row open)
-  "Insert selectable Story rows only when ROW is OPEN."
-  (let ((items (and open (plist-get row :story-cards)))
+(defun workbench-delivery--tree-tickets (row open)
+  "Insert the same selectable tickets as Canvas when ROW is OPEN."
+  (let ((items (and open (plist-get row :tickets)))
         (compact (< workbench-delivery--text-width 72)))
     (workbench-delivery--task-line row)
-    (dolist (story items)
-      (let* ((key (plist-get story :key)) (stale (workbench-delivery--stale-p story))
-             (marker (workbench-delivery--marker story t))
-             (stage (cond ((plist-get story :local) "Local start")
-                          ((eq (plist-get story :state) 'next) "Next")
-                          (t (or (plist-get story :status) "Unknown"))))
+    (when-let* ((alert (workbench-delivery--type-alert row)))
+      (insert "     " (workbench-delivery--ink alert 'error) "\n"))
+    (when (and open (not items))
+      (insert "     " (workbench-delivery--muted (workbench-delivery--empty-report row)) "\n"))
+    (dolist (ticket items)
+      (let* ((key (plist-get ticket :key))
+             (marker (workbench-delivery--marker ticket t))
+             (violation (plist-get ticket :type-violation))
+             (stale (workbench-delivery--stale-p ticket))
+             (owner (plist-get ticket :assignee))
+             (stage (workbench-delivery--ticket-stage ticket row))
+             (summary (or (plist-get ticket :summary) "Summary unavailable"))
+             (pace (workbench-delivery--ticket-age ticket))
+             (state (plist-get ticket :state))
+             (hint (cond (violation (workbench-delivery--ink "Type violation" 'error))
+                         (pace (string-trim pace))
+                         ((and (eq state 'next) (not (plist-get ticket :local)))
+                          (workbench-delivery--ink (workbench-delivery--readiness ticket)
+                                                   (if (plist-get ticket :prepared) 'success 'shadow)))))
+             (comment (workbench-delivery--muted (workbench-delivery--last-comment ticket)))
+             (update (workbench-delivery--ink
+                      (concat (if stale "Stale · " "Updated ")
+                              (workbench-delivery--age-label (plist-get ticket :updated)))
+                      (if stale 'warning 'shadow)))
              (head (concat "  └  " (workbench-delivery--ink key 'font-lock-constant-face)
-                           "   " stage (workbench-delivery--story-age story)
-                           (when (and (not (plist-get story :local)) (eq (plist-get story :state) 'next))
-                             (workbench-delivery--ink (concat "   " (workbench-delivery--readiness story))
-                                                      (if (plist-get story :prepared) 'success 'shadow)))
-                           (unless (or compact (string-empty-p marker)
-                                       (not (eq (plist-get story :state) 'active)))
-                             (workbench-delivery--ink (concat "   " marker) 'warning))))
-             (summary (or (plist-get story :summary) "Summary unavailable"))
-             (times (concat (workbench-delivery--muted (workbench-delivery--last-comment story))
-                            "   ·   " (workbench-delivery--ink
-                                       (concat (if stale "Stale · " "Updated ")
-                                               (workbench-delivery--age-label (plist-get story :updated)))
-                                       (if stale 'warning 'shadow)))))
-        (workbench-delivery--line
-         (cons (plist-get row :id) key) head (if compact "\n        " "    ") summary
-         "\n        " times)))))
+                           "  " (or (plist-get ticket :type) "Type unknown") "  " stage))
+             (indent "\n        ")
+             (note (when (plist-get ticket :also-assigned)
+                     (workbench-delivery--muted "Also assigned"))))
+        (cl-labels ((join (a b gap)
+                      (if (not b) a
+                        (concat a (if (> (+ 9 (string-width a) (string-width gap) (string-width b))
+                                         workbench-delivery--text-width)
+                                      indent gap) b))))
+          (workbench-delivery--line
+           (cons (plist-get row :id) key) (join head hint "   ")
+           (if (or compact (string-empty-p marker) (not (eq state 'active))) ""
+             (workbench-delivery--ink (concat "   " marker) 'warning))
+           (if compact indent "    ") (if note (join note summary "  ·  ") summary)
+           (cond ((not owner) "")
+                 ((not compact) (workbench-delivery--muted (concat "    " owner)))
+                 ((and (not note) (<= (+ 13 (string-width summary) (string-width owner))
+                                      workbench-delivery--text-width))
+                  (workbench-delivery--muted (concat "  ·  " owner)))
+                 (t ""))
+           indent (join comment update "  ·  ")))))))
 
 (defun workbench-delivery--overview-keys ()
   "Describe the navigation level without relying on colour or indentation."
   (if (consp workbench-delivery--target)
-      '("j/k" "Stories" "h/q" "back" "i" "ticket" "RET" "evidence")
-    '("j/k" "workflows" "Tab" "toggle" "S-Tab" "all" "l/RET" "Stories" "i" "Feature" "T" "Tasks")))
+      '("j/k" "move" "h/q" "back" "i" "ticket" "RET" "evidence")
+    '("j/k" "workflows" "Tab" "toggle" "S-Tab" "all" "l/RET" "tickets" "i" "Feature" "T" "Tasks")))
 
-(defun workbench-delivery--story-line (story &optional prefix suffix id)
-  "Insert STORY, optional PREFIX and SUFFIX, using ID to disambiguate tree rows."
-  (let ((key (plist-get story :key))
+(defun workbench-delivery--ticket-line (ticket &optional prefix suffix id)
+  "Insert TICKET, optional PREFIX and SUFFIX, using ID to disambiguate tree rows."
+  (let ((key (plist-get ticket :key))
         (compact (< workbench-delivery--text-width 72)))
     (workbench-delivery--line
      (or id key) (or prefix "   ")
      (workbench-delivery--ink key 'font-lock-constant-face)
-     (if compact (concat (workbench-delivery--story-age story)
+     (if compact (concat (workbench-delivery--ticket-age ticket)
                          suffix "\n     ") "    ")
-     (or (plist-get story :summary) "Summary unavailable")
-     (if compact "" (concat (workbench-delivery--story-age story) suffix)))))
+     (or (plist-get ticket :summary) "Summary unavailable")
+     (if compact "" (concat (workbench-delivery--ticket-age ticket) suffix)))))
 
 (defun workbench-delivery--list (title items known &optional ranked)
   "Insert TITLE followed by ITEMS, distinguishing empty from not KNOWN.
@@ -265,7 +290,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
         ((null items) (insert (workbench-delivery--muted "   None recorded\n")))
         (t
          (cl-loop for item in items for i from 1 do
-                  (workbench-delivery--story-line
+                  (workbench-delivery--ticket-line
                    item (and ranked (workbench-delivery--muted (format "   %02d    " i)))
                    (when ranked
                      (concat
@@ -298,6 +323,14 @@ RANKED queues show the recorded readiness check, not a confidence score."
           (issue (or (plist-get issue :summary) (plist-get issue :key)))
           (t "Nothing queued"))))
 
+(defun workbench-delivery--next-preview (row)
+  "Label a team-wide suggestion distinctly from a plan or Feature child."
+  (let ((label (workbench-delivery--next-label row)))
+    (if (and (plist-get row :queue-known) (plist-get row :candidates)
+             (not (or (plist-get row :feature) (plist-get row :next))))
+        (concat "Team queue · " label)
+      label)))
+
 (defun workbench-delivery--tree-row (row)
   "Insert ROW and its expandable children."
   (let* ((id (plist-get row :id)) (flow (plist-get row :flow))
@@ -326,14 +359,14 @@ RANKED queues show the recorded readiness check, not a confidence score."
      (feature
       (insert "     " (workbench-delivery--ink (plist-get feature :key) 'font-lock-constant-face)
               "  " (or (plist-get feature :summary) "Feature unavailable")
-              (or (workbench-delivery--story-age feature) "")
+              (or (workbench-delivery--ticket-age feature) "")
               "   " (workbench-delivery--muted (workbench-delivery--progress feature)) "\n")))
     (insert "     " (workbench-delivery--muted "Yesterday   ")
             (workbench-delivery--delivery-day row) "\n"
             "     " (workbench-delivery--muted (if (and focus (eq (plist-get row :state) 'done))
                                                    "Finished    " "Now         "))
             (workbench-delivery--ink (workbench-delivery--outcome row) 'bold)
-            (or (workbench-delivery--story-age focus) "")
+            (or (workbench-delivery--ticket-age focus) "")
             (if (string-empty-p marker) "" (workbench-delivery--ink (concat "   " marker) 'warning))
             "\n")
     (when focus
@@ -345,7 +378,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
                (if (or (workbench-delivery--stale-p focus)
                        (memq (plist-get focus :comment-state) '(nil unavailable partial)))
                    'warning 'shadow)) "\n"))
-    (insert "     " (workbench-delivery--muted "Next        ") (workbench-delivery--next-label row)
+    (insert "     " (workbench-delivery--muted "Next        ") (workbench-delivery--next-preview row)
             (workbench-delivery--muted (format "    (%s queued)"
                                                 (if (plist-get row :queue-known)
                                                     (length (plist-get row :candidates)) "—"))) "\n")
@@ -363,7 +396,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
     (insert "     " (workbench-delivery--ink (workbench-delivery--story-total row)
                                              (if (plist-get row :story-excess) 'warning 'shadow))
             "\n")
-    (workbench-delivery--tree-stories row open)
+    (workbench-delivery--tree-tickets row open)
     (when (and selected workbench-delivery--expanded)
       (insert "     " (workbench-delivery--muted "Value       ") (workbench-delivery--value focus) "\n")
       (dolist (person (plist-get row :assigned))
@@ -400,29 +433,29 @@ RANKED queues show the recorded readiness check, not a confidence score."
                   "\n     " (workbench-delivery--ink
                              (workbench-delivery--story-total row)
                              (if (or over (plist-get row :story-excess)) 'warning 'shadow))
-                  (or (workbench-delivery--story-age feature) "") "\n")
+                  (or (workbench-delivery--ticket-age feature) "") "\n")
         (insert "     " (short (workbench-delivery--outcome row))
-                (or (workbench-delivery--story-age (plist-get row :focus)) "") "\n"))
+                (or (workbench-delivery--ticket-age (plist-get row :focus)) "") "\n"))
       (when (and feature today (not (eq (plist-get today :state) 'done)))
         (insert "     " (short (concat (plist-get today :key) "  " (plist-get today :summary)))
-                "\n     " (or (workbench-delivery--story-age today) "")
+                "\n     " (or (workbench-delivery--ticket-age today) "")
                 "   " (workbench-delivery--muted (workbench-delivery--last-comment today)) "\n"))
       (when (not (string-empty-p marker))
         (insert "     " (workbench-delivery--ink marker 'warning) "\n"))
       (when-let* ((reason (plist-get flow :exception)))
         (insert "     " (workbench-delivery--ink (concat "WIP exception   " reason) 'warning) "\n"))
       (when (and open feature)
-        (insert "     " (short (workbench-delivery--progress feature)) "\n"))
+        (insert "     " (short (concat "Stories   " (workbench-delivery--progress feature))) "\n"))
       (insert "     " (short (concat (workbench-delivery--muted "Yesterday  ")
                                        (workbench-delivery--delivery-day row))) "\n"
               "     " (short (concat (workbench-delivery--muted
                                          (format "Next %-3s   " (if (plist-get row :queue-known)
                                                                     (length (plist-get row :candidates)) "—")))
-                                       (workbench-delivery--next-label row))) "\n")
+                                       (workbench-delivery--next-preview row))) "\n")
       (when-let* ((workbench-delivery--expanded) ((equal workbench-delivery--selected id))
                   (summary (workbench-delivery--assigned-summary row)))
         (insert "     " (workbench-delivery--muted "Assigned   ") summary "\n"))
-      (workbench-delivery--tree-stories row open))))
+      (workbench-delivery--tree-tickets row open))))
 
 (defun workbench-delivery--compact-tree (model rows)
   "Insert a compact dashboard of MODEL with open report ROWS."
@@ -640,6 +673,10 @@ RANKED queues show the recorded readiness check, not a confidence score."
          (context (or (not key) (member key (plist-get row :feature-keys))
                       (equal key (plist-get flow :next))
                       (member key (plist-get flow :items))
+                      (seq-some (lambda (ticket)
+                                  (and (equal (plist-get ticket :key) key)
+                                       (not (plist-get ticket :also-assigned))))
+                                (plist-get row :tickets))
                       (and (plist-get issue :parent)
                            (member (plist-get issue :parent) (plist-get row :feature-keys)))))
          (failed (and key (equal key workbench-delivery--detail-error))))
@@ -690,7 +727,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
       (workbench-delivery--section "Workflow plan")
       (workbench-delivery--field "Yesterday" (workbench-delivery--delivery-day row))
       (workbench-delivery--field (if (plist-get row :next) "Agreed next" "First candidate")
-                                 (workbench-delivery--next-label row))
+                                 (workbench-delivery--next-preview row))
       (workbench-delivery--keys-label '("n" "choose next" "S" "start agreed" "p" "people")))
     (insert "\n")))
 
@@ -716,7 +753,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
         (insert "\n")
         (workbench-delivery--line
          key "  " (workbench-delivery--ink key 'font-lock-constant-face)
-         "   " (or (plist-get issue :status) "Unknown") (workbench-delivery--story-age issue)
+         "   " (or (plist-get issue :status) "Unknown") (workbench-delivery--ticket-age issue)
          (if compact "\n     " "     ") (workbench-delivery--ink
                                             (or (plist-get issue :summary) "Summary unavailable") 'bold)
          "\n     " (when-let* ((parent (plist-get issue :parent))) (concat "Parent " parent "   ·   "))
@@ -750,13 +787,16 @@ RANKED queues show the recorded readiness check, not a confidence score."
          (insert "\n")
          (when feature
            (when-let* ((local (seq-filter (lambda (i) (eq (plist-get i :state) 'next))
-                                          (plist-get row :items))))
+                                          (plist-get row :open-stories))))
              (workbench-delivery--list "Started locally · Jira still To Do" local known))
            (workbench-delivery--list "In progress"
                                     (seq-filter (lambda (i) (eq (plist-get i :state) 'active))
-                                                (plist-get row :story-cards)) known)
-           (workbench-delivery--list "Next for development" (plist-get row :candidates)
-                                     (plist-get row :queue-known) t)
+                                                (plist-get row :open-stories)) known)
+           (workbench-delivery--list
+            "Next for development"
+            (seq-filter (lambda (i) (member (plist-get i :type) workbench-delivery-story-types))
+                        (plist-get row :candidates))
+            (plist-get row :queue-known) t)
            (workbench-delivery--list "Done" (plist-get feature :done) known)
            (when (plist-get feature :unknown)
              (workbench-delivery--list "Unmapped status" (plist-get feature :unknown) known)))))
@@ -805,6 +845,12 @@ RANKED queues show the recorded readiness check, not a confidence score."
                 (cons (car group) key)
                 "   " (workbench-delivery--ink key 'font-lock-constant-face) "    "
                 (workbench-delivery--note issue (cadr group)))))))
+       (when-let* ((types (plist-get model :type-violations)))
+         (workbench-delivery--section "Ticket type violations")
+         (dolist (issue types)
+           (workbench-delivery--ticket-line
+            issue nil (workbench-delivery--ink (concat "   ·   " (plist-get issue :type)) 'error)
+            (cons :type (plist-get issue :key)))))
        (workbench-delivery--list "Outside workflows" (plist-get model :outside)
                                  (numberp (plist-get model :outside-count)))
        (workbench-delivery--list "Story violations · over 2 working days"
@@ -855,8 +901,8 @@ RANKED queues show the recorded readiness check, not a confidence score."
 (defun workbench-delivery--help-text ()
   "Show local Evil actions and mark the only external navigation command."
   (workbench-delivery--start-text "HELP" "Delivery keys" '("R" "refresh" "r" "redraw"))
-  (dolist (section '(("Workflow" "j/k" "move" "l/RET" "enter Stories" "h/q" "go up" "i/I" "Feature or Story"
-                      "RET" "Story evidence" "T" "open Tasks" "O" "workflow page" "Tab" "toggle Stories" "S-Tab" "expand or fold all" "P" "assignments" "e" "layout" "f" "Feature Stories" "y" "yesterday" "t" "team signals")
+  (dolist (section '(("Workflow" "j/k" "move" "l/RET" "enter tickets" "h/q" "go up" "i/I" "Feature or ticket"
+                      "RET" "ticket evidence" "T" "open Tasks" "Tab" "toggle tickets" "S-Tab" "expand or fold all" "P" "assignments" "e" "layout" "f" "Feature Stories" "y" "yesterday" "t" "team signals")
                      ("Evidence" "/" "find" "v" "value" "c" "comments" "d" "description" "M" "older comments" "J" "open in Jira")
                      ("Plan" "W" "new workflow" "w" "manage" "F" "link Feature" "a" "link current"
                       "n" "Next, then n to choose" "S" "start agreed")
@@ -866,43 +912,6 @@ RANKED queues show the recorded readiness check, not a confidence score."
     (workbench-delivery--section (car section))
     (workbench-delivery--keys-label (cdr section)))
   (insert "\nFeature target 5 working days (3–7). Story target 1 day, violation only over 2.\nTime starts in Jira In Progress. Local planning leaves Jira unchanged.\n"))
-
-(defun workbench-delivery--workflow-text (row)
-  "Show workflow ROW: its Feature, then its active work, Next and Done."
-  (if (not row)
-      (progn (workbench-delivery--start-text "WORKFLOW" "No workflow" '("q" "back"))
-             (insert "\n   Press W to create a workflow.\n"))
-    (let* ((flow (plist-get row :flow)) (feature (plist-get row :feature))
-           (groups (workbench-delivery--workflow-cards row)))
-      (workbench-delivery--start-text
-       "WORKFLOW" (plist-get flow :name)
-       '("RET" "ticket" "F" "link Feature" "n" "next" "S" "start" "p" "people" "f" "stories"))
-      (insert "\n" (workbench-delivery--muted (workbench-delivery--people-label row)) "\n"
-              (workbench-delivery--wip-label row) "\n\n")
-      (cond
-       ((plist-get feature :multiple)
-        (insert (workbench-delivery--ink
-                 (format "%d Features in this workflow  ·  exception" (length (plist-get feature :keys)))
-                 'warning) "\n")
-        (cl-loop for object in (plist-get row :feature-objects)
-                 for entry in (plist-get row :features) do
-                 (insert "   " (workbench-delivery--ink (plist-get object :key) 'font-lock-constant-face)
-                         "  " (or (plist-get object :summary) "Feature unavailable")
-                         (if (stringp (cdr entry)) (format "  ·  held by %s" (cdr entry)) "") "\n")))
-       (feature
-        (insert (workbench-delivery--ink (plist-get feature :key) 'font-lock-constant-face) "  "
-                (or (plist-get feature :summary) "Feature unavailable") "   "
-                (workbench-delivery--muted (workbench-delivery--progress feature))
-                (if (stringp (plist-get feature :source))
-                    (workbench-delivery--muted (format "   ·   held by %s" (plist-get feature :source)))
-                  "")
-                "\n"))
-       (t (insert (workbench-delivery--ink "No Feature linked" 'bold) "\n"
-                  "   " (workbench-delivery--ink "F" 'font-lock-keyword-face)
-                  "  Link one by hand. Nobody here holds a Feature.\n")))
-      (workbench-delivery--list "Active" (plist-get groups :active) t)
-      (workbench-delivery--list "Next" (plist-get groups :next) t)
-      (when (plist-get groups :done) (workbench-delivery--list "Done" (plist-get groups :done) t)))))
 
 (defun workbench-delivery--render-text (window)
   "Redraw a native page, retaining the selection and scroll in WINDOW."
@@ -929,7 +938,6 @@ RANKED queues show the recorded readiness check, not a confidence score."
       ('detail (workbench-delivery--detail-text row))
       ('source (workbench-delivery--source-text))
       ('help (workbench-delivery--help-text))
-      ('workflow (workbench-delivery--workflow-text row))
       (_ (workbench-delivery--lists-text row)))
     (setq workbench-delivery--positions (nreverse workbench-delivery--positions))
     (when (and workbench-delivery--positions

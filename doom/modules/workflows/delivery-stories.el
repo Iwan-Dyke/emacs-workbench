@@ -55,12 +55,17 @@ Standard board status names are also used."
               (t 'unknown)))))
 
 (defun workbench-delivery--outline (issue)
-  "Keep only the child-list fields from ISSUE when crossing the worker boundary."
+  "Keep ticket metadata and direct child references from ISSUE for the report."
   (let ((latest (plist-get issue :latest)))
     (append
      (cl-loop for field in '(:key :parent :type :summary :status :category :created :updated
                              :assignee :assignee-known :status-since :progress-since :comment-state)
               append (list field (plist-get issue field)))
+     ;; Preserve Jira's own subtask references without importing arbitrary
+     ;; links or copying discussions across the worker boundary.
+     (when-let* ((children (seq-filter (lambda (r) (equal (plist-get r :relation) "Child"))
+                                      (plist-get issue :related))))
+       (list :related children))
      (when (and (equal (plist-get issue :type) "Task") (not (plist-get issue :parent)))
        (list :account-id (plist-get issue :account-id)))
      ;; Enough to scan every Story without exporting another comment body.
@@ -68,20 +73,19 @@ Standard board status names are also used."
                                       :created (plist-get latest :created)))))))
 
 (defun workbench-delivery--families (keys)
-  "Read KEYS and their direct Stories together, independent of Jira membership.
+  "Read KEYS and all direct children together, independent of Jira membership.
 Preserve Jira rank. Some Cloud versions ignore a numeric offset.
 Never equate a missing parent, failed page or a hard cap with completion."
   (when keys
     (let* ((valid (seq-filter #'workbench-jira-valid-key-p keys))
            (ids (string-join valid ","))
-           (types (mapconcat #'prin1-to-string workbench-delivery-story-types ","))
-           (query (format "(key in (%s) OR (parent in (%s) AND issuetype in (%s)))"
-                          ids ids types))
+           ;; Type is a policy check in the report. Filtering it here would
+           ;; hide precisely the issues a lead needs to investigate.
+           (query (format "(key in (%s) OR parent in (%s))" ids ids))
            (seen (make-hash-table :test 'equal))
            (state (when (and workbench-jira-project (equal valid keys)
                              (stringp workbench-delivery-queue-order)
-                             (string-match-p "\\`[[:alnum:]_.-]+\\'" workbench-delivery-queue-order)
-                             (not (string-empty-p types))) 'reading))
+                             (string-match-p "\\`[[:alnum:]_.-]+\\'" workbench-delivery-queue-order)) 'reading))
            (pages 0) rows)
       (while (eq state 'reading)
         (let ((page (workbench-delivery--raw
@@ -94,10 +98,9 @@ Never equate a missing parent, failed page or a hard cap with completion."
               (setq state 'partial)
             (seq-doseq (issue page)
               (let ((key (plist-get issue :key)))
-                (if (or (not key) (gethash key seen)
-                        (not (or (member key keys)
-                                 (and (member (plist-get issue :parent) keys)
-                                      (member (plist-get issue :type) workbench-delivery-story-types)))))
+                (if (or (not (workbench-jira-valid-key-p key)) (gethash key seen)
+                        (not (string-prefix-p (concat workbench-jira-project "-") key))
+                        (not (or (member key keys) (member (plist-get issue :parent) keys))))
                     (setq state 'partial)
                   (puthash key issue seen)
                   (push issue rows))))
@@ -130,7 +133,7 @@ Never equate a missing parent, failed page or a hard cap with completion."
                          :updated (plist-get parent :updated) :created (plist-get parent :created)
                          :status-since (plist-get parent :status-since)
                          :progress-since (plist-get parent :progress-since)
-                         :wrong-type (and parent (not valid))
+                         :wrong-type (and (plist-get parent :type) (not valid))
                          :complete complete :total (length children))))
       (dolist (child children)
         (let ((field (pcase (workbench-delivery--story-group child)

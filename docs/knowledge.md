@@ -31,8 +31,9 @@ the Jira timer when configured. The default interval is five minutes.
 [Team delivery](delivery.md) shares only your personal In Progress queue
 with the Org export. Moving or supporting a workflow, choosing a Story and
 starting it locally never change an assignee or add a ticket to your agenda.
-Feature WIP, per-workflow Task limits and weekday clocks are calculated
-in memory. They add no Org tasks. Report folds live in the Command Centre
+Feature WIP, ticket type warnings, Task limits and weekday clocks are
+calculated in memory. Expanding a workflow shows its Jira children and
+other assigned work without creating Org tasks. Folds live in the Command Centre
 buffer and survive refresh. The private plan lives outside Org and the
 checkout. The dashboard reads
 fields and comments into memory and leaves them out of the plan. Use `i`
