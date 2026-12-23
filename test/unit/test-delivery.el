@@ -691,6 +691,298 @@
       (let ((none (workbench-delivery--change plan 'lead "A" nil)))
         (should (equal '("Mina" "Ivo") (funcall names none "A" :home)))))))
 
+(ert-deftest delivery/descriptions-keep-their-markdown-structure ()
+  (let* ((adf "{\"type\":\"doc\",\"content\":[
+   {\"type\":\"heading\",\"attrs\":{\"level\":2},\"content\":[{\"type\":\"text\",\"text\":\"Scope\"}]},
+   {\"type\":\"paragraph\",\"content\":[
+     {\"type\":\"text\",\"text\":\"Needs \"},
+     {\"type\":\"text\",\"text\":\"User ID\",\"marks\":[{\"type\":\"strong\"}]},
+     {\"type\":\"text\",\"text\":\" and \"},
+     {\"type\":\"text\",\"text\":\"a.b\",\"marks\":[{\"type\":\"code\"}]},
+     {\"type\":\"text\",\"text\":\" see \"},
+     {\"type\":\"text\",\"text\":\"the page\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"https://x.example/p\"}}]}]},
+   {\"type\":\"bulletList\",\"content\":[
+     {\"type\":\"listItem\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"one\"}]},
+       {\"type\":\"orderedList\",\"content\":[{\"type\":\"listItem\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"inner\"}]}]}]}]},
+     {\"type\":\"listItem\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"two\"}]}]}]},
+   {\"type\":\"codeBlock\",\"attrs\":{\"language\":\"sql\"},\"content\":[{\"type\":\"text\",\"text\":\"select 1\"}]},
+   {\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"quoted\"}]}]},
+   {\"type\":\"mediaSingle\",\"content\":[]}]}")
+         (md (workbench-delivery--markdown (test-delivery--read adf))))
+    (should (string-match-p "^## Scope$" md))
+    (should (string-match-p "Needs \\*\\*User ID\\*\\* and `a.b` see \\[the page\\](https://x.example/p)" md))
+    (should (string-match-p "^- one\n  1\\. inner\n- two$" md))
+    (should (string-match-p "```sql\nselect 1\n```" md))
+    (should (string-match-p "^> quoted$" md))
+    (should (string-match-p "\\[attachment\\]" md))
+    ;; A plain string is already text. An empty document is no description.
+    (should (equal "as written" (workbench-delivery--markdown "as written")))
+    (should-not (workbench-delivery--markdown (test-delivery--read "{\"type\":\"doc\",\"content\":[]}")))
+    (should-not (workbench-delivery--markdown nil))
+    ;; Showing it keeps the words, drops the markers and adds faces.
+    (let ((shown (workbench-delivery--markdown-text md)))
+      (should (string-match-p "Scope" shown))
+      (should-not (string-match-p "\\*\\*" shown))
+      (should-not (string-match-p "^## " shown))
+      ;; A link names where it goes, not its whole address.
+      (should (string-match-p "the page ↗ x\\.example" shown))
+      (should-not (string-match-p "https://" shown))
+      (should (eq 'bold (get-text-property (string-match "User ID" shown) 'face shown)))
+      (should (eq 'link (get-text-property (string-match "the page" shown) 'face shown)))
+      (should (eq 'font-lock-string-face (get-text-property (string-match "a\\.b" shown) 'face shown)))
+      (should (string-match-p "• one" shown))
+      (should (string-match-p "1\\. inner" shown)))))
+
+(ert-deftest delivery/feature-cards-are-selectable-like-stories ()
+  (let* ((features (list (list :key "WB-10" :summary "One" :complete t :total 2 :done '((:key "S1")))
+                         (list :key "WB-11" :summary "Two")))
+         (row (list :flow '(:id "F" :name "Flow" :limit 1) :feature-objects features
+                    :features '(("WB-10" . explicit) ("WB-11" . "Mina"))
+                    :assigned (list (list :name "Mina" :known t :linked t
+                                          :stories (list (list :key "WB-1" :status "In Progress" :summary "A"))))))
+         (layout (workbench-delivery--workflow-layout '(1440 800 1 100) row nil nil)))
+    ;; Features come first in the keyboard order, then the tickets.
+    (should (equal '("WB-10" "WB-11" "WB-1") (plist-get layout :order)))
+    (should (equal "WB-10" (plist-get layout :target)))
+    (should (= 2 (length (plist-get layout :feature-cards))))
+    (should (assoc "WB-11" (plist-get layout :hits)))
+    (should (equal "WB-11" (plist-get (workbench-delivery--workflow-layout
+                                       '(1440 800 1 100) row "WB-11" nil) :target)))
+    ;; Two Features sit side by side inside the window.
+    (pcase-let ((`((,_ . (,x1 ,_ ,w1 ,_)) (,_ . (,x2 ,_ ,w2 ,_))) (plist-get layout :feature-cards)))
+      (should (< (+ x1 w1) x2))
+      (should (<= (* (+ x2 w2) (plist-get layout :unit)) 1440)))
+    ;; With no Feature the panel links one by hand when clicked.
+    (let ((none (workbench-delivery--workflow-layout
+                 '(1440 800 1 100) (list :flow '(:id "F" :name "Flow" :limit 1)) nil nil)))
+      (should-not (plist-get none :feature-cards))
+      (should (seq-some (lambda (hit) (eq (car hit) #'workbench-delivery-feature))
+                        (plist-get none :hits))))))
+
+(ert-deftest delivery/long-text-wraps-at-a-reading-width-with-hanging-indents ()
+  (let* ((long (concat (propertize "word " 'face 'bold) (mapconcat #'identity (make-list 30 "plain") " ")))
+         (wrapped (workbench-delivery--wrap-text long 40)))
+    (dolist (line (split-string wrapped "\n")) (should (<= (string-width line) 40)))
+    ;; Faces survive the split. Nothing is lost or invented.
+    (should (eq 'bold (get-text-property 0 'face wrapped)))
+    (should (equal (split-string (substring-no-properties long))
+                   (split-string (substring-no-properties wrapped)))))
+  ;; A bullet's continuation lines hang under its text. Code is never wrapped.
+  (let* ((item (concat "• " (mapconcat #'identity (make-list 20 "alpha") " ")))
+         (lines (split-string (workbench-delivery--wrap-text item 30) "\n")))
+    (should (> (length lines) 1))
+    (dolist (line (cdr lines)) (should (string-prefix-p "  alpha" line))))
+  (let ((code (propertize "  select a_very_long_column_name from a_very_long_table_name where x" 'face 'font-lock-string-face)))
+    (should (equal code (workbench-delivery--wrap-text code 20))))
+  (should (equal "short" (workbench-delivery--wrap-text "short" 40))))
+
+(ert-deftest delivery/status-badge-and-sticky-header-name-the-ticket ()
+  (let ((workbench-jira-status-wip "In Progress"))
+    (should (string-match-p "Done" (workbench-delivery--status-badge "Done")))
+    (should (eq 'success (plist-get (get-text-property 1 'face (workbench-delivery--status-badge "Done")) :inherit)))
+    (should (eq 'error (plist-get (get-text-property 1 'face (workbench-delivery--status-badge "Blocked")) :inherit)))
+    (should (string-match-p "Status unknown" (workbench-delivery--status-badge nil)))
+    (let ((line (workbench-delivery--header-line
+                 "WB-1" (list :type "Story" :status "Done" :assignee "Mina" :summary "Fix the thing"))))
+      (should (string-match-p "WB-1.*Story.*Done.*Mina.*Fix the thing" line)))))
+
+(ert-deftest delivery/a-feature-lists-its-stories-by-state-as-links ()
+  (let* ((workbench-delivery--page 'source)
+         (feature (list :total 3
+                        :doing (list (list :key "WB-2" :summary "Working" :assignee "Ivo"))
+                        :todo (list (list :key "WB-3" :summary "Soon"))
+                        :done (list (list :key "WB-1" :summary "Finished" :assignee "Mina"))))
+         (text (with-temp-buffer
+                 (let ((workbench-delivery--text-width 90))
+                   (workbench-delivery--feature-stories-text feature))
+                 (buffer-string))))
+    (should (string-match-p "Stories   ·   3" text))
+    ;; Groups appear in working order, and each Story is a link.
+    (should (< (string-match "IN PROGRESS" text) (string-match "TO DO" text) (string-match "DONE" text)))
+    (should (string-match-p "WB-2   Working    —  Ivo" text))
+    (dolist (key '("WB-1" "WB-2" "WB-3"))
+      (should (equal key (get-text-property (string-match key text) 'delivery-link text))))))
+
+(ert-deftest delivery/the-graphic-header-paints-every-part-where-it-belongs ()
+  (let* ((workbench-jira-status-wip "In Progress") (workbench-jira-stale-days 14)
+         (colours (workbench-delivery--palette)) (k 1) (width 900)
+         (fonts (workbench-cc-canvas--fonts k 100))
+         (issue (list :key "WB-1" :type "Story" :status "Done" :priority "Highest"
+                      :summary "A title" :assignee "Mina Jones"
+                      :created "2026-12-01T10:00:00.000+0000" :updated "2026-12-22T10:00:00.000+0000"))
+         (plain (workbench-delivery--hero-ops issue nil width fonts k colours))
+         (feature (list :complete t :total 10 :done (make-list 4 nil) :doing (make-list 2 nil)))
+         (rich (workbench-delivery--hero-ops issue feature width fonts k colours))
+         (long (workbench-delivery--hero-ops
+                (plist-put (copy-sequence issue) :summary (mapconcat #'identity (make-list 40 "wordy") " "))
+                nil width fonts k colours)))
+    ;; A Feature's bar adds a row, and a long title takes a second line.
+    (should (> (car rich) (car plain)))
+    (should (> (car long) (car plain)))
+    (let* ((h (car plain)) (surface (workbench-canvas-make-surface width h (plist-get colours :bg)))
+           (brush (workbench-delivery--make-brush :surface surface :colours colours :fonts fonts :scale k))
+           (vec (workbench-canvas-surface-vec surface)) (bg (plist-get colours :bg)))
+      (workbench-delivery--box brush 0 0 width h :panel 14)
+      (dolist (op (cdr plain)) (funcall op brush))
+      ;; The status pill sits in the top row at the right. It once drew at the bottom.
+      (should-not (cl-loop for x from (- width 110) to (- width 30) never
+                           (cl-loop for y from 20 to 40 thereis (/= (aref vec (+ x (* y width))) (aref vec 5)))))
+      (should (< (car plain) 260))
+      (ignore bg))))
+
+(ert-deftest delivery/a-feature-of-sub-tasks-still-shows-its-progress ()
+  (let* ((workbench-jira-status-wip "In Progress")
+         (rel (lambda (key status) (list :relation "Child" :key key :summary key :status status)))
+         (issue (list :related (list (funcall rel "WB-1" "Done") (funcall rel "WB-2" "Done")
+                                     (funcall rel "WB-3" "In Progress") (funcall rel "WB-4" "To Do")
+                                     (funcall rel "WB-5" "Discarded") (funcall rel "WB-6" nil)
+                                     (list :relation "Linked" :key "WB-9" :summary "x"))))
+         (f (workbench-delivery--children-feature issue)))
+    ;; Only children count, whatever their type, grouped by the status Jira reports.
+    (should (= 6 (plist-get f :total)))
+    (should (equal '("WB-1" "WB-2") (mapcar (lambda (c) (plist-get c :key)) (plist-get f :done))))
+    (should (equal '("WB-3") (mapcar (lambda (c) (plist-get c :key)) (plist-get f :doing))))
+    (should (equal '("WB-4") (mapcar (lambda (c) (plist-get c :key)) (plist-get f :todo))))
+    (should (equal '("WB-5") (mapcar (lambda (c) (plist-get c :key)) (plist-get f :discarded))))
+    (should (equal '("WB-6") (mapcar (lambda (c) (plist-get c :key)) (plist-get f :unknown))))
+    (should-not (workbench-delivery--children-feature (list :related (list (list :relation "Linked" :key "WB-9")))))
+    ;; The list heading says children, and discarded work is shown, not hidden.
+    (let ((text (with-temp-buffer (let ((workbench-delivery--text-width 90)
+                                        (workbench-delivery--page 'source))
+                                    (workbench-delivery--feature-stories-text f))
+                                  (buffer-string))))
+      (should (string-match-p "Children   ·   6" text))
+      (should (string-match-p "DISCARDED  ·  1" text)))))
+
+(ert-deftest delivery/headings-stand-out-and-hard-breaks-do-not-skew-the-text ()
+  (let* ((md (concat "## Goal\n\nMake the thing.  \n  Then stop.\n\n### Detail\n\n"
+                     "**Value:** cheaper\n\n- top\n  - nested\n    - deepest\n\n```\ncode\n```"))
+         (shown (workbench-delivery--markdown-text md)))
+    ;; Bigger headings are larger and carry a rule. The first has no blank line above it.
+    (let ((face (get-text-property 0 'face shown)))
+      (should (> (plist-get face :height) 1.2))
+      (should (eq 'bold (plist-get face :weight))))
+    (should (string-match-p "\\`Goal\n─+\n" shown))
+    (let ((face (get-text-property (string-match "Detail" shown) 'face shown)))
+      (should (< (plist-get face :height) (plist-get (get-text-property 0 'face shown) :height))))
+    ;; Only the larger headings get a rule.
+    (should-not (string-match-p "Detail\n─" shown))
+    ;; A hard break and its leading blanks do not leave stray spaces or a sideways line.
+    (should-not (string-match-p " $\\| \n" (substring shown 0 (string-match " code " shown))))
+    (should (string-match-p "Make the thing\\.\nThen stop\\." shown))
+    ;; A bold label reads as a small heading. Nested bullets change shape by depth.
+    (should (eq 'font-lock-keyword-face
+                (plist-get (get-text-property (string-match "Value:" shown) 'face shown) :inherit)))
+    (should (string-match-p "• top\n  ◦ nested\n    ▪ deepest" shown))
+    ;; Code is set apart from the prose.
+    (should (get-text-property (string-match "code" shown) 'face shown))))
+
+(ert-deftest delivery/lines-an-author-wrapped-by-hand-are-rejoined ()
+  (let ((joined (workbench-delivery--join-soft-breaks
+                 (concat "Test and production keep  \n  their dedicated job clusters.\n\n"
+                         "First sentence.  \nSecond line stays.\n\n"
+                         "Intro:  \n- item  \n  continues here\n\n"
+                         "wrapped in  \nthree  \nparts"))))
+    ;; Mid-sentence breaks join. Breaks after a full stop or colon, and before a list, stay.
+    (should (string-match-p "Test and production keep their dedicated job clusters\\." joined))
+    (should (string-match-p "First sentence\\.  \nSecond line stays" joined))
+    (should (string-match-p "Intro:  \n- item continues here" joined))
+    (should (string-match-p "wrapped in three parts" joined))
+    (let ((shown (workbench-delivery--markdown-text joined)))
+      (should-not (string-match-p "keep\n" shown)))))
+
+(defun test-delivery--held (&rest entries)
+  "Build a Jira search reply of Features from ENTRIES of (KEY ACCOUNT STATUS)."
+  (test-delivery--read
+   (format "{\"isLast\":true,\"issues\":[%s]}"
+           (mapconcat (lambda (e)
+                        (format "{\"key\":\"%s\",\"fields\":{\"summary\":\"T %s\",\"status\":{\"name\":\"%s\"},
+                                 \"assignee\":{\"accountId\":\"%s\",\"displayName\":\"N %s\"}}}"
+                                (nth 0 e) (nth 0 e) (nth 2 e) (nth 1 e) (nth 1 e)))
+                      entries ","))))
+
+(ert-deftest delivery/every-unfinished-feature-assigned-to-the-people-counts ()
+  (test-delivery--work
+    (let* ((workbench-jira-status-wip "In Progress")
+           (workbench-delivery-feature-types '("Feature"))
+           (plan (workbench-delivery--change (workbench-test-delivery-plan) 'feature "C" nil))
+           (feature-of (lambda (held id)
+                         (workbench-delivery--by-id
+                          (plist-get (workbench-delivery--model
+                                      plan (plist-put (test-delivery--snapshot) :held held))
+                                     :rows)
+                          id)))
+           (read (lambda (&rest entries)
+                   (list :fetched 1 :rows (workbench-delivery--held-rows (apply #'test-delivery--held entries))))))
+      ;; Jules (account six) holds Features in Backlog, To Do and in another project.
+      (let ((row (funcall feature-of
+                          (funcall read '("WB-70" "six" "Backlog") '("WB-71" "six" "To Do") '("OTH-9" "six" "In Progress"))
+                          "C")))
+        (should (equal '("WB-70" "WB-71" "OTH-9") (plist-get row :feature-keys)))
+        (should (plist-get row :feature-warning))
+        ;; Another project's Feature keeps its title and status, though its Stories are unread.
+        (let ((other (seq-find (lambda (o) (equal "OTH-9" (plist-get o :key))) (plist-get row :feature-objects))))
+          (should (equal "T OTH-9" (plist-get other :summary)))
+          (should (equal "In Progress" (plist-get other :status)))
+          (should (plist-get other :foreign))))
+      ;; Unreadable Stories are not a failed read: another project's Feature must not
+      ;; make an otherwise empty workflow "unknown", which would blank the team totals.
+      (let* ((fresh (workbench-delivery--change
+                     (workbench-delivery--change plan 'create "Z" "Zed") 'move "jira:six" "Z"))
+             (held (funcall read '("OTH-9" "six" "In Progress")))
+             (model (workbench-delivery--model fresh (plist-put (test-delivery--snapshot) :held held)))
+             (row (workbench-delivery--by-id (plist-get model :rows) "Z")))
+        (should (equal '("OTH-9") (plist-get row :feature-keys)))
+        (should (eq 'empty (plist-get row :state))))
+      ;; Two people in one workflow each hold one: together that is two Features.
+      (let ((row (funcall feature-of
+                          (funcall read '("WB-80" "one" "Backlog") '("WB-81" "two" "Backlog"))
+                          "A")))
+        (should (equal '("WB-10" "WB-80" "WB-81") (plist-get row :feature-keys)))
+        (should (plist-get row :feature-warning)))
+      ;; Exactly one Feature across the group is not a warning, and nobody else's counts.
+      (let ((row (funcall feature-of (funcall read '("WB-90" "six" "Backlog") '("WB-91" "nine" "To Do")) "C")))
+        (should (equal '("WB-90") (plist-get row :feature-keys)))
+        (should-not (plist-get row :feature-warning)))
+      ;; Without the read, active work still links a Feature so nothing vanishes offline.
+      (let* ((data (test-delivery--snapshot
+                    :assigned (list (list :key "WB-70" :type "Feature" :status "In Progress" :account-id "six"))))
+             (row (workbench-delivery--by-id
+                   (plist-get (workbench-delivery--model plan data) :rows) "C")))
+        (should (equal '("WB-70") (plist-get row :feature-keys))))
+      ;; The headline count tells you how many workflows need attention.
+      (let ((model (workbench-delivery--model
+                    plan (plist-put (test-delivery--snapshot)
+                                    :held (funcall read '("WB-70" "six" "Backlog") '("WB-71" "six" "To Do"))))))
+        (should (= 1 (plist-get model :feature-exceptions)))))))
+
+(ert-deftest delivery/the-assigned-feature-read-asks-only-for-exact-accounts ()
+  (let ((workbench-jira-project "WB") (workbench-delivery-feature-types '("Feature")) url)
+    (cl-letf (((symbol-function 'workbench-delivery--api-get)
+               (lambda (_job resource callback) (setq url resource) (funcall callback 'ok))))
+      (workbench-delivery--api-held '("712020:abc" "bad id\" OR 1=1") #'ignore)
+      (let ((jql (url-unhex-string url)))
+        (should (string-match-p "assignee in (\"712020:abc\")" jql))
+        (should (string-match-p "issuetype in (\"Feature\")" jql))
+        (should (string-match-p "statusCategory != Done" jql))
+        (should-not (string-match-p "OR 1=1" jql))
+        ;; Any project: the read must not be limited to one.
+        (should-not (string-match-p "project" jql)))
+      (let (reply)
+        (workbench-delivery--api-held nil (lambda (r) (setq reply r)))
+        (should (eq reply 'configuration))))))
+
+(ert-deftest delivery/a-delivery-today-is-not-reported-as-a-missed-day ()
+  (let ((today (list :known t :days 0 :last (list :key "WB-1") :yesterday nil))
+        (missed (list :known t :days 3 :last (list :key "WB-2") :yesterday nil)))
+    (should (equal '("delivered today" . good)
+                   (workbench-delivery--person-delivery-text (list :delivered today))))
+    (should (equal "nothing yesterday  ·  3 working days since WB-2"
+                   (car (workbench-delivery--person-delivery-text (list :delivered missed)))))
+    ;; The workflow line is about yesterday, so today is only added to it.
+    (should (equal "Nothing yesterday  ·  delivered today"
+                   (car (workbench-delivery--delivery-summary (list :delivered today :assigned nil)))))))
+
 (ert-deftest delivery/personal-profile-does-not-resolve-a-delivery-view ()
   (let ((workbench/profile "personal") (workbench/command-centre-view 'delivery))
     (should (eq (workbench-cc--effective-view) 'ic))))

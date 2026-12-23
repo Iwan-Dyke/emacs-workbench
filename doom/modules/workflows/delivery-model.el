@@ -9,6 +9,7 @@
 (defvar workbench-jira-status-backlog)
 (defvar workbench-delivery-story-types)
 (defvar workbench-delivery-feature-types)
+(defvar workbench-jira-project)
 (defvar workbench-delivery--history-days)
 (declare-function workbench-delivery--string "delivery-evidence")
 (declare-function workbench-delivery--get "delivery-evidence")
@@ -269,6 +270,24 @@ stay name-only and are never matched by name."
                     rows)))))
       (nreverse rows))))
 
+(defun workbench-delivery--held-rows (json)
+  "Read assigned Features from a Jira search reply JSON, keeping only valid rows."
+  (when (hash-table-p json)
+    (let (rows)
+      (seq-doseq (issue (or (gethash "issues" json) []))
+        (when (hash-table-p issue)
+          (let* ((fields (gethash "fields" issue)) (key (gethash "key" issue))
+                 (assignee (and (hash-table-p fields) (gethash "assignee" fields)))
+                 (account (and (hash-table-p assignee) (gethash "accountId" assignee))))
+            (when (and (workbench-jira-valid-key-p key) (stringp account))
+              (push (list :key key :account-id account :type "Feature"
+                          :summary (workbench-delivery--string (gethash "summary" fields))
+                          :status (workbench-delivery--string
+                                   (workbench-delivery--get (gethash "status" fields) "name"))
+                          :owner (workbench-delivery--string (gethash "displayName" assignee)))
+                    rows)))))
+      (nreverse rows))))
+
 (defun workbench-delivery--date-of (time)
   "Return the calendar date of TIME in the configured zone as YYYY-MM-DD."
   (format-time-string "%F" (seconds-to-time time) workbench-delivery-time-zone))
@@ -330,9 +349,10 @@ Only members with a Jira account can be read. Nothing is matched by name."
   "Return (TEXT . TONE) for one PERSON's deliveries, or nil when unknown."
   (let ((state (plist-get person :delivered)))
     (when (and state (plist-get state :known))
-      (if-let* ((rows (plist-get state :yesterday)))
-          (cons (format "delivered %d yesterday" (length rows)) 'good)
-        (cons (concat "nothing yesterday  ·  " (workbench-delivery--days-text state)) 'warn)))))
+      (cond ((eql 0 (plist-get state :days)) (cons "delivered today" 'good))
+            ((plist-get state :yesterday)
+             (cons (format "delivered %d yesterday" (length (plist-get state :yesterday))) 'good))
+            (t (cons (concat "nothing yesterday  ·  " (workbench-delivery--days-text state)) 'warn))))))
 
 (defun workbench-delivery--delivery-summary (row)
   "Return (TEXT . TONE) saying who in ROW delivered yesterday, or nil.
@@ -354,13 +374,18 @@ TONE is good, warn or muted. Nothing is claimed while the history is unknown."
      (t (cons (concat "Nothing yesterday  ·  " (workbench-delivery--days-text state)) 'warn)))))
 
 (defun workbench-delivery--held-features (members data)
-  "Return Feature keys that MEMBERS hold in active work, with each holder's name.
-Match by exact Jira account ID. Each entry is (KEY . HOLDER)."
-  (let (out)
+  "Return the Features MEMBERS hold as (KEY . HOLDER), matched by account ID.
+Use every unfinished Feature Jira says is assigned to them, whatever its status
+or project. If that read is unavailable, fall back to Features in their active
+work, so the link never disappears with the network."
+  (let* ((held (plist-get data :held))
+         (full (and (plist-get held :fetched) (not (plist-get held :error))))
+         (rows (if full (plist-get held :rows) (workbench-delivery--rows data :assigned)))
+         out)
     (dolist (person members)
       (let ((id (plist-get person :id)))
         (when (string-prefix-p "jira:" id)
-          (dolist (s (workbench-delivery--rows data :assigned))
+          (dolist (s rows)
             (when (and (equal (plist-get s :account-id) (substring id 5))
                        (member (plist-get s :type) workbench-delivery-feature-types)
                        (not (assoc (plist-get s :key) out)))
@@ -516,8 +541,26 @@ A direct Story already planned elsewhere must never reserve two slots."
                             unless (equal (plist-get f :id) id)
                             when (plist-get f :feature) collect (plist-get f :feature))))
          (feature-keys (mapcar #'car entries))
-         (feature-objects (mapcar (lambda (key) (workbench-delivery--feature key data))
-                                  feature-keys))
+         (feature-objects
+          (mapcar (lambda (key)
+                    (let ((object (workbench-delivery--feature key data))
+                          (row (seq-find (lambda (r) (equal (plist-get r :key) key))
+                                         (plist-get (plist-get data :held) :rows))))
+                      ;; Another project's Feature has no Stories here. Keep its title and status.
+                      (cond
+                       ;; Another project's Feature has no Stories we can read. That is
+                       ;; not a failed read, so it must not make the workflow unknown.
+                       ((and workbench-jira-project
+                             (not (string-prefix-p (concat workbench-jira-project "-") key)))
+                        (list :key key :summary (plist-get row :summary) :status (plist-get row :status)
+                              :foreign t :complete t :total 0))
+                       (row
+                        (cl-list* :summary (or (plist-get object :summary) (plist-get row :summary))
+                                  :status (plist-get row :status)
+                                  (cl-loop for (k v) on object by #'cddr
+                                           unless (eq k :summary) append (list k v))))
+                       (t object))))
+                  feature-keys))
          (feature (workbench-delivery--merge-features feature-objects entries))
          (family-ok (or (not feature) (plist-get feature :complete)))
          (planned (plist-get flow :items))
@@ -687,6 +730,7 @@ A direct Story already planned elsewhere must never reserve two slots."
                               collect (workbench-delivery--issue data key index))))
         (list :name (or workbench-jira-team-name "Team delivery")
               :rows rows :active active :wip wip :capacity capacity
+              :feature-exceptions (cl-count-if (lambda (r) (plist-get r :feature-warning)) rows)
               :limited (plist-get data :limited)
               :team-limit (or workbench-jira-team-wip-limit capacity) :free free
               :decisions (seq-filter (lambda (i) (workbench-delivery--note i :decision)) items)

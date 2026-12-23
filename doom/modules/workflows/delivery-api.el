@@ -116,6 +116,7 @@ Do not load .curlrc, accept redirects, invoke a shell or write response files."
              (url-hexify-string query))
      callback)))
 
+(defvar workbench-delivery-feature-types)
 (defconst workbench-delivery--history-days 28
   "How many days of resolutions to read for the delivery counter.")
 
@@ -134,6 +135,25 @@ Exact account IDs only. Jira's own resolution date is the only source of a date.
                 (format "project = %s AND assignee in (%s) AND resolved >= startOfDay(\"-%dd\") ORDER BY resolved DESC"
                         workbench-jira-project (mapconcat #'prin1-to-string ids ",")
                         workbench-delivery--history-days)))
+       callback))))
+
+(defun workbench-delivery--api-held (accounts callback)
+  "Read every unfinished Feature assigned to the Jira ACCOUNTS, for CALLBACK.
+One request, any project, any status. Exact account IDs only: jira-cli cannot
+see another project's Features, and a Feature in Backlog is still assigned."
+  (let ((ids (seq-filter (lambda (id) (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
+                         (seq-take (delete-dups (copy-sequence accounts)) 30)))
+        (types (seq-filter (lambda (type) (and (stringp type) (string-match-p "\\`[A-Za-z][A-Za-z -]*\\'" type)))
+                           workbench-delivery-feature-types)))
+    (if (not (and ids types))
+        (funcall callback 'configuration)
+      (workbench-delivery--api-get
+       'delivery-held
+       (format "search/jql?jql=%s&fields=summary,status,assignee,issuetype&maxResults=100"
+               (url-hexify-string
+                (format "assignee in (%s) AND issuetype in (%s) AND statusCategory != Done ORDER BY updated DESC"
+                        (mapconcat #'prin1-to-string ids ",")
+                        (mapconcat #'prin1-to-string types ","))))
        callback))))
 
 (defun workbench-delivery--api-comments (key offset callback)

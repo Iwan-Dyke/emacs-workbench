@@ -151,6 +151,14 @@ caller shows the native page."
                  (groups (workbench-delivery--workflow-cards row))
                  (budget (- hd 110 96 gap pad))
                  (y (+ 110 96 gap))
+                 ;; Each Feature is a card of its own, selectable like a Story.
+                 (objects (seq-take (plist-get row :feature-objects) 3))
+                 (fcount (length objects))
+                 (fw (if (> fcount 0)
+                         (/ (- wd (* 2 pad) (* gap (1- fcount))) fcount)
+                       (- wd (* 2 pad))))
+                 (feature-cards (cl-loop for object in objects for i from 0
+                                         collect (cons object (list (+ pad (* i (+ fw gap))) 100 fw 86))))
                  sections cards order)
             (dolist (spec '((:active "ACTIVE") (:next "NEXT") (:done "DONE")))
               (let* ((items (plist-get groups (car spec)))
@@ -172,15 +180,20 @@ caller shows the native page."
                       (let ((used (+ title-h (if shown (* (ceiling (length shown) cols) (+ card-h gap)) 28))))
                         (cl-decf budget used) (cl-incf y used)))))))
             (setq cards (nreverse cards) order (nreverse order) sections (nreverse sections))
+            (setq order (append (mapcar (lambda (f) (plist-get (car f) :key)) feature-cards) order))
             (let* ((target (if (member selected order) selected (car order)))
                    (scale (lambda (rect) (mapcar (lambda (n) (round (* n unit))) rect)))
                    (hits (append
                           (mapcar (lambda (c) (cons (plist-get (car c) :key) (funcall scale (cdr c))))
-                                  cards)
-                          (list (cons #'workbench-delivery-feature
-                                      (funcall scale (list pad 110 (- wd (* 2 pad)) 96)))))))
+                                  (append feature-cards cards))
+                          ;; With no Feature, the panel itself links one by hand.
+                          (unless feature-cards
+                            (list (cons #'workbench-delivery-feature
+                                        (funcall scale (list pad 100 (- wd (* 2 pad)) 86))))))))
               (list :mode 'workflow :width width :height height :k k :columns columns :zoom zoom
-                    :unit unit :pad pad :gap gap :cards cards :sections sections :order order
+                    :unit unit :pad pad :gap gap :cards cards :feature-cards feature-cards
+                    :more-features (max 0 (- (length (plist-get row :feature-objects)) 3))
+                    :sections sections :order order
                     :target target :hits hits :first 0 :position 0))))))))
 
 (load! "delivery-paint")

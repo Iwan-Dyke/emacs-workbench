@@ -108,8 +108,9 @@ even at one card per page when it fits."
       (setq workbench-delivery--active t
             workbench-delivery--model (workbench-delivery--model
                                        workbench-delivery--plan
-                                       (plist-put (copy-sequence workbench-cc--data)
-                                                  :history workbench-delivery--resolutions)))
+                                       (plist-put (plist-put (copy-sequence workbench-cc--data)
+                                                             :history workbench-delivery--resolutions)
+                                                  :held workbench-delivery--held)))
       (unless (workbench-delivery--row)
         (setq workbench-delivery--selected
               (plist-get (car (plist-get workbench-delivery--model :rows)) :id)))

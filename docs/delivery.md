@@ -65,28 +65,36 @@ progress. Below it, cards show the active work its people hold in Jira (plus
 anything planned here), then the ranked Next candidates, then recently Done
 Stories. Each card shows the key, status, type, summary, owner and age. Work
 outside the Feature is tagged. `j k` or `h l` move between cards, `RET` reads a
-ticket and `q` returns with the same card selected. A short window lists the
+ticket and `q` returns with the same card selected. Each Feature is a card too,
+at the top, and `j k` reach it the same way. `RET` on it reads the Feature. A short window lists the
 same sections as a native page, and a section that does not fit says how many
 more there are.
 
 ## Features come from the people
 
-A Feature that someone in a workflow is working on is that workflow's Feature.
-Workbench reads each linked person's active work, finds items of a Feature type
-and links them for you: the card shows the Feature and its Stories, and the
-workflow page says `held by Mina`. Nothing is saved, so the link follows the
-work. When the Feature leaves their In Progress work it leaves the card.
+Each workflow should have one Feature: the Feature assigned to someone in it.
+Workbench reads every unfinished Feature assigned to the people in a workflow
+and links it for you. The card shows it and its Stories, and the workflow page
+says `held by Mina`. Nothing is saved, so the link follows the assignments.
 
-A workflow with more than one Feature is an exception and is shown as one.
-The card reads `Features WB-10, WB-99` with `Exception: 2 Features in this
-workflow` in amber, and the workflow page lists every Feature in an amber
-panel. Their Stories are combined, so progress, Next and the Done cards cover
-all of them. This also applies when you link a Feature by hand with `F` and a
-person holds a different one. A Feature linked by hand to one workflow is never
-claimed by another. A name-only person has no account, so they cannot hold one.
+The read covers any status and any project, so a Feature sitting in Backlog or
+To Do counts, as does one in another project. It is one Jira request for the
+whole team, matched by exact account ID, repeated at most once per refresh
+interval. When the set of Features changes, Workbench refreshes once so the
+Stories of the new Feature are read straight away. If the read fails, Features
+in the people's active work are used instead. A name-only person has no account,
+so they cannot hold one. Only home members count, not people who support.
 
-Beside each workflow's WIP the card also shows how many items its people hold
-in Jira: `WIP 0/1 · 3 active`. WIP itself still counts only work you start here.
+**More than one Feature is a warning.** The card reads `Features DPT-1, DPT-2`
+with `Exception: 2 Features in this workflow` in amber. The workflow page lists
+every Feature as its own amber card with who holds it and its status (three fit,
+and `+1 more Feature` says how many more). The overview header counts them, for
+example `3 Feature exceptions`. A Feature from another project shows its title
+and status but no Stories, because Workbench reads Stories in your project only.
+The same warning applies when you link a Feature by hand with `F` and a person
+holds a different one. A Feature linked by hand to one workflow is never claimed
+by another. With no Feature at all, the card says `F  Link a Feature` and
+nothing warns.
 
 ## Choose a layout
 
@@ -312,3 +320,43 @@ had no value statement. Missing issue data is labelled unavailable.
 See [the design decision](../design_decisions/0076-team-delivery.md) for
 sources and [test instructions](testing-strategy.md#doom-behaviour-tests)
 for the regression suites.
+
+## Read a Feature or Story in full
+
+`RET` on any card opens its evidence. `i` (or `RET` again) reads the original
+issue: Workbench asks Jira for it when you open it, and keeps it until the next
+refresh sees the issue change.
+
+In a graphical Emacs the page opens with a drawn header. It shows the type and
+key, a coloured status pill (green Done, blue In Progress, red Blocked), the
+title, the owner's avatar and chips for priority, created and updated age, due
+date and when it was resolved. The updated chip turns amber when the ticket is
+stale. A Feature adds one bar that splits its children into done, in progress
+and the rest, with the counts under it. In a terminal the same facts appear as
+text lines.
+
+Below the header the page is text, so it scrolls, searches and copies:
+
+- **Description.** Headings are larger, bold and in the keyword colour, and the
+  two biggest levels carry a rule, so sections such as Goal, Value and Context
+  are easy to find. A bold label ending in a colon (`**Value:**`) gets the same
+  colour. Text wraps at 100 columns however wide the window is. Bullets hang
+  under their text and change shape when nested (`•`, `◦`, `▪`). Code is shaded
+  and never wrapped. A link shows its text and the site it goes to, such as
+  `↗ confluence.example`, not the whole address. Lines an author broke by hand
+  in the middle of a sentence are joined, while breaks after a full stop or
+  colon, and before a list, are kept.
+- **Children** (Features). Grouped as In progress, To do, Backlog, Done and
+  Discarded. Each is a link: `TAB` moves to the next and `RET` reads it. Stories
+  come from the Feature's Story list. If its children are another type, such as
+  Sub-tasks, Workbench uses the statuses Jira returns with the Feature.
+- **Comments**, with `M` for older ones, then any linked issues.
+- **A header line** with the key, type, status, owner and title appears once the
+  drawn header has scrolled out of view.
+
+Jira Cloud stores a description as a structured document, not markdown.
+Workbench converts it to markdown, so headings, lists, nested lists, code,
+quotes, tables, links and bold or italic text keep their shape. The page styles
+them with your theme: headings in the keyword colour, code in the string colour,
+links with their address in brackets after them. A plain-text description from
+an older Jira is shown as written.

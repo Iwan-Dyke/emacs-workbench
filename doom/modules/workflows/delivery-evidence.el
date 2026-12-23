@@ -215,11 +215,17 @@ latest comment until the complete sequence is known."
     (cl-labels ((add (relation issue)
                   (let ((key (workbench-delivery--get issue "key")))
                     (when (workbench-jira-valid-key-p key)
-                      (push (list :relation (or relation "Linked") :key key
-                                  :summary (workbench-delivery--string
-                                            (workbench-delivery--get
-                                             (workbench-delivery--get issue "fields") "summary")))
-                            rows)))))
+                      (let ((fields (workbench-delivery--get issue "fields")))
+                        (push (list :relation (or relation "Linked") :key key
+                                    :summary (workbench-delivery--string
+                                              (workbench-delivery--get fields "summary"))
+                                    :status (workbench-delivery--string
+                                             (workbench-delivery--get
+                                              (workbench-delivery--get fields "status") "name"))
+                                    :type (workbench-delivery--string
+                                           (workbench-delivery--get
+                                            (workbench-delivery--get fields "issuetype") "name")))
+                              rows))))))
       (add "Parent" (gethash "parent" fields))
       (seq-doseq (child (or (workbench-delivery--array fields "subtasks")
                             (workbench-delivery--array fields "Subtasks")))
@@ -231,6 +237,101 @@ latest comment until the complete sequence is known."
                                             (workbench-delivery--get link "type") dir))
                (workbench-delivery--get link (concat dir "Issue"))))))
     (delete-dups (nreverse rows))))
+
+(defun workbench-delivery--markdown (value)
+  "Convert a Jira description VALUE to markdown, keeping its structure.
+A string is returned as written. Atlassian Document Format becomes headings,
+lists, code, quotes, tables, links and emphasis. Nothing in VALUE is executed."
+  (cl-labels
+      ((children (node) (workbench-delivery--array node "content"))
+       (inline (node)
+         (mapconcat #'inline-node (children node) ""))
+       (mark-p (node type)
+         (seq-some (lambda (m) (equal (gethash "type" m) type)) (workbench-delivery--array node "marks")))
+       (link-of (node)
+         (seq-some (lambda (m) (and (equal (gethash "type" m) "link")
+                                    (workbench-delivery--get (gethash "attrs" m) "href")))
+                   (workbench-delivery--array node "marks")))
+       (inline-node (node)
+         (pcase (gethash "type" node)
+           ("text" (let ((text (or (gethash "text" node) "")) (href (link-of node)))
+                     (when (and (not (string-empty-p (string-trim text))) (mark-p node "code"))
+                       (setq text (concat "`" text "`")))
+                     (when (and (not (string-empty-p (string-trim text))) (mark-p node "strong"))
+                       (setq text (concat "**" text "**")))
+                     (when (and (not (string-empty-p (string-trim text))) (mark-p node "em"))
+                       (setq text (concat "*" text "*")))
+                     (when (and (not (string-empty-p (string-trim text))) (mark-p node "strike"))
+                       (setq text (concat "~~" text "~~")))
+                     (if (and (stringp href) (not (string-empty-p (string-trim text))))
+                         (format "[%s](%s)" text href) text)))
+           ("hardBreak" "  \n")
+           ("mention" (or (workbench-delivery--get (gethash "attrs" node) "text") "@someone"))
+           ((or "inlineCard" "blockCard")
+            (or (workbench-delivery--get (gethash "attrs" node) "url") ""))
+           ("emoji" (or (workbench-delivery--get (gethash "attrs" node) "text")
+                        (workbench-delivery--get (gethash "attrs" node) "shortName") ""))
+           ("status" (format "[%s]" (or (workbench-delivery--get (gethash "attrs" node) "text") "")))
+           ("date" (or (workbench-delivery--get (gethash "attrs" node) "timestamp") ""))
+           ((or "media" "mediaInline") "[attachment]")
+           (_ (inline node))))
+       (indent (text prefix first)
+         (let ((lines (split-string text "\n")))
+           (mapconcat #'identity
+                      (cl-loop for line in lines for i from 0
+                               collect (if (string-empty-p line) ""
+                                         (concat (if (= i 0) first prefix) line)))
+                      "\n")))
+       (block (node depth)
+         (pcase (gethash "type" node)
+           ("paragraph" (inline node))
+           ("heading" (let ((level (or (workbench-delivery--get (gethash "attrs" node) "level") 1)))
+                        (concat (make-string (max 1 (min 6 (if (numberp level) level 1))) ?#) " "
+                                (inline node))))
+           ("bulletList" (list-items node depth nil))
+           ("orderedList" (list-items node depth t))
+           ("codeBlock" (let ((lang (or (workbench-delivery--get (gethash "attrs" node) "language") "")))
+                          (format "```%s\n%s\n```" lang
+                                  (mapconcat (lambda (n) (or (gethash "text" n) "")) (children node) ""))))
+           ("blockquote" (indent (blocks node depth) "> " "> "))
+           ("rule" "---")
+           ("panel" (indent (blocks node depth) "> " "> "))
+           ("table" (table node))
+           ((or "mediaSingle" "mediaGroup") "[attachment]")
+           ((or "blockCard" "embedCard") (inline-node node))
+           ("expand" (blocks node depth))
+           (_ (let ((text (blocks node depth))) text))))
+       (blocks (node depth)
+         (string-join (delq nil (mapcar (lambda (c)
+                                          (let ((s (block c depth)))
+                                            (and s (not (string-empty-p (string-trim s))) s)))
+                                        (children node)))
+                      "\n\n"))
+       (list-items (node depth ordered)
+         (string-join
+          (cl-loop for item across (or (children node) []) for n from 1
+                   collect (let* ((marker (if ordered (format "%d. " n) "- "))
+                                  (pad (make-string (length marker) ?\s))
+                                  (parts (mapcar (lambda (c) (block c (1+ depth))) (children item))))
+                             (indent (string-join (seq-remove #'string-empty-p parts) "\n")
+                                     pad marker)))
+          "\n"))
+       (table (node)
+         (let ((rows (mapcar (lambda (row)
+                               (mapcar (lambda (cell)
+                                         (replace-regexp-in-string "\n+" " " (string-trim (blocks cell 0))))
+                                       (append (children row) nil)))
+                             (children node))))
+           (when rows
+             (string-join
+              (append (list (concat "| " (string-join (car rows) " | ") " |")
+                            (concat "|" (mapconcat (lambda (_) " --- |") (car rows) "")))
+                      (mapcar (lambda (r) (concat "| " (string-join r " | ") " |")) (cdr rows)))
+              "\n")))))
+    (cond ((stringp value) (and (not (string-empty-p (string-trim value))) value))
+          ((hash-table-p value)
+           (let ((text (blocks value 0)))
+             (and (not (string-empty-p (string-trim text))) text))))))
 
 (defun workbench-delivery--parse-issue (object &optional full)
   "Select needed evidence from a Jira search OBJECT or FULL original issue."
@@ -262,6 +363,7 @@ latest comment until the complete sequence is known."
                  :resolved (text "resolutiondate") :status-since (workbench-delivery--status-since object status)
                  :evidence (workbench-delivery--extract fields description)
                  :description (and full description)
+                 :description-md (and full (workbench-delivery--markdown (gethash "description" fields)))
                  :description-known (and full (not (eq (gethash "description" fields 'absent) 'absent)))
                  :full full
                  :related (workbench-delivery--related fields))

@@ -109,7 +109,9 @@
   (insert (workbench-delivery--ink (plist-get workbench-delivery--model :freshness)
                                    (if (plist-get workbench-delivery--model :partial)
                                        'warning 'shadow))
-          "\n\n" (workbench-delivery--ink title 'workbench-delivery-title) "\n")
+          "\n\n" (if (and (stringp title) (not (string-empty-p title)))
+                     (concat (workbench-delivery--ink title 'workbench-delivery-title) "\n")
+                   ""))
   (workbench-delivery--keys-label
    (append bindings (unless (member "q" bindings) '("q" "back"))
            (unless (eq workbench-delivery--page 'overview) '("o" "overview")) '("?" "keys")))
@@ -393,6 +395,12 @@ RANKED queues show the recorded readiness check, not a confidence score."
      "OVERVIEW" (plist-get model :name)
      `("Tab" ,(if workbench-delivery--expanded "collapse" "expand")
        "RET" "detail" "i" "ticket" "p" "people" "n" "next" "f" "feature" "b" "board"))
+    (when (> (or (plist-get model :feature-exceptions) 0) 0)
+      (insert "\n" (workbench-delivery--ink
+                    (format "%d workflow%s with more than one Feature  ·  exception"
+                            (plist-get model :feature-exceptions)
+                            (if (= 1 (plist-get model :feature-exceptions)) "" "s"))
+                    'warning)))
     (insert "\n" (format "%s/%d active    WIP %s/%s    %s outside    %s due next 7d    %s done past 7d\n"
                           (if (plist-get model :uncertain) "?" (plist-get model :active))
                           (length rows) (if (plist-get model :uncertain) "?" (plist-get model :wip))
@@ -787,6 +795,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
          (anchor (get-text-property old-point 'delivery-section))
          (new workbench-delivery--new-page))
     (erase-buffer)
+    (setq-local header-line-format nil)
     (workbench-cc--prepare-text (max 0 (min 10 (/ (- width 60) 7))))
     (setq-local cursor-type 'bar line-spacing (if (< width 72) 0.09 0.22))
     (when (< width 72) (setq-local wrap-prefix "  "))

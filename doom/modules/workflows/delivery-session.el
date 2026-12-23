@@ -23,6 +23,8 @@
 (declare-function workbench-delivery--api-comments "delivery-api")
 (declare-function workbench-delivery--api-history "delivery-api")
 (declare-function workbench-delivery--history-rows "delivery-model")
+(declare-function workbench-delivery--held-rows "delivery-model")
+(declare-function workbench-delivery--api-held "delivery-api")
 (declare-function workbench-delivery--comment-page "delivery-evidence")
 (declare-function workbench-delivery-render "delivery")
 (declare-function workbench-delivery--by-id "delivery-plan")
@@ -47,7 +49,11 @@
   "Recent resolutions by the linked people: (:rows :fetched :limited :accounts :error).
 Not the page return stack, which is `workbench-delivery--history'.")
 (defvar-local workbench-delivery--resolutions-pending nil)
+(defvar-local workbench-delivery--held nil
+  "Features assigned to the linked people: (:rows :keys :fetched :accounts :error).")
+(defvar-local workbench-delivery--held-pending nil)
 (defvar workbench-jira-refresh-interval)
+(defvar workbench-jira-project)
 (defvar-local workbench-delivery--page 'overview)
 (defvar-local workbench-delivery--selected nil "Selected workflow ID.")
 (defvar-local workbench-delivery--target nil "Selected person, choice or ticket key.")
@@ -116,7 +122,11 @@ Not the page return stack, which is `workbench-delivery--history'.")
       (list (cl-loop for f in flows append (copy-sequence (plist-get f :items)))
             (delq nil (mapcar (lambda (f) (plist-get f :next)) flows))
             (workbench-delivery--known workbench-cc--data)
-            (delq nil (mapcar (lambda (f) (plist-get f :feature)) flows))
+            ;; Features by hand, plus the ones the people are assigned in this project.
+            (delete-dups
+             (append (delq nil (mapcar (lambda (f) (plist-get f :feature)) flows))
+                     (seq-filter (lambda (key) (string-prefix-p (concat workbench-jira-project "-") key))
+                                 (plist-get workbench-delivery--held :keys))))
             (cl-loop for person in (plist-get workbench-delivery--plan :people)
                      for id = (plist-get person :id)
                      when (string-prefix-p "jira:" id) collect (substring id 5))))))
@@ -280,12 +290,48 @@ same people. FORCE ignores freshness."
                      (list :error reply :accounts accounts)))
              (workbench-delivery-render)))))))))
 
+(defun workbench-delivery--request-held (&optional force)
+  "Read the Features assigned to the planned people, in one request.
+Skip while one is pending or the last answer is fresh for the same people. When
+the set of Features changes, refresh once so their Stories are read too."
+  (let* ((accounts (workbench-delivery--history-accounts))
+         (owner (current-buffer))
+         (fresh (and (not force) (plist-get workbench-delivery--held :fetched)
+                     (equal accounts (plist-get workbench-delivery--held :accounts))
+                     (< (- (float-time) (plist-get workbench-delivery--held :fetched))
+                        workbench-jira-refresh-interval))))
+    (cond
+     ((null accounts) (setq workbench-delivery--held nil))
+     ((or fresh workbench-delivery--held-pending))
+     (t
+      (setq workbench-delivery--held-pending accounts)
+      (workbench-delivery--api-held
+       accounts
+       (lambda (reply)
+         (when (workbench-cc--owner-p owner)
+           (with-current-buffer owner
+             (setq workbench-delivery--held-pending nil)
+             (let* ((rows (and (hash-table-p reply) (workbench-delivery--held-rows reply)))
+                    (keys (sort (delete-dups (mapcar (lambda (r) (plist-get r :key)) rows)) #'string<))
+                    (changed (and (hash-table-p reply)
+                                  (not (equal keys (plist-get workbench-delivery--held :keys))))))
+               (setq workbench-delivery--held
+                     (if (hash-table-p reply)
+                         (list :rows rows :keys keys :accounts accounts :fetched (float-time)
+                               :limited (eq (gethash "isLast" reply) :false))
+                       (list :error reply :accounts accounts
+                             :keys (plist-get workbench-delivery--held :keys))))
+               (workbench-delivery-render)
+               ;; Read a new Feature's Stories now, not at the next scheduled refresh.
+               (when changed (workbench-cc-refresh)))))))))))
+
 (defun workbench-delivery--after-refresh ()
   "Top up changed evidence for the one open issue and report partial reads."
   (unless (plist-get workbench-cc--data :refresh-failed)
     (workbench-delivery--request-detail (equal workbench-delivery--detail-error
                                                 workbench-delivery--ticket)))
   (workbench-delivery--request-history)
+  (workbench-delivery--request-held)
   (message "%s" (plist-get workbench-delivery--model :freshness)))
 
 (provide 'workbench-delivery-session)
