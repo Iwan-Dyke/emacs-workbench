@@ -45,6 +45,7 @@ test:
       -l test/unit/test-bugs.el \
       -l test/unit/test-workflow-bugs.el \
       -l test/unit/test-repos.el \
+      -l test/unit/test-repos-queue.el \
       -l test/unit/test-repos-render.el \
       -l test/unit/test-visual.el \
       -l test/unit/test-command-centre.el \

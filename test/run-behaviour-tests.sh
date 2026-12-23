@@ -2698,8 +2698,8 @@ test_repos_workspace() {
     assert_true "clean pull fast-forwards and refreshes the selected row" \
         '(with-current-buffer "*repos*"
            (workbench-repos-pull-selected)
-           (let ((deadline (+ (float-time) 3)))
-             (while (and (gethash (quote repos) workbench-async--processes)
+           (let ((deadline (+ (float-time) 4)))
+             (while (and workbench-repos--fetch-in-progress
                          (< (float-time) deadline))
                (accept-process-output nil 0.05)))
            (let ((row (vtable-current-object)))

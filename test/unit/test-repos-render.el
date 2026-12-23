@@ -4,6 +4,7 @@
 (require 'cl-lib)
 
 (require 'test-helper)
+(workbench-test-load-module "modules/workflows/coding.el")
 (workbench-test-load-module "modules/workflows/repos-data.el")
 (workbench-test-load-module "modules/workflows/repos.el")
 
@@ -375,6 +376,8 @@ This test verifies both are present and data appears after the footer."
   (let ((workbench-repos--statuses test-repos-render--sample)
         (workbench-repos--stale-reason nil)
         (workbench-repos--refresh-generation 0)
+        (workbench-repos-network-interval 0)
+        (workbench-repos--next-start 0)
         (workbench-repos--fetch-in-progress nil)
         (workbench-repos--buffer-name "*fetch-stale*")
         (workbench-repos--current-filter 'all)

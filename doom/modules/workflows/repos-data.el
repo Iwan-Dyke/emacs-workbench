@@ -189,26 +189,23 @@ SORT-TYPE is one of: name, status, dirty."
 
 ;;; ── Fetch/Pull operations ──────────────────────────────────────────────────
 
-(defun workbench-repos--pull (path &optional expected)
-  "Fast-forward PATH only if it still matches the selected EXPECTED row.
+(defun workbench-repos--pull-refusal (path expected)
+  "Return a safe refusal message if PATH no longer matches EXPECTED.
 Recheck branch, local commit, upstream and working tree before invoking Git.
-Return (t) or (nil . REASON).  Keep remote diagnostics out of messages."
+Only local Git operations are allowed here."
   (let* ((process-environment (workbench-repos--git-environment))
          (live (and (workbench-repos--checkout-p path)
                     (workbench-repos--working-state path))))
     (cond
      ((not (eq 'clean (plist-get live :state)))
-      (cons nil "Working tree is dirty or unavailable"))
-     ((and expected
-           (seq-some (lambda (key) (not (equal (plist-get live key) (plist-get expected key))))
-                     '(:branch :oid :upstream)))
-      (cons nil "Checkout changed since the scan. Press [r] to refresh"))
+      "Working tree is dirty or unavailable")
+     ((or (not (plist-get live :upstream))
+          (not (plist-get live :oid))
+          (seq-some (lambda (key) (not (equal (plist-get live key) (plist-get expected key))))
+                    '(:branch :oid :upstream)))
+      "Checkout changed since the scan. Press [r] to refresh")
      ((not (workbench-repos--pullable (list live)))
-      (cons nil "No fast-forward available. Press [r] to refresh"))
-     (t
-      (pcase (workbench-shell-or-error path "git" "pull" "--ff-only")
-        (`(:ok ,_) '(t))
-        (`(:error ,reason) (cons nil reason)))))))
+      "No fast-forward available. Press [r] to refresh"))))
 
 (provide 'workbench-repos-data)
 ;;; repos-data.el ends here

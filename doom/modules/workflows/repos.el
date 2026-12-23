@@ -17,7 +17,7 @@
 (declare-function workbench-repos--filter "repos-data")
 (declare-function workbench-repos--git-environment "repos-data")
 (declare-function workbench-repos--path-at-point "repos-render")
-(declare-function workbench-repos--pull "repos-data")
+(declare-function workbench-repos--pull-refusal "repos-data")
 (declare-function workbench-repos--pullable "repos-data")
 (declare-function workbench-repos--render "repos-render")
 (declare-function workbench-repos--search "repos-data")
@@ -32,6 +32,7 @@
 (defvar workbench-repos-sort-names)
 
 (declare-function workbench/open-project-workspace "coding")
+(declare-function workbench/open-project-workspace-full-layout "coding")
 (declare-function workbench/toggle-popup-magit "../tools/git")
 
 (defvar workbench-repos-ignore) ; Defined by repos-data.el, loaded above.
@@ -106,15 +107,19 @@
     ("/" "search" workbench-repos-search)
     ("c" "clear" workbench-repos-reset-filters)
     ("u" "fetch all" workbench-repos-fetch-all)
+    ("U" "fetch one" workbench-repos-fetch-selected)
     ("p" "pull" workbench-repos-pull-selected)
     ("P" "pull all" workbench-repos-pull-all)
+    ("x" "stop queue" workbench-repos-stop)
     ("RET" "open" workbench-repos-open-project)
+    ("o" "code" workbench/open-project-workspace-full-layout)
     ("g" "git" workbench-repos-magit)
     ("i" "info" workbench-repos-info)
     ("q" "quit" quit-window))
   "Key, label and command shared by the footer and both keymaps.")
 
 (load! "repos-render")
+(load! "repos-queue")
 
 ;;; ── Mode ───────────────────────────────────────────────────────────────────
 
@@ -128,6 +133,7 @@
 (define-derived-mode workbench-repos-mode special-mode "Repos"
   "Major mode for the workbench repos dashboard."
   (workbench-view-highlight-rows #'workbench-repos--path-at-point)
+  (setq-local header-line-format '(:eval (workbench-repos--progress-line)))
   (setq-local cursor-type nil)
   (setq-local truncate-lines nil
               truncate-partial-width-windows nil
@@ -248,121 +254,6 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
   (let ((default-directory (file-name-as-directory (workbench-repos--selected-checkout repo))))
     (workbench/toggle-popup-magit)))
 
-(defvar workbench-repos--fetch-in-progress nil
-  "Non-nil when an async fetch-all operation is running.")
-
-(defvar workbench-repos-fetch-timeout 60
-  "Maximum seconds to wait for each Git fetch before reporting failure.")
-
-(defun workbench-repos--fetch-one (repo complete)
-  "Fetch REPO and call COMPLETE exactly once with its success flag."
-  (let ((name (plist-get repo :name))
-        (path (plist-get repo :path))
-        (process-connection-type nil)
-        (process-environment (workbench-repos--git-environment))
-        timer completed proc)
-    (cl-labels ((finish (ok)
-                  (unless completed
-                    (setq completed t)
-                    (when (timerp timer) (cancel-timer timer))
-                    (funcall complete ok))))
-      (condition-case err
-          (progn
-            (setq proc
-                  (make-process
-                   :name (format "repos-fetch-%s" name)
-                   :command (list "git" "-C" path "fetch" "--quiet")
-                   :noquery t
-                   :sentinel
-                   (lambda (child _event)
-                     (when (memq (process-status child) '(exit signal))
-                       (finish (and (eq (process-status child) 'exit)
-                                    (zerop (process-exit-status child))))))))
-            (unless completed
-              (setq timer
-                    (run-at-time
-                     workbench-repos-fetch-timeout nil
-                     (lambda ()
-                       (when (and (not completed) (process-live-p proc))
-                         (message "Repos: fetch timed out for %s" name)
-                         ;; Deletion may deliver the terminal event immediately.
-                         (unwind-protect (delete-process proc) (finish nil))))))))
-        (error
-         (message "Repos: cannot fetch %s: %s" name (error-message-string err))
-         (finish nil))))))
-
-(defvar workbench-repos-fetch-concurrency 4
-  "Maximum simultaneous Git fetches when updating the Repos dashboard.")
-
-(defun workbench-repos--fetch-batch (repos done)
-  "Fetch REPOS in batches. Call DONE with success and failure counts."
-  (let ((limit workbench-repos-fetch-concurrency)
-        (active 0) (succeeded 0) (failed 0) dispatching)
-    (cl-labels
-        ((dispatch ()
-           ;; A launch failure can call complete synchronously. Keep filling
-           ;; this batch from the loop instead of recursing through the queue.
-           (unless dispatching
-             (setq dispatching t)
-             (while (and repos (< active limit))
-               (cl-incf active)
-               (workbench-repos--fetch-one (pop repos) #'complete))
-             (setq dispatching nil)
-             (when (and (null repos) (zerop active))
-               (funcall done succeeded failed))))
-         (complete (ok)
-           (cl-decf active)
-           (if ok (cl-incf succeeded) (cl-incf failed))
-           (dispatch)))
-      (dispatch))))
-
-(defun workbench-repos--finish-fetch (owner generation summary result)
-  "Publish RESULT for OWNER and GENERATION and report SUMMARY.
-A fetch can succeed while status collection fails. Keep a visible warning
-until the failed operation recovers."
-  (unwind-protect
-      (progn
-        (when (= generation workbench-repos--refresh-generation)
-          ;; Refreshing known paths cannot repair a failed directory scan.
-          (unless (eq workbench-repos--stale-reason 'scan)
-            (setq workbench-repos--stale-reason (unless result 'status)))
-          (when result (setq workbench-repos--statuses result))
-          (when (and owner (eq owner (get-buffer workbench-repos--buffer-name)))
-            (workbench-repos--redraw)))
-        (message "Repos: %s%s" summary
-                 (if result "" " — status refresh failed. Press [r] to retry.")))
-    (setq workbench-repos--fetch-in-progress nil)))
-
-(defun workbench-repos-fetch-all ()
-  "Fetch all repos in parallel and refresh their statuses in a child Emacs.
-Keep the operation active until the status refresh finishes."
-  (interactive)
-  (when workbench-repos--fetch-in-progress
-    (user-error "Fetch already in progress"))
-  (unless (and (integerp workbench-repos-fetch-concurrency)
-               (> workbench-repos-fetch-concurrency 0))
-    (user-error "Set workbench-repos-fetch-concurrency to a positive integer"))
-  (if (null workbench-repos--statuses)
-      (message "Repos: nothing to fetch")
-    (let ((owner (get-buffer workbench-repos--buffer-name))
-          (generation (cl-incf workbench-repos--refresh-generation))
-          (paths (mapcar (lambda (repo) (plist-get repo :path)) workbench-repos--statuses)))
-      (setq workbench-repos--fetch-in-progress t)
-      (message "Repos: fetching %d remotes..." (length paths))
-      (workbench-repos--fetch-batch
-       workbench-repos--statuses
-       (lambda (succeeded failed)
-         (let ((summary (format "fetched %d%s" succeeded
-                                (if (> failed 0) (format " (%d failed)" failed) ""))))
-           (condition-case err
-               (workbench-repos--async-status-refresh
-                paths (lambda (result)
-                        (workbench-repos--finish-fetch owner generation summary result)))
-             (error
-              (message "Repos: %s" (error-message-string err))
-              (when workbench-repos--fetch-in-progress
-                (workbench-repos--finish-fetch owner generation summary nil))))))))))
-
 (defun workbench-repos--async-status-refresh (paths callback)
   "Collect repo statuses for PATHS asynchronously, then call CALLBACK with result.
 Spawns a child Emacs to run `workbench-repos--get-all-statuses' without
@@ -377,63 +268,44 @@ blocking the UI. CALLBACK receives the list of status plists, or nil on failure.
                   (workbench-repos--get-all-statuses ',paths))))
     (workbench-async-eval 'repos-status form callback 30 "Repos status")))
 
-(defvar workbench-repos-after-pull-hook nil
-  "Functions called with the checkout path after a successful fast-forward.")
+(defun workbench-repos--selected-row ()
+  "Return the cached row at point, or fail before scheduling anything."
+  (let ((path (workbench-repos--path-at-point)))
+    (or (and path (seq-find (lambda (row) (equal path (plist-get row :path)))
+                            workbench-repos--statuses))
+        (user-error "No repo at point"))))
 
-(defun workbench-repos--pull-row (repo)
-  "Pull REPO and notify consumers only after a successful update."
-  (let* ((path (plist-get repo :path))
-         (result (workbench-repos--pull path repo)))
-    (when (car result)
-      (condition-case err
-          (run-hook-with-args 'workbench-repos-after-pull-hook path)
-        (error (message "Repos: post-pull update failed: %s" (error-message-string err)))))
-    result))
+(defun workbench-repos-fetch-selected ()
+  "Fetch just the selected checkout."
+  (interactive)
+  (workbench-repos--schedule 'fetch (list (workbench-repos--selected-row))))
+
+(defun workbench-repos-fetch-all ()
+  "Fetch all cached checkouts, spacing out network starts across remotes."
+  (interactive)
+  (workbench-repos--schedule 'fetch workbench-repos--statuses))
 
 (defun workbench-repos-pull-selected ()
-  "Pull the repo at point (only if clean and behind)."
+  "Queue a fast-forward of the checkout at point."
   (interactive)
-  (if-let* ((path (workbench-repos--path-at-point)))
-      (let ((repo (seq-find (lambda (r) (equal (plist-get r :path) path))
-                            workbench-repos--statuses)))
-        (cond
-         ((not repo) (user-error "Repo not found"))
-         ((eq (plist-get repo :state) 'dirty)
-          (user-error "Cannot pull — repo is dirty"))
-         ((not (eq (plist-get repo :state) 'clean))
-          (user-error "Cannot pull — Git status unavailable"))
-         ((not (plist-get repo :upstream))
-          (user-error "No upstream configured for this branch"))
-         ((= (plist-get repo :behind) 0)
-          (message "Already up to date"))
-         ((> (plist-get repo :ahead) 0)
-          (user-error "Branches have diverged. Press [g] to inspect in Magit"))
-         (t
-          (message "Pulling %s..." (plist-get repo :name))
-          (let ((result (workbench-repos--pull-row repo)))
-            (if (car result)
-                (progn
-                  (message "Pulled %s" (plist-get repo :name))
-                  (workbench-repos-refresh))
-              (user-error "Pull failed: %s" (cdr result)))))))
-    (user-error "No repo at point")))
+  (let ((repo (workbench-repos--selected-row)))
+    (cond
+     ((eq (plist-get repo :state) 'dirty)
+      (user-error "Cannot pull — repo is dirty"))
+     ((not (eq (plist-get repo :state) 'clean))
+      (user-error "Cannot pull — Git status unavailable"))
+     ((not (plist-get repo :upstream))
+      (user-error "No upstream configured for this branch"))
+     ((zerop (plist-get repo :behind)) (message "Already up to date"))
+     ((> (plist-get repo :ahead) 0)
+      (user-error "Branches have diverged. Press [g] to inspect in Magit"))
+     (t (workbench-repos--schedule 'pull (list repo) t)))))
 
 (defun workbench-repos-pull-all ()
-  "Pull all clean repos that are behind."
+  "Queue fast-forwards for clean, behind branches, including hidden rows."
   (interactive)
-  (let ((pullable (workbench-repos--pullable workbench-repos--statuses)))
-    (if (null pullable)
-        (message "No repos to pull")
-      (message "Pulling %d repos..." (length pullable))
-      (let ((pulled 0) (failed 0))
-        (dolist (repo pullable)
-          (let ((result (workbench-repos--pull-row repo)))
-            (if (car result)
-                (cl-incf pulled)
-              (cl-incf failed))))
-        (workbench-repos-refresh)
-        (message "Pulled %d%s"
-                 pulled (if (> failed 0) (format " (%d failed)" failed) ""))))))
+  (workbench-repos--schedule
+   'pull (workbench-repos--pullable workbench-repos--statuses)))
 
 ;;; ── Entry point ────────────────────────────────────────────────────────────
 
