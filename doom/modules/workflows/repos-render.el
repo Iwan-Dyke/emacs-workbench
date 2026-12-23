@@ -13,7 +13,22 @@
 (declare-function workbench-repos-mode "repos")
 (declare-function workbench-icon "../tools/display")
 (declare-function workbench-insert-groups "../tools/display")
+(declare-function workbench-panel-columns "dashboard-canvas")
+(declare-function workbench-panel-insert "dashboard-canvas")
+(declare-function workbench-panel-hit "dashboard-canvas")
+(declare-function workbench-canvas-label-at "../tools/canvas-ui")
+(declare-function workbench-canvas-box "../tools/canvas-ui")
+(declare-function workbench-canvas-palette "../tools/canvas-ui")
+(declare-function workbench-canvas-mix "../tools/canvas-draw")
+(declare-function face-remap-add-relative "face-remap")
+(declare-function face-remap-remove-relative "face-remap")
+(declare-function workbench-repos--search "repos-data")
+(declare-function workbench-repos--filter "repos-data")
+(declare-function workbench-repos--pullable "repos-data")
+(declare-function workbench-repos--apply-filter "repos")
 
+(defvar workbench-repos-filter-names)
+(defvar workbench-repos--scan-time)
 (defvar workbench-repos--buffer-name)
 (defvar workbench-repos--statuses)
 (defvar workbench-repos--stale-reason)
@@ -22,6 +37,22 @@
 (defvar workbench-repos--current-sort)
 (defvar workbench-repos--current-search)
 (defvar workbench-repos--rendered-width)
+(defvar-local workbench-repos--selection-remap nil)
+
+(defun workbench-repos--style-selection (graphic)
+  "Keep the selected row distinct from warnings in the GRAPHIC view."
+  (when workbench-repos--selection-remap
+    (face-remap-remove-relative workbench-repos--selection-remap)
+    (setq workbench-repos--selection-remap nil))
+  (when graphic
+    (let* ((palette (workbench-canvas-palette))
+           (colour (workbench-canvas-mix (plist-get palette :bg) (plist-get palette :accent) 0.24)))
+      (setq workbench-repos--selection-remap
+            (face-remap-add-relative
+             'workbench-selected-row
+             :background (format "#%06x" (logand colour #xffffff))
+             :foreground (format "#%06x" (logand (plist-get palette :fg) #xffffff))
+             :extend t)))))
 
 ;;; ── Faces ──────────────────────────────────────────────────────────────────
 
@@ -64,7 +95,7 @@
 (defun workbench-repos--width (&optional window)
   "Fit the table to all visible copies of the buffer displayed by WINDOW."
   (let ((buffer (if window (window-buffer window) (current-buffer))))
-    (min 150 (window-body-width (workbench-view-window buffer)))))
+    (min 184 (workbench-panel-columns (workbench-view-window buffer)))))
 
 (defun workbench-repos--path-at-point ()
   "Return the repo path at point, or nil."
@@ -90,13 +121,17 @@
                              "Scan failed." "Status refresh failed.")
                          "Showing cached rows." "Press [r] to retry."))
            workbench-repos--rendered-width))
-        (if (null repos)
-            (workbench-repos--render-empty)
-          (workbench-repos--render-header repos)
-          (workbench-repos--render-toolbar)
-          (workbench-repos--render-footer)
-          (insert "\n")
-          (workbench-repos--render-table repos))
+        (let ((graphic (and workbench-repos--statuses (workbench-repos--summary-panel))))
+          (setq-local line-spacing (when graphic 0.16))
+          (workbench-repos--style-selection graphic)
+          (unless graphic
+            (when repos (workbench-repos--render-header repos))
+            (when (or repos workbench-repos--statuses) (workbench-repos--render-toolbar)))
+          (if (null repos)
+              (workbench-repos--render-empty)
+            (workbench-repos--render-footer graphic)
+            (insert "\n")
+            (workbench-repos--render-table repos)))
         (workbench-view-restore-selections selected #'workbench-repos--select-row)))
     buf))
 
@@ -125,14 +160,76 @@
 (defun workbench-repos--render-empty ()
   "Distinguish a filtered view from a scan with no checkouts."
   (if workbench-repos--statuses
-      (progn
-        (workbench-repos--render-toolbar)
-        (insert "\n  No matches. Press [c] to clear search and filters.\n"))
+      (insert "\n  No matches. Press [c] to clear search and filters.\n")
     (insert "\n  " (propertize "No repos found" 'face 'shadow) "\n\n"
             "  Configure roots in profiles/local.el and press [r] to rescan.\n"
             "    (setq workbench-repos-roots '(\"~/code/\"))\n")))
 
 (defalias 'workbench-repos--icon #'workbench-icon)
+
+(defun workbench-repos--counts ()
+  "Summarize the current name search before applying its status filter."
+  (let ((rows (workbench-repos--search workbench-repos--current-search workbench-repos--statuses)))
+    (list :filters (mapcar (lambda (key)
+                             (cons key (length (workbench-repos--filter key rows))))
+                           workbench-repos-filter-names)
+          :eligible (length (workbench-repos--pullable rows))
+          :stashed (cl-count-if (lambda (r) (> (or (plist-get r :stash) 0) 0)) rows))))
+
+(defun workbench-repos--panel-height (width)
+  "Return the height of the summary at logical WIDTH."
+  (if (< width 660) 209 134))
+
+(defun workbench-repos--paint (brush width counts)
+  "Draw clickable status filters with BRUSH and COUNTS within WIDTH."
+  (let* ((compact (< width 660))
+         (columns (if compact 3 6))
+         (gap 7)
+         (space (- width 4))
+         (cell (/ (- space (* (1- columns) gap)) columns))
+         (search (unless (string-empty-p workbench-repos--current-search)
+                   (concat "Matching " workbench-repos--current-search "    ")))
+         (summary (format "%s%d eligible for pull    %d with stashes"
+                          (or search "") (plist-get counts :eligible) (plist-get counts :stashed)))
+         (time (if workbench-repos--scan-time
+                   (format-time-string "Local scan  %H:%M" workbench-repos--scan-time)
+                 "Local status")))
+    (workbench-canvas-label-at brush 2 "Repositories" 3 21 (- width 146) :fg)
+    (workbench-canvas-label-at brush 0 time (- width 144) 21 140 :muted 'right)
+    (workbench-canvas-label-at brush 0 summary 4 45 (- width (if compact 8 187)) :muted)
+    (workbench-canvas-label-at brush 0 (format "Sorted by %s" workbench-repos--current-sort)
+                              (if compact 4 (- width 184)) (if compact 65 45)
+                              180 :muted (unless compact 'right))
+    (cl-loop for (key . n) in (plist-get counts :filters) for i from 0
+             for col = (% i columns)
+             for x = (+ 2 (* col (+ cell gap)))
+             for y = (+ (if compact 83 64) (* (/ i columns) 62))
+             for w = (if (= col (1- columns)) (- width 2 x) cell)
+             for active = (eq key workbench-repos--current-filter)
+             for tone = (and (> n 0) (pcase key
+                                       ('unknown :bad) ((or 'dirty 'behind) :warn)
+                                       ('ahead :accent)))
+             do
+             (workbench-canvas-box brush x y w 55 (if active :focus :panel)
+                                   8 (when active :accent))
+             (workbench-canvas-label-at brush 0 (capitalize (symbol-name key))
+                                        (+ x 11) (+ y 15) (- w 30) (if active :accent :muted))
+             (workbench-canvas-label-at brush 0 (number-to-string (1+ i))
+                                        (- (+ x w) 23) (+ y 15) 13 :muted 'right)
+             (workbench-canvas-label-at brush 2 (number-to-string n) (+ x 11) (+ y 37) (- w 21)
+                                        (or tone (if active :accent :fg)))
+             (let ((filter key))
+               (workbench-panel-hit x y w 55 (lambda () (workbench-repos--apply-filter filter)))))))
+
+(defun workbench-repos--summary-panel ()
+  "Insert the graphical Repos summary when there is room."
+  (let ((counts (workbench-repos--counts)))
+    (workbench-panel-insert
+     #'workbench-repos--panel-height
+     (lambda (brush width) (workbench-repos--paint brush width counts))
+     (concat "Repositories  " workbench-repos--current-search "  "
+             (mapconcat (lambda (entry) (format "%d %s" (cdr entry) (car entry)))
+                        (plist-get counts :filters) "  ")))))
 
 (defun workbench-repos--separator ()
   "Insert a visual separator."
@@ -203,18 +300,47 @@
   (insert "\n")
   (workbench-repos--separator))
 
+(defun workbench-repos--short-name (name width)
+  "Fit NAME to WIDTH, retaining both a readable prefix and a distinct suffix."
+  (let* ((clean (replace-regexp-in-string "[[:cntrl:]]+" " " name))
+         (size (string-width clean))
+         (tail (min 10 (max 1 (/ width 3)))))
+    (if (<= size width) clean
+      (concat (truncate-string-to-width clean (- width tail 1)) "…"
+              (truncate-string-to-width clean size (- size tail))))))
+
+(defun workbench-repos--names (rows)
+  "Count duplicate checkout names across ROWS, independent of filtering."
+  (let ((names (make-hash-table :test 'equal)))
+    (dolist (row rows names)
+      (cl-incf (gethash (plist-get row :name) names 0)))))
+
+(defun workbench-repos--display-name (row counts width)
+  "Fit ROW to WIDTH.  Include its parent when COUNTS shows a collision."
+  (let ((name (plist-get row :name)) (path (plist-get row :path)))
+    (workbench-repos--short-name
+     (if (and path (> (gethash name counts 0) 1))
+         (concat name " · " (file-name-nondirectory
+                             (directory-file-name (file-name-directory (directory-file-name path)))))
+       name)
+     width)))
+
 (defun workbench-repos--render-table (repos)
   "Render REPOS as a vtable, prioritizing status and sync in narrow splits."
   (require 'vtable)
   (let* ((width workbench-repos--rendered-width)
          (wide (>= width 106))
-         (compact (< width 58))
+         (counts (workbench-repos--names (or workbench-repos--statuses repos)))
+         (compact (< width 68))
          (tiny (< width 44))
          (status-width (if tiny 8 12))
          (sync-width (if (< width 36) 8 11))
          ;; Reserve the pip, separators and breathing room.  The wide
          ;; layout also has a timestamp and double-width separators.
-         (names (- width status-width sync-width (cond (wide 34) (compact 6) (t 7))))
+         ;; Keep the branch and checkout readable before offering the subject.
+         (subject-width (when (>= width 144) (- width 127)))
+         (names (- width status-width sync-width (cond (wide 34) (compact 6) (t 7))
+                   (if subject-width (+ subject-width 2) 0)))
          (name-width (if compact (max 5 names) (min (if wide 42 30) (/ names 2))))
          (branch-width (- names name-width)))
     (make-vtable
@@ -227,29 +353,30 @@
      :columns
      (delq nil
            (list
-            (list :name "" :width (if wide 3 1)
+            (list :name "" :width 1
                   :getter (lambda (repo _table) (plist-get repo :state))
                   :formatter (lambda (state)
                                (propertize (if (eq state 'unknown) "?" "●")
                                            'face (if (eq state 'clean)
                                                      'workbench-repos-clean
                                                    'workbench-repos-dirty))))
-            (list :name "Repository" :min-width (min 24 name-width) :max-width name-width
-                  :getter (lambda (repo _table) (plist-get repo :name))
+            (list :name "Repository" :width name-width
+                  :getter (lambda (repo _table)
+                            (workbench-repos--display-name repo counts name-width))
                   :formatter (lambda (name) (propertize name 'face 'workbench-repos-name)))
             (unless compact
-              (list :name "Branch" :min-width (min 24 branch-width) :max-width branch-width
+              (list :name "Branch" :width branch-width
                     :getter (lambda (repo _table) (plist-get repo :branch))
                     :formatter (lambda (branch) (propertize branch 'face 'workbench-repos-branch))))
             (list :name "Status" :width status-width
                   :getter (lambda (repo _table)
                             (pcase (plist-get repo :state)
-                              ('clean "✓ clean")
+                              ('clean "Clean")
                               ('dirty (format (if tiny "%d dirty" "%d changed") (plist-get repo :dirty)))
                               (_ "unknown")))
                   :formatter (lambda (status)
-                               (propertize status 'face (if (string-prefix-p "✓" status)
-                                                            'workbench-repos-clean
+                               (propertize status 'face (if (equal "Clean" status)
+                                                            'workbench-repos-dim
                                                           'workbench-repos-dirty))))
             (list :name "Sync" :width sync-width
                   :getter (lambda (repo _table) (workbench-repos--sync-label repo))
@@ -260,26 +387,42 @@
             (when wide
               (list :name "Last Commit" :width 18
                     :getter (lambda (repo _table) (or (plist-get repo :last-commit) ""))
-                    :formatter (lambda (time) (propertize time 'face 'workbench-repos-dim)))))))))
+                    :formatter (lambda (time) (propertize time 'face 'workbench-repos-dim))))
+            (when subject-width
+              (list :name "Subject" :width subject-width
+                    :getter (lambda (repo _table)
+                              (replace-regexp-in-string "[\t\r\n]+" " " (or (plist-get repo :last-msg) "")))
+                    :formatter (lambda (subject) (propertize subject 'face 'workbench-repos-dim)))))))))
 
 (defun workbench-repos--sync-label (repo)
   "Return the outgoing, incoming and stashed counts for REPO."
   (let ((ahead (plist-get repo :ahead))
         (behind (plist-get repo :behind))
         (stash (or (plist-get repo :stash) 0)))
-    (string-join (delq nil (list (when (> ahead 0) (format "↑%d" ahead))
+    (string-join (delq nil (list (when (and (zerop ahead) (zerop behind))
+                                   (cond ((eq (plist-get repo :state) 'unknown) "—")
+                                         ((not (plist-get repo :upstream)) "local")
+                                         ((and (plist-member repo :compared)
+                                               (not (plist-get repo :compared))) "unknown")
+                                         (t "Even")))
+                                 (when (> ahead 0) (format "↑%d" ahead))
                                  (when (> behind 0) (format "↓%d" behind))
                                  (when (> stash 0) (format "⚑%d" stash))))
                  " ")))
 
-(defun workbench-repos--render-footer ()
-  "Wrap shortcuts between commands, keeping each key with its label."
+(defun workbench-repos--render-footer (&optional graphic)
+  "Wrap commands, keeping the GRAPHIC variant to the most useful keys."
   (workbench-repos--insert-groups
    (mapcar (lambda (entry)
              (concat (propertize (format "[%s]" (car entry)) 'face 'font-lock-keyword-face)
                      " " (cadr entry)))
-           workbench-repos--commands)
-   78))
+           (if graphic
+               (mapcar (lambda (key) (assoc key workbench-repos--commands))
+                       (if (< workbench-repos--rendered-width 80)
+                           '("o" "/" "U" "F" "?")
+                         '("o" "/" "s" "r" "U" "F" "u" "p" "P" "?")))
+             workbench-repos--commands))
+   (if graphic 150 78)))
 
 (provide 'workbench-repos-render)
 ;;; repos-render.el ends here

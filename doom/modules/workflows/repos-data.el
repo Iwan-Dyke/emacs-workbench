@@ -64,7 +64,7 @@ Returns FOUND with any new repos prepended. SEEN prevents cycles."
 
 (defun workbench-repos--parse-status (output)
   "Parse Git porcelain v2 OUTPUT. Missing branch headers mean unknown status."
-  (let ((ahead 0) (behind 0) (stash 0) (modified 0) (untracked 0) branch oid upstream)
+  (let ((ahead 0) (behind 0) (stash 0) (modified 0) (untracked 0) branch oid upstream compared)
     ;; Without -z Git quotes unusual paths, including embedded newlines.
     ;; A rename is one record, so its old name cannot be counted twice.
     (dolist (line (and output (split-string output "\n" t)))
@@ -76,13 +76,13 @@ Returns FOUND with any new repos prepended. SEEN prevents cycles."
        ((string-prefix-p "# branch.head " line)
         (setq branch (substring line (length "# branch.head "))))
        ((string-match "^# branch\\.ab +\\+\\([0-9]+\\) -\\([0-9]+\\)$" line)
-        (setq ahead (string-to-number (match-string 1 line))
+        (setq compared t ahead (string-to-number (match-string 1 line))
               behind (string-to-number (match-string 2 line))))
        ((string-prefix-p "# stash " line)
         (setq stash (string-to-number (substring line 8))))
        ((string-prefix-p "? " line) (cl-incf untracked))
        ((string-match-p "^[12u] " line) (cl-incf modified))))
-    (list :branch (or branch "—") :oid oid :upstream upstream
+    (list :branch (or branch "—") :oid oid :upstream upstream :compared compared
           :state (cond ((not branch) 'unknown)
                        ((> (+ modified untracked) 0) 'dirty)
                        (t 'clean))
@@ -99,7 +99,7 @@ Returns FOUND with any new repos prepended. SEEN prevents cycles."
   "Pin Git to the selected checkout even if its .git marker disappears.
 Git would otherwise walk up to a parent checkout. A relative .git also
 works for linked worktrees, which use a gitfile."
-  (append '("GIT_DIR=.git" "GIT_TERMINAL_PROMPT=0") process-environment))
+  (append '("GIT_DIR=.git" "GIT_TERMINAL_PROMPT=0" "GIT_NO_LAZY_FETCH=1") process-environment))
 
 (defun workbench-repos--repo-status (path)
   "Get Git status and the latest commit for PATH."
@@ -121,16 +121,17 @@ works for linked worktrees, which use a gitfile."
 
 (defun workbench-repos--filter (filter-type repos)
   "Filter REPOS by FILTER-TYPE. Returns filtered list.
-FILTER-TYPE is one of: all, dirty, clean, behind, ahead."
+FILTER-TYPE is one of all, dirty, clean, behind, ahead and unknown."
   (pcase filter-type
     ('all repos)
     ('dirty (seq-filter (lambda (r) (eq (plist-get r :state) 'dirty)) repos))
     ('clean (seq-filter (lambda (r) (eq (plist-get r :state) 'clean)) repos))
     ('behind (seq-filter (lambda (r) (> (plist-get r :behind) 0)) repos))
     ('ahead (seq-filter (lambda (r) (> (plist-get r :ahead) 0)) repos))
+    ('unknown (seq-filter (lambda (r) (eq (plist-get r :state) 'unknown)) repos))
     (_ repos)))
 
-(defvar workbench-repos-filter-names '(all dirty clean behind ahead)
+(defconst workbench-repos-filter-names '(all dirty clean behind ahead unknown)
   "Available filter names in cycle order.")
 
 ;;; ── Sorting ────────────────────────────────────────────────────────────────
@@ -183,6 +184,7 @@ SORT-TYPE is one of: name, status, dirty."
   "Return clean, behind branches in REPOS eligible for fast-forward."
   (seq-filter (lambda (r)
                 (and (eq (plist-get r :state) 'clean)
+                     (plist-get r :upstream)
                      (zerop (or (plist-get r :ahead) 0))
                      (> (plist-get r :behind) 0)))
               repos))

@@ -1,18 +1,25 @@
 ;;; workflows/repos.el -*- lexical-binding: t; -*-
 
 ;; Multi-repo operations dashboard (ADR 0066).
-;; Text-based buffer showing all repos under configured roots with status,
-;; filtering, sorting, fetch, and pull. Emacs equivalent of grafft TUI.
+;; A native, searchable table with a responsive Canvas summary.
 
 (require 'seq)
 (require 'cl-lib)
+(unless (featurep 'workbench-dashboard-canvas) (load! "dashboard-canvas"))
 
 (unless (fboundp 'workbench-repos--scan-roots)
   (load! "repos-data"))
 
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-view-highlight-rows "../tools/display")
-(declare-function workbench-view-resize "../tools/display")
+(declare-function workbench-panel--resize "dashboard-canvas")
+(declare-function workbench-panel-watch "dashboard-canvas")
+(declare-function workbench-panel-toggle "dashboard-canvas")
+(declare-function workbench-panel--changed "dashboard-canvas")
+(declare-function workbench-repos--progress-line "repos-queue")
+(declare-function workbench-repos--update-header "repos-queue")
+(declare-function workbench-repos--schedule "repos-queue")
+(declare-function workbench-repos-stop "repos-queue")
 (declare-function workbench-repos--checkout-p "repos-data")
 (declare-function workbench-repos--filter "repos-data")
 (declare-function workbench-repos--git-environment "repos-data")
@@ -30,6 +37,9 @@
 (defvar workbench-repos-filter-names)
 (defvar workbench-repos-roots)
 (defvar workbench-repos-sort-names)
+(defvar workbench-repos--failures)
+(defvar workbench-panel-keys)
+(defvar evil-normal-state-cursor)
 
 (declare-function workbench/open-project-workspace "coding")
 (declare-function workbench/open-project-workspace-full-layout "coding")
@@ -44,6 +54,9 @@
 
 (defvar workbench-repos--statuses nil
   "Cached list of repo status plists.")
+
+(defvar workbench-repos--scan-time nil
+  "Time of the latest successful local collection, not a network timestamp.")
 
 (defvar workbench-repos--refresh-generation 0
   "Generation of the latest scan or nonempty fetch allowed to publish statuses.")
@@ -69,27 +82,24 @@
   "Return non-nil if WINDOW shows a cached table at an obsolete width."
   (and (window-live-p window) (eq (current-buffer) (window-buffer window))
        workbench-repos--statuses workbench-repos--rendered-width
-       (/= workbench-repos--rendered-width (workbench-repos--width window))))
+       (or (/= workbench-repos--rendered-width (workbench-repos--width window))
+           (workbench-panel--changed window))))
 
-(defun workbench-repos--on-resize (&optional _frame)
-  "Fit the cached table to the windows that still show Repos."
-  (workbench-view-resize workbench-repos--buffer-name 'workbench-repos-mode 0.15
-                         #'workbench-repos--needs-resize-p #'workbench-repos--redraw))
-
-(add-hook 'window-size-change-functions #'workbench-repos--on-resize)
-(add-hook 'after-delete-frame-functions #'workbench-repos--on-resize)
+(defalias 'workbench-repos--on-resize #'workbench-panel--resize)
 
 (defun workbench-repos-info ()
   "Show the full path, branch, sync counts and last commit of the current row."
   (interactive)
   (if-let* ((repo (and (fboundp 'vtable-current-object) (vtable-current-object))))
-      (message "%s  %s" (abbreviate-file-name (plist-get repo :path))
-               (string-join
-                (seq-remove #'string-empty-p
-                            (list (plist-get repo :branch) (workbench-repos--sync-label repo)
-                                  (or (plist-get repo :last-commit) "")
-                                  (or (plist-get repo :last-msg) "")))
-                "  "))
+      (let ((message-log-max nil))
+        (message "%s  %s" (abbreviate-file-name (plist-get repo :path))
+                 (string-join
+                  (seq-remove #'string-empty-p
+                              (list (plist-get repo :branch) (or (plist-get repo :upstream) "")
+                                    (workbench-repos--sync-label repo)
+                                    (or (plist-get repo :last-commit) "")
+                                    (or (plist-get repo :last-msg) "")))
+                  "  ")))
     (user-error "No repo at point")))
 
 (defun workbench-repos--selected-checkout (repo)
@@ -108,6 +118,8 @@
     ("c" "clear" workbench-repos-reset-filters)
     ("u" "fetch all" workbench-repos-fetch-all)
     ("U" "fetch one" workbench-repos-fetch-selected)
+    ("F" "fetch visible" workbench-repos-fetch-visible)
+    ("!" "next failure" workbench-repos-next-failure)
     ("p" "pull" workbench-repos-pull-selected)
     ("P" "pull all" workbench-repos-pull-all)
     ("x" "stop queue" workbench-repos-stop)
@@ -115,6 +127,8 @@
     ("o" "code" workbench/open-project-workspace-full-layout)
     ("g" "git" workbench-repos-magit)
     ("i" "info" workbench-repos-info)
+    ("C-c v" "view" workbench-panel-toggle)
+    ("?" "keys" workbench-repos-help)
     ("q" "quit" quit-window))
   "Key, label and command shared by the footer and both keymaps.")
 
@@ -123,8 +137,39 @@
 
 ;;; ── Mode ───────────────────────────────────────────────────────────────────
 
+(defun workbench-repos--move (delta)
+  "Move by DELTA rows.  Keep point on a checkout at either end."
+  (let ((from (point)))
+    (forward-line delta)
+    (unless (workbench-repos--path-at-point)
+      (goto-char from)
+      (unless (workbench-repos--path-at-point)
+        (workbench-repos--select-row)))))
+
+(defun workbench-repos-next ()
+  "Select the next checkout."
+  (interactive)
+  (workbench-repos--move 1))
+
+(defun workbench-repos-previous ()
+  "Select the previous checkout."
+  (interactive)
+  (workbench-repos--move -1))
+
+(defconst workbench-repos--navigation
+  (append workbench-panel-keys
+          '(("j" workbench-repos-next) ("k" workbench-repos-previous)
+            ("<down>" workbench-repos-next) ("<up>" workbench-repos-previous))
+          (cl-loop for filter in workbench-repos-filter-names for index from 1
+                   collect (let ((choice filter))
+                             (list (number-to-string index)
+                                   (lambda () (interactive) (workbench-repos--apply-filter choice))))))
+  "Direct keyboard equivalents for the summary filters and row navigation.")
+
 (defvar workbench-repos-mode-map
   (let ((map (make-sparse-keymap)))
+    (dolist (entry workbench-repos--navigation)
+      (define-key map (kbd (car entry)) (cadr entry)))
     (dolist (entry workbench-repos--commands)
       (define-key map (kbd (car entry)) (nth 2 entry)))
     map)
@@ -133,8 +178,9 @@
 (define-derived-mode workbench-repos-mode special-mode "Repos"
   "Major mode for the workbench repos dashboard."
   (workbench-view-highlight-rows #'workbench-repos--path-at-point)
-  (setq-local header-line-format '(:eval (workbench-repos--progress-line)))
-  (setq-local cursor-type nil)
+  (workbench-panel-watch #'workbench-repos--redraw-if-ready #'workbench-repos--needs-resize-p)
+  (workbench-repos--update-header)
+  (setq-local cursor-type nil cursor-in-non-selected-windows nil evil-normal-state-cursor '(nil))
   (setq-local truncate-lines nil
               truncate-partial-width-windows nil
               word-wrap t
@@ -144,9 +190,8 @@
   (evil-set-initial-state 'workbench-repos-mode 'normal)
   (dolist (entry workbench-repos--commands)
     (evil-define-key 'normal workbench-repos-mode-map (kbd (car entry)) (nth 2 entry)))
-  (evil-define-key 'normal workbench-repos-mode-map
-    "j" #'next-line
-    "k" #'previous-line))
+  (dolist (entry workbench-repos--navigation)
+    (evil-define-key 'normal workbench-repos-mode-map (kbd (car entry)) (cadr entry))))
 
 ;; Evil Snipe's global modes can turn back on after the major-mode hook.
 (with-eval-after-load 'evil-snipe
@@ -170,6 +215,26 @@
 (defun workbench-repos--redraw ()
   "Redraw the repos buffer from cached data."
   (workbench-repos--render (workbench-repos--filtered-view)))
+
+(defun workbench-repos--redraw-if-ready ()
+  "Keep the scan placeholder or error until there is an actual table."
+  (when (and workbench-repos--rendered-width workbench-repos--statuses)
+    (workbench-repos--redraw)))
+
+(defun workbench-repos-help ()
+  "Display the Repos keyboard reference without moving off the selection."
+  (interactive)
+  (with-help-window "*Repos keys*"
+    (princ "Repositories\n\nj / k   Move between checkouts\n")
+    (princ "1 – 6   All, dirty, clean, behind, ahead, unknown\n")
+    (princ "+ − 0   Larger, smaller, reset to default size\n")
+    (princ "↑ outgoing   ↓ incoming   ⚑ stashes   local = no upstream\n\n")
+    (dolist (entry workbench-repos--commands)
+      (princ (format "%-8s%s\n" (car entry) (cadr entry))))
+    (princ "\nRefresh scans locally. Fetch all and pull all include hidden rows.\n")
+    (princ "Use / then F to fetch just the matching checkouts. ! visits failures in this view.\n")
+    (princ "Sync compares local tracking refs. Fetch to update them.\n")
+    (princ "Pull only fast-forwards clean branches. Stop leaves active Git running.")))
 
 (defun workbench-repos-refresh ()
   "Rescan and refresh all repo statuses asynchronously.
@@ -198,7 +263,8 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
      (lambda (result)
        (when (= generation workbench-repos--refresh-generation)
          (setq workbench-repos--stale-reason (unless result 'scan))
-         (when result (setq workbench-repos--statuses (cdr result)))
+         (when result (setq workbench-repos--statuses (cdr result)
+                            workbench-repos--scan-time (current-time)))
          ;; A scan can still populate the cache after the user closes Repos.
          (when (eq owner (get-buffer workbench-repos--buffer-name))
            (if (or result workbench-repos--statuses)
@@ -209,14 +275,18 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
            (message "Repos: scan failed"))))
      30 "Repos scan")))
 
+(defun workbench-repos--apply-filter (filter)
+  "Select FILTER while keeping the current search and sort."
+  (setq workbench-repos--current-filter filter)
+  (workbench-repos--redraw))
+
 (defun workbench-repos-cycle-filter ()
   "Cycle to the next filter."
   (interactive)
   (let* ((names workbench-repos-filter-names)
          (idx (cl-position workbench-repos--current-filter names))
          (next (nth (mod (1+ (or idx 0)) (length names)) names)))
-    (setq workbench-repos--current-filter next)
-    (workbench-repos--redraw)
+    (workbench-repos--apply-filter next)
     (message "Filter: %s" next)))
 
 (defun workbench-repos-cycle-sort ()
@@ -279,6 +349,23 @@ blocking the UI. CALLBACK receives the list of status plists, or nil on failure.
   "Fetch just the selected checkout."
   (interactive)
   (workbench-repos--schedule 'fetch (list (workbench-repos--selected-row))))
+
+(defun workbench-repos-fetch-visible ()
+  "Snapshot and fetch only rows matching the current filters and search."
+  (interactive)
+  (workbench-repos--schedule 'fetch (workbench-repos--filtered-view)))
+
+(defun workbench-repos-next-failure ()
+  "Move to the next visible checkout that failed, without retrying Git."
+  (interactive)
+  (unless workbench-repos--failures (user-error "No failures in the last batch"))
+  (let* ((paths (cl-loop for row in (workbench-repos--filtered-view)
+                         for path = (plist-get row :path)
+                         when (member path workbench-repos--failures) collect path))
+         (next (or (cadr (member (workbench-repos--path-at-point) paths)) (car paths))))
+    (unless next (user-error "No failed rows in this view. Press [c] to clear filters"))
+    (workbench-repos--select-row next)
+    (message "Last remote operation failed here. Press [g] to inspect")))
 
 (defun workbench-repos-fetch-all ()
   "Fetch all cached checkouts, spacing out network starts across remotes."

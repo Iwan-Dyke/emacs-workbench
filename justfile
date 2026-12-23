@@ -41,6 +41,7 @@ test:
       -l test/unit/test-trace.el \
       -l test/unit/test-org.el \
       -l test/unit/test-dashboard.el \
+      -l test/unit/test-dashboard-canvas.el \
       -l test/unit/test-mermaid.el \
       -l test/unit/test-bugs.el \
       -l test/unit/test-workflow-bugs.el \
@@ -78,6 +79,10 @@ test-delivery-cli:
 
 test-daemon:
     bash ./test/test-daemon.sh
+
+# Optional. 127 real local checkouts, default intervals, about 13 minutes.
+test-repos-bulk:
+    emacs -Q --batch -L test -l test/test-repos-bulk.el -f ert-run-tests-batch-and-exit
 
 # Optional integration using the official MCP Python SDK.
 test-mcp:

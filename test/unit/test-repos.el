@@ -197,7 +197,8 @@
 (defvar test-repos--sample-statuses
   (list (list :name "alpha" :state 'clean :dirty 0 :ahead 0 :behind 0 :branch "main")
         (list :name "beta" :state 'dirty :dirty 3 :ahead 0 :behind 0 :branch "dev")
-        (list :name "gamma" :state 'clean :dirty 0 :ahead 0 :behind 2 :branch "main")
+        (list :name "gamma" :state 'clean :dirty 0 :ahead 0 :behind 2 :branch "main"
+              :upstream "origin/main")
         (list :name "delta" :state 'dirty :dirty 1 :ahead 1 :behind 0 :branch "feature/x")))
 
 (ert-deftest repos/filter-all ()
@@ -449,7 +450,7 @@
 
 (ert-deftest repos/cycle-filter-wraps ()
   "Cycling filter wraps from last to first."
-  (let ((workbench-repos--current-filter 'ahead))
+  (let ((workbench-repos--current-filter 'unknown))
     (cl-letf (((symbol-function 'workbench-repos--redraw) #'ignore))
       (workbench-repos-cycle-filter)
       (should (eq workbench-repos--current-filter 'all)))))
@@ -571,7 +572,7 @@
         refresh)
     (cl-letf (((symbol-function 'make-process)
                (lambda (&rest options)
-                 (when (equal (plist-get options :name) "repos-fetch-broken")
+                 (when (member "/broken" (plist-get options :command))
                    (signal 'file-error '("failed to start Git")))
                  (setq sentinel (plist-get options :sentinel))))
               ((symbol-function 'process-status) (lambda (_) status))

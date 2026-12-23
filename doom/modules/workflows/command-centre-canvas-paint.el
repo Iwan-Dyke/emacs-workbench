@@ -70,47 +70,9 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
   "Return the colour of WIP STATE."
   (workbench-cc-canvas--colour (pcase state ('ok :ok) ('over :over) ('max :max) (_ :unknown))))
 
-(defconst workbench-cc-canvas--font-sizes
-  '((75  ui-10 ui-11 ui-15 ui-12)
-    (85  ui-11 ui-12 ui-18 ui-14)
-    (100 ui-12 ui-14 ui-20 ui-15)
-    (115 ui-14 ui-16 ui-24 ui-18)
-    (130 ui-15 ui-18 ui-28 ui-20)
-    (150 ui-18 ui-21 ui-30 ui-22)
-    (175 ui-21 ui-24 ui-36 ui-28)
-    (200 ui-24 ui-28 ui-40 ui-30))
-  "Native bitmap sizes for each zoom step, from small text to headings.")
-
-(defun workbench-cc-canvas--fonts (k &optional zoom)
-  "Return small, body, title and subheading faces for density K and ZOOM.
-Use native glyphs where available.  Larger double-resolution settings
-can use an integer multiple of the corresponding logical font."
-  (let* ((zoom (or zoom 100))
-         (native (assq (* zoom k) workbench-cc-canvas--font-sizes))
-         (unit (/ (* zoom k) 100.0)))
-    (if (and (fboundp 'zlib-available-p) (zlib-available-p))
-        (mapcar (lambda (name) (cons (workbench-canvas-font name) (if native 1 k)))
-                (cdr (or native (assq zoom workbench-cc-canvas--font-sizes))))
-      (let* ((scale (max 1 (round unit)))
-             (small (cons (workbench-canvas-font '6x12) scale))
-             (body (if (< unit (* 0.9 scale)) small
-                     (cons (workbench-canvas-font '8x16) scale))))
-        (list small body body body)))))
-
-(defun workbench-cc-canvas--measure (face text)
-  "Measure TEXT with FACE."
-  (workbench-canvas-text-width (car face) text (cdr face)))
-
-(defun workbench-cc-canvas--label (surface face text x middle width colour &optional align)
-  "Draw one line of TEXT in FACE and COLOUR within X and WIDTH on SURFACE.
-MIDDLE is its vertical centre.  ALIGN is left (default), centre or right."
-  (when (and text (> width 0))
-    (let* ((font (car face)) (scale (cdr face))
-           (label (workbench-canvas-truncate font text width scale))
-           (extra (- width (workbench-cc-canvas--measure face label)))
-           (left (+ x (pcase align ('right extra) ('centre (/ extra 2)) (_ 0))))
-           (top (- middle (/ (* (plist-get font :height) scale) 2))))
-      (workbench-canvas-draw-text surface font label left top colour scale))))
+(defalias 'workbench-cc-canvas--fonts #'workbench-canvas-fonts)
+(defalias 'workbench-cc-canvas--measure #'workbench-canvas-measure)
+(defalias 'workbench-cc-canvas--label #'workbench-canvas-text-line)
 
 (defun workbench-cc-canvas--age-label (days)
   "Format DAYS since update without implying that an unknown date is current."

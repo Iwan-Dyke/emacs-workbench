@@ -15,7 +15,7 @@
 (declare-function workbench-cc--service-label "command-centre-text")
 (declare-function workbench-canvas-make-surface "../tools/canvas-draw")
 (declare-function workbench-cc-canvas--paint "command-centre-canvas-paint")
-(declare-function canvas-refresh nil)
+(declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
 (declare-function workbench-delivery-inspect "delivery")
 (declare-function workbench-cc--inspect-ticket-at-point "command-centre-text")
 (declare-function workbench-delivery-read-board-ticket "delivery-ticket")
@@ -51,21 +51,13 @@ The setting controls card dimensions and type, never the canvas size."
 
 ;;; ── Availability ───────────────────────────────────────────────────────────
 
-(defun workbench-cc-canvas-available-p ()
-  "Return non-nil when this Emacs can show a canvas image on this frame."
-  (and (display-graphic-p) (image-type-available-p 'canvas) (fboundp 'canvas-refresh)))
+(unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
+(declare-function workbench-canvas-pixel-scale "../tools/canvas-ui")
+(defalias 'workbench-cc-canvas-available-p #'workbench-canvas-available-p)
 
 (defun workbench-cc-canvas--pixel-scale (&optional frame)
-  "Return the safe number of canvas pixels per logical pixel on FRAME.
-On NS, `canvas-refresh' replaces the pixmap that held the transform.
-Even `image-size' can report the requested size while the pixels overflow."
-  (if (or (memq (window-system frame) '(ns mac))
-          (not (and (fboundp 'image-transforms-p)
-                    (memq 'scale (image-transforms-p frame)))))
-      1
-    (min 2 (max 1 (or workbench-cc-canvas-pixel-scale
-                      (and (fboundp 'frame-scale-factor) (round (frame-scale-factor frame)))
-                      1)))))
+  "Return the board's backing scale for FRAME."
+  (workbench-canvas-pixel-scale frame workbench-cc-canvas-pixel-scale))
 
 (load! "command-centre-canvas-model")
 (load! "command-centre-canvas-paint")

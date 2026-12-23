@@ -5,7 +5,11 @@
 
 (require 'seq)
 (require 'cl-lib)
-(declare-function workbench--directory-name "../tools/files")
+(require 'subr-x)
+(declare-function workbench-shell "../tools/shell")
+(declare-function workbench-shell-lines "../tools/shell")
+(declare-function workbench-shell-run "../tools/shell")
+(declare-function workbench-shell-or-error "../tools/shell")
 
 ;;; ── Shell Helpers ──────────────────────────────────────────────────────────
 
@@ -21,6 +25,13 @@
               (let ((path (expand-file-name name directory)))
                 (and (file-regular-p path) (file-readable-p path) path)))
             '("README.md" "README.org" "README")))
+
+(defun workbench--dashboard-preview (directory)
+  "Read a bounded README excerpt once per snapshot of DIRECTORY."
+  (when-let* ((file (workbench--dashboard-readme directory)))
+    (cons file (with-temp-buffer
+                 (insert-file-contents file nil 0 4000)
+                 (buffer-string)))))
 
 (defun workbench--dashboard-readme-description (readme)
   "Join the first prose paragraph of README, allowing for hard-wrapped text."
@@ -91,7 +102,7 @@
                ((file-exists-p (expand-file-name "Makefile" directory)) "make")
                ((file-directory-p (expand-file-name ".terraform" directory)) "terraform")
                (t nil))))
-    (list :name (workbench--directory-name directory)
+    (list :name (file-name-nondirectory (directory-file-name directory))
           :path (abbreviate-file-name directory)
           :type type
           :description (workbench--dashboard-description directory)
@@ -115,8 +126,8 @@
             :contributors (seq-take (workbench-shell-lines directory "git" "shortlog"
                                                           "-sn" "--no-merges" "HEAD") 3)
             :recent (list :commits commits
-                          :changed (workbench-shell-lines directory "git" "diff"
-                                                          "--name-only" "HEAD"))))))
+                          :changed (seq-take (workbench-shell-lines directory "git" "diff"
+                                                                   "--name-only" "HEAD") 10))))))
 
 ;;; ── Languages ──────────────────────────────────────────────────────────────
 
@@ -250,3 +261,23 @@ On a Just error, return (NAME :error REASON) to distinguish empty results."
                   :steps (nreverse steps)
                   :trigger (nreverse trigger)))
         (error nil)))))
+
+(defun workbench--dashboard-snapshot (directory)
+  "Collect one local snapshot of DIRECTORY.  Safe to call in a child Emacs."
+  (when (file-accessible-directory-p directory)
+    (let* ((process-environment (append '("GIT_NO_LAZY_FETCH=1" "GIT_TERMINAL_PROMPT=0"
+                                          "GIT_OPTIONAL_LOCKS=0")
+                                        process-environment))
+           (snapshot (workbench--dashboard-git-snapshot directory)))
+      (list :overview (workbench--dashboard-overview directory snapshot)
+            :git (plist-get snapshot :git)
+            :languages (plist-get snapshot :languages)
+            :commands (workbench--dashboard-detect-task-runner directory)
+            :deps (workbench--dashboard-dependencies directory)
+            :cicd (workbench--dashboard-cicd directory)
+            :recent (plist-get snapshot :recent)
+            :readme (workbench--dashboard-preview directory)
+            :collected-at (current-time)))))
+
+(provide 'workbench-project-dashboard-data)
+;;; project-dashboard-data.el ends here

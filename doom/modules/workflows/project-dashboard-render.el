@@ -6,9 +6,12 @@
 (require 'cl-lib)
 (require 'button)
 (defvar workbench--dashboard-actions)
+(defvar workbench-panel--image)
 
 (declare-function workbench-insert-groups "../tools/display")
-(declare-function workbench--dashboard-readme "project-dashboard-data")
+(declare-function workbench--dashboard-preview "project-dashboard-data")
+(declare-function workbench-panel-columns "dashboard-canvas")
+(declare-function workbench-view-window "../tools/display")
 
 ;;; ── Icons ──────────────────────────────────────────────────────────────────
 
@@ -17,9 +20,10 @@
 ;; Cannot defalias to workbench-icon due to different face-application strategy.
 (defun workbench--dashboard-icon (fn name &rest args)
   "Call nerd-icons FN with NAME and ARGS, returning empty string if unavailable."
-  (if (fboundp fn)
-      (apply fn name args)
-    ""))
+  (or (and (not workbench-panel--image) (fboundp fn)
+           (let ((glyph (apply fn name args)))
+             (and (stringp glyph) (seq-every-p #'char-displayable-p glyph) glyph)))
+      ""))
 
 ;;; ── Faces ──────────────────────────────────────────────────────────────────
 
@@ -94,14 +98,16 @@
 
 (defun workbench--dashboard-separator (&optional character)
   "Insert a rule of CHARACTER that fits the project pane."
-  (insert "  " (propertize (make-string (max 1 (min 41 (- (window-body-width) 5)))
-                                         (or character ?─))
-                           'face 'workbench-dashboard-separator)
-          "\n"))
+  (unless workbench-panel--image
+    (insert "  " (propertize (make-string (max 1 (min 41 (- (window-body-width) 5)))
+                                           (or character ?─))
+                              'face 'workbench-dashboard-separator)
+            "\n")))
 
 (defun workbench--dashboard-render-heading (icon text)
   "Insert ICON and TEXT as a section heading."
-  (insert "  " icon " " (propertize text 'face 'workbench-dashboard-heading) "\n"))
+  (insert "  " (if (string-empty-p icon) "" (concat icon " "))
+          (propertize text 'face 'workbench-dashboard-heading) "\n"))
 
 ;;; ── Section Renderers ──────────────────────────────────────────────────────
 
@@ -198,7 +204,7 @@
 
 (defun workbench--dashboard-insert-items (items)
   "Wrap ITEMS between labels, keeping each shortcut or command intact."
-  (workbench-insert-groups items)
+  (workbench-insert-groups items (- (workbench-panel-columns (workbench-view-window (current-buffer))) 2))
   (insert "\n"))
 
 (defun workbench--dashboard-render-commands (detected)
@@ -262,21 +268,31 @@
               (propertize (string-join trigger ", ") 'face 'shadow) "\n"))
     (insert "\n")))
 
-(defun workbench--dashboard-render-recent (data)
-  "Render recent activity from DATA plist."
-  (when data
+(defun workbench--dashboard-render-recent (data &optional contributors)
+  "Render recent activity from DATA with optional CONTRIBUTORS."
+  (when (or (plist-get data :commits) (plist-get data :changed))
     (workbench--dashboard-separator)
-    (workbench--dashboard-render-heading (workbench--dashboard-icon 'nerd-icons-octicon "nf-oct-history") "Recent")
     (when-let* ((commits (plist-get data :commits)))
+      (workbench--dashboard-render-heading (workbench--dashboard-icon 'nerd-icons-octicon "nf-oct-history")
+                                           "Recent commits")
       (dolist (c commits)
         (insert "    " (workbench--dashboard-icon 'nerd-icons-octicon "nf-oct-git_commit") " "
                 (if (string-match "\\([a-f0-9]+\\) \\(.*\\)" c)
                     (concat (propertize (match-string 1 c) 'face 'workbench-dashboard-commit-hash)
                             " " (match-string 2 c))
                   c)
-                "\n")))
+                "\n"))
+      (when contributors
+        (insert "     " (propertize
+                         (concat "Contributors   "
+                                 (string-join (mapcar (lambda (c)
+                                                        (replace-regexp-in-string "^[ 0-9]+\t" "" c))
+                                                      contributors)
+                                              ", "))
+                         'face 'shadow) "\n")))
     (when-let* ((changed (plist-get data :changed)))
       (insert "\n")
+      (workbench--dashboard-render-heading "" "Tracked changes")
       (dolist (f (seq-take changed 10))
         (insert "    " (workbench--dashboard-icon 'nerd-icons-octicon "nf-oct-diff") " "
                 (propertize f 'face 'font-lock-string-face) "\n")))
@@ -296,26 +312,25 @@
                      nil :type 'workbench-dashboard-action
                      'button-data command 'help-echo (symbol-name command)))))
 
-(defun workbench--dashboard-render-readme (directory)
-  "Render README content below the dashboard with markdown fontification."
-  (let ((readme (workbench--dashboard-readme directory)))
+(cl-defun workbench--dashboard-render-readme
+    (directory &optional (preview (workbench--dashboard-preview directory)))
+  "Render the cached README PREVIEW for DIRECTORY."
+  (let ((readme (car preview)))
     (when readme
-      (insert "\n\n")
       (workbench--dashboard-separator ?═)
+      (workbench--dashboard-render-heading "" "README   [r]")
       (insert "\n")
       (let ((rendered (with-temp-buffer
-                        (insert-file-contents readme nil 0 4000)
+                        (insert (cdr preview))
                         ;; Disable file-local variables and eval to prevent
                         ;; malicious README files from executing code.
                         (let ((enable-local-variables nil)
                               (enable-local-eval nil))
-                          (if (string-suffix-p ".org" readme)
-                              (progn
-                                (org-mode)
-                                (font-lock-ensure))
-                            (when (and (string-suffix-p ".md" readme) (fboundp 'markdown-mode))
-                              (markdown-mode)
-                              (font-lock-ensure))))
+                          (delay-mode-hooks
+                            (cond ((string-suffix-p ".org" readme) (org-mode))
+                                  ((and (string-suffix-p ".md" readme) (fboundp 'markdown-mode))
+                                   (markdown-mode))))
+                          (font-lock-ensure))
                         (buffer-string))))
         (insert rendered)
         (unless (string-suffix-p "\n" rendered)

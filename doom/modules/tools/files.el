@@ -86,64 +86,42 @@ Signal `user-error' when point is outside a file entry."
    (workbench--project-directory-for-path (workbench--selected-path))))
 
 (defun workbench--treemacs-strip-extra-projects (keep-path)
-  "Remove all projects from the current treemacs workspace except KEEP-PATH.
-Defensive cleanup for when treemacs-persp or treemacs-projectile inject
-extra projects during init or workspace switch."
-  (let* ((ws (treemacs-current-workspace))
-         (projects (treemacs-workspace->projects ws))
-         (dominated (seq-filter
-                     (lambda (p)
-                       (not (treemacs-is-path keep-path :same-as (treemacs-project->path p))))
-                     projects)))
-    (dolist (p dominated)
-      (treemacs-do-remove-project-from-workspace p))))
+  "Keep only KEEP-PATH in this project's ephemeral Treemacs workspace."
+  (dolist (project (copy-sequence (treemacs-workspace->projects (treemacs-current-workspace))))
+    (unless (treemacs-is-path keep-path :same-as (treemacs-project->path project))
+      ;; A replacement root may be a parent or child of the old one.
+      ;; Treemacs refuses either while the old root is still registered.
+      (treemacs-do-remove-project-from-workspace project t))))
 
 (defun workbench--treemacs-display (directory)
-  "Open Treemacs showing DIRECTORY as its only project, and focus it.
-Roots at DIRECTORY even when it is not a VCS project (ADR 0043).
-Uses `treemacs--init' to create the treemacs buffer non-interactively,
-avoiding `treemacs-select-window' and `treemacs' which prompt for a project.
-
-When an existing Treemacs buffer shows a different project, kills it and
-reinitialises from scratch. Reusing a stale buffer via project add/remove
-leaves Treemacs in an inconsistent state when switching between project
-workspaces."
+  "Open the selected DIRECTORY as this workspace's only tree root.
+Bind even a plain directory or subproject before the first Treemacs
+buffer is created.  An empty tree prompts for a root during init, before
+the optional root argument is processed."
   (require 'treemacs)
-  (let ((path (treemacs--canonical-path (file-truename directory)))
-        (name (workbench--directory-name directory)))
-    (if (workbench--treemacs-window)
-        ;; Already visible — check if it shows the right project
-        (let ((current-projects (treemacs-workspace->projects (treemacs-current-workspace))))
-          (if (and (= 1 (length current-projects))
-                   (treemacs-is-path path :same-as (treemacs-project->path (car current-projects))))
-              ;; Correct project already showing — just select it
-              (select-window (workbench--treemacs-window))
-            ;; Wrong project — kill and reinitialise
-            (delete-window (workbench--treemacs-window))
-            (when-let* ((buf (treemacs-get-local-buffer)))
-              (kill-buffer buf))
-            (treemacs--init path name)))
-      ;; Not visible
-      (let ((buf (treemacs-get-local-buffer)))
-        (if buf
-            ;; Buffer exists but hidden — check if it's for the right project
-            (let ((current-projects (when (buffer-live-p buf)
-                                      (treemacs-workspace->projects (treemacs-current-workspace)))))
-              (if (and current-projects
-                       (= 1 (length current-projects))
-                       (treemacs-is-path path :same-as (treemacs-project->path (car current-projects))))
-                  ;; Same project — just re-show it
-                  (treemacs-select-window)
-                ;; Different project — kill stale buffer and start fresh
-                (kill-buffer buf)
-                (treemacs--init path name)))
-          ;; No buffer — create from scratch
-          (treemacs--init path name))))
-    ;; Defensive: strip any extra projects that treemacs-persp or
-    ;; treemacs-projectile may have injected during init.
-    (let ((current-projects (treemacs-workspace->projects (treemacs-current-workspace))))
-      (when (> (length current-projects) 1)
-        (workbench--treemacs-strip-extra-projects path)))
+  (unless (file-accessible-directory-p directory)
+    (user-error "The selected project directory is unavailable"))
+  (treemacs--maybe-load-workspaces)
+  (let* ((path (treemacs--canonical-path (file-truename directory)))
+         (name (workbench--directory-name path))
+         (tree (workbench--treemacs-window))
+         (buffer (treemacs-get-local-buffer))
+         (projects (treemacs-workspace->projects (treemacs-current-workspace)))
+         (same (and (= (length projects) 1)
+                    (treemacs-is-path path :same-as (treemacs-project->path (car projects))))))
+    (cond
+     ((and same tree) (select-window tree))
+     ((and same (buffer-live-p buffer)) (treemacs-select-window))
+     (t
+      (when tree (delete-window tree))
+      (when (buffer-live-p buffer) (kill-buffer buffer))
+      (workbench--treemacs-strip-extra-projects path)
+      (unless (treemacs-workspace->projects (treemacs-current-workspace))
+        (unless (eq 'success (car (treemacs-do-add-project-to-workspace path name)))
+          (user-error "Treemacs could not open the selected project")))
+      (treemacs--init)))
+    ;; Some integrations add a second root when the window is restored.
+    (workbench--treemacs-strip-extra-projects path)
     (when-let* ((window (workbench--treemacs-window)))
       (select-window window))))
 

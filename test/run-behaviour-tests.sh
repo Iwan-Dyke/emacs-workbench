@@ -723,6 +723,14 @@ test_keybindings() {
         '(lookup-key doom-leader-map "po")' \
         "workbench/open-project-workspace-full-layout"
 
+    assert_equal "SPC w d → return to the current project dashboard" \
+        '(lookup-key doom-leader-map "wd")' \
+        "workbench/show-project-dashboard"
+
+    assert_equal "SPC w n → weeknote workspace" \
+        '(lookup-key doom-leader-map "wn")' \
+        "workbench/open-weeknote-workspace"
+
     assert_equal "SPC g g → popup magit" \
         '(lookup-key doom-leader-map "gg")' \
         "workbench/toggle-popup-magit"
@@ -1946,6 +1954,38 @@ test_project_dashboard() {
     assert_true "dashboard buffer exists" \
         '(buffer-live-p (get-buffer "*workbench:dashboard-test*"))'
 
+    assert_true "local project worker finishes and publishes the dashboard" \
+        '(with-current-buffer "*workbench:dashboard-test*"
+           (let ((deadline (+ (float-time) 10)))
+             (while (and (gethash workbench--dashboard-directory workbench--dashboard-pending)
+                         (< (float-time) deadline))
+               (accept-process-output nil 0.05))
+             (and workbench--dashboard-data
+                  (eq workbench--dashboard-data
+                      (gethash workbench--dashboard-directory workbench--dashboard-cache)))))'
+
+    assert_true "project Canvas fits the pane and toggles to native buttons without another scan" \
+        '(with-selected-window (get-buffer-window "*workbench:dashboard-test*" t)
+           (let ((snapshot workbench--dashboard-data)
+                 (canvas (workbench-canvas-available-p)))
+             (workbench--dashboard-redraw)
+             (goto-char (point-min))
+             (search-forward "[s] search")
+             (let ((before (workbench--dashboard-anchor)))
+               (and (or (not canvas)
+                        (and (eq (plist-get (cdr workbench-panel--image) :type) (quote canvas))
+                             (< (car (image-size workbench-panel--image t)) (window-body-width nil t))
+                             (get-text-property (point-min) (quote display))))
+                    (progn (call-interactively (key-binding (kbd "C-c v")))
+                           (and (not workbench-panel--image)
+                                (string-search "Git" (buffer-string))
+                                (equal (workbench--dashboard-anchor) before)))
+                    (progn (call-interactively (key-binding (kbd "C-c v")))
+                           (and (eq snapshot workbench--dashboard-data)
+                                (equal (workbench--dashboard-anchor) before)
+                                (not (gethash workbench--dashboard-directory workbench--dashboard-pending))
+                                (or (not canvas) (not (null workbench-panel--image)))))))))'
+
     if command -v just >/dev/null 2>&1; then
         assert_true "the project dashboard lists recipes from its own justfile" \
             '(with-current-buffer "*workbench:dashboard-test*"
@@ -2492,6 +2532,49 @@ test_repos_workspace() {
         '(with-current-buffer "*repos*" (workbench-repos--path-at-point))' \
         "\"$WORKBENCH_TEST_ROOT\""
 
+    assert_true "Repos filters work from the keyboard and from real Canvas target coordinates" \
+        '(with-selected-window (get-buffer-window "*repos*" t)
+           (workbench-repos--redraw)
+           (let ((checkout (workbench-repos--path-at-point)))
+             (unwind-protect
+                 (and (progn (call-interactively (key-binding "4"))
+                             (eq workbench-repos--current-filter (quote behind)))
+                      (progn (call-interactively (key-binding "1"))
+                             (equal checkout (workbench-repos--path-at-point)))
+                      (or (not (workbench-canvas-available-p))
+                          (and (eq (plist-get (cdr workbench-panel--image) :type) (quote canvas))
+                               (= 6 (length workbench-panel--hits))
+                               (let* ((hit (nth 2 (reverse workbench-panel--hits)))
+                                      (unit (/ (nth 1 workbench-panel--layout) 100.0)))
+                                 (funcall (workbench-panel--target
+                                           (* unit (+ 5 (nth 0 hit))) (* unit (+ 5 (nth 1 hit)))))
+                                 (eq workbench-repos--current-filter (quote clean))))))
+               (workbench-repos-reset-filters))))'
+
+    assert_true "larger text keeps every Repos row on one line and preserves checkout through view changes" \
+        '(with-selected-window (get-buffer-window "*repos*" t)
+           (save-window-excursion
+             (let ((other (split-window-right 72))
+                   (path (workbench-repos--path-at-point))
+                   (rows workbench-repos--statuses))
+               (set-window-buffer other (get-buffer-create "*scratch*"))
+               (unwind-protect
+                   (progn
+                     (call-interactively (key-binding "+"))
+                     (redisplay t)
+                     (and (or (not workbench-panel--image)
+                              (< (car (image-size workbench-panel--image t)) (window-body-width nil t)))
+                          (<= workbench-repos--rendered-width
+                              (floor (window-body-width nil t) (window-font-width)))
+                          (= 1 (count-screen-lines (line-beginning-position) (line-end-position)))
+                          (progn (call-interactively (key-binding (kbd "C-c v")))
+                                 (and (not workbench-panel--image)
+                                      (equal path (workbench-repos--path-at-point))))
+                          (progn (call-interactively (key-binding (kbd "C-c v")))
+                                 (and (eq rows workbench-repos--statuses)
+                                      (equal path (workbench-repos--path-at-point))))))
+                 (call-interactively (key-binding "0"))))))'
+
     assert_true "empty search explains how to recover and c restores the checkout" \
         '(with-current-buffer "*repos*"
            (setq workbench-repos--current-search "no-such-checkout")
@@ -2586,6 +2669,30 @@ test_repos_workspace() {
                                                   workbench--workspace-directories) path)))
                (workbench/open-repos)
                (and opened (equal (workbench-repos--path-at-point) path)))))'
+
+    assert_true "SPC p o uses the selected checkout and SPC w d retains both tool panes" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (set-buffer (window-buffer))
+           (let ((path (workbench-repos--path-at-point)))
+             (unwind-protect
+                 (progn
+                   (cl-letf (((symbol-function (quote read-directory-name))
+                              (lambda (prompt &rest _)
+                                (error "Unexpected directory prompt %s in %s via %s"
+                                       prompt major-mode (key-binding (kbd "SPC p o"))))))
+                     (call-interactively (key-binding (kbd "SPC p o"))))
+                   (let ((tree (workbench--treemacs-window)) (agent (workbench--project-ai-window)))
+                     (workbench--select-main-window)
+                     (find-file (expand-file-name "README.md" path))
+                     (call-interactively (key-binding (kbd "SPC w d")))
+                     (and (derived-mode-p (quote workbench-project-dashboard-mode))
+                          (file-equal-p path workbench--dashboard-directory)
+                          (let ((roots (treemacs-workspace->projects (treemacs-current-workspace))))
+                            (and (= 1 (length roots)) (file-equal-p path (treemacs-project->path (car roots)))))
+                          (file-equal-p path (buffer-local-value (quote default-directory) (window-buffer agent)))
+                          (window-live-p tree) (eq tree (workbench--treemacs-window))
+                          (window-live-p agent) (eq agent (workbench--project-ai-window)))))
+               (workbench/open-repos))))'
 
     # Filter cycle works
     assert_equal "filter cycles to dirty" \
@@ -2717,6 +2824,10 @@ test_repos_workspace() {
                       (stringp header-line-format)
                       (string-search "Press [R]" header-line-format)
                       (progn (call-interactively (key-binding "R"))
+                             (let ((deadline (+ (float-time) 10)))
+                               (while (and (gethash workbench--dashboard-directory workbench--dashboard-pending)
+                                           (< (float-time) deadline))
+                                 (accept-process-output nil 0.05)))
                              (not (and (stringp header-line-format)
                                        (string-search "Press [R]" header-line-format))))
                       (string-search "Test incoming update" (buffer-string)) t))

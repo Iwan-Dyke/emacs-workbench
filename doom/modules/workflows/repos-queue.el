@@ -11,6 +11,7 @@
 (declare-function workbench-repos--redraw "repos")
 (defvar workbench-repos--buffer-name)
 (defvar workbench-repos--statuses)
+(defvar workbench-repos--scan-time)
 (defvar workbench-repos--stale-reason)
 (defvar workbench-repos--refresh-generation)
 
@@ -26,13 +27,24 @@
 (cl-defstruct (workbench-repos--batch (:conc-name workbench-queue-))
   kind pending total owner generation paths limit interval
   (active 0) (success 0) (failed 0) (skipped 0) (consecutive 0)
-  timer dispatching stopped refreshing)
+  timer dispatching stopped refreshing failures)
 
 (defvar workbench-repos--fetch-in-progress nil
   "Current network batch through publication of its local status refresh.")
 (defvar workbench-repos--next-start 0 "Earliest next Git network start.")
 (defvar workbench-repos--cooldown 0 "Earliest manual restart after a refusal.")
 (defvar workbench-repos--last-operation nil "Last remote summary, independent of local scans.")
+(defvar workbench-repos--failures nil "Checkout paths that failed in the last batch.")
+
+(defun workbench-repos--update-header ()
+  "Show progress only when there is queue activity or a remote result."
+  (when-let* ((buffer (get-buffer workbench-repos--buffer-name)))
+    (with-current-buffer buffer
+      (when (derived-mode-p 'workbench-repos-mode)
+        (setq header-line-format (when (or workbench-repos--fetch-in-progress
+                                           workbench-repos--last-operation)
+                                   '(:eval (workbench-repos--progress-line))))
+        (force-mode-line-update)))))
 
 (defun workbench-repos--now ()
   "Return the current time in seconds for the Git pacing clock."
@@ -51,13 +63,15 @@
                     (t (format "x stop queue   ·   %ds between starts   ·   %d failed"
                                (workbench-queue-interval job) (workbench-queue-failed job)))))
     (when workbench-repos--last-operation
-      (concat "  " workbench-repos--last-operation))))
+      (concat "  " workbench-repos--last-operation
+              (when workbench-repos--failures "   ·   ! next failure")))))
 
 (defun workbench-repos--git-job (kind repo complete)
   "Run remote KIND in REPO.  Notify COMPLETE once with t, nil or a delay.
 Keep only a bounded tail of Git diagnostics for rate-limit detection.
 Never publish the remote, its output or credentials."
-  (let ((process-connection-type nil)
+  (let ((default-directory (expand-file-name "~/"))
+        (process-connection-type nil)
         (process-environment (workbench-repos--git-environment))
         (fetch (eq kind 'fetch))
         (tail "") retry timer finished proc)
@@ -84,7 +98,7 @@ Never publish the remote, its output or credentials."
           (progn
             (setq proc
                   (make-process
-                   :name (format "repos-%s-%s" kind (plist-get repo :name))
+                   :name (format "repos-%s" kind)
                    :command (append (list "git" "-C" (plist-get repo :path)
                                           "-c" "fetch.parallel=1" "-c" "fetch.all=false")
                                     (if fetch '("fetch" "--quiet") '("pull" "--ff-only" "--quiet"))
@@ -124,14 +138,19 @@ Never publish the remote, its output or credentials."
 (defun workbench-repos--publish (job result)
   "Finish JOB with local RESULT.  A more recent scan owns its own cache."
   (when (eq job workbench-repos--fetch-in-progress)
-    (let ((summary (workbench-repos--summary job)))
+    (let ((summary (workbench-repos--summary job))
+          (current (= (workbench-queue-generation job) workbench-repos--refresh-generation)))
       (setq workbench-repos--fetch-in-progress nil
-            workbench-repos--last-operation (concat (format-time-string "%H:%M   ") summary))
-      (force-mode-line-update t)
-      (when (= (workbench-queue-generation job) workbench-repos--refresh-generation)
+            workbench-repos--failures (nreverse (workbench-queue-failures job))
+            workbench-repos--last-operation
+            (concat (format-time-string "%H:%M   ") summary
+                    (unless current " · separate scan in use, r to check again")))
+      (workbench-repos--update-header)
+      (when current
         (unless (eq workbench-repos--stale-reason 'scan)
           (setq workbench-repos--stale-reason (unless result 'status)))
-        (when result (setq workbench-repos--statuses result))
+        (when result (setq workbench-repos--statuses result
+                           workbench-repos--scan-time (current-time)))
         (when (and (workbench-queue-owner job)
                    (eq (workbench-queue-owner job) (get-buffer workbench-repos--buffer-name)))
           (workbench-repos--redraw)))
@@ -168,6 +187,7 @@ Never publish the remote, its output or credentials."
           (error (message "Repos: post-pull update failed")))))
      (t
       (cl-incf (workbench-queue-failed job))
+      (push (plist-get repo :path) (workbench-queue-failures job))
       (cl-incf (workbench-queue-consecutive job))
       (when (or (numberp result) (>= (workbench-queue-consecutive job) 3))
         (setq workbench-repos--cooldown
@@ -215,7 +235,7 @@ Never publish the remote, its output or credentials."
                      (or (workbench-queue-stopped job) (null (workbench-queue-pending job))))
             (workbench-repos--check-results job)))
       (setf (workbench-queue-dispatching job) nil)
-      (force-mode-line-update t))))
+      (workbench-repos--update-header))))
 
 (defun workbench-repos-stop ()
   "Stop pending requests.  Never interrupt a checkout or lose its result."

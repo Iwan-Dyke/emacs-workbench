@@ -3,7 +3,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'seq)
-(declare-function canvas-refresh nil)
+(declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
 (defvar workbench-delivery--plan-error)
 (declare-function workbench-delivery--ticket-stage "delivery-report")
 (declare-function workbench-delivery--type-alert "delivery-report")
@@ -41,56 +41,13 @@
 (declare-function workbench-delivery--value "delivery-model")
 (declare-function workbench-delivery--progress "delivery-stories")
 
-(defun workbench-delivery--colour (face attribute fallback)
-  "Read an opaque ARGB colour from FACE's ATTRIBUTE or use FALLBACK."
-  (let* ((name (face-attribute face attribute nil 'default))
-         (rgb (and (stringp name) (color-values name))))
-    (if rgb (logior #xff000000 (ash (ash (car rgb) -8) 16)
-                    (ash (ash (cadr rgb) -8) 8) (ash (nth 2 rgb) -8))
-      fallback)))
-
-(defun workbench-delivery--palette ()
-  "Derive layers from the active theme, retaining a readable text contrast."
-  (let* ((bg (workbench-delivery--colour 'default :background #xff101218))
-         (fg (workbench-delivery--colour 'default :foreground #xffe2e7ed))
-         (accent (workbench-delivery--colour 'font-lock-keyword-face :foreground #xff69a8eb))
-         (good (workbench-delivery--colour 'success :foreground #xff74ccac))
-         (warn (workbench-delivery--colour 'warning :foreground #xffffbc61))
-         (bad (workbench-delivery--colour 'error :foreground #xffff939d))
-         (mix #'workbench-canvas-mix))
-    (list :bg bg :fg fg :muted (funcall mix bg fg 0.72)
-          :panel (funcall mix bg fg 0.048) :card (funcall mix bg fg 0.074)
-          :line (funcall mix bg fg 0.18) :focus (funcall mix bg accent 0.118)
-          :accent (funcall mix accent fg 0.26)
-          :good (funcall mix good fg 0.2) :warn (funcall mix warn fg 0.14)
-          :bad (funcall mix bad fg 0.16))))
-
-(cl-defstruct (workbench-delivery--brush (:constructor workbench-delivery--make-brush))
-  surface fonts colours scale)
-
-(defun workbench-delivery--box (brush x y w h fill &optional radius stroke thickness)
-  "Draw a design-space box with BRUSH at X Y of size W H.
-FILL, RADIUS, STROKE and THICKNESS are shared by every card."
-  (let ((s (workbench-delivery--brush-scale brush))
-        (colours (workbench-delivery--brush-colours brush)))
-    (workbench-canvas-round-rect
-     (workbench-delivery--brush-surface brush)
-     (round (* s x)) (round (* s y)) (round (* s w)) (round (* s h))
-     (round (* s (or radius 0))) (if (integerp fill) fill (plist-get colours fill))
-     (and stroke (if (integerp stroke) stroke (plist-get colours stroke)))
-     (max 1 (round (* s (or thickness 1))))
-     (plist-get colours :bg))))
-
-(defun workbench-delivery--label-at (brush face text x y w colour &optional align)
-  "Draw a FACE label with BRUSH, centring TEXT at X Y in W using COLOUR and ALIGN."
-  (let ((s (workbench-delivery--brush-scale brush)))
-    (workbench-cc-canvas--label
-     (workbench-delivery--brush-surface brush)
-     (nth face (workbench-delivery--brush-fonts brush))
-     (when text (replace-regexp-in-string "[\t\n\r]+" " " text))
-     (round (* s x)) (round (* s y)) (round (* s w))
-     (if (integerp colour) colour (plist-get (workbench-delivery--brush-colours brush) colour))
-     align)))
+;; Keep the board and report painters on the same logical-pixel brush.
+(defalias 'workbench-delivery--palette #'workbench-canvas-palette)
+(defalias 'workbench-delivery--make-brush #'workbench-canvas-make-brush)
+(defalias 'workbench-delivery--box #'workbench-canvas-box)
+(defalias 'workbench-delivery--label-at #'workbench-canvas-label-at)
+(defalias 'workbench-delivery--brush-fonts #'workbench-canvas-brush-fonts)
+(defalias 'workbench-delivery--brush-scale #'workbench-canvas-brush-scale)
 
 (defun workbench-delivery--paint-header (brush layout model width)
   "Draw MODEL header and summary on BRUSH with WIDTH and LAYOUT."
