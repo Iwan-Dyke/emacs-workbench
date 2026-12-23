@@ -24,11 +24,47 @@
     :text #xFFF0F5FC :secondary #xFFC4D1E2 :dim #xFF9BAFC6 :key #xFF97C7FF
     :select #xFF73B6FF :focused #xFF1D3857 :stale #xFF4B2D39
     :ok #xFF54D6AF :over #xFFFFC368 :max #xFFFF939D :unknown #xFF9BAFC6)
-  "Opaque board palette, independent of the theme of the selected frame.")
+  "Fallback board palette for a frame whose theme gives no usable colours.")
+
+(defvar workbench-cc-canvas--palette nil
+  "Cached (KEY . PALETTE) derived from the active theme. KEY detects a change.")
+
+(defun workbench-cc-canvas--face-colour (face attribute)
+  "Return FACE's ATTRIBUTE as an opaque ARGB colour, or nil when unresolved."
+  (let* ((name (face-attribute face attribute nil 'default))
+         (rgb (and (stringp name) (color-values name))))
+    (when rgb
+      (logior #xff000000 (ash (ash (car rgb) -8) 16) (ash (ash (cadr rgb) -8) 8)
+              (ash (nth 2 rgb) -8)))))
+
+(defun workbench-cc-canvas--theme-palette ()
+  "Derive the opaque board palette from the active theme's faces.
+Fall back to the fixed palette for any colour the theme leaves unresolved."
+  (let* ((fixed workbench-cc-canvas--colours)
+         (bg (workbench-cc-canvas--face-colour 'default :background))
+         (fg (workbench-cc-canvas--face-colour 'default :foreground)))
+    (if (not (and bg fg))
+        fixed
+      (let* ((mix #'workbench-canvas-mix)
+             (accent (or (workbench-cc-canvas--face-colour 'font-lock-keyword-face :foreground)
+                         (plist-get fixed :select)))
+             (good (or (workbench-cc-canvas--face-colour 'success :foreground) (plist-get fixed :ok)))
+             (warn (or (workbench-cc-canvas--face-colour 'warning :foreground) (plist-get fixed :over)))
+             (bad (or (workbench-cc-canvas--face-colour 'error :foreground) (plist-get fixed :max)))
+             (dim (funcall mix bg fg 0.62)))
+        (list :background bg :column (funcall mix bg fg 0.045) :card (funcall mix bg fg 0.10)
+              :line (funcall mix bg fg 0.20) :text fg :secondary (funcall mix bg fg 0.85)
+              :dim dim :key (funcall mix accent fg 0.15) :select accent
+              :focused (funcall mix bg accent 0.22) :stale (funcall mix bg bad 0.22)
+              :ok good :over warn :max bad :unknown dim)))))
 
 (defun workbench-cc-canvas--colour (name)
-  "Return palette colour NAME."
-  (plist-get workbench-cc-canvas--colours name))
+  "Return board palette colour NAME for the active theme."
+  (let ((key (list custom-enabled-themes (face-attribute 'default :background nil 'default)
+                   (face-attribute 'default :foreground nil 'default))))
+    (unless (equal key (car workbench-cc-canvas--palette))
+      (setq workbench-cc-canvas--palette (cons key (workbench-cc-canvas--theme-palette))))
+    (plist-get (cdr workbench-cc-canvas--palette) name)))
 
 (defun workbench-cc-canvas--state-colour (state)
   "Return the colour of WIP STATE."
@@ -103,11 +139,12 @@ MIDDLE is its vertical centre.  ALIGN is left (default), centre or right."
   "Draw a small three-lane board at X, Y."
   (let ((size (round (* 38 unit)))
         (top (+ y (round (* 9 unit)))))
-    (workbench-canvas-round-rect surface x y size size (round (* 10 unit)) #xFF1C3655)
+    (workbench-canvas-round-rect surface x y size size (round (* 10 unit)) (workbench-cc-canvas--colour :focused))
     (cl-loop for height in '(20 12 16) for left in '(9 17 25)
              do (workbench-canvas-round-rect
                  surface (+ x (round (* left unit))) top (round (* 4 unit)) (round (* height unit))
-                 (round (* 2 unit)) (if (= left 17) #xFF62D9CE #xFF89BBFF)))))
+                 (round (* 2 unit))
+                 (workbench-cc-canvas--colour (if (= left 17) :ok :select))))))
 
 (defun workbench-cc-canvas--subtitle (info range warning face width)
   "Fit INFO into WIDTH, prioritising WARNING, the visible RANGE and update time."
@@ -207,7 +244,11 @@ MIDDLE is its vertical centre.  ALIGN is left (default), centre or right."
 (defun workbench-cc-canvas--paint-owner (surface face x y width unit owner background)
   "Draw OWNER and a small monogram on BACKGROUND within WIDTH at X, Y."
   (let* ((colours [#xFF92CCFF #xFF88E0CF #xFFF1B4CC #xFFC5BAFF #xFFF4CBA3])
-         (ink (if owner (aref colours (mod (sxhash-equal owner) (length colours)))
+         ;; Pastels suit a dark theme. Pull them towards the text colour so they
+         ;; stay readable when the theme is light.
+         (ink (if owner (workbench-canvas-mix
+                         (aref colours (mod (sxhash-equal owner) (length colours)))
+                         (workbench-cc-canvas--colour :text) 0.3)
                 (workbench-cc-canvas--colour :dim)))
          (diameter (round (* 24 unit)))
          (indent (round (* 32 unit))))

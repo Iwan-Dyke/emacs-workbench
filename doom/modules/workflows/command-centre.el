@@ -120,8 +120,12 @@ The canvas board needs a graphical frame and Emacs with the `canvas' image type.
            (workbench-cc--render-team-lead workbench-cc--data)
          (workbench-cc--render workbench-cc--data))))))
 
+(defvar workbench-cc--theme-timer nil)
+(defvar workbench-cc--theme-stamp 0 "Time of the last theme redraw.")
+
 (defun workbench-cc--theme-changed ()
   "Rebuild an existing image from cache after its embedded colours change."
+  (setq workbench-cc--theme-stamp (float-time))
   (when (and (eq workbench/command-centre-view 'delivery)
              (get-buffer-window workbench-cc--buffer-name t))
     (workbench-cc--render-current))
@@ -134,7 +138,18 @@ The canvas board needs a graphical frame and Emacs with the `canvas' image type.
                  (nth 2 workbench-cc--last-viewport))
         (apply #'workbench-cc--render-svg data workbench-cc--last-viewport)))))
 
+(defun workbench-cc--theme-changed-soon (&rest _)
+  "Redraw after a plain `load-theme' unless Doom's hook already did."
+  (when (timerp workbench-cc--theme-timer) (cancel-timer workbench-cc--theme-timer))
+  (setq workbench-cc--theme-timer
+        (run-with-idle-timer
+         0.3 nil
+         (lambda ()
+           (when (> (- (float-time) workbench-cc--theme-stamp) 1.0)
+             (workbench-cc--theme-changed))))))
+
 (add-hook 'doom-load-theme-hook #'workbench-cc--theme-changed)
+(add-hook 'enable-theme-functions #'workbench-cc--theme-changed-soon)
 
 (defun workbench-cc--async-collect (callback)
   "Run data collection asynchronously, calling CALLBACK with the result plist.
