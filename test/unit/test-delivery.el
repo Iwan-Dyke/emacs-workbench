@@ -515,6 +515,23 @@
       (should-not (workbench-delivery--workflow-layout '(300 800 1 100) row nil nil))
       (should-not (workbench-delivery--workflow-layout '(1440 800 1 100) nil nil nil)))))
 
+(ert-deftest delivery/the-lead-is-listed-before-the-other-people ()
+  (test-delivery--work
+    (let* ((plan (workbench-test-delivery-plan))
+           (names (lambda (p id field) (mapcar (lambda (m) (plist-get m :name))
+                                               (workbench-delivery--members p id field)))))
+      ;; Workflow A has Mina (lead) then Ivo. Make Ivo the lead and he moves up.
+      (should (equal '("Mina" "Ivo") (funcall names plan "A" :home)))
+      (let ((swapped (workbench-delivery--change plan 'lead "A" "jira:two")))
+        (should (equal '("Ivo" "Mina") (funcall names swapped "A" :home)))
+        (should (string-match-p "\\`Ivo (lead), Mina"
+                                (workbench-delivery--people-label
+                                 (list :flow (workbench-delivery--flow swapped "A")
+                                       :members (workbench-delivery--members swapped "A" :home))))))
+      ;; With no lead the plan order stays. Supporting people are never reordered.
+      (let ((none (workbench-delivery--change plan 'lead "A" nil)))
+        (should (equal '("Mina" "Ivo") (funcall names none "A" :home)))))))
+
 (ert-deftest delivery/personal-profile-does-not-resolve-a-delivery-view ()
   (let ((workbench/profile "personal") (workbench/command-centre-view 'delivery))
     (should (eq (workbench-cc--effective-view) 'ic))))

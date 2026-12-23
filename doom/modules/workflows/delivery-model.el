@@ -171,11 +171,19 @@ INDEX is an optional index of the most recent queue observations."
           (_ "Current work unavailable")))))
 
 (defun workbench-delivery--members (plan id field)
-  "Select members of PLAN attached to ID through FIELD."
-  (cl-loop for person in (plist-get plan :people)
-           when (equal id (plist-get person field))
-           collect (plist-put (copy-sequence person) :label
-                              (workbench-delivery--display-name plan person))))
+  "Select members of PLAN attached to ID through FIELD, the lead first.
+Everyone else keeps their plan order."
+  (let* ((members (cl-loop for person in (plist-get plan :people)
+                           when (equal id (plist-get person field))
+                           collect (plist-put (copy-sequence person) :label
+                                              (workbench-delivery--display-name plan person))))
+         (lead (and (eq field :home)
+                    (plist-get (seq-find (lambda (f) (equal (plist-get f :id) id))
+                                         (plist-get plan :flows))
+                               :lead))))
+    (if-let* ((first (and lead (seq-find (lambda (p) (equal (plist-get p :id) lead)) members))))
+        (cons first (seq-remove (lambda (p) (eq p first)) members))
+      members)))
 
 (defun workbench-delivery--assigned-people (members feature data)
   "Group active work in DATA under MEMBERS by exact Jira account ID.
