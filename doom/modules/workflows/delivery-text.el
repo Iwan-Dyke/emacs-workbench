@@ -245,7 +245,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
     (insert "\n")
     (workbench-delivery--line
      id (if open "▾  " "▸  ") (workbench-delivery--ink (plist-get flow :name) 'bold)
-     (workbench-delivery--ink (format "     WIP %s     " (workbench-delivery--row-wip row))
+     (workbench-delivery--ink (format "     %s     " (workbench-delivery--wip-label row))
                               (if over 'warning 'shadow))
      (workbench-delivery--ink (workbench-delivery--row-label row)
                               (pcase (plist-get row :state) ('done 'success) ('unknown 'warning)
@@ -276,6 +276,8 @@ RANKED queues show the recorded readiness check, not a confidence score."
             (workbench-delivery--muted (format "    (%s queued)"
                                                 (if (plist-get row :queue-known)
                                                     (length (plist-get row :candidates)) "—"))) "\n")
+    (when-let* ((summary (workbench-delivery--assigned-summary row)))
+      (insert "     " (workbench-delivery--muted "Assigned    ") summary "\n"))
     (when-let* ((reason (plist-get flow :exception)))
       (insert (workbench-delivery--ink (concat "     WIP exception    " reason "\n") 'warning)))
     (when-let* ((previous (plist-get row :previous-choice)))
@@ -287,6 +289,19 @@ RANKED queues show the recorded readiness check, not a confidence score."
         (dolist (story (cdr pair))
           (workbench-delivery--story-line
            story (workbench-delivery--muted (format "       └  %-13s" (car pair))) nil
+           (cons id (plist-get story :key)))))
+      (dolist (person (plist-get row :assigned))
+        (insert "       " (workbench-delivery--ink (plist-get person :name) 'bold)
+                (workbench-delivery--muted
+                 (cond ((not (plist-get person :known)) "    unavailable")
+                       ((not (plist-get person :linked)) "    link a Jira account to list Stories")
+                       ((null (plist-get person :stories)) "    no active work")
+                       (t "")))
+                "\n")
+        (dolist (story (plist-get person :stories))
+          (workbench-delivery--story-line
+           story (workbench-delivery--muted (format "         └  %-13s" (or (plist-get story :status) "?")))
+           (when-let* ((note (plist-get story :note))) (workbench-delivery--ink (concat "   " note) 'warning))
            (cons id (plist-get story :key))))))))
 
 (defun workbench-delivery--compact-row (row)
@@ -711,6 +726,36 @@ RANKED queues show the recorded readiness check, not a confidence score."
     (workbench-delivery--keys-label (cdr section)))
   (insert "\nLocal planning leaves Jira unchanged. >24h marks creation age of open Stories.\n"))
 
+(defun workbench-delivery--workflow-text (row)
+  "Show workflow ROW: its Feature, then its active work, Next and Done."
+  (if (not row)
+      (progn (workbench-delivery--start-text "WORKFLOW" "No workflow" '("q" "back"))
+             (insert "\n   Press W to create a workflow.\n"))
+    (let* ((flow (plist-get row :flow)) (feature (plist-get row :feature))
+           (groups (workbench-delivery--workflow-cards row))
+           (suggestions (workbench-delivery--feature-suggestions
+                         row (plist-get workbench-delivery--model :rows))))
+      (workbench-delivery--start-text
+       "WORKFLOW" (plist-get flow :name)
+       '("RET" "ticket" "F" "link Feature" "n" "next" "S" "start" "p" "people" "f" "stories"))
+      (insert "\n" (workbench-delivery--muted (workbench-delivery--people-label row)) "\n"
+              (workbench-delivery--wip-label row) "\n\n")
+      (if feature
+          (insert (workbench-delivery--ink (plist-get feature :key) 'font-lock-constant-face) "  "
+                  (or (plist-get feature :summary) "Feature unavailable") "   "
+                  (workbench-delivery--muted (workbench-delivery--progress feature)) "\n")
+        (insert (workbench-delivery--ink "No Feature linked" 'bold) "\n")
+        (if suggestions
+            (dolist (s (seq-take suggestions 2))
+              (insert "   " (workbench-delivery--ink "F" 'font-lock-keyword-face) "  Link  "
+                      (plist-get s :key) "  " (or (plist-get s :summary) "") "  ·  "
+                      (plist-get s :owner) "\n"))
+          (insert "   " (workbench-delivery--ink "F" 'font-lock-keyword-face)
+                  "  Link a Jira Feature to see its Stories here\n")))
+      (workbench-delivery--list "Active" (plist-get groups :active) t)
+      (workbench-delivery--list "Next" (plist-get groups :next) t)
+      (when (plist-get groups :done) (workbench-delivery--list "Done" (plist-get groups :done) t)))))
+
 (defun workbench-delivery--render-text (window)
   "Redraw a native page, retaining the selection and scroll in WINDOW."
   (let* ((row (workbench-delivery--row))
@@ -735,6 +780,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
       ('detail (workbench-delivery--detail-text row))
       ('source (workbench-delivery--source-text))
       ('help (workbench-delivery--help-text))
+      ('workflow (workbench-delivery--workflow-text row))
       (_ (workbench-delivery--lists-text row)))
     (setq workbench-delivery--positions (nreverse workbench-delivery--positions))
     (when (and workbench-delivery--positions

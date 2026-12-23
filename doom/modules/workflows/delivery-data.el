@@ -38,7 +38,8 @@ Chosen next tickets and current items have priority over this preview."
   :type 'integer :group 'workbench)
 
 (defconst workbench-delivery--queues '(:backlog :next :wip :done))
-(defconst workbench-delivery--sources '(:backlog :next :wip :done :due :recent :yesterday))
+(defconst workbench-delivery--sources
+  '(:backlog :next :wip :done :due :recent :yesterday :assigned))
 
 (defun workbench-delivery--query (clause order &optional ascending fields project-wide)
   "Fetch one scoped Jira queue matching CLAUSE, ordered by ORDER.
@@ -96,6 +97,33 @@ Keep a verified empty page distinct from a failed read."
                    (vconcat (mapcar #'workbench-delivery--parse-issue json)))
                   ((vectorp json) (delq nil (mapcar #'workbench-delivery--parse-issue json)))))
         (error nil)))))
+
+(defun workbench-delivery--assigned (accounts)
+  "Read active work assigned to each Jira account in ACCOUNTS.
+Active means the In Progress status category, so To Do, Selected for
+Development and Backlog stay out of the cards.
+jira-cli search output omits the assignee's account ID, so ask once per
+exact account and stamp that ID on its results. Never match display names.
+Return nil when no account is linked, or an error plist if any read fails."
+  (let ((ids (seq-take (seq-filter (lambda (id)
+                                     (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
+                                   (delete-dups (copy-sequence accounts)))
+                       30))
+        rows failed)
+    (dolist (id ids)
+      (unless failed
+        (let ((page (and workbench-jira-project
+                         (workbench-delivery--raw
+                          (list "issue" "list" "-p" workbench-jira-project "--raw" "--jql"
+                                (format "assignee = %s AND statusCategory = \"In Progress\""
+                                        (prin1-to-string id)))
+                          'page))))
+          (if page
+              (dolist (story (delq nil (append page nil)))
+                (push (plist-put (copy-sequence story) :account-id id) rows))
+            (setq failed t)))))
+    (cond (failed '(:error "Assigned Stories unavailable"))
+          (ids (nreverse rows)))))
 
 (defun workbench-delivery--read-issue (key)
   "Fetch one original issue after a user selects KEY. Never called in a loop."
@@ -195,8 +223,9 @@ KNOWN contains only verified update stamps, never text or assignments."
           :deferred (nthcdr 100 missing)
           :missed (seq-remove (lambda (key) (member key seen)) requested))))
 
-(defun workbench-delivery--collect (current next known &optional features)
-  "Collect the four stages, ranked Stories, evidence and bounded date windows."
+(defun workbench-delivery--collect (current next known &optional features accounts)
+  "Collect the four stages, ranked Stories, evidence and bounded date windows.
+ACCOUNTS are the linked Jira account IDs whose open Stories are listed."
   (let* ((families (workbench-delivery--families features))
          (base (append (workbench-cc--collect-jira-canvas #'workbench-delivery--next-queue t)
                        (list :queues workbench-delivery--queues :next-label "Next for development"
@@ -218,6 +247,7 @@ KNOWN contains only verified update stamps, never text or assignments."
         (setf (plist-get families :rows)
               (mapcar #'workbench-delivery--outline (plist-get families :rows)))))
     (append base batch (list :due due :recent recent
+                             :assigned (workbench-delivery--assigned accounts)
                              :yesterday (workbench-delivery--yesterday current features)
                              :checked (float-time)))))
 

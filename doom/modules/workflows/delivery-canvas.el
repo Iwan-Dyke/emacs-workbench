@@ -76,6 +76,115 @@ Return nil for a native tree when even one complete card cannot fit."
               :unit unit :pad pad :gap gap :top top :bottom bottom :area area
               :first first :position pos :cards cards :hits hits :expanded expanded)))))
 
+(defun workbench-delivery--rows-layout (viewport model selected preferred expanded)
+  "Stack the workflows in MODEL as full-width cards inside logical VIEWPORT.
+Each card holds its people and their open Stories, so cards differ in height.
+Choose the largest zoom up to PREFERRED that fits every card, keeping SELECTED
+in view. Page by whole cards only when even the smallest zoom cannot show them
+all. EXPANDED lifts the line limit of the selected card's tree. Return nil when
+not even one card fits, so the caller shows the native tree."
+  (pcase-let* ((`(,width ,height ,k ,columns) viewport)
+               (rows (plist-get model :rows)) (n (length rows))
+               (levels (reverse workbench-cc-canvas--zoom-levels))
+               (limit (or preferred 115))
+               (gap-u 10) (top-u 138) (pad-u 18)
+               (heights (lambda (u)
+                          (mapcar (lambda (r)
+                                    (workbench-delivery--row-height
+                                     r (/ (- width (* 2 pad-u u)) u)
+                                     (and expanded (equal (plist-get r :id) selected))))
+                                  rows)))
+               (need (lambda (u hs) (+ top-u pad-u (apply #'+ hs) (* gap-u (max 0 (1- (length hs)))))))
+               (fits (lambda (z all)
+                       (let* ((u (/ z 100.0)) (hs (funcall heights u)))
+                         (and (<= z limit) (>= width (* 700 u))
+                              (>= height (* u (if rows (funcall need u (if all hs (list (car hs))))
+                                                 (+ top-u pad-u 340))))))))
+               (zoom (or (cl-loop for z in levels when (funcall fits z t) return z)
+                         (cl-loop for z in levels when (funcall fits z nil) return z))))
+    (when zoom
+      (let* ((unit (/ zoom 100.0))
+             (pad (round (* pad-u unit))) (gap (round (* gap-u unit)))
+             (top (round (* unit top-u)))
+             (hs (mapcar (lambda (h) (round (* unit h))) (funcall heights unit)))
+             (room (- height top pad))
+             (pos (or (cl-position selected rows :key (lambda (r) (plist-get r :id)) :test #'equal) 0))
+             (first 0))
+        ;; Scroll by whole cards until the selected card is on screen.
+        (while (and (< first pos)
+                    (> (+ (apply #'+ (seq-subseq hs first (1+ pos))) (* gap (- pos first))) room))
+          (cl-incf first))
+        (let* ((y top) (cw (- width (* 2 pad))) cards)
+          (cl-loop for r in (nthcdr first rows) for h in (nthcdr first hs)
+                   while (or (null cards) (<= (+ y h) (+ top room)))
+                   do (push (cons r (list pad y cw h)) cards)
+                      (setq y (+ y h gap)))
+          (setq cards (nreverse cards))
+          (let* ((hits (mapcar (lambda (card) (cons (plist-get (car card) :id) (cdr card))) cards))
+                 (bottom y) (area (- height bottom pad)))
+            (when (>= area (* 66 unit))
+              (push (cons #'workbench-delivery-signals (list pad bottom cw area)) hits))
+            (list :mode 'rows :width width :height height :k k :columns columns :zoom zoom
+                  :unit unit :pad pad :gap gap :top top :bottom bottom :area area
+                  :first first :position pos :cards cards :hits hits :expanded nil)))))))
+
+(defun workbench-delivery--workflow-layout (viewport row selected preferred)
+  "Lay out the page for workflow ROW in logical VIEWPORT with SELECTED in view.
+The Feature sits on top. Cards for active work, Next and Done follow in a
+grid sized to the window. Return nil when the window is too small, so the
+caller shows the native page."
+  (pcase-let* ((`(,width ,height ,k ,columns) viewport))
+    (when row
+      (let* ((levels (reverse workbench-cc-canvas--zoom-levels))
+             (limit (or preferred 115))
+             (zoom (cl-loop for z in levels
+                            for u = (/ z 100.0)
+                            when (and (<= z limit) (>= width (* 520 u))
+                                      (>= height (* u (+ 110 96 12 18 28 104))))
+                            return z)))
+        (when zoom
+          (let* ((unit (/ zoom 100.0))
+                 (wd (/ width unit)) (hd (/ height unit))
+                 (pad 18) (gap 12) (card-h 104) (title-h 28)
+                 (cols (max 1 (min 5 (floor (+ (- wd (* 2 pad)) gap) (+ 300 gap)))))
+                 (card-w (/ (- wd (* 2 pad) (* gap (1- cols))) cols))
+                 (groups (workbench-delivery--workflow-cards row))
+                 (budget (- hd 110 96 gap pad))
+                 (y (+ 110 96 gap))
+                 sections cards order)
+            (dolist (spec '((:active "ACTIVE") (:next "NEXT") (:done "DONE")))
+              (let* ((items (plist-get groups (car spec)))
+                     (rows-needed (ceiling (length items) cols))
+                     (fit (floor (- budget title-h) (+ card-h gap)))
+                     (rows (if (and (null items) (eq (car spec) :active)) 0
+                             (min rows-needed (max 0 fit)))))
+                (when (or items (eq (car spec) :active))
+                  (when (>= budget (+ title-h (if (> rows 0) card-h 24)))
+                    (let ((shown (seq-take items (* rows cols))))
+                      (push (list :title (cadr spec) :y y :total (length items)
+                                  :shown (length shown) :empty (null items))
+                            sections)
+                      (cl-loop for card in shown for i from 0
+                               for x = (+ pad (* (% i cols) (+ card-w gap)))
+                               for cy = (+ y title-h (* (/ i cols) (+ card-h gap)))
+                               do (push (cons card (list x cy card-w card-h)) cards)
+                                  (push (plist-get card :key) order))
+                      (let ((used (+ title-h (if shown (* (ceiling (length shown) cols) (+ card-h gap)) 28))))
+                        (cl-decf budget used) (cl-incf y used)))))))
+            (setq cards (nreverse cards) order (nreverse order) sections (nreverse sections))
+            (let* ((target (if (member selected order) selected (car order)))
+                   (scale (lambda (rect) (mapcar (lambda (n) (round (* n unit))) rect)))
+                   (hits (append
+                          (mapcar (lambda (c) (cons (plist-get (car c) :key) (funcall scale (cdr c))))
+                                  cards)
+                          (list (cons #'workbench-delivery-feature
+                                      (funcall scale (list pad 110 (- wd (* 2 pad)) 96)))))))
+              (list :mode 'workflow :width width :height height :k k :columns columns :zoom zoom
+                    :unit unit :pad pad :gap gap :cards cards :sections sections :order order
+                    :target target :hits hits :first 0 :position 0
+                    :suggestions (workbench-delivery--feature-suggestions
+                                  row (plist-get workbench-delivery--model :rows))))))))))
+
 (load! "delivery-paint")
 
 (defun workbench-delivery--paint (layout data &optional old)
@@ -100,8 +209,12 @@ the open branch change. Full redraws always start with a clean surface."
       (let* ((id (plist-get (car card) :id))
              (selected (equal id workbench-delivery--selected)))
         (when (or (not old) selected (equal id old))
-          (workbench-delivery--paint-card
-           brush (car card) selected (mapcar (lambda (number) (/ number unit)) (cdr card))))))
+          (if (eq (plist-get layout :mode) 'rows)
+              (workbench-delivery--paint-row
+               brush (car card) selected (mapcar (lambda (number) (/ number unit)) (cdr card))
+               workbench-delivery--expanded)
+            (workbench-delivery--paint-card
+             brush (car card) selected (mapcar (lambda (number) (/ number unit)) (cdr card)))))))
     (cond ((null cards) (workbench-delivery--paint-empty brush w))
           ((< area 66))
           ((plist-get layout :expanded)
@@ -119,11 +232,13 @@ the open branch change. Full redraws always start with a clean surface."
       t)))
 
 (defun workbench-delivery--render-canvas (layout)
-  "Render the live overview using a real Emacs 32 Canvas and LAYOUT."
+  "Render the live overview or workflow page using a real Canvas and LAYOUT."
   (let* ((k (plist-get layout :k)) (zoom (plist-get layout :zoom))
          (image (workbench-cc-canvas--image (* (plist-get layout :width) k)
                                             (* (plist-get layout :height) k) k)))
-    (workbench-delivery--paint layout (plist-get (cdr image) :data))
+    (if (eq (plist-get layout :mode) 'workflow)
+        (workbench-delivery--paint-workflow layout (plist-get (cdr image) :data))
+      (workbench-delivery--paint layout (plist-get (cdr image) :data)))
     (workbench-cc-canvas--refresh image)
     (erase-buffer)
     (workbench-cc--prepare-text 0)
@@ -135,10 +250,14 @@ the open branch change. Full redraws always start with a clean surface."
            (zoom-controls (workbench-cc-canvas--zoom-controls zoom (- width 28)))
            (room (- width (length zoom-controls))))
       (insert "  " zoom-controls)
-      (dolist (item `(("j/k" . "move") ("RET" . "detail") ("i" . "ticket") ("?" . "help")
-                      ("Tab" . ,(if (plist-get layout :expanded) "collapse" "expand")) ("p" . "people")
-                      ("n" . "next") ("e" . "tree") ("w" . "workflow") ("b" . "board")
-                      ("u" . "backlog") ("R" . "refresh") ("f" . "stories") ("/" . "find")))
+      (dolist (item (if (eq (plist-get layout :mode) 'workflow)
+                        '(("j/k" . "move") ("RET" . "ticket") ("F" . "link Feature") ("n" . "next")
+                          ("S" . "start") ("p" . "people") ("f" . "stories") ("?" . "help")
+                          ("q" . "back") ("R" . "refresh"))
+                      `(("j/k" . "move") ("RET" . "open workflow") ("i" . "ticket") ("?" . "help")
+                        ("Tab" . ,(if (plist-get layout :expanded) "collapse" "expand")) ("p" . "people")
+                        ("n" . "next") ("e" . "layout") ("w" . "workflow") ("b" . "board")
+                        ("u" . "backlog") ("R" . "refresh") ("f" . "stories") ("/" . "find"))))
         (let ((entry (concat (propertize (car item) 'face 'font-lock-keyword-face)
                              " " (cdr item) "   ")))
           (when (<= (length entry) room)

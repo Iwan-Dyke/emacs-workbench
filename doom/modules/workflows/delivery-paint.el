@@ -229,6 +229,150 @@ FILL, RADIUS, STROKE and THICKNESS are shared by every card."
                          (if (plist-get second :over-day) "  >24h" "") (plist-get second :summary))
                391 :muted)))))
 
+(defun workbench-delivery--paint-row (brush row selected rect &optional full)
+  "Paint workflow ROW as one full-width strip on BRUSH inside RECT.
+The columns read left to right: workflow and people, current work,
+yesterday, then Next. The people and their Stories form a tree below them.
+SELECTED draws the focus outline. FULL lifts the tree's line limit."
+  (pcase-let* ((`(,left ,top ,w ,h) rect)
+               (x (+ left 17)) (cw (- w 34))
+               (wa (round (* cw 0.29))) (wb (round (* cw 0.33))) (wc (round (* cw 0.14)))
+               (wd (- cw wa wb wc 54))
+               (xb (+ x wa 18)) (xc (+ xb wb 18)) (xd (+ xc wc 18))
+               (flow (plist-get row :flow)) (state (plist-get row :state))
+               (issue (plist-get row :focus)) (marker (workbench-delivery--marker issue))
+               (scale (workbench-delivery--brush-scale brush))
+               (reserve (+ 8 (/ (workbench-cc-canvas--measure
+                                 (car (workbench-delivery--brush-fonts brush)) marker) scale)))
+               (wip (plist-get row :wip)) (limit (plist-get flow :limit))
+               (choice (plist-get row :next)) (next (plist-get row :candidates))
+               (first (or choice (car next)))
+               (second (seq-find (lambda (i) (not (equal (plist-get i :key) (plist-get first :key))))
+                                 next))
+               (known (plist-get row :queue-known))
+               (stage (pcase state ('active :accent) ('unknown :warn) ('done :good) (_ :muted)))
+               (warn (or (> wip limit) (plist-get row :mismatch) (plist-get row :conflict)))
+               (value (cond ((plist-get row :conflict) "Story planned elsewhere. Check the Feature link.")
+                            ((plist-get row :mismatch) "Check the Feature link on current work")
+                            ((plist-get flow :exception)
+                             (concat "WIP exception   " (plist-get flow :exception)))
+                            ((> wip limit) "In progress above the workflow limit")
+                            (issue (workbench-delivery--value issue))
+                            (t (or (plist-get flow :intent) "w    Set the workflow purpose"))))
+               (body (nth 1 (workbench-delivery--brush-fonts brush)))
+               (lines (workbench-canvas-wrap (car body) (string-join (split-string value) " ")
+                                             (round (* wb scale)) 2 (cdr body))))
+    (cl-labels ((label (font text lx y colour &optional right room)
+                  (workbench-delivery--label-at brush font text lx (+ top y) room colour
+                                                (and right 'right))))
+      (workbench-delivery--box brush left top w h (if selected :focus :card) 14
+                                (if selected :accent :line) (if selected 2 1))
+      (dolist (edge (list xb xc xd))
+        (workbench-delivery--box brush (- edge 9) (+ top 14) 1 104 :line))
+      ;; Workflow, people and Feature.
+      (label 2 (plist-get flow :name) x 16 :fg nil (max 60 (- wa 170)))
+      (label 1 (workbench-delivery--wip-label row) x 18
+             (cond ((or (eq state 'unknown) (> wip limit)) :warn) ((eq state 'done) :good) (t :muted))
+             t wa)
+      (label 1 (workbench-delivery--people-label row) x 44 :muted nil wa)
+      (workbench-delivery--paint-feature brush (plist-get row :feature) x (- top 13) wa)
+      ;; Current work.
+      (label 0 (upcase (concat (workbench-delivery--row-label row)
+                                (when issue (concat "    " (plist-get issue :key)))))
+             xb 16 stage nil (- wb reserve))
+      (label 0 marker xb 16 :warn t wb)
+      (label 2 (workbench-delivery--outcome row) xb 34 :fg nil wb)
+      (cl-loop for line in lines for y from 62 by 18 do
+               (label 1 line xb y (if warn :warn :muted) nil wb))
+      (when issue
+        (label 0 (format "Updated %s   ·   %s" (workbench-delivery--age-label (plist-get issue :updated))
+                         (workbench-delivery--comment-summary issue))
+               xb 104 (if (or (workbench-delivery--stale-p issue)
+                              (memq (plist-get issue :comment-state) '(nil unavailable partial)))
+                          :warn :muted)
+               nil wb))
+      ;; Yesterday.
+      (label 0 "YESTERDAY" xc 16 :muted nil wc)
+      (when-let* (((plist-get row :yesterday-known)) (resolved (car (plist-get row :yesterday))))
+        (label 0 (concat "Resolved   " (plist-get resolved :key)) xc 34 :good nil wc))
+      (label 1 (workbench-delivery--delivery-day row) xc 56 :fg nil wc)
+      ;; Next.
+      (label 0 (format "NEXT   ·   %s" (if known (length next) "—")) xd 16 :accent nil wd)
+      (if-let* ((previous (plist-get row :previous-choice)))
+          (label 0 "Check choice" xd 16 :warn t wd)
+        (when (and known first)
+          (label 0 (if choice "Chosen" "By rank") xd 16 :muted t wd)))
+      (label 1 (concat (when (and known first)
+                         (concat (plist-get first :key) (if (plist-get first :over-day) "  >24h   " "   ")))
+                       (workbench-delivery--next-label row))
+             xd 40 (if known :fg :warn) nil wd)
+      (when (and known second)
+        (label 1 (format "%s%s   %s" (plist-get second :key)
+                         (if (plist-get second :over-day) "  >24h" "") (plist-get second :summary))
+               xd 62 :muted nil wd))
+      (when (and known first)
+        (label 0 (workbench-delivery--readiness first) xd 88
+               (if (plist-get first :prepared) :good :muted) nil wd))
+      ;; The people in this workflow, each with their open Stories, inside the card.
+      (workbench-delivery--paint-tree brush row x (+ top 122) cw (- h 122) full))))
+
+(defun workbench-delivery--tree-entries (row)
+  "List the people of ROW and each one's open Stories as flat tree entries."
+  (cl-loop for person in (plist-get row :assigned)
+           collect (list :person person)
+           append (mapcar (lambda (story) (list :story story)) (plist-get person :stories))))
+
+(defun workbench-delivery--tree-shape (row width full)
+  "Return (LINES COLUMNS MORE) for the tree of ROW across WIDTH design units.
+A collapsed card shows up to six lines. FULL shows up to thirty."
+  (let* ((n (length (workbench-delivery--tree-entries row)))
+         (columns (if (>= width 1000) 2 1))
+         (cap (if full 30 6))
+         (lines (min cap (ceiling n columns))))
+    (list lines columns (max 0 (- n (* lines columns))))))
+
+(defun workbench-delivery--row-height (row width full)
+  "Return the design height of the card for ROW across WIDTH design units."
+  (pcase-let ((`(,lines ,_ ,more) (workbench-delivery--tree-shape row width full)))
+    (if (zerop lines) 124
+      (+ 138 (* lines 22) (if (> more 0) 18 0)))))
+
+(defun workbench-delivery--paint-tree (brush row x y w h full)
+  "Draw the people of ROW with their open Stories at X Y in W by H on BRUSH.
+FULL lifts the line limit. Work outside the Feature carries its own tag."
+  (let ((entries (workbench-delivery--tree-entries row)))
+    (when entries
+      (pcase-let* ((`(,lines ,columns ,more) (workbench-delivery--tree-shape row (+ w 34) full))
+                   (slot (/ (- w (* 24 (1- columns))) columns))
+                   (label #'workbench-delivery--label-at))
+        (workbench-delivery--box brush x y w 1 :line)
+        (cl-loop for entry in entries for i from 0
+                 for col = (/ i lines) for line = (% i lines)
+                 while (< col columns) do
+                 (let ((ex (+ x (* col (+ slot 24)))) (ey (+ y 12 (* line 22))))
+                   (pcase entry
+                     (`(:person ,p)
+                      (funcall label brush 0
+                               (concat (upcase (plist-get p :name))
+                                       (cond ((not (plist-get p :known)) "    unavailable")
+                                             ((not (plist-get p :linked)) "    link a Jira account")
+                                             ((null (plist-get p :stories)) "    no active work")
+                                             (t "")))
+                               ex (+ ey 2) slot
+                               (if (and (plist-get p :known) (plist-get p :linked)) :accent :muted)))
+                     (`(:story ,s)
+                      (funcall label brush 1
+                               (format "%s    %s    %s%s" (plist-get s :key)
+                                       (or (plist-get s :status) "?") (or (plist-get s :summary) "")
+                                       (if (plist-get s :note) (concat "    ·    " (plist-get s :note)) ""))
+                               (+ ex 14) ey (- slot 14)
+                               (cond ((plist-get s :note) :warn)
+                                     ((equal (plist-get s :status) workbench-jira-status-wip) :fg)
+                                     (t :muted)))))))
+        (when (> more 0)
+          (funcall label brush 0 (format "+%d more    ·    Tab   Show all" more)
+                   x (+ y 12 (* lines 22)) w :warn 'right))))))
+
 (defun workbench-delivery--paint-signals (brush model y w h)
   "Use the remaining W and H below Y for direct team evidence on BRUSH from MODEL."
   (let* ((n (if (> w 910) 3 (if (> w 610) 2 1)))
@@ -282,6 +426,100 @@ FILL, RADIUS, STROKE and THICKNESS are shared by every card."
             (cl-incf dy 24))))
       (when (= dy 51)
         (funcall label brush 1 (workbench-delivery--progress feature) 35 (+ y dy) (- w 70) :muted)))))
+
+(defun workbench-delivery--paint-ticket-card (brush card selected rect)
+  "Paint one ticket CARD on BRUSH inside design-unit RECT, outlining SELECTED."
+  (pcase-let* ((`(,left ,top ,w ,h) rect)
+               (x (+ left 14)) (width (- w 28))
+               (status (plist-get card :status))
+               (active (equal status workbench-jira-status-wip))
+               (body (nth 1 (workbench-delivery--brush-fonts brush)))
+               (lines (workbench-canvas-wrap (car body)
+                                             (string-join (split-string (or (plist-get card :summary) "")) " ")
+                                             (round (* width (workbench-delivery--brush-scale brush)))
+                                             2 (cdr body))))
+    (cl-labels ((label (font text y colour &optional right)
+                  (workbench-delivery--label-at brush font text x (+ top y) width colour
+                                                (and right 'right))))
+      (workbench-delivery--box brush left top w h (if selected :focus :card) 12
+                                (if selected :accent :line) (if selected 2 1))
+      (label 0 (upcase (format "%s   ·   %s" (plist-get card :key) (or status "Status unknown")))
+             14 (if active :accent :muted))
+      (when (plist-get card :type) (label 0 (plist-get card :type) 14 :muted t))
+      (cl-loop for line in lines for y from 36 by 19 do (label 1 line y :fg))
+      (label 0 (concat (or (plist-get card :owner) "Unassigned")
+                       (when (plist-get card :updated)
+                         (format "   ·   Updated %s"
+                                 (workbench-delivery--age-label (plist-get card :updated)))))
+             (- h 24) :muted)
+      (when-let* ((note (plist-get card :note))) (label 0 note (- h 24) :warn t)))))
+
+(defun workbench-delivery--paint-workflow (layout data)
+  "Paint the workflow page of LAYOUT into the pixel vector DATA."
+  (let* ((k (plist-get layout :k)) (zoom (plist-get layout :zoom))
+         (width (plist-get layout :width)) (height (plist-get layout :height))
+         (unit (plist-get layout :unit))
+         (colours (workbench-delivery--palette))
+         (surface (workbench-canvas-make-surface (* width k) (* height k) (plist-get colours :bg) data))
+         (brush (workbench-delivery--make-brush :surface surface :colours colours
+                                                 :fonts (workbench-cc-canvas--fonts k zoom)
+                                                 :scale (* k unit)))
+         (row (workbench-delivery--row)) (flow (plist-get row :flow))
+         (feature (plist-get row :feature)) (wd (/ width unit)) (pad 18)
+         (label #'workbench-delivery--label-at)
+         (target (plist-get layout :target)))
+    ;; Header: the workflow, its people and its capacity.
+    (workbench-delivery--box brush pad 16 36 36 :focus 10)
+    (dotimes (i 3)
+      (workbench-delivery--box brush (+ pad 8 (* 8 i)) 25 4 (nth i '(18 12 16))
+                                (nth i '(:accent :good :accent)) 2))
+    (funcall label brush 2 (plist-get flow :name) (+ pad 48) 18 (- wd 400) :fg)
+    (funcall label brush 0 (concat "Team delivery     /     Workflow     ·     "
+                                   (workbench-delivery--people-label row))
+             (+ pad 48) 50 (- wd 380) :muted)
+    (funcall label brush 1 (workbench-delivery--wip-label row) (- wd 330) 22 312
+             (if (> (plist-get row :wip) (plist-get flow :limit)) :warn :muted) 'right)
+    ;; Feature.
+    (workbench-delivery--box brush pad 90 (- wd (* 2 pad)) 96 :panel 12)
+    (let ((x (+ pad 18)) (w (- wd (* 2 pad) 36)) (suggestions (plist-get layout :suggestions)))
+      (if feature
+          (progn
+            (funcall label brush 0 (upcase (format "Feature   ·   %s" (plist-get feature :key)))
+                     x 106 w :accent)
+            (funcall label brush 2 (or (plist-get feature :summary) "Feature unavailable") x 126 w :fg)
+            (let* ((total (plist-get feature :total)) (done (length (plist-get feature :done)))
+                   (doing (length (plist-get feature :doing))))
+              (workbench-delivery--box brush x 156 w 4 :line 2)
+              (when (and (plist-get feature :complete) (> total 0))
+                (when (> done 0) (workbench-delivery--box brush x 156 (* w (/ (float done) total)) 4 :good 2))
+                (when (> doing 0)
+                  (workbench-delivery--box brush (+ x (* w (/ (float done) total))) 156
+                                            (* w (/ (float doing) total)) 4 :accent 2)))
+              (funcall label brush 0 (workbench-delivery--progress feature) x 166 w :muted)))
+        (funcall label brush 2 "No Feature linked" x 104 w :fg)
+        (if suggestions
+            (cl-loop for sug in (seq-take suggestions 2) for y from 134 by 22 for i from 0 do
+                     (funcall label brush 1
+                              (format "%s   %s   %s    ·    %s" (if (= i 0) "F    Link" "          ")
+                                      (plist-get sug :key) (or (plist-get sug :summary) "")
+                                      (plist-get sug :owner))
+                              x y w (if (= i 0) :accent :muted)))
+          (funcall label brush 1 "F    Link a Jira Feature to see its Stories here" x 134 w :accent))))
+    ;; Ticket cards by section.
+    (dolist (section (plist-get layout :sections))
+      (funcall label brush 0
+               (format "%s   ·   %d%s" (plist-get section :title) (plist-get section :total)
+                       (if (> (plist-get section :total) (plist-get section :shown))
+                           (format "     +%d more     f   Stories" (- (plist-get section :total)
+                                                                    (plist-get section :shown)))
+                         ""))
+               pad (plist-get section :y) (- wd (* 2 pad)) :accent)
+      (when (plist-get section :empty)
+        (funcall label brush 1 "No active work for the people in this workflow"
+                 pad (+ (plist-get section :y) 26) (- wd (* 2 pad)) :muted)))
+    (dolist (card (plist-get layout :cards))
+      (workbench-delivery--paint-ticket-card
+       brush (car card) (equal (plist-get (car card) :key) target) (cdr card)))))
 
 (defun workbench-delivery--paint-empty (brush width)
   "Orient a first-time user on BRUSH in WIDTH without inventing team data."

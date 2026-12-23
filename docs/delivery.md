@@ -36,15 +36,45 @@ CLI and API responses. It discards its private plan when the frame closes.
    Ingestion and cancel. Repeat with `m j RET` to add Jordan. The team gains
    one collaborator and the workflow still has just one active Story.
 
+## Open a workflow
+
+`RET` on a workflow opens its page. The Feature sits across the top with its
+progress. Below it, cards show the active work its people hold in Jira (plus
+anything planned here), then the ranked Next candidates, then recently Done
+Stories. Each card shows the key, status, type, summary, owner and age. Work
+outside the Feature is tagged. `j k` or `h l` move between cards, `RET` reads a
+ticket and `q` returns with the same card selected. A short window lists the
+same sections as a native page, and a section that does not fit says how many
+more there are.
+
+With no Feature linked, the page suggests Features your people are working on,
+for example `F  Link WB-456  ·  Mina`. `F` then offers those keys
+and fills in the first. Keys already linked to another workflow are not offered.
+
+Beside each workflow's WIP the card also shows how many items its people hold
+in Jira: `WIP 0/1 · 3 active`. WIP itself still counts only work you start here.
+
 ## Choose a layout
 
 | Layout | Best use | How it behaves |
 | --- | --- | --- |
+| Rows (default) | See every workflow without paging or sideways scrolling | One full-width strip per workflow, stacked top to bottom. Each card shows people, Feature progress, current work, yesterday and Next, then a tree of its people and their active work (In Progress). A card shows six lines. `Tab` lifts the limit on the selected card. |
 | Cards | Compare the team at the start of the day | Up to three workflows share a row with aligned people, progress, yesterday, current outcome and Next. Move to page through more. |
 | Cards with a Story branch | Talk through one Feature without losing the other workflows | `Tab` replaces the secondary lists with the selected branch. `f` opens every returned Story in the working set. |
-| Native tree | Small panes, terminals, screen readers and scanning keys | `e` switches views. `Tab` expands one workflow. Move onto a child to open its evidence. Very small panes collapse the other summaries. |
+| Native tree | Small panes, terminals, screen readers and scanning keys | `e` cycles rows, cards and tree. `Tab` expands one workflow. Move onto a child to open its evidence. Very small panes collapse the other summaries. |
 
-Automatic layout starts on cards with the branch closed. If a split would
+Active work assigned to your people appears inside each workflow card,
+grouped by person. Jira is read once per refresh for each linked person by
+exact account ID, limited to the In Progress status category, so To Do,
+Selected for Development and Backlog stay out. A Story with no Feature,
+outside the workflow's Feature is tagged `not under this Feature` (or
+`Feature KEY` when Jira returned a different parent) and still listed.
+jira-cli search output omits the parent, so Workbench checks the
+Feature's own Story list instead. A name-only person has no account to read, so the tree
+says to link one with `p A` and `C`. Workbench never matches by display name.
+
+Set `workbench-delivery-initial-layout` to `rows`, `auto`, `cards`,
+`expanded` or `tree`. Automatic layout starts on cards with the branch closed. If a split would
 show only one of several workflows it switches to the compact tree. `e`
 overrides that choice in this buffer. Use a prefix argument with
 `M-x workbench-delivery-tree` to resume automatic layout. Explicit zoom

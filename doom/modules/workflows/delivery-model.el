@@ -8,6 +8,7 @@
 (defvar workbench-jira-status-wip)
 (defvar workbench-jira-status-backlog)
 (defvar workbench-delivery-story-types)
+(defvar workbench-delivery-feature-types)
 (defvar workbench-delivery-fields)
 (defvar workbench-jira-status-done)
 (defvar workbench-jira-refresh-interval)
@@ -176,6 +177,119 @@ INDEX is an optional index of the most recent queue observations."
            collect (plist-put (copy-sequence person) :label
                               (workbench-delivery--display-name plan person))))
 
+(defun workbench-delivery--assigned-people (members feature data)
+  "Group active work in DATA under MEMBERS by exact Jira account ID.
+Work outside FEATURE is tagged and still listed. jira-cli omits the parent
+on a search, so membership comes from the Feature's own Story list and a
+parent is named only when one was returned. Members without a Jira account
+stay name-only and are never matched by name."
+  (let* ((known (workbench-delivery--known-p data :assigned))
+         (rows (workbench-delivery--rows data :assigned))
+         (family (delq nil (append (list (plist-get feature :key))
+                                   (workbench-delivery--keys (plist-get feature :done))
+                                   (workbench-delivery--keys (plist-get feature :doing))
+                                   (workbench-delivery--keys (plist-get feature :todo))
+                                   (workbench-delivery--keys (plist-get feature :left))))))
+    (mapcar
+     (lambda (person)
+       (let* ((id (plist-get person :id))
+              (account (and (string-prefix-p "jira:" id) (substring id 5)))
+              (stories (and account
+                            (seq-filter (lambda (s) (equal (plist-get s :account-id) account)) rows))))
+         (list :id id :name (or (plist-get person :label) (plist-get person :name))
+               :linked (and account t) :known known
+               :stories
+               (seq-sort-by
+                (lambda (s) (if (equal (plist-get s :status) workbench-jira-status-wip) 0 1))
+                #'< (mapcar (lambda (s)
+                              (let ((parent (plist-get s :parent)))
+                                (plist-put (copy-sequence s) :note
+                                           (cond ((member (plist-get s :key) family) nil)
+                                                 ;; A Feature sits above Stories, so it is never "under" one.
+                                                 ((member (plist-get s :type) workbench-delivery-feature-types) nil)
+                                                 ((and parent (equal parent (plist-get feature :key))) nil)
+                                                 (parent (concat "Feature " parent))
+                                                 (t "not under this Feature")))))
+                            stories)))))
+     members)))
+
+(defun workbench-delivery--assigned-summary (row)
+  "Summarise active work assigned to the home members of ROW, or nil."
+  (when-let* ((people (plist-get row :assigned)))
+    (if (not (plist-get (car people) :known))
+        "Assigned Stories unavailable"
+      (mapconcat
+       (lambda (p)
+         (let ((stories (plist-get p :stories)) (name (plist-get p :name)))
+           (cond ((not (plist-get p :linked)) (format "%s  link a Jira account" name))
+                 ((null stories) (format "%s  no active work" name))
+                 (t (format "%s  %s%s" name
+                            (mapconcat (lambda (s) (plist-get s :key)) (seq-take stories 2) ", ")
+                            (if (cddr stories) (format "  +%d" (- (length stories) 2)) ""))))))
+       people "     ·     "))))
+
+(defun workbench-delivery--assigned-count (row)
+  "Count active Stories assigned to the members of ROW, or nil when unknown."
+  (let ((people (plist-get row :assigned)))
+    (when (and people (plist-get (car people) :known))
+      (cl-loop for p in people sum (length (plist-get p :stories))))))
+
+(defun workbench-delivery--wip-label (row)
+  "Format ROW's workflow WIP with the work its people actively hold in Jira."
+  (let ((count (workbench-delivery--assigned-count row)))
+    (concat "WIP  " (workbench-delivery--row-wip row)
+            (when (and count (> count 0)) (format "   ·   %d active" count)))))
+
+(defun workbench-delivery--ticket-card (issue &optional owner note)
+  "Project ISSUE onto the fields a ticket card needs. OWNER and NOTE are optional."
+  (list :key (plist-get issue :key) :type (plist-get issue :type)
+        :status (plist-get issue :status) :summary (plist-get issue :summary)
+        :owner (or owner (plist-get issue :assignee)) :updated (plist-get issue :updated)
+        :note (or note (plist-get issue :note)) :over-day (plist-get issue :over-day)))
+
+(defun workbench-delivery--workflow-cards (row)
+  "Return ROW's ticket cards as (:active :next :done), each a list of cards.
+Active work is what its people hold in Jira plus anything planned here."
+  (let* (seen
+         (take (lambda (card) (unless (member (plist-get card :key) seen)
+                                (push (plist-get card :key) seen) card)))
+         (active (delq nil
+                       (append
+                        (cl-loop for person in (plist-get row :assigned)
+                                 append (mapcar (lambda (s)
+                                                  (funcall take (workbench-delivery--ticket-card
+                                                                 s (plist-get person :name))))
+                                                (plist-get person :stories)))
+                        (mapcar (lambda (i)
+                                  (unless (eq (plist-get i :state) 'done)
+                                    (funcall take (workbench-delivery--ticket-card i))))
+                                (plist-get row :items)))))
+         (chosen (plist-get (plist-get row :next) :key))
+         (next (mapcar (lambda (i)
+                         (workbench-delivery--ticket-card
+                          i nil (and (equal chosen (plist-get i :key)) "Chosen")))
+                       (plist-get row :candidates)))
+         (done (mapcar #'workbench-delivery--ticket-card
+                       (plist-get (plist-get row :feature) :done))))
+    (list :active active :next next :done done)))
+
+(defun workbench-delivery--feature-suggestions (row rows)
+  "Suggest Features to link to ROW from the work its people hold.
+Skip any Feature a workflow in ROWS already has. Return nil once ROW has one."
+  (unless (plist-get (plist-get row :flow) :feature)
+    (let ((taken (delq nil (mapcar (lambda (r) (plist-get (plist-get r :flow) :feature)) rows)))
+          seen out)
+      (dolist (person (plist-get row :assigned))
+        (dolist (s (plist-get person :stories))
+          (let ((key (plist-get s :key)))
+            (when (and (member (plist-get s :type) workbench-delivery-feature-types)
+                       (not (member key taken)) (not (member key seen)))
+              (push key seen)
+              (push (list :key key :summary (plist-get s :summary)
+                          :owner (plist-get person :name) :status (plist-get s :status))
+                    out)))))
+      (nreverse out))))
+
 (defun workbench-delivery--people-label (row)
   "Summarise home and supporting people from a workflow ROW."
   (let* ((lead (plist-get (plist-get row :flow) :lead))
@@ -292,6 +406,8 @@ A direct Story already planned elsewhere must never reserve two slots."
                                                   (not (equal (plist-get item :parent)
                                                               (plist-get flow :feature))))) open))
           :members (workbench-delivery--members plan id :home)
+          :assigned (workbench-delivery--assigned-people
+                     (workbench-delivery--members plan id :home) feature data)
           :support (workbench-delivery--members plan id :support)
           :yesterday-known (and family-ok (workbench-delivery--known-p data :yesterday)
                                 (not (memq :yesterday (plist-get data :limited))))

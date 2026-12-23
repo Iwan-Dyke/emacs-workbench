@@ -32,10 +32,12 @@
 (defvar evil-normal-state-cursor)
 (defvar-local workbench-delivery--positions nil)
 
-(defcustom workbench-delivery-initial-layout 'auto
-  "Initial work presentation. Auto prefers a tree over a one-card pager.
-Cards and expanded keep Canvas even at one card per page when it fits."
-  :type '(choice (const auto) (const cards) (const expanded) (const tree)) :group 'workbench)
+(defcustom workbench-delivery-initial-layout 'rows
+  "Initial work presentation. Rows stack every workflow in one column.
+Auto prefers a tree over a one-card pager. Cards and expanded keep Canvas
+even at one card per page when it fits."
+  :type '(choice (const rows) (const auto) (const cards) (const expanded) (const tree))
+  :group 'workbench)
 (defcustom workbench-delivery-initial-zoom nil
   "Preferred workflow card size. Nil fits the actual window."
   :type '(choice (const nil) (const 75) (const 85) (const 100) (const 115)
@@ -54,8 +56,8 @@ Cards and expanded keep Canvas even at one card per page when it fits."
 
 (defun workbench-delivery--viewport (window)
   "Return WINDOW dimensions and rendering medium for resize checks."
-  (if (and (memq workbench-delivery--page '(overview board))
-           (not (and (eq workbench-delivery--page 'overview)
+  (if (and (memq workbench-delivery--page '(overview board workflow))
+           (not (and (memq workbench-delivery--page '(overview workflow))
                      (eq workbench-delivery--layout-mode 'tree)))
            (with-selected-frame (window-frame window) (workbench-cc-canvas-available-p)))
       (workbench-cc-canvas--viewport window)
@@ -113,12 +115,22 @@ Cards and expanded keep Canvas even at one card per page when it fits."
              (viewport (workbench-delivery--viewport window))
              (graphic (nth 2 viewport))
              (board (and graphic (eq workbench-delivery--page 'board)))
-             (canvas (and graphic (eq workbench-delivery--page 'overview)
-                          (workbench-delivery--layout viewport workbench-delivery--model
-                                                       workbench-delivery--selected
-                                                       workbench-delivery--zoom
-                                                       workbench-delivery--expanded
-                                                       (eq workbench-delivery--layout-mode 'auto)))))
+             (canvas (and graphic (eq workbench-delivery--page 'workflow)
+                          (workbench-delivery--workflow-layout viewport (workbench-delivery--row)
+                                                               workbench-delivery--target
+                                                               workbench-delivery--zoom)))
+             (canvas (or canvas
+                         (and graphic (eq workbench-delivery--page 'overview)
+                          (if (eq workbench-delivery--layout-mode 'rows)
+                              (workbench-delivery--rows-layout viewport workbench-delivery--model
+                                                               workbench-delivery--selected
+                                                               workbench-delivery--zoom
+                                                               workbench-delivery--expanded)
+                            (workbench-delivery--layout viewport workbench-delivery--model
+                                                        workbench-delivery--selected
+                                                        workbench-delivery--zoom
+                                                        workbench-delivery--expanded
+                                                        (eq workbench-delivery--layout-mode 'auto)))))))
         (workbench-delivery--clear-highlight)
         (unless board (workbench-cc-canvas-clear))
         (setq workbench-delivery--positions nil workbench-delivery--canvas nil)
@@ -128,7 +140,8 @@ Cards and expanded keep Canvas even at one card per page when it fits."
           (workbench-cc--render-jira-canvas workbench-cc--data workbench-delivery--target))
          (canvas
           ;; An invisible child must not take precedence over the visible card.
-          (setq workbench-delivery--target nil)
+          (setq workbench-delivery--target
+                (and (eq workbench-delivery--page 'workflow) (plist-get canvas :target)))
           (workbench-delivery--render-canvas canvas))
          (t
           (setq workbench-cc-canvas--image nil)
@@ -223,17 +236,21 @@ general ready queue is never evidence of ownership."
 
 (defun workbench-delivery--move (step)
   "Move STEP rows or workflows. Ordinary detail pages use line motions."
-  (let* ((options (if workbench-delivery--canvas
-                      (mapcar (lambda (r) (plist-get r :id))
-                              (plist-get workbench-delivery--model :rows))
-                    (mapcar #'car workbench-delivery--positions)))
+  (let* ((options (cond ((and workbench-delivery--canvas (eq workbench-delivery--page 'workflow))
+                         (plist-get workbench-delivery--canvas :order))
+                        (workbench-delivery--canvas
+                         (mapcar (lambda (r) (plist-get r :id))
+                                 (plist-get workbench-delivery--model :rows)))
+                        (t (mapcar #'car workbench-delivery--positions))))
          (index (seq-position options (workbench-delivery--selection) #'equal)))
     (cond
      (options
       (let ((id (nth (mod (+ (or index 0) step) (length options)) options))
             (old workbench-delivery--selected))
         (workbench-delivery--select id)
-        (cond (workbench-delivery--canvas
+        (cond ((and workbench-delivery--canvas (eq workbench-delivery--page 'workflow))
+               (workbench-delivery-render))
+              (workbench-delivery--canvas
                (unless (workbench-delivery--repaint-focus old) (workbench-delivery-render)))
               ((and (eq workbench-delivery--page 'overview) workbench-delivery--expanded)
                (workbench-delivery-render))
@@ -261,14 +278,11 @@ general ready queue is never evidence of ownership."
     (_ (workbench-delivery-down))))
 
 (defun workbench-delivery-tree (&optional auto)
-  "Toggle between cards and tree. With prefix AUTO resume automatic layout."
+  "Cycle rows, cards and tree. With prefix AUTO resume automatic layout."
   (interactive "P")
   (setq workbench-delivery--layout-mode
         (cond (auto 'auto)
-              ((if (eq workbench-delivery--page 'overview)
-                   workbench-delivery--canvas
-                 (not (eq workbench-delivery--layout-mode 'tree))) 'tree)
-              (t 'cards)))
+              (t (pcase workbench-delivery--layout-mode ('rows 'cards) ('cards 'tree) (_ 'rows)))))
   (workbench-delivery-overview))
 
 (defun workbench-delivery-left ()
@@ -292,11 +306,15 @@ general ready queue is never evidence of ownership."
   (interactive)
   (pcase workbench-delivery--page
     ('overview
-     (let ((row (workbench-delivery--row)))
-       (if row
-           (workbench-delivery--open-detail
-            (or (cdr-safe workbench-delivery--target) (plist-get (plist-get row :focus) :key)))
-         (workbench-delivery-create))))
+     (if (workbench-delivery--row)
+         (if-let* ((key (cdr-safe workbench-delivery--target)))
+             (workbench-delivery--open-detail key)
+           (workbench-delivery--goto 'workflow))
+       (workbench-delivery-create)))
+    ('workflow
+     (if-let* ((key workbench-delivery--target))
+         (workbench-delivery--open-detail key)
+       (user-error "Select a ticket first")))
     ((or 'people 'directory) (workbench-delivery-move))
     ('allocate (workbench-delivery--confirm-allocation))
     ((or 'source 'detail 'board) (workbench-delivery-inspect))
@@ -419,7 +437,7 @@ general ready queue is never evidence of ownership."
              (workbench-delivery-inspect))
             ((functionp (car hit)) (call-interactively (car hit)))
             ((car hit)
-             (if (equal (car hit) workbench-delivery--selected) (workbench-delivery-enter)
+             (if (equal (car hit) (workbench-delivery--selection)) (workbench-delivery-enter)
                (workbench-delivery--select (car hit)) (workbench-delivery-render)))
             (id (workbench-delivery--select id) (workbench-delivery--highlight))
             (t (mouse-set-point event))))))

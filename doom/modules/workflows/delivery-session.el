@@ -109,7 +109,10 @@
       (list (cl-loop for f in flows append (copy-sequence (plist-get f :items)))
             (delq nil (mapcar (lambda (f) (plist-get f :next)) flows))
             (workbench-delivery--known workbench-cc--data)
-            (delq nil (mapcar (lambda (f) (plist-get f :feature)) flows))))))
+            (delq nil (mapcar (lambda (f) (plist-get f :feature)) flows))
+            (cl-loop for person in (plist-get workbench-delivery--plan :people)
+                     for id = (plist-get person :id)
+                     when (string-prefix-p "jira:" id) collect (substring id 5))))))
 
 (defun workbench-delivery--worker-setup ()
   "Set up only the read path in a clean asynchronous child."

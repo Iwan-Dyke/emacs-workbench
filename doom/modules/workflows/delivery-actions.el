@@ -107,7 +107,7 @@
   (pcase workbench-delivery--page
     ((or 'detail 'source) workbench-delivery--ticket)
     ('board (or (plist-get workbench-cc-canvas--state :selected) workbench-delivery--target))
-    ((or 'queue 'ready 'stories 'signals 'backlog 'yesterday)
+    ((or 'queue 'ready 'stories 'signals 'backlog 'yesterday 'workflow)
      (or (cdr-safe workbench-delivery--target) workbench-delivery--target))
     ('overview (or (cdr-safe workbench-delivery--target)
                    (plist-get (plist-get (workbench-delivery--row) :focus) :key)))))
@@ -131,10 +131,19 @@
   "Link a Feature key to this workflow. Empty input removes the link."
   (interactive)
   (let* ((flow (workbench-delivery--current-flow))
-         (focus (plist-get (workbench-delivery--row) :focus))
+         (row (workbench-delivery--row))
+         (focus (plist-get row :focus))
+         (suggested (workbench-delivery--feature-suggestions
+                     row (plist-get workbench-delivery--model :rows)))
          (key (upcase (workbench-delivery--read
-                       "Jira Feature key (empty to unlink): "
-                       (or (plist-get flow :feature) (plist-get focus :parent))))))
+                       (if suggested
+                           (format "Jira Feature key (%s; empty to unlink): "
+                                   (mapconcat (lambda (s) (format "%s %s" (plist-get s :key)
+                                                                  (plist-get s :owner)))
+                                              (seq-take suggested 3) ", "))
+                         "Jira Feature key (empty to unlink): ")
+                       (or (plist-get flow :feature) (plist-get focus :parent)
+                           (plist-get (car suggested) :key))))))
     (workbench-delivery--save 'feature workbench-delivery--selected
                               (unless (string-empty-p key) key))
     (workbench-delivery-render)

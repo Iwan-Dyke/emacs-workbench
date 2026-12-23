@@ -34,7 +34,7 @@
 (defun test-delivery--snapshot (&rest entries)
   "Return a complete synthetic response with optional overriding ENTRIES."
   (append entries (list :wip nil :backlog nil :next nil :done nil :due nil :recent nil
-                        :yesterday nil :board-wip-count 0 :tickets nil :checked (float-time))))
+                        :yesterday nil :assigned nil :board-wip-count 0 :tickets nil :checked (float-time))))
 
 (ert-deftest delivery/identities-survive-collisions-and-rename ()
   (test-delivery--work
@@ -235,6 +235,54 @@
     (should (= 2 (length (plist-get parsed :comments))))
     (should (equal "[no text: image or attachment]" (plist-get (plist-get parsed :latest) :body)))))
 
+(ert-deftest delivery/assigned-stories-follow-the-account-id-and-show-work-without-a-feature ()
+  (test-delivery--work
+    (let* ((workbench-jira-status-wip "In Progress")
+           (members '((:id "jira:acc-1" :name "Mina") (:id "jira:acc-2" :name "Mina")
+                      (:id "local:x" :name "Ivo")))
+           (feature '(:key "WB-10" :doing ((:key "WB-2"))))
+           (data (test-delivery--snapshot
+                  :assigned (list (list :key "WB-1" :status "To Do" :parent "WB-10" :account-id "acc-1")
+                                  (list :key "WB-2" :status "In Progress" :account-id "acc-1")
+                                  (list :key "WB-4" :status "To Do" :account-id "acc-1")
+                                  (list :key "WB-3" :status "To Do" :parent "WB-99" :account-id "acc-2"))))
+           (people (workbench-delivery--assigned-people members feature data))
+           (row (list :assigned people)))
+      ;; Two people share a display name. Only the account ID separates them.
+      (should (equal '("WB-2" "WB-1" "WB-4") (mapcar (lambda (s) (plist-get s :key))
+                                                     (plist-get (nth 0 people) :stories))))
+      (should (equal "not under this Feature"
+                     (plist-get (nth 2 (plist-get (nth 0 people) :stories)) :note)))
+      (should (equal '("WB-3") (mapcar (lambda (s) (plist-get s :key))
+                                       (plist-get (nth 1 people) :stories))))
+      ;; WB-2 is a Story of the Feature. WB-1 names it as parent. Neither is tagged.
+      (should (equal '(nil nil) (mapcar (lambda (s) (plist-get s :note))
+                                        (seq-take (plist-get (nth 0 people) :stories) 2))))
+      (should (equal "Feature WB-99" (plist-get (car (plist-get (nth 1 people) :stories)) :note)))
+      ;; A name-only member is never matched to a Jira account.
+      (should-not (plist-get (nth 2 people) :linked))
+      (should-not (plist-get (nth 2 people) :stories))
+      (should (string-match-p "WB-2, WB-1  \\+1" (workbench-delivery--assigned-summary row)))
+      (should (string-match-p "Ivo  link a Jira account" (workbench-delivery--assigned-summary row)))
+      ;; A failed read says so, and never reports nobody.
+      (let ((failed (workbench-delivery--assigned-people
+                     members feature (plist-put (copy-sequence data) :assigned '(:error "x")))))
+        (should (equal "Assigned Stories unavailable"
+                       (workbench-delivery--assigned-summary (list :assigned failed))))))))
+
+(ert-deftest delivery/assigned-read-accepts-only-exact-account-ids ()
+  (let ((workbench-jira-project "WB") (workbench-jira-status-backlog "Backlog") jql)
+    (cl-letf (((symbol-function 'workbench-delivery--raw)
+               (lambda (args &optional _kind) (setq jql (nth 6 args)) [])))
+      (should-not (workbench-delivery--assigned nil))
+      (should-not (workbench-delivery--assigned '("bad id\" OR 1=1")))
+      (should (null (workbench-delivery--assigned '("712020:abc" "bad\"")))))
+    (should (string-match-p "assignee = \"712020:abc\"" jql))
+    (should (string-match-p "statusCategory = \"In Progress\"" jql))
+    (should-not (string-match-p "Backlog" jql))
+    (cl-letf (((symbol-function 'workbench-delivery--raw) (lambda (&rest _) nil)))
+      (should (workbench-jira-error-p (workbench-delivery--assigned '("acc-1")))))))
+
 (ert-deftest delivery/one-day-marker-and-verified-status-are-separate ()
   (let ((json "{\"changelog\":{\"total\":1,\"histories\":[{\"created\":\"2025-02-01T12:00:00Z\",
                   \"items\":[{\"field\":\"status\",\"toString\":\"In Progress\"}]}]}}"))
@@ -403,6 +451,69 @@
                   (pcase-let ((`(,x ,y ,w ,h) (cdr pair)))
                     (should (and (>= x 0) (>= y 0) (<= (+ x w) width) (<= (+ y h) height)))
                     (should (workbench-cc-canvas--inside-p (cdr pair) x y))))))))))))
+
+(ert-deftest delivery/rows-fit-every-workflow-in-one_column-at-every-scale ()
+  (let ((model '(:rows ((:id "A") (:id "B") (:id "C")))))
+    (dolist (width '(700 910 1280 1800 2560))
+      (dolist (height '(640 760 900 1160))
+        (dolist (z (cons nil workbench-cc-canvas--zoom-levels))
+          (dolist (open '(nil t))
+            (let ((layout (workbench-delivery--rows-layout (list width height 1 100) model "C" z open)))
+              (when layout
+                (should (assoc "C" (plist-get layout :hits)))
+                (dolist (pair (plist-get layout :cards))
+                  (pcase-let ((`(,x ,y ,w ,h) (cdr pair)))
+                    (should (and (>= x 0) (>= y 0) (<= (+ x w) width) (<= (+ y h) height)))))
+                ;; Cards stack in one column, top to bottom, never side by side.
+                (should (= 1 (length (seq-uniq (mapcar (lambda (c) (nth 0 (cdr c)))
+                                                        (plist-get layout :cards))))))))))))
+    ;; A tall window shows all three at once. Only a short one pages.
+    (should (= 3 (length (plist-get (workbench-delivery--rows-layout '(1440 900 1 100) model "A" nil nil)
+                                    :cards))))
+    (should-not (workbench-delivery--rows-layout '(380 900 1 100) model "A" nil nil))))
+
+(ert-deftest delivery/workflow-page-lists-active-work-and-suggests-a-feature ()
+  (test-delivery--work
+    (let* ((workbench-jira-status-wip "In Progress")
+           (workbench-delivery-feature-types '("Feature"))
+           (members '((:id "jira:acc-1" :name "Mina")))
+           (data (test-delivery--snapshot
+                  :assigned (list (list :key "WB-1" :type "Story" :status "In Progress" :summary "A" :account-id "acc-1")
+                                  (list :key "WB-9" :type "Feature" :status "In Progress" :summary "Big" :account-id "acc-1"))))
+           (assigned (workbench-delivery--assigned-people members nil data))
+           (row (list :flow '(:id "F" :name "Flow" :limit 1) :assigned assigned
+                      :items (list (list :key "WB-1" :state 'active) (list :key "WB-5" :state 'active))
+                      :candidates (list (list :key "WB-7" :summary "Q")) :next '(:key "WB-7")))
+           (cards (workbench-delivery--workflow-cards row)))
+      (should (= 2 (workbench-delivery--assigned-count row)))
+      (should (string-match-p "·   2 active" (workbench-delivery--wip-label row)))
+      (should-not (string-match-p "active" (workbench-delivery--wip-label (list :flow '(:limit 1) :wip 0 :state 'empty))))
+      ;; Jira's own view first, a planned key only once, then local-only work.
+      (should (equal '("WB-1" "WB-9" "WB-5") (mapcar (lambda (c) (plist-get c :key)) (plist-get cards :active))))
+      (should (equal "Mina" (plist-get (car (plist-get cards :active)) :owner)))
+      (should (equal "Chosen" (plist-get (car (plist-get cards :next)) :note)))
+      ;; A Feature is a suggestion, never tagged as outside a Feature.
+      (should-not (plist-get (nth 1 (plist-get cards :active)) :note))
+      (should (equal '("WB-9") (mapcar (lambda (s) (plist-get s :key))
+                                       (workbench-delivery--feature-suggestions row (list row)))))
+      ;; One already linked elsewhere is not offered twice. A linked workflow gets none.
+      (should-not (workbench-delivery--feature-suggestions
+                   row (list row (list :flow '(:id "G" :feature "WB-9")))))
+      (should-not (workbench-delivery--feature-suggestions
+                   (plist-put (copy-sequence row) :flow '(:id "F" :feature "WB-2")) (list row)))
+      ;; The page fits, selects the first card and gives every card a hit target.
+      (let ((layout (workbench-delivery--workflow-layout '(1440 800 1 100) row nil nil)))
+        (should (equal '("WB-1" "WB-9" "WB-5") (seq-take (plist-get layout :order) 3)))
+        (should (equal "WB-1" (plist-get layout :target)))
+        (should (assoc "WB-5" (plist-get layout :hits)))
+        (dolist (pair (plist-get layout :cards))
+          (pcase-let ((`(,x ,y ,w ,h) (cdr pair)))
+            (should (and (>= x 0) (>= y 0) (<= (* (+ x w) (plist-get layout :unit)) 1440)
+                         (<= (* (+ y h) (plist-get layout :unit)) 800)))))
+        (should (equal "WB-5" (plist-get (workbench-delivery--workflow-layout
+                                          '(1440 800 1 100) row "WB-5" nil) :target))))
+      (should-not (workbench-delivery--workflow-layout '(300 800 1 100) row nil nil))
+      (should-not (workbench-delivery--workflow-layout '(1440 800 1 100) nil nil nil)))))
 
 (ert-deftest delivery/personal-profile-does-not-resolve-a-delivery-view ()
   (let ((workbench/profile "personal") (workbench/command-centre-view 'delivery))
