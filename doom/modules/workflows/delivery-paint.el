@@ -177,7 +177,7 @@ FILL, RADIUS, STROKE and THICKNESS are shared by every card."
                (reserve (+ 8 (/ (workbench-cc-canvas--measure
                                  (car (workbench-delivery--brush-fonts brush)) marker)
                                 (workbench-delivery--brush-scale brush))))
-               (wip (plist-get row :wip)) (limit (plist-get flow :limit))
+               (wip (or (plist-get row :wip-display) (plist-get row :wip))) (limit (plist-get flow :limit))
                (choice (plist-get row :next))
                (next (plist-get row :candidates))
                (first (or choice (car next)))
@@ -259,7 +259,7 @@ SELECTED draws the focus outline. FULL lifts the tree's line limit."
                (scale (workbench-delivery--brush-scale brush))
                (reserve (+ 8 (/ (workbench-cc-canvas--measure
                                  (car (workbench-delivery--brush-fonts brush)) marker) scale)))
-               (wip (plist-get row :wip)) (limit (plist-get flow :limit))
+               (wip (or (plist-get row :wip-display) (plist-get row :wip))) (limit (plist-get flow :limit))
                (choice (plist-get row :next)) (next (plist-get row :candidates))
                (first (or choice (car next)))
                (second (seq-find (lambda (i) (not (equal (plist-get i :key) (plist-get first :key))))
@@ -539,7 +539,7 @@ SELECTED draws the focus outline, as for a Story card."
                                    (workbench-delivery--people-label row))
              (+ pad 48) 50 (- wd 380) :muted)
     (funcall label brush 1 (workbench-delivery--wip-label row) (- wd 330) 22 312
-             (if (> (plist-get row :wip) (plist-get flow :limit)) :warn :muted) 'right)
+             (if (> (or (plist-get row :wip-display) (plist-get row :wip)) (plist-get flow :limit)) :warn :muted) 'right)
     ;; The Features this workflow's people hold or that were linked by hand.
     (if (plist-get layout :feature-cards)
         (let ((multiple (cdr (plist-get layout :feature-cards))))

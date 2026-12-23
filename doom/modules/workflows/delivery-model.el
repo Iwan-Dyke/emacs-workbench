@@ -169,6 +169,13 @@ INDEX is an optional index of the most recent queue observations."
     (or (plist-get flow :outcome)
         (plist-get (plist-get issue :evidence) :outcome)
         (plist-get issue :summary)
+        ;; With nothing started yet, the workflow's work is the Feature it is in.
+        (when-let* (((eq (plist-get row :state) 'active))
+                    (features (seq-filter #'workbench-delivery--feature-active-p
+                                          (plist-get row :feature-objects)))
+                    (first (car features)))
+          (format "%s%s" (or (plist-get first :summary) (plist-get first :key))
+                  (if (cdr features) (format "   +%d more" (length (cdr features))) "")))
         (pcase (plist-get row :state)
           ('empty "No current work")
           ('done "Choose the next Story")
@@ -374,10 +381,10 @@ TONE is good, warn or muted. Nothing is claimed while the history is unknown."
      (t (cons (concat "Nothing yesterday  ·  " (workbench-delivery--days-text state)) 'warn)))))
 
 (defun workbench-delivery--held-features (members data)
-  "Return the Features MEMBERS hold as (KEY . HOLDER), matched by account ID.
-Use every unfinished Feature Jira says is assigned to them, whatever its status
-or project. If that read is unavailable, fall back to Features in their active
-work, so the link never disappears with the network."
+  "Return the Features MEMBERS are working on as (KEY . HOLDER), by account ID.
+Only a Feature In Progress counts, whatever its project. One in To Do or Backlog
+is not being worked on. If the read is unavailable, fall back to Features in
+their active work, so the link never disappears with the network."
   (let* ((held (plist-get data :held))
          (full (and (plist-get held :fetched) (not (plist-get held :error))))
          (rows (if full (plist-get held :rows) (workbench-delivery--rows data :assigned)))
@@ -388,6 +395,8 @@ work, so the link never disappears with the network."
           (dolist (s rows)
             (when (and (equal (plist-get s :account-id) (substring id 5))
                        (member (plist-get s :type) workbench-delivery-feature-types)
+                       ;; Rows from the fallback carry no status of their own.
+                       (or (null (plist-get s :status)) (workbench-delivery--feature-active-p s))
                        (not (assoc (plist-get s :key) out)))
               (push (cons (plist-get s :key) (or (plist-get person :label) (plist-get person :name)))
                     out))))))
@@ -530,6 +539,13 @@ A last edit is a timestamp, never an inferred delivery or a claim of effort."
               (push (cons key (list :stamp stamp)) events))))))
     (sort events (lambda (a b) (> (plist-get (cdr a) :stamp) (plist-get (cdr b) :stamp))))))
 
+(defun workbench-delivery--feature-active-p (feature)
+  "Return non-nil when FEATURE's own Jira status is an In Progress one."
+  (let ((status (plist-get feature :status)))
+    (and (stringp status)
+         (or (equal status workbench-jira-status-wip)
+             (string-match-p "Progress\\|Review" status)))))
+
 (defun workbench-delivery--workflow (plan flow data index ready &optional reserved)
   "Project FLOW onto DATA. PLAN holds only local choices.
 INDEX, READY and RESERVED ticket keys are shared across workflows.
@@ -579,10 +595,15 @@ A direct Story already planned elsewhere must never reserve two slots."
          (local (plist-get flow :outcome))
          (focus (or (car open) (car issues)))
          (wip (+ (length open) (if local 1 0)))
+         ;; A Feature in progress is the workflow's one piece of work even before any
+         ;; Story under it is started, so it counts as that item rather than adding to it.
+         (features-active (cl-count-if #'workbench-delivery--feature-active-p feature-objects))
+         (wip-display (max wip features-active))
          (state (cond ((or (not family-ok) conflict) 'unknown)
                       ((seq-some (lambda (i) (eq (plist-get i :state) 'unknown)) open) 'unknown)
                       ((and (not (or open local)) (plist-get feature :unknown)) 'unknown)
                       ((or open local) 'active)
+                      ((> features-active 0) 'active)
                       ((not (workbench-delivery--known-p data :wip)) 'unknown)
                       ((or issues (plist-get feature :done)) 'done)
                       (t 'empty)))
@@ -612,7 +633,8 @@ A direct Story already planned elsewhere must never reserve two slots."
          (yesterday (and family-ok (workbench-delivery--known-p data :yesterday)
                          (seq-filter (lambda (i) (member (plist-get i :key) scope))
                                      (workbench-delivery--rows data :yesterday)))))
-    (list :id id :flow flow :state state :focus focus :items issues :wip wip :feature feature
+    (list :id id :flow flow :state state :focus focus :items issues :wip wip :wip-display wip-display
+          :feature feature
           :observed (seq-difference doing planned #'equal)
           :conflict conflict
           :mismatch (and feature (seq-some (lambda (item)
@@ -652,7 +674,8 @@ A direct Story already planned elsewhere must never reserve two slots."
 
 (defun workbench-delivery--row-wip (row)
   "Format ROW capacity without presenting missing work as free capacity."
-  (format "%s/%s" (if (eq (plist-get row :state) 'unknown) "?" (plist-get row :wip))
+  (format "%s/%s" (if (eq (plist-get row :state) 'unknown) "?"
+                    (or (plist-get row :wip-display) (plist-get row :wip)))
           (plist-get (plist-get row :flow) :limit)))
 
 (defun workbench-delivery--branch (row)
@@ -716,7 +739,7 @@ A direct Story already planned elsewhere must never reserve two slots."
                            (cl-loop for row in rows append (copy-sequence (plist-get row :feature-keys)))))
          (wip (+ (cl-count-if (lambda (f) (plist-get f :outcome)) flows)
                  (cl-count-if-not (lambda (i) (eq (plist-get i :state) 'done)) items)))
-         (active (cl-count-if (lambda (row) (> (plist-get row :wip) 0)) rows))
+         (active (cl-count-if (lambda (row) (> (or (plist-get row :wip-display) (plist-get row :wip)) 0)) rows))
          (capacity (cl-loop for f in flows sum (plist-get f :limit)))
          (free (seq-remove (lambda (p) (or (plist-get p :home) (plist-get p :support)))
                            (plist-get plan :people)))
@@ -729,7 +752,12 @@ A direct Story already planned elsewhere must never reserve two slots."
                                         (not (member key assigned)))
                               collect (workbench-delivery--issue data key index))))
         (list :name (or workbench-jira-team-name "Team delivery")
-              :rows rows :active active :wip wip :capacity capacity
+              :rows rows :active active
+              ;; The team figure adds only what a Feature in progress contributes beyond started work.
+              :wip (+ wip (cl-loop for row in rows
+                                   sum (max 0 (- (or (plist-get row :wip-display) 0)
+                                                 (plist-get row :wip)))))
+              :capacity capacity
               :feature-exceptions (cl-count-if (lambda (r) (plist-get r :feature-warning)) rows)
               :limited (plist-get data :limited)
               :team-limit (or workbench-jira-team-wip-limit capacity) :free free

@@ -243,7 +243,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
          (feature (plist-get row :feature))
          (focus (plist-get row :focus))
          (marker (workbench-delivery--marker focus t))
-         (over (> (plist-get row :wip) (plist-get flow :limit))))
+         (over (> (or (plist-get row :wip-display) (plist-get row :wip)) (plist-get flow :limit))))
     (insert "\n")
     (workbench-delivery--line
      id (if open "▾  " "▸  ") (workbench-delivery--ink (plist-get flow :name) 'bold)
@@ -331,7 +331,7 @@ RANKED queues show the recorded readiness check, not a confidence score."
          (room (max 6 (- workbench-delivery--text-width 5)))
          (count (workbench-delivery--row-wip row))
          (marker (workbench-delivery--marker item))
-         (over (> (plist-get row :wip) (plist-get flow :limit))))
+         (over (> (or (plist-get row :wip-display) (plist-get row :wip)) (plist-get flow :limit))))
     (cl-flet ((short (str) (truncate-string-to-width
                             (replace-regexp-in-string "[\t\n\r]+" " " str) room nil nil "…")))
       (let* ((suffix (cond ((eq state 'unknown) "Unavailable")

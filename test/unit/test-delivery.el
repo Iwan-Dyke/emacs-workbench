@@ -901,7 +901,7 @@
                                 (nth 0 e) (nth 0 e) (nth 2 e) (nth 1 e) (nth 1 e)))
                       entries ","))))
 
-(ert-deftest delivery/every-unfinished-feature-assigned-to-the-people-counts ()
+(ert-deftest delivery/only-features-in-progress-count-for-the-people ()
   (test-delivery--work
     (let* ((workbench-jira-status-wip "In Progress")
            (workbench-delivery-feature-types '("Feature"))
@@ -914,12 +914,13 @@
                           id)))
            (read (lambda (&rest entries)
                    (list :fetched 1 :rows (workbench-delivery--held-rows (apply #'test-delivery--held entries))))))
-      ;; Jules (account six) holds Features in Backlog, To Do and in another project.
+      ;; Jules (account six) holds Features in Backlog and To Do, which are not being worked
+      ;; on, and one In Progress in another project. Only that one counts.
       (let ((row (funcall feature-of
                           (funcall read '("WB-70" "six" "Backlog") '("WB-71" "six" "To Do") '("OTH-9" "six" "In Progress"))
                           "C")))
-        (should (equal '("WB-70" "WB-71" "OTH-9") (plist-get row :feature-keys)))
-        (should (plist-get row :feature-warning))
+        (should (equal '("OTH-9") (plist-get row :feature-keys)))
+        (should-not (plist-get row :feature-warning))
         ;; Another project's Feature keeps its title and status, though its Stories are unread.
         (let ((other (seq-find (lambda (o) (equal "OTH-9" (plist-get o :key))) (plist-get row :feature-objects))))
           (should (equal "T OTH-9" (plist-get other :summary)))
@@ -933,15 +934,18 @@
              (model (workbench-delivery--model fresh (plist-put (test-delivery--snapshot) :held held)))
              (row (workbench-delivery--by-id (plist-get model :rows) "Z")))
         (should (equal '("OTH-9") (plist-get row :feature-keys)))
-        (should (eq 'empty (plist-get row :state))))
-      ;; Two people in one workflow each hold one: together that is two Features.
+        ;; It is In Progress, so the workflow is working on it, and not "unknown".
+        (should (eq 'active (plist-get row :state)))
+        (should (= 1 (plist-get row :wip-display))))
+      ;; Two people in one workflow each work on one: together that is two Features.
       (let ((row (funcall feature-of
-                          (funcall read '("WB-80" "one" "Backlog") '("WB-81" "two" "Backlog"))
+                          (funcall read '("WB-80" "one" "In Progress") '("WB-81" "two" "In Progress")
+                                        '("WB-82" "two" "To Do"))
                           "A")))
         (should (equal '("WB-10" "WB-80" "WB-81") (plist-get row :feature-keys)))
         (should (plist-get row :feature-warning)))
       ;; Exactly one Feature across the group is not a warning, and nobody else's counts.
-      (let ((row (funcall feature-of (funcall read '("WB-90" "six" "Backlog") '("WB-91" "nine" "To Do")) "C")))
+      (let ((row (funcall feature-of (funcall read '("WB-90" "six" "In Progress") '("WB-91" "nine" "In Progress")) "C")))
         (should (equal '("WB-90") (plist-get row :feature-keys)))
         (should-not (plist-get row :feature-warning)))
       ;; Without the read, active work still links a Feature so nothing vanishes offline.
@@ -953,7 +957,7 @@
       ;; The headline count tells you how many workflows need attention.
       (let ((model (workbench-delivery--model
                     plan (plist-put (test-delivery--snapshot)
-                                    :held (funcall read '("WB-70" "six" "Backlog") '("WB-71" "six" "To Do"))))))
+                                    :held (funcall read '("WB-70" "six" "In Progress") '("WB-71" "six" "In Progress"))))))
         (should (= 1 (plist-get model :feature-exceptions)))))))
 
 (ert-deftest delivery/the-assigned-feature-read-asks-only-for-exact-accounts ()
@@ -964,7 +968,7 @@
       (let ((jql (url-unhex-string url)))
         (should (string-match-p "assignee in (\"712020:abc\")" jql))
         (should (string-match-p "issuetype in (\"Feature\")" jql))
-        (should (string-match-p "statusCategory != Done" jql))
+        (should (string-match-p "statusCategory = \"In Progress\"" jql))
         (should-not (string-match-p "OR 1=1" jql))
         ;; Any project: the read must not be limited to one.
         (should-not (string-match-p "project" jql)))
@@ -982,6 +986,47 @@
     ;; The workflow line is about yesterday, so today is only added to it.
     (should (equal "Nothing yesterday  ·  delivered today"
                    (car (workbench-delivery--delivery-summary (list :delivered today :assigned nil)))))))
+
+(ert-deftest delivery/a-feature-in-progress-is-the-workflows-one-item ()
+  (test-delivery--work
+    (let* ((workbench-jira-status-wip "In Progress")
+           (workbench-delivery-feature-types '("Feature"))
+           (plan (workbench-delivery--change
+                  (workbench-delivery--change (workbench-test-delivery-plan) 'feature "C" nil)
+                  'create "Z" "Zed"))
+           (plan (workbench-delivery--change plan 'move "jira:six" "Z"))
+           (wip (lambda (&rest features)
+                  (let* ((held (list :fetched 1
+                                     :rows (workbench-delivery--held-rows
+                                            (apply #'test-delivery--held features))))
+                         (model (workbench-delivery--model plan (plist-put (test-delivery--snapshot) :held held)))
+                         (row (workbench-delivery--by-id (plist-get model :rows) "Z")))
+                    row))))
+      ;; One Feature in progress reads 1/1. One still in To Do or Backlog reads 0/1.
+      (let ((row (funcall wip '("OTH-70" "six" "In Progress") '("OTH-71" "six" "To Do"))))
+        (should (= 1 (plist-get row :wip-display)))
+        (should (equal "1/1" (workbench-delivery--row-wip row)))
+        (should (eq 'active (plist-get row :state)))
+        ;; The card names the Feature it is working on, not "unavailable".
+        (should (equal "T OTH-70" (workbench-delivery--outcome row))))
+      (let ((row (funcall wip '("OTH-70" "six" "Backlog"))))
+        (should (equal "0/1" (workbench-delivery--row-wip row)))
+        (should (eq 'empty (plist-get row :state))))
+      ;; Two in progress is over the limit of one, which is the exception you want flagged.
+      (let ((row (funcall wip '("OTH-70" "six" "In Progress") '("OTH-71" "six" "In Progress"))))
+        (should (equal "2/1" (workbench-delivery--row-wip row)))
+        (should (string-match-p "\\+1 more" (workbench-delivery--outcome row)))
+        (should (> (plist-get row :wip-display) (plist-get (plist-get row :flow) :limit))))
+      ;; Starting work does not add a slot under the same Feature, and is never blocked by it.
+      (let ((row (funcall wip '("OTH-70" "six" "In Progress"))))
+        (should (= 0 (plist-get row :wip)))       ; the start gate still counts started items only
+        (should (= 1 (plist-get row :wip-display))))
+      ;; The team total includes it, and the workflow counts as active.
+      (let* ((held (list :fetched 1 :rows (workbench-delivery--held-rows
+                                           (test-delivery--held '("OTH-70" "six" "In Progress")))))
+             (model (workbench-delivery--model plan (plist-put (test-delivery--snapshot) :held held))))
+        (should (>= (plist-get model :wip) 1))
+        (should (>= (plist-get model :active) 1))))))
 
 (ert-deftest delivery/personal-profile-does-not-resolve-a-delivery-view ()
   (let ((workbench/profile "personal") (workbench/command-centre-view 'delivery))

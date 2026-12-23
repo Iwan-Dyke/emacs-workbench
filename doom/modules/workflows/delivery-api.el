@@ -138,9 +138,10 @@ Exact account IDs only. Jira's own resolution date is the only source of a date.
        callback))))
 
 (defun workbench-delivery--api-held (accounts callback)
-  "Read every unfinished Feature assigned to the Jira ACCOUNTS, for CALLBACK.
-One request, any project, any status. Exact account IDs only: jira-cli cannot
-see another project's Features, and a Feature in Backlog is still assigned."
+  "Read every Feature in progress that is assigned to the Jira ACCOUNTS, for CALLBACK.
+One request, any project. Exact account IDs only: jira-cli cannot see another
+project's Features. A Feature in To Do or Backlog is not being worked on, so it
+is not read."
   (let ((ids (seq-filter (lambda (id) (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
                          (seq-take (delete-dups (copy-sequence accounts)) 30)))
         (types (seq-filter (lambda (type) (and (stringp type) (string-match-p "\\`[A-Za-z][A-Za-z -]*\\'" type)))
@@ -151,7 +152,7 @@ see another project's Features, and a Feature in Backlog is still assigned."
        'delivery-held
        (format "search/jql?jql=%s&fields=summary,status,assignee,issuetype&maxResults=100"
                (url-hexify-string
-                (format "assignee in (%s) AND issuetype in (%s) AND statusCategory != Done ORDER BY updated DESC"
+                (format "assignee in (%s) AND issuetype in (%s) AND statusCategory = \"In Progress\" ORDER BY updated DESC"
                         (mapconcat #'prin1-to-string ids ",")
                         (mapconcat #'prin1-to-string types ","))))
        callback))))

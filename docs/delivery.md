@@ -72,29 +72,31 @@ more there are.
 
 ## Features come from the people
 
-Each workflow should have one Feature: the Feature assigned to someone in it.
-Workbench reads every unfinished Feature assigned to the people in a workflow
-and links it for you. The card shows it and its Stories, and the workflow page
-says `held by Mina`. Nothing is saved, so the link follows the assignments.
+Each workflow should be working on one Feature: the one In Progress and
+assigned to someone in it. Workbench reads every Feature in progress that is
+assigned to the people in a workflow and links it for you. The card shows it
+and its Stories, and the workflow page says `held by Mina`. Nothing is saved,
+so the link follows the assignments. A Feature in To Do or Backlog is not being
+worked on, so it is ignored: it neither links nor warns.
 
-The read covers any status and any project, so a Feature sitting in Backlog or
-To Do counts, as does one in another project. It is one Jira request for the
-whole team, matched by exact account ID, repeated at most once per refresh
-interval. When the set of Features changes, Workbench refreshes once so the
-Stories of the new Feature are read straight away. If the read fails, Features
-in the people's active work are used instead. A name-only person has no account,
-so they cannot hold one. Only home members count, not people who support.
+The read covers any project, so an In Progress Feature in another project counts.
+It is one Jira request for the whole team, matched by exact account ID, repeated
+at most once per refresh interval. When the set of Features changes, Workbench
+refreshes once so the Stories of the new Feature are read straight away. If the
+read fails, Features in the people's active work are used instead. A name-only
+person has no account, so they cannot hold one. Only home members count, not
+people who support.
 
-**More than one Feature is a warning.** The card reads `Features DPT-1, DPT-2`
-with `Exception: 2 Features in this workflow` in amber. The workflow page lists
-every Feature as its own amber card with who holds it and its status (three fit,
-and `+1 more Feature` says how many more). The overview header counts them, for
-example `3 Feature exceptions`. A Feature from another project shows its title
-and status but no Stories, because Workbench reads Stories in your project only.
-The same warning applies when you link a Feature by hand with `F` and a person
-holds a different one. A Feature linked by hand to one workflow is never claimed
-by another. With no Feature at all, the card says `F  Link a Feature` and
-nothing warns.
+**More than one Feature in progress is a warning.** The card reads
+`Features DPT-1, DPT-2` with `Exception: 2 Features in this workflow` in amber.
+The workflow page lists every Feature as its own amber card with who holds it
+and its status (three fit, and `+1 more Feature` says how many more). The
+overview header counts them, for example `1 Feature exception`. A Feature from
+another project shows its title and status but no Stories, because Workbench
+reads Stories in your project only. The same warning applies when you link a
+Feature by hand with `F` and a person is working on a different one. A Feature
+linked by hand to one workflow is never claimed by another. With no Feature in
+progress, the card says `F  Link a Feature` and nothing warns.
 
 ## Choose a layout
 
@@ -243,7 +245,7 @@ team membership. Permissions can limit what the CLI returns.
 | Signal | Definition and source |
 | --- | --- |
 | Active workflows | Workflows with at least one current item divided by all unarchived workflows. An empty plan is distinct from a failed read. |
-| Workflow WIP | Local outcomes plus current issue keys until verified Done, including a local start and unplanned In Progress Stories under linked Features. Count each key once across workflows. The top denominator is `workbench-jira-team-wip-limit`. Each card has its own limit, initially one. People, support, Feature parents and candidate Stories add no slots. |
+| Workflow WIP | Local outcomes plus current issue keys until verified Done, including a local start and unplanned In Progress Stories under linked Features. Count each key once across workflows. The top denominator is `workbench-jira-team-wip-limit`. Each card has its own limit, initially one. A Feature that is In Progress in Jira counts as the workflow's one item until a Story under it is started, so a workflow working on its Feature reads `1/1`. It never adds to started work, and starting the first Story is not blocked by it. Two Features in progress read `2/1` and show as over the limit. People, support and candidate Stories add no slots. |
 | Feature progress | Direct Jira children matching the configured Story types. Done, In Progress and left use Jira's status category when returned and the configured status names otherwise. Left includes To Do and Backlog. The bar uses all returned direct Stories as denominator. Unmapped statuses are shown separately. Incomplete families suppress totals. |
 | Decision and dependency notes | Current issues with a non-empty mapped field or section. `t` quotes the original words. A note describes recorded context only. Neither a link nor an old timestamp changes the Jira stage. |
 | Next and Backlog | Multiple To Do Stories in ascending Jira Rank, with one optional local nomination. The team queue reads the To Do category, excludes Backlog and matches the configured names. The Feature queue uses its own ranked children. `u` lists the team Backlog separately. A local start stays at its actual Jira stage in Feature totals. |
