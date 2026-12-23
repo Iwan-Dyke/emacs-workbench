@@ -73,13 +73,13 @@ more there are.
 ## Features come from the people
 
 Each workflow should be working on one Feature: the one In Progress and
-assigned to someone in it. Workbench reads every Feature in progress that is
-assigned to the people in a workflow and links it for you. The card shows it
-and its Stories, and the workflow page says `held by Mina`. Nothing is saved,
-so the link follows the assignments. A Feature in To Do or Backlog is not being
-worked on, so it is ignored: it neither links nor warns.
+assigned to someone in it. Workbench reads every Feature in progress in your
+project that is assigned to the people in a workflow and links it for you. The
+card shows it and its Stories, and the workflow page says `held by Mina`.
+Nothing is saved, so the link follows the assignments. A Feature in To Do or
+Backlog is not being worked on, and a Feature in another project is not this
+team's, so both are ignored: they neither link, warn nor count toward WIP.
 
-The read covers any project, so an In Progress Feature in another project counts.
 It is one Jira request for the whole team, matched by exact account ID, repeated
 at most once per refresh interval. When the set of Features changes, Workbench
 refreshes once so the Stories of the new Feature are read straight away. If the
@@ -91,12 +91,11 @@ people who support.
 `Features DPT-1, DPT-2` with `Exception: 2 Features in this workflow` in amber.
 The workflow page lists every Feature as its own amber card with who holds it
 and its status (three fit, and `+1 more Feature` says how many more). The
-overview header counts them, for example `1 Feature exception`. A Feature from
-another project shows its title and status but no Stories, because Workbench
-reads Stories in your project only. The same warning applies when you link a
-Feature by hand with `F` and a person is working on a different one. A Feature
-linked by hand to one workflow is never claimed by another. With no Feature in
-progress, the card says `F  Link a Feature` and nothing warns.
+overview header counts them, for example `1 Feature exception`. The same
+warning applies when you link a Feature by hand with `F` and a person is working
+on a different one. A Feature linked by hand to one workflow is never claimed by
+another. With no Feature in progress, the card says `F  Link a Feature` and
+nothing warns.
 
 ## Choose a layout
 

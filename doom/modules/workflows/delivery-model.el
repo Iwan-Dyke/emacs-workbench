@@ -382,9 +382,10 @@ TONE is good, warn or muted. Nothing is claimed while the history is unknown."
 
 (defun workbench-delivery--held-features (members data)
   "Return the Features MEMBERS are working on as (KEY . HOLDER), by account ID.
-Only a Feature In Progress counts, whatever its project. One in To Do or Backlog
-is not being worked on. If the read is unavailable, fall back to Features in
-their active work, so the link never disappears with the network."
+Only a Feature In Progress in this project counts. One in To Do or Backlog is
+not being worked on, and another project's is not this team's. If the read is
+unavailable, fall back to Features in their active work, so the link never
+disappears with the network."
   (let* ((held (plist-get data :held))
          (full (and (plist-get held :fetched) (not (plist-get held :error))))
          (rows (if full (plist-get held :rows) (workbench-delivery--rows data :assigned)))
@@ -395,6 +396,8 @@ their active work, so the link never disappears with the network."
           (dolist (s rows)
             (when (and (equal (plist-get s :account-id) (substring id 5))
                        (member (plist-get s :type) workbench-delivery-feature-types)
+                       (or (null workbench-jira-project)
+                           (string-prefix-p (concat workbench-jira-project "-") (plist-get s :key)))
                        ;; Rows from the fallback carry no status of their own.
                        (or (null (plist-get s :status)) (workbench-delivery--feature-active-p s))
                        (not (assoc (plist-get s :key) out)))
@@ -562,14 +565,8 @@ A direct Story already planned elsewhere must never reserve two slots."
                     (let ((object (workbench-delivery--feature key data))
                           (row (seq-find (lambda (r) (equal (plist-get r :key) key))
                                          (plist-get (plist-get data :held) :rows))))
-                      ;; Another project's Feature has no Stories here. Keep its title and status.
+                      ;; The assigned read supplies a title and status when the Stories read lacks them.
                       (cond
-                       ;; Another project's Feature has no Stories we can read. That is
-                       ;; not a failed read, so it must not make the workflow unknown.
-                       ((and workbench-jira-project
-                             (not (string-prefix-p (concat workbench-jira-project "-") key)))
-                        (list :key key :summary (plist-get row :summary) :status (plist-get row :status)
-                              :foreign t :complete t :total 0))
                        (row
                         (cl-list* :summary (or (plist-get object :summary) (plist-get row :summary))
                                   :status (plist-get row :status)

@@ -507,10 +507,8 @@ SELECTED draws the focus outline, as for a Story card."
         (when (> doing 0)
           (workbench-delivery--box brush (+ x (* width (/ (float done) total))) (+ top 56)
                                     (* width (/ (float doing) total)) 4 :accent 2)))
-      ;; A Feature whose Stories were not read, such as another project's, shows its status.
-      (label 0 (cond ((plist-get object :foreign)
-                      (format "%s   ·   other project, Stories not read" (or (plist-get object :status) "Status unknown")))
-                     ((and (not (plist-get object :complete)) (plist-get object :status))
+      ;; A Feature whose Stories were not read shows its status.
+      (label 0 (cond ((and (not (plist-get object :complete)) (plist-get object :status))
                       (format "%s   ·   Stories not read" (plist-get object :status)))
                      (t (workbench-delivery--progress object)))
              66 (if (or (plist-get object :complete) (plist-get object :status)) :muted :warn)))))

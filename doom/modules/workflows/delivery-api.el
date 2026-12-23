@@ -138,21 +138,23 @@ Exact account IDs only. Jira's own resolution date is the only source of a date.
        callback))))
 
 (defun workbench-delivery--api-held (accounts callback)
-  "Read every Feature in progress that is assigned to the Jira ACCOUNTS, for CALLBACK.
-One request, any project. Exact account IDs only: jira-cli cannot see another
-project's Features. A Feature in To Do or Backlog is not being worked on, so it
-is not read."
+  "Read the Features in progress in this project that are assigned to ACCOUNTS.
+One request, for CALLBACK. Exact account IDs only. A Feature in To Do or Backlog
+is not being worked on, and another project's Feature is not this team's, so
+neither is read."
   (let ((ids (seq-filter (lambda (id) (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
                          (seq-take (delete-dups (copy-sequence accounts)) 30)))
         (types (seq-filter (lambda (type) (and (stringp type) (string-match-p "\\`[A-Za-z][A-Za-z -]*\\'" type)))
                            workbench-delivery-feature-types)))
-    (if (not (and ids types))
+    (if (not (and ids types (stringp workbench-jira-project)
+                  (string-match-p "\\`[A-Za-z][A-Za-z0-9_]*\\'" workbench-jira-project)))
         (funcall callback 'configuration)
       (workbench-delivery--api-get
        'delivery-held
        (format "search/jql?jql=%s&fields=summary,status,assignee,issuetype&maxResults=100"
                (url-hexify-string
-                (format "assignee in (%s) AND issuetype in (%s) AND statusCategory = \"In Progress\" ORDER BY updated DESC"
+                (format "project = %s AND assignee in (%s) AND issuetype in (%s) AND statusCategory = \"In Progress\" ORDER BY updated DESC"
+                        workbench-jira-project
                         (mapconcat #'prin1-to-string ids ",")
                         (mapconcat #'prin1-to-string types ","))))
        callback))))
