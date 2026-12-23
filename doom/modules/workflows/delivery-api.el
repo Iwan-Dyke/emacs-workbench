@@ -116,6 +116,26 @@ Do not load .curlrc, accept redirects, invoke a shell or write response files."
              (url-hexify-string query))
      callback)))
 
+(defconst workbench-delivery--history-days 28
+  "How many days of resolutions to read for the delivery counter.")
+
+(defun workbench-delivery--api-history (accounts callback)
+  "Read what the Jira ACCOUNTS resolved recently, in one request, for CALLBACK.
+Exact account IDs only. Jira's own resolution date is the only source of a date."
+  (let ((ids (seq-filter (lambda (id) (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
+                         (seq-take (delete-dups (copy-sequence accounts)) 30))))
+    (if (not (and ids (stringp workbench-jira-project)
+                  (string-match-p "\\`[A-Za-z][A-Za-z0-9_]*\\'" workbench-jira-project)))
+        (funcall callback 'configuration)
+      (workbench-delivery--api-get
+       'delivery-history
+       (format "search/jql?jql=%s&fields=resolutiondate,assignee,summary,issuetype&maxResults=100"
+               (url-hexify-string
+                (format "project = %s AND assignee in (%s) AND resolved >= startOfDay(\"-%dd\") ORDER BY resolved DESC"
+                        workbench-jira-project (mapconcat #'prin1-to-string ids ",")
+                        workbench-delivery--history-days)))
+       callback))))
+
 (defun workbench-delivery--api-comments (key offset callback)
   "Read the next visible comments for selected issue KEY at OFFSET into CALLBACK."
   (if (not (and (workbench-jira-valid-key-p key) (natnump offset)))

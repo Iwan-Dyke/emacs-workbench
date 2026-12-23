@@ -226,7 +226,14 @@ KNOWN contains only verified update stamps, never text or assignments."
 (defun workbench-delivery--collect (current next known &optional features accounts)
   "Collect the four stages, ranked Stories, evidence and bounded date windows.
 ACCOUNTS are the linked Jira account IDs whose open Stories are listed."
-  (let* ((families (workbench-delivery--families features))
+  (let* ((assigned (workbench-delivery--assigned accounts))
+         ;; A Feature a linked person holds joins the workflow's Features, so its
+         ;; Stories are read together with any Feature linked by hand.
+         (held (and (not (workbench-jira-error-p assigned))
+                    (cl-loop for story in assigned
+                             when (member (plist-get story :type) workbench-delivery-feature-types)
+                             collect (plist-get story :key))))
+         (families (workbench-delivery--families (delete-dups (append features held))))
          (base (append (workbench-cc--collect-jira-canvas #'workbench-delivery--next-queue t)
                        (list :queues workbench-delivery--queues :next-label "Next for development"
                              :families families)))
@@ -247,7 +254,7 @@ ACCOUNTS are the linked Jira account IDs whose open Stories are listed."
         (setf (plist-get families :rows)
               (mapcar #'workbench-delivery--outline (plist-get families :rows)))))
     (append base batch (list :due due :recent recent
-                             :assigned (workbench-delivery--assigned accounts)
+                             :assigned assigned
                              :yesterday (workbench-delivery--yesterday current features)
                              :checked (float-time)))))
 

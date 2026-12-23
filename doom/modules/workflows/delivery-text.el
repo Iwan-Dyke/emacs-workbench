@@ -251,10 +251,17 @@ RANKED queues show the recorded readiness check, not a confidence score."
                               (pcase (plist-get row :state) ('done 'success) ('unknown 'warning)
                                      (_ 'font-lock-keyword-face)))
      "     " (workbench-delivery--people-label row))
-    (when feature
+    (cond
+     ((plist-get feature :multiple)
+      (insert "     " (workbench-delivery--ink
+                       (format "%d Features in this workflow  ·  exception   %s"
+                               (length (plist-get feature :keys))
+                               (string-join (plist-get feature :keys) ", "))
+                       'warning) "\n"))
+     (feature
       (insert "     " (workbench-delivery--ink (plist-get feature :key) 'font-lock-constant-face)
               "  " (or (plist-get feature :summary) "Feature unavailable")
-              "   " (workbench-delivery--muted (workbench-delivery--progress feature)) "\n"))
+              "   " (workbench-delivery--muted (workbench-delivery--progress feature)) "\n")))
     (insert "     " (workbench-delivery--muted "Yesterday   ")
             (workbench-delivery--delivery-day row) "\n"
             "     " (workbench-delivery--muted (if (and focus (eq (plist-get row :state) 'done))
@@ -278,6 +285,11 @@ RANKED queues show the recorded readiness check, not a confidence score."
                                                     (length (plist-get row :candidates)) "—"))) "\n")
     (when-let* ((summary (workbench-delivery--assigned-summary row)))
       (insert "     " (workbench-delivery--muted "Assigned    ") summary "\n"))
+    (when-let* ((summary (workbench-delivery--delivery-summary row)))
+      (insert "     " (workbench-delivery--muted "Delivered   ")
+              (workbench-delivery--ink (car summary) (pcase (cdr summary) ('good 'success)
+                                                       ('warn 'warning) (_ 'shadow)))
+              "\n"))
     (when-let* ((reason (plist-get flow :exception)))
       (insert (workbench-delivery--ink (concat "     WIP exception    " reason "\n") 'warning)))
     (when-let* ((previous (plist-get row :previous-choice)))
@@ -292,6 +304,9 @@ RANKED queues show the recorded readiness check, not a confidence score."
            (cons id (plist-get story :key)))))
       (dolist (person (plist-get row :assigned))
         (insert "       " (workbench-delivery--ink (plist-get person :name) 'bold)
+                (when-let* ((delivery (workbench-delivery--person-delivery-text person)))
+                  (workbench-delivery--ink (concat "    " (car delivery))
+                                           (if (eq (cdr delivery) 'warn) 'warning 'success)))
                 (workbench-delivery--muted
                  (cond ((not (plist-get person :known)) "    unavailable")
                        ((not (plist-get person :linked)) "    link a Jira account to list Stories")
@@ -555,11 +570,11 @@ RANKED queues show the recorded readiness check, not a confidence score."
          (evidence (plist-get issue :evidence))
          (related (plist-get issue :related))
          (flow (plist-get row :flow))
-         (context (or (not key) (equal key (plist-get flow :feature))
+         (context (or (not key) (member key (plist-get row :feature-keys))
                       (equal key (plist-get flow :next))
                       (member key (plist-get flow :items))
-                      (and (plist-get flow :feature)
-                           (equal (plist-get flow :feature) (plist-get issue :parent)))))
+                      (and (plist-get issue :parent)
+                           (member (plist-get issue :parent) (plist-get row :feature-keys)))))
          (failed (and key (equal key workbench-delivery--detail-error))))
     (workbench-delivery--start-text
      (if context (upcase (or (plist-get flow :name) "WORKFLOW")) "ISSUE EVIDENCE")
@@ -732,26 +747,33 @@ RANKED queues show the recorded readiness check, not a confidence score."
       (progn (workbench-delivery--start-text "WORKFLOW" "No workflow" '("q" "back"))
              (insert "\n   Press W to create a workflow.\n"))
     (let* ((flow (plist-get row :flow)) (feature (plist-get row :feature))
-           (groups (workbench-delivery--workflow-cards row))
-           (suggestions (workbench-delivery--feature-suggestions
-                         row (plist-get workbench-delivery--model :rows))))
+           (groups (workbench-delivery--workflow-cards row)))
       (workbench-delivery--start-text
        "WORKFLOW" (plist-get flow :name)
        '("RET" "ticket" "F" "link Feature" "n" "next" "S" "start" "p" "people" "f" "stories"))
       (insert "\n" (workbench-delivery--muted (workbench-delivery--people-label row)) "\n"
               (workbench-delivery--wip-label row) "\n\n")
-      (if feature
-          (insert (workbench-delivery--ink (plist-get feature :key) 'font-lock-constant-face) "  "
-                  (or (plist-get feature :summary) "Feature unavailable") "   "
-                  (workbench-delivery--muted (workbench-delivery--progress feature)) "\n")
-        (insert (workbench-delivery--ink "No Feature linked" 'bold) "\n")
-        (if suggestions
-            (dolist (s (seq-take suggestions 2))
-              (insert "   " (workbench-delivery--ink "F" 'font-lock-keyword-face) "  Link  "
-                      (plist-get s :key) "  " (or (plist-get s :summary) "") "  ·  "
-                      (plist-get s :owner) "\n"))
-          (insert "   " (workbench-delivery--ink "F" 'font-lock-keyword-face)
-                  "  Link a Jira Feature to see its Stories here\n")))
+      (cond
+       ((plist-get feature :multiple)
+        (insert (workbench-delivery--ink
+                 (format "%d Features in this workflow  ·  exception" (length (plist-get feature :keys)))
+                 'warning) "\n")
+        (cl-loop for object in (plist-get row :feature-objects)
+                 for entry in (plist-get row :features) do
+                 (insert "   " (workbench-delivery--ink (plist-get object :key) 'font-lock-constant-face)
+                         "  " (or (plist-get object :summary) "Feature unavailable")
+                         (if (stringp (cdr entry)) (format "  ·  held by %s" (cdr entry)) "") "\n")))
+       (feature
+        (insert (workbench-delivery--ink (plist-get feature :key) 'font-lock-constant-face) "  "
+                (or (plist-get feature :summary) "Feature unavailable") "   "
+                (workbench-delivery--muted (workbench-delivery--progress feature))
+                (if (stringp (plist-get feature :source))
+                    (workbench-delivery--muted (format "   ·   held by %s" (plist-get feature :source)))
+                  "")
+                "\n"))
+       (t (insert (workbench-delivery--ink "No Feature linked" 'bold) "\n"
+                  "   " (workbench-delivery--ink "F" 'font-lock-keyword-face)
+                  "  Link one by hand. Nobody here holds a Feature.\n")))
       (workbench-delivery--list "Active" (plist-get groups :active) t)
       (workbench-delivery--list "Next" (plist-get groups :next) t)
       (when (plist-get groups :done) (workbench-delivery--list "Done" (plist-get groups :done) t)))))

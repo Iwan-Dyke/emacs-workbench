@@ -21,6 +21,8 @@
 (declare-function workbench-async-eval "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
 (declare-function workbench-delivery--api-comments "delivery-api")
+(declare-function workbench-delivery--api-history "delivery-api")
+(declare-function workbench-delivery--history-rows "delivery-model")
 (declare-function workbench-delivery--comment-page "delivery-evidence")
 (declare-function workbench-delivery-render "delivery")
 (declare-function workbench-delivery--by-id "delivery-plan")
@@ -41,6 +43,11 @@
 (defvar-local workbench-delivery--token nil)
 (defvar-local workbench-delivery--plan-error nil)
 (defvar-local workbench-delivery--model nil)
+(defvar-local workbench-delivery--resolutions nil
+  "Recent resolutions by the linked people: (:rows :fetched :limited :accounts :error).
+Not the page return stack, which is `workbench-delivery--history'.")
+(defvar-local workbench-delivery--resolutions-pending nil)
+(defvar workbench-jira-refresh-interval)
 (defvar-local workbench-delivery--page 'overview)
 (defvar-local workbench-delivery--selected nil "Selected workflow ID.")
 (defvar-local workbench-delivery--target nil "Selected person, choice or ticket key.")
@@ -238,11 +245,47 @@ Reject a late response even if the user has since selected the same key."
     (workbench-delivery--request-detail nil issue)
     (workbench-delivery-render)))
 
+(defun workbench-delivery--history-accounts ()
+  "Return the linked Jira account IDs of every person in the local plan."
+  (cl-loop for person in (plist-get workbench-delivery--plan :people)
+           for id = (plist-get person :id)
+           when (string-prefix-p "jira:" id) collect (substring id 5)))
+
+(defun workbench-delivery--request-history (&optional force)
+  "Read recent resolutions for the planned people in one request.
+Skip while a request is pending or the last answer is fresh and covers the
+same people. FORCE ignores freshness."
+  (let* ((accounts (workbench-delivery--history-accounts))
+         (owner (current-buffer))
+         (fresh (and (not force) (plist-get workbench-delivery--resolutions :fetched)
+                     (equal accounts (plist-get workbench-delivery--resolutions :accounts))
+                     (< (- (float-time) (plist-get workbench-delivery--resolutions :fetched))
+                        workbench-jira-refresh-interval))))
+    (cond
+     ((null accounts) (setq workbench-delivery--resolutions nil))
+     ((or fresh workbench-delivery--resolutions-pending))
+     (t
+      (setq workbench-delivery--resolutions-pending accounts)
+      (workbench-delivery--api-history
+       accounts
+       (lambda (reply)
+         (when (workbench-cc--owner-p owner)
+           (with-current-buffer owner
+             (setq workbench-delivery--resolutions-pending nil)
+             (setq workbench-delivery--resolutions
+                   (if (hash-table-p reply)
+                       (list :rows (workbench-delivery--history-rows reply) :accounts accounts
+                             :fetched (float-time)
+                             :limited (eq (gethash "isLast" reply) :false))
+                     (list :error reply :accounts accounts)))
+             (workbench-delivery-render)))))))))
+
 (defun workbench-delivery--after-refresh ()
   "Top up changed evidence for the one open issue and report partial reads."
   (unless (plist-get workbench-cc--data :refresh-failed)
     (workbench-delivery--request-detail (equal workbench-delivery--detail-error
                                                 workbench-delivery--ticket)))
+  (workbench-delivery--request-history)
   (message "%s" (plist-get workbench-delivery--model :freshness)))
 
 (provide 'workbench-delivery-session)

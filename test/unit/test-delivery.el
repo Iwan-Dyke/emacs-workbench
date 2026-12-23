@@ -472,7 +472,7 @@
                                     :cards))))
     (should-not (workbench-delivery--rows-layout '(380 900 1 100) model "A" nil nil))))
 
-(ert-deftest delivery/workflow-page-lists-active-work-and-suggests-a-feature ()
+(ert-deftest delivery/workflow-page-lists-active-work-from-jira-and-the-plan ()
   (test-delivery--work
     (let* ((workbench-jira-status-wip "In Progress")
            (workbench-delivery-feature-types '("Feature"))
@@ -492,15 +492,8 @@
       (should (equal '("WB-1" "WB-9" "WB-5") (mapcar (lambda (c) (plist-get c :key)) (plist-get cards :active))))
       (should (equal "Mina" (plist-get (car (plist-get cards :active)) :owner)))
       (should (equal "Chosen" (plist-get (car (plist-get cards :next)) :note)))
-      ;; A Feature is a suggestion, never tagged as outside a Feature.
+      ;; A Feature is never tagged as outside a Feature.
       (should-not (plist-get (nth 1 (plist-get cards :active)) :note))
-      (should (equal '("WB-9") (mapcar (lambda (s) (plist-get s :key))
-                                       (workbench-delivery--feature-suggestions row (list row)))))
-      ;; One already linked elsewhere is not offered twice. A linked workflow gets none.
-      (should-not (workbench-delivery--feature-suggestions
-                   row (list row (list :flow '(:id "G" :feature "WB-9")))))
-      (should-not (workbench-delivery--feature-suggestions
-                   (plist-put (copy-sequence row) :flow '(:id "F" :feature "WB-2")) (list row)))
       ;; The page fits, selects the first card and gives every card a hit target.
       (let ((layout (workbench-delivery--workflow-layout '(1440 800 1 100) row nil nil)))
         (should (equal '("WB-1" "WB-9" "WB-5") (seq-take (plist-get layout :order) 3)))
@@ -514,6 +507,172 @@
                                           '(1440 800 1 100) row "WB-5" nil) :target))))
       (should-not (workbench-delivery--workflow-layout '(300 800 1 100) row nil nil))
       (should-not (workbench-delivery--workflow-layout '(1440 800 1 100) nil nil nil)))))
+
+(defun test-delivery--history (&rest entries)
+  "Build a Jira search reply from ENTRIES of (KEY ACCOUNT RESOLVED)."
+  (test-delivery--read
+   (format "{\"isLast\":true,\"issues\":[%s]}"
+           (mapconcat (lambda (e)
+                        (format "{\"key\":\"%s\",\"fields\":{\"summary\":\"S %s\",\"resolutiondate\":\"%s\",
+                                 \"assignee\":{\"accountId\":\"%s\",\"displayName\":\"N %s\"}}}"
+                                (nth 0 e) (nth 0 e) (nth 2 e) (nth 1 e) (nth 1 e)))
+                      entries ","))))
+
+(ert-deftest delivery/working-days-without-a-delivery-skip-weekends ()
+  (let ((workbench-delivery-time-zone "UTC") (workbench-delivery-count-weekends nil))
+    ;; Friday 18 Dec 2026 to Monday 21 Dec is one working day. To Wednesday is three.
+    (should (= 0 (workbench-delivery--days-without "2026-12-18" "2026-12-18")))
+    (should (= 1 (workbench-delivery--days-without "2026-12-18" "2026-12-21")))
+    (should (= 3 (workbench-delivery--days-without "2026-12-18" "2026-12-23")))
+    (should (= 1 (workbench-delivery--days-without "2026-12-17" "2026-12-18")))
+    (let ((workbench-delivery-count-weekends t))
+      (should (= 5 (workbench-delivery--days-without "2026-12-18" "2026-12-23"))))))
+
+(ert-deftest delivery/yesterday-and-the-counter-follow-each-person-by-account-id ()
+  (test-delivery--work
+    (let* ((workbench-delivery-time-zone "UTC") (workbench-delivery-count-weekends nil)
+           (workbench-jira-status-wip "In Progress")
+           (checked (float-time (date-to-time "2026-12-23T09:00:00+0000")))
+           (members '((:id "jira:acc-1" :name "Mina") (:id "jira:acc-2" :name "Ivo")
+                      (:id "local:x" :name "Pia")))
+           (rows (workbench-delivery--history-rows
+                  (test-delivery--history
+                   ;; Mina delivered twice yesterday. Ivo last delivered Friday 18 Dec.
+                   '("WB-1" "acc-1" "2026-12-22T10:00:00.000+0000")
+                   '("WB-2" "acc-1" "2026-12-22T15:30:00.000+0000")
+                   '("WB-3" "acc-2" "2026-12-18T09:00:00.000+0000")
+                   ;; Someone outside this workflow with the same display name never counts.
+                   '("WB-4" "acc-9" "2026-12-22T11:00:00.000+0000"))))
+           (data (list :checked checked :history (list :rows rows :fetched checked)))
+           (people (workbench-delivery--assigned-people members nil data))
+           (row (list :assigned people
+                      :delivered (workbench-delivery--delivery-state members data))))
+      (should (= 4 (length rows)))
+      (should (equal "delivered 2 yesterday"
+                     (car (workbench-delivery--person-delivery-text (nth 0 people)))))
+      (should (equal "nothing yesterday  ·  3 working days since WB-3"
+                     (car (workbench-delivery--person-delivery-text (nth 1 people)))))
+      (should (eq 'warn (cdr (workbench-delivery--person-delivery-text (nth 1 people)))))
+      ;; A name-only person has no account to read, so nothing is claimed for them.
+      (should-not (workbench-delivery--person-delivery-text (nth 2 people)))
+      ;; Yesterday for the workflow is everything its people resolved, planned or not.
+      (should (equal '("WB-1" "WB-2")
+                     (mapcar (lambda (r) (plist-get r :key))
+                             (sort (copy-sequence (plist-get (plist-get row :delivered) :yesterday))
+                                   (lambda (a b) (string< (plist-get a :key) (plist-get b :key)))))))
+      (should (equal "1 of 2 delivered yesterday" (car (workbench-delivery--delivery-summary row))))
+      ;; Nobody delivered: the workflow counter names the last delivery.
+      (let* ((quiet (list :checked checked
+                          :history (list :rows (seq-filter (lambda (r) (equal "acc-2" (plist-get r :account-id)))
+                                                           rows)
+                                         :fetched checked)))
+             (qrow (list :assigned (workbench-delivery--assigned-people members nil quiet)
+                         :delivered (workbench-delivery--delivery-state members quiet))))
+        (should (equal "Nothing yesterday  ·  3 working days since WB-3"
+                       (car (workbench-delivery--delivery-summary qrow)))))
+      ;; An unreadable history says so and never reports a clean record.
+      (let* ((bad (list :checked checked :history '(:error network)))
+             (brow (list :delivered (workbench-delivery--delivery-state members bad))))
+        (should (equal "Delivery history unavailable" (car (workbench-delivery--delivery-summary brow)))))
+      ;; Nobody linked to Jira: ask for accounts, count nothing.
+      (should (string-match-p "Link Jira accounts"
+                              (car (workbench-delivery--delivery-summary
+                                    (list :delivered (workbench-delivery--delivery-state
+                                                      '((:id "local:x")) data)))))))))
+
+(ert-deftest delivery/history-request-uses-only-exact-account-ids ()
+  (let ((workbench-jira-project "WB") url)
+    (cl-letf (((symbol-function 'workbench-delivery--api-get)
+               (lambda (_job resource callback) (setq url resource) (funcall callback 'ok))))
+      (workbench-delivery--api-history '("712020:abc" "bad id\" OR 1=1") #'ignore)
+      (let ((jql (url-unhex-string url)))
+        (should (string-match-p "assignee in (\"712020:abc\")" jql))
+        (should-not (string-match-p "OR 1=1" jql))
+        (should (string-match-p "resolved >= startOfDay" jql)))
+      (let (reply)
+        (workbench-delivery--api-history nil (lambda (r) (setq reply r)))
+        (should (eq reply 'configuration))))))
+
+(ert-deftest delivery/a-feature-held-by-someone-in-the-workflow-is-its-feature ()
+  (test-delivery--work
+    (let* ((workbench-jira-status-wip "In Progress")
+           (workbench-delivery-feature-types '("Feature"))
+           ;; Workflow C starts without a Feature linked by hand.
+           (plan (workbench-delivery--change (workbench-test-delivery-plan) 'feature "C" nil))
+           (held (lambda (&rest stories)
+                   (test-delivery--snapshot :assigned stories)))
+           (feature-of (lambda (data id)
+                         (workbench-delivery--by-id
+                          (plist-get (workbench-delivery--model plan data) :rows) id))))
+      ;; Workflow C has Jules (jira:six). Jules holds Feature WB-70 and C has no Feature.
+      (let ((row (funcall feature-of
+                          (funcall held (list :key "WB-70" :type "Feature" :status "In Progress"
+                                              :summary "Held" :account-id "six"))
+                          "C")))
+        (should (equal '("WB-70") (plist-get row :feature-keys)))
+        (should (equal "WB-70" (plist-get (plist-get row :feature) :key)))
+        (should (equal "Jules" (plist-get (plist-get row :feature) :source)))
+        (should-not (plist-get row :feature-warning))
+        ;; Work under the held Feature is not tagged as outside it.
+        (should-not (plist-get row :mismatch)))
+      ;; Two held Features are an exception that carries both and a warning.
+      (let ((row (funcall feature-of
+                          (funcall held
+                                   (list :key "WB-70" :type "Feature" :status "In Progress" :account-id "six")
+                                   (list :key "WB-71" :type "Feature" :status "In Progress" :account-id "six"))
+                          "C")))
+        (should (equal '("WB-70" "WB-71") (plist-get row :feature-keys)))
+        (should (plist-get row :feature-warning))
+        (should (plist-get (plist-get row :feature) :multiple))
+        (should (equal '("WB-70" "WB-71") (plist-get (plist-get row :feature) :keys)))
+        (should (= 2 (length (plist-get row :feature-objects)))))
+      ;; A Feature linked by hand stays, and a different held one makes it an exception.
+      (let ((row (funcall feature-of
+                          (funcall held (list :key "WB-99" :type "Feature" :status "In Progress"
+                                              :account-id "one"))
+                          "A")))
+        (should (equal '("WB-10" "WB-99") (plist-get row :feature-keys)))
+        (should (plist-get row :feature-warning)))
+      ;; The same Feature held and linked by hand is one Feature, not an exception.
+      (let ((row (funcall feature-of
+                          (funcall held (list :key "WB-10" :type "Feature" :status "In Progress"
+                                              :account-id "one"))
+                          "A")))
+        (should (equal '("WB-10") (plist-get row :feature-keys)))
+        (should-not (plist-get row :feature-warning)))
+      ;; A Feature another workflow links by hand belongs to that workflow only.
+      (let ((row (funcall feature-of
+                          (funcall held (list :key "WB-10" :type "Feature" :status "In Progress"
+                                              :account-id "six"))
+                          "C")))
+        (should-not (member "WB-10" (plist-get row :feature-keys))))
+      ;; A Story is never taken for a Feature. Nobody holding one means no Feature.
+      (let ((row (funcall feature-of
+                          (funcall held (list :key "WB-5" :type "Story" :status "In Progress"
+                                              :account-id "six"))
+                          "C")))
+        (should-not (plist-get row :feature-keys))
+        (should-not (plist-get row :feature))))))
+
+(ert-deftest delivery/page-navigation-never-touches-the-resolution-history ()
+  ;; The return stack and the delivery history once shared a name, so going back wiped it.
+  (should-not (eq 'workbench-delivery--history 'workbench-delivery--resolutions))
+  (with-temp-buffer
+    (let ((workbench-delivery--resolutions (list :rows '((:key "WB-1")) :fetched 1))
+          (workbench-delivery--history nil)
+          (workbench-delivery--page 'overview)
+          (workbench-delivery--selected "A") (workbench-delivery--target nil)
+          (workbench-delivery--ticket nil) (workbench-delivery--model nil) (workbench-delivery--new-page nil)
+          (workbench-delivery--canvas nil) (workbench-cc--data nil))
+      (cl-letf (((symbol-function 'workbench-delivery-render) #'ignore)
+                ((symbol-function 'workbench-delivery--request-detail) #'ignore)
+                ((symbol-function 'workbench-delivery--cancel-detail) #'ignore))
+        (workbench-delivery--goto 'workflow)
+        (should (equal '((:key "WB-1")) (plist-get workbench-delivery--resolutions :rows)))
+        (workbench-delivery-back)
+        (workbench-delivery-overview)
+        (should (equal '((:key "WB-1")) (plist-get workbench-delivery--resolutions :rows)))
+        (should (eq 'overview workbench-delivery--page))))))
 
 (ert-deftest delivery/the-lead-is-listed-before-the-other-people ()
   (test-delivery--work

@@ -36,6 +36,28 @@ CLI and API responses. It discards its private plan when the frame closes.
    Ingestion and cancel. Repeat with `m j RET` to add Jordan. The team gains
    one collaborator and the workflow still has just one active Story.
 
+## See who is delivering
+
+Yesterday shows every ticket Jira resolved yesterday for anyone in the
+workflow. It doesn't matter whether the ticket was planned here or sits under
+the Feature. Each person in the card's tree then says one of:
+
+- `delivered 2 yesterday`
+- `nothing yesterday  ·  3 working days since WB-123`
+- `nothing yesterday  ·  none in 28 days`
+
+The Yesterday column totals this: `Everyone delivered yesterday`,
+`1 of 2 delivered yesterday`, or `Nothing yesterday` with the working days since
+anyone in the workflow last delivered. Saturdays and Sundays don't count unless
+`workbench-delivery-count-weekends` is set.
+
+Workbench reads the last 28 days of resolutions in one request for every
+linked person, using their exact Jira account IDs and Jira's own resolution
+time. It reuses the Jira Cloud connection and `JIRA_API_TOKEN`, as the people
+picker does, and repeats at most once per refresh interval. A name-only person
+has no account, so nothing is claimed for them. If Jira can't be read the card
+says `Delivery history unavailable`, never a clean record.
+
 ## Open a workflow
 
 `RET` on a workflow opens its page. The Feature sits across the top with its
@@ -47,9 +69,21 @@ ticket and `q` returns with the same card selected. A short window lists the
 same sections as a native page, and a section that does not fit says how many
 more there are.
 
-With no Feature linked, the page suggests Features your people are working on,
-for example `F  Link WB-456  ·  Mina`. `F` then offers those keys
-and fills in the first. Keys already linked to another workflow are not offered.
+## Features come from the people
+
+A Feature that someone in a workflow is working on is that workflow's Feature.
+Workbench reads each linked person's active work, finds items of a Feature type
+and links them for you: the card shows the Feature and its Stories, and the
+workflow page says `held by Mina`. Nothing is saved, so the link follows the
+work. When the Feature leaves their In Progress work it leaves the card.
+
+A workflow with more than one Feature is an exception and is shown as one.
+The card reads `Features WB-10, WB-99` with `Exception: 2 Features in this
+workflow` in amber, and the workflow page lists every Feature in an amber
+panel. Their Stories are combined, so progress, Next and the Done cards cover
+all of them. This also applies when you link a Feature by hand with `F` and a
+person holds a different one. A Feature linked by hand to one workflow is never
+claimed by another. A name-only person has no account, so they cannot hold one.
 
 Beside each workflow's WIP the card also shows how many items its people hold
 in Jira: `WIP 0/1 · 3 active`. WIP itself still counts only work you start here.

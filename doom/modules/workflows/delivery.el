@@ -106,8 +106,10 @@ even at one card per page when it fits."
               workbench-delivery--expanded (eq workbench-delivery-initial-layout 'expanded)
               workbench-delivery--zoom workbench-delivery-initial-zoom))
       (setq workbench-delivery--active t
-            workbench-delivery--model (workbench-delivery--model workbench-delivery--plan
-                                                                  workbench-cc--data))
+            workbench-delivery--model (workbench-delivery--model
+                                       workbench-delivery--plan
+                                       (plist-put (copy-sequence workbench-cc--data)
+                                                  :history workbench-delivery--resolutions)))
       (unless (workbench-delivery--row)
         (setq workbench-delivery--selected
               (plist-get (car (plist-get workbench-delivery--model :rows)) :id)))
@@ -207,7 +209,7 @@ general ready queue is never evidence of ownership."
       (or (cl-loop for row in rows for flow = (plist-get row :flow)
                    when (or (member key (plist-get flow :items))
                             (equal key (plist-get flow :next))
-                            (equal key (plist-get flow :feature)))
+                            (member key (plist-get row :feature-keys)))
                    return (plist-get row :id))
           (cl-loop for row in rows for feature = (plist-get row :feature)
                    when (seq-some (lambda (group)

@@ -133,17 +133,9 @@
   (let* ((flow (workbench-delivery--current-flow))
          (row (workbench-delivery--row))
          (focus (plist-get row :focus))
-         (suggested (workbench-delivery--feature-suggestions
-                     row (plist-get workbench-delivery--model :rows)))
          (key (upcase (workbench-delivery--read
-                       (if suggested
-                           (format "Jira Feature key (%s; empty to unlink): "
-                                   (mapconcat (lambda (s) (format "%s %s" (plist-get s :key)
-                                                                  (plist-get s :owner)))
-                                              (seq-take suggested 3) ", "))
-                         "Jira Feature key (empty to unlink): ")
-                       (or (plist-get flow :feature) (plist-get focus :parent)
-                           (plist-get (car suggested) :key))))))
+                       "Jira Feature key (empty to unlink): "
+                       (or (plist-get flow :feature) (plist-get focus :parent))))))
     (workbench-delivery--save 'feature workbench-delivery--selected
                               (unless (string-empty-p key) key))
     (workbench-delivery-render)
@@ -195,12 +187,12 @@ Release only Jira-verified completions. Never pull another Story automatically."
                       (and (not (equal id (plist-get other :id)))
                            (or (member key (workbench-delivery--keys (plist-get other :items)))
                                (and (plist-get issue :parent)
-                                    (equal (plist-get issue :parent)
-                                           (plist-get (plist-get other :flow) :feature))))))
+                                    (member (plist-get issue :parent)
+                                            (plist-get other :feature-keys))))))
                     (plist-get workbench-delivery--model :rows))
       (user-error "This work belongs to a different workflow"))
-    (when (and (plist-get flow :feature)
-               (not (and (equal (plist-get flow :feature) (plist-get issue :parent))
+    (when (and (plist-get row :feature-keys)
+               (not (and (member (plist-get issue :parent) (plist-get row :feature-keys))
                          (member (plist-get issue :type) workbench-delivery-story-types))))
       (user-error "Select a direct Story of this Feature"))
     (when (or prepared (eq (plist-get issue :state) 'next))
@@ -270,7 +262,7 @@ Release only Jira-verified completions. Never pull another Story automatically."
         ('clear (workbench-delivery--save 'next id nil))
         ((or 'intent 'outcome)
          (when (and (eq action 'outcome) (not (plist-get flow :outcome))
-                    (plist-get flow :feature))
+                    (plist-get (workbench-delivery--row) :feature-keys))
            (let ((row (workbench-delivery--row)))
              (when (or (eq (plist-get row :state) 'unknown) (> (plist-get row :wip) 0))
                (user-error "Check the current Feature work before setting a local outcome"))))

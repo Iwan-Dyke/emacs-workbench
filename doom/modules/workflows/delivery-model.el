@@ -9,6 +9,9 @@
 (defvar workbench-jira-status-backlog)
 (defvar workbench-delivery-story-types)
 (defvar workbench-delivery-feature-types)
+(defvar workbench-delivery--history-days)
+(declare-function workbench-delivery--string "delivery-evidence")
+(declare-function workbench-delivery--get "delivery-evidence")
 (defvar workbench-delivery-fields)
 (defvar workbench-jira-status-done)
 (defvar workbench-jira-refresh-interval)
@@ -193,7 +196,7 @@ parent is named only when one was returned. Members without a Jira account
 stay name-only and are never matched by name."
   (let* ((known (workbench-delivery--known-p data :assigned))
          (rows (workbench-delivery--rows data :assigned))
-         (family (delq nil (append (list (plist-get feature :key))
+         (family (delq nil (append (or (plist-get feature :keys) (list (plist-get feature :key)))
                                    (workbench-delivery--keys (plist-get feature :done))
                                    (workbench-delivery--keys (plist-get feature :doing))
                                    (workbench-delivery--keys (plist-get feature :todo))
@@ -205,6 +208,7 @@ stay name-only and are never matched by name."
               (stories (and account
                             (seq-filter (lambda (s) (equal (plist-get s :account-id) account)) rows))))
          (list :id id :name (or (plist-get person :label) (plist-get person :name))
+               :delivered (workbench-delivery--delivery-state (list person) data)
                :linked (and account t) :known known
                :stories
                (seq-sort-by
@@ -215,7 +219,9 @@ stay name-only and are never matched by name."
                                            (cond ((member (plist-get s :key) family) nil)
                                                  ;; A Feature sits above Stories, so it is never "under" one.
                                                  ((member (plist-get s :type) workbench-delivery-feature-types) nil)
-                                                 ((and parent (equal parent (plist-get feature :key))) nil)
+                                                 ((and parent (member parent (or (plist-get feature :keys)
+                                                                                 (list (plist-get feature :key)))))
+                                                  nil)
                                                  (parent (concat "Feature " parent))
                                                  (t "not under this Feature")))))
                             stories)))))
@@ -235,6 +241,166 @@ stay name-only and are never matched by name."
                             (mapconcat (lambda (s) (plist-get s :key)) (seq-take stories 2) ", ")
                             (if (cddr stories) (format "  +%d" (- (length stories) 2)) ""))))))
        people "     ·     "))))
+
+(defcustom workbench-delivery-count-weekends nil
+  "Count Saturdays and Sundays as days without a delivery when non-nil."
+  :type 'boolean :group 'workbench)
+
+(defun workbench-delivery--history-rows (json)
+  "Read resolved issues from a Jira search reply JSON, keeping only valid rows."
+  (when (hash-table-p json)
+    (let (rows)
+      (seq-doseq (issue (or (gethash "issues" json) []))
+        (when (hash-table-p issue)
+          (let* ((fields (gethash "fields" issue))
+                 (key (gethash "key" issue))
+                 (assignee (and (hash-table-p fields) (gethash "assignee" fields)))
+                 (stamp (and (hash-table-p fields) (gethash "resolutiondate" fields)))
+                 (time (workbench-delivery--time stamp))
+                 (account (and (hash-table-p assignee) (gethash "accountId" assignee))))
+            (when (and (workbench-jira-valid-key-p key) time (stringp account))
+              (push (list :key key :account-id account :time time :resolved stamp
+                          :summary (workbench-delivery--string (gethash "summary" fields))
+                          :type (workbench-delivery--string
+                                 (workbench-delivery--get (gethash "issuetype" fields) "name"))
+                          :status "Done" :owner (workbench-delivery--string
+                                                 (and (hash-table-p assignee)
+                                                      (gethash "displayName" assignee))))
+                    rows)))))
+      (nreverse rows))))
+
+(defun workbench-delivery--date-of (time)
+  "Return the calendar date of TIME in the configured zone as YYYY-MM-DD."
+  (format-time-string "%F" (seconds-to-time time) workbench-delivery-time-zone))
+
+(defun workbench-delivery--days-without (last today)
+  "Count days after date LAST up to and including TODAY, as YYYY-MM-DD strings.
+Weekends are skipped unless `workbench-delivery-count-weekends' is set."
+  (let* ((zone workbench-delivery-time-zone)
+         (start (decode-time (date-to-time (concat last " 12:00:00")) zone))
+         (count 0))
+    (cl-loop for step from 1 to 400
+             for day = (encode-time 0 0 12 (+ (nth 3 start) step) (nth 4 start) (nth 5 start) zone)
+             for date = (format-time-string "%F" day zone)
+             until (string> date today)
+             do (when (or workbench-delivery-count-weekends
+                          (not (member (format-time-string "%a" day zone) '("Sat" "Sun"))))
+                  (cl-incf count)))
+    count))
+
+(defun workbench-delivery--delivery-state (members data)
+  "Summarise what MEMBERS delivered, from the history in DATA.
+Return (:known BOOL :reason SYMBOL :yesterday ROWS :recent ROWS :last ROW :days N).
+Only members with a Jira account can be read. Nothing is matched by name."
+  (let* ((history (plist-get data :history))
+         (ids (cl-loop for p in members
+                       for id = (plist-get p :id)
+                       when (string-prefix-p "jira:" id) collect (substring id 5)))
+         (checked (or (plist-get data :checked) (float-time)))
+         (today (workbench-delivery--date-of checked))
+         (yesterday (workbench-delivery--previous-date checked)))
+    (cond
+     ((null ids) (list :known nil :reason 'unlinked))
+     ((plist-get history :error) (list :known nil :reason 'unavailable))
+     ((not (plist-get history :fetched)) (list :known nil :reason 'pending))
+     (t
+      (let* ((rows (seq-filter (lambda (r) (member (plist-get r :account-id) ids))
+                               (plist-get history :rows)))
+             (last (car (seq-sort-by (lambda (r) (plist-get r :time)) #'> rows)))
+             (last-date (and last (workbench-delivery--date-of (plist-get last :time)))))
+        (list :known t :limited (plist-get history :limited)
+              :yesterday (seq-filter (lambda (r) (equal yesterday (workbench-delivery--date-of
+                                                                   (plist-get r :time))))
+                                     rows)
+              :recent (seq-filter (lambda (r) (> (plist-get r :time) (- checked (* 7 86400)))) rows)
+              :last last :last-date last-date
+              :days (and last-date (workbench-delivery--days-without last-date today))))))))
+
+(defun workbench-delivery--days-text (state)
+  "Say how long STATE's people have gone without a delivery."
+  (cond ((null (plist-get state :last))
+         (format "none in %d days" workbench-delivery--history-days))
+        ((zerop (plist-get state :days)) "delivered today")
+        (t (format "%d %sday%s since %s" (plist-get state :days)
+                   (if workbench-delivery-count-weekends "" "working ")
+                   (if (= 1 (plist-get state :days)) "" "s")
+                   (plist-get (plist-get state :last) :key)))))
+
+(defun workbench-delivery--person-delivery-text (person)
+  "Return (TEXT . TONE) for one PERSON's deliveries, or nil when unknown."
+  (let ((state (plist-get person :delivered)))
+    (when (and state (plist-get state :known))
+      (if-let* ((rows (plist-get state :yesterday)))
+          (cons (format "delivered %d yesterday" (length rows)) 'good)
+        (cons (concat "nothing yesterday  ·  " (workbench-delivery--days-text state)) 'warn)))))
+
+(defun workbench-delivery--delivery-summary (row)
+  "Return (TEXT . TONE) saying who in ROW delivered yesterday, or nil.
+TONE is good, warn or muted. Nothing is claimed while the history is unknown."
+  (let* ((state (plist-get row :delivered))
+         (people (seq-filter (lambda (p) (plist-get (plist-get p :delivered) :known))
+                             (plist-get row :assigned)))
+         (done (cl-count-if (lambda (p) (plist-get (plist-get p :delivered) :yesterday)) people)))
+    (cond
+     ((not state) nil)
+     ((not (plist-get state :known))
+      (pcase (plist-get state :reason)
+        ('unavailable '("Delivery history unavailable" . muted))
+        ('unlinked '("Link Jira accounts to see deliveries" . muted))))
+     ((and people (= done (length people)))
+      (cons (if (cdr people) "Everyone delivered yesterday" "Delivered yesterday") 'good))
+     ((and people (> done 0))
+      (cons (format "%d of %d delivered yesterday" done (length people)) 'warn))
+     (t (cons (concat "Nothing yesterday  ·  " (workbench-delivery--days-text state)) 'warn)))))
+
+(defun workbench-delivery--held-features (members data)
+  "Return Feature keys that MEMBERS hold in active work, with each holder's name.
+Match by exact Jira account ID. Each entry is (KEY . HOLDER)."
+  (let (out)
+    (dolist (person members)
+      (let ((id (plist-get person :id)))
+        (when (string-prefix-p "jira:" id)
+          (dolist (s (workbench-delivery--rows data :assigned))
+            (when (and (equal (plist-get s :account-id) (substring id 5))
+                       (member (plist-get s :type) workbench-delivery-feature-types)
+                       (not (assoc (plist-get s :key) out)))
+              (push (cons (plist-get s :key) (or (plist-get person :label) (plist-get person :name)))
+                    out))))))
+    (nreverse out)))
+
+(defun workbench-delivery--flow-features (plan flow data &optional elsewhere)
+  "Return (KEY . SOURCE) for every Feature of FLOW, linked by hand or held.
+SOURCE is `explicit' or the holder's name. A held Feature that another workflow
+links by hand, as listed in ELSEWHERE, belongs to that workflow only."
+  (let* ((explicit (plist-get flow :feature))
+         (held (workbench-delivery--held-features
+                (workbench-delivery--members plan (plist-get flow :id) :home) data)))
+    (append (and explicit (list (cons explicit 'explicit)))
+            (cl-loop for (key . holder) in held
+                     unless (or (equal key explicit) (member key elsewhere))
+                     collect (cons key holder)))))
+
+(defun workbench-delivery--merge-features (objects entries)
+  "Merge Feature OBJECTS into one record. ENTRIES are (KEY . SOURCE) pairs.
+One Feature is returned unchanged. Several carry `:multiple', an exception."
+  (cond
+   ((null objects) nil)
+   ((null (cdr objects)) (plist-put (copy-sequence (car objects)) :source (cdar entries)))
+   (t
+    (let ((merged (list :key (plist-get (car objects) :key) :multiple t
+                        :keys (mapcar (lambda (o) (plist-get o :key)) objects)
+                        :summary (mapconcat (lambda (o)
+                                              (format "%s %s" (plist-get o :key)
+                                                      (or (plist-get o :summary) "")))
+                                            objects "  ·  ")
+                        :complete (cl-every (lambda (o) (plist-get o :complete)) objects)
+                        :wrong-type (cl-some (lambda (o) (plist-get o :wrong-type)) objects)
+                        :total (apply #'+ (mapcar (lambda (o) (or (plist-get o :total) 0)) objects)))))
+      (dolist (field '(:doing :done :left :unknown :over-day :todo :backlog))
+        (setf (plist-get merged field)
+              (workbench-delivery--distinct
+               (cl-loop for o in objects append (copy-sequence (plist-get o field))))))
+      merged))))
 
 (defun workbench-delivery--assigned-count (row)
   "Count active Stories assigned to the members of ROW, or nil when unknown."
@@ -277,26 +443,11 @@ Active work is what its people hold in Jira plus anything planned here."
                          (workbench-delivery--ticket-card
                           i nil (and (equal chosen (plist-get i :key)) "Chosen")))
                        (plist-get row :candidates)))
-         (done (mapcar #'workbench-delivery--ticket-card
-                       (plist-get (plist-get row :feature) :done))))
+         (done (workbench-delivery--distinct
+                (mapcar #'workbench-delivery--ticket-card
+                        (append (plist-get (plist-get row :feature) :done)
+                                (plist-get (plist-get row :delivered) :recent))))))
     (list :active active :next next :done done)))
-
-(defun workbench-delivery--feature-suggestions (row rows)
-  "Suggest Features to link to ROW from the work its people hold.
-Skip any Feature a workflow in ROWS already has. Return nil once ROW has one."
-  (unless (plist-get (plist-get row :flow) :feature)
-    (let ((taken (delq nil (mapcar (lambda (r) (plist-get (plist-get r :flow) :feature)) rows)))
-          seen out)
-      (dolist (person (plist-get row :assigned))
-        (dolist (s (plist-get person :stories))
-          (let ((key (plist-get s :key)))
-            (when (and (member (plist-get s :type) workbench-delivery-feature-types)
-                       (not (member key taken)) (not (member key seen)))
-              (push key seen)
-              (push (list :key key :summary (plist-get s :summary)
-                          :owner (plist-get person :name) :status (plist-get s :status))
-                    out)))))
-      (nreverse out))))
 
 (defun workbench-delivery--people-label (row)
   "Summarise home and supporting people from a workflow ROW."
@@ -359,14 +510,24 @@ A last edit is a timestamp, never an inferred delivery or a claim of effort."
 INDEX, READY and RESERVED ticket keys are shared across workflows.
 A direct Story already planned elsewhere must never reserve two slots."
   (let* ((id (plist-get flow :id))
-         (feature (workbench-delivery--feature (plist-get flow :feature) data))
+         (entries (workbench-delivery--flow-features
+                   plan flow data
+                   (cl-loop for f in (workbench-delivery--flows plan)
+                            unless (equal (plist-get f :id) id)
+                            when (plist-get f :feature) collect (plist-get f :feature))))
+         (feature-keys (mapcar #'car entries))
+         (feature-objects (mapcar (lambda (key) (workbench-delivery--feature key data))
+                                  feature-keys))
+         (feature (workbench-delivery--merge-features feature-objects entries))
          (family-ok (or (not feature) (plist-get feature :complete)))
          (planned (plist-get flow :items))
          (active (workbench-delivery--keys (plist-get feature :doing)))
          (foreign (seq-difference reserved planned #'equal))
          (other-plans (cl-loop for f in (workbench-delivery--flows plan)
                                unless (equal (plist-get f :id) id)
-                               append (delq nil (list (plist-get f :next) (plist-get f :feature)))))
+                               append (delq nil (cons (plist-get f :next)
+                                                     (mapcar #'car (workbench-delivery--flow-features
+                                                                    plan f data))))))
          (conflict (seq-intersection active foreign #'equal))
          (doing (seq-difference active conflict #'equal))
          (keys (delete-dups (append planned (copy-sequence doing))))
@@ -400,6 +561,8 @@ A direct Story already planned elsewhere must never reserve two slots."
          (choice (plist-get flow :next))
          (agreed (and choice (seq-find (lambda (i) (equal choice (plist-get i :key)))
                                        candidates)))
+         (delivered (workbench-delivery--delivery-state
+                     (workbench-delivery--members plan id :home) data))
          (queue-known (and family-ok (workbench-delivery--known-p data :next)))
          (scope (append keys (workbench-delivery--keys (plist-get feature :done))
                         (workbench-delivery--keys (plist-get feature :left))))
@@ -412,14 +575,21 @@ A direct Story already planned elsewhere must never reserve two slots."
           :mismatch (and feature (seq-some (lambda (item)
                                              (and (plist-get item :parent)
                                                   (not (equal (plist-get item :parent)
-                                                              (plist-get flow :feature))))) open))
+                                                              feature-keys)))) open))
+          :feature-keys feature-keys
+          :features entries
+          :feature-objects feature-objects
+          :feature-warning (and (cdr feature-keys) t)
           :members (workbench-delivery--members plan id :home)
           :assigned (workbench-delivery--assigned-people
                      (workbench-delivery--members plan id :home) feature data)
+          :delivered delivered
           :support (workbench-delivery--members plan id :support)
-          :yesterday-known (and family-ok (workbench-delivery--known-p data :yesterday)
-                                (not (memq :yesterday (plist-get data :limited))))
-          :yesterday (workbench-delivery--distinct yesterday)
+          :yesterday-known (or (plist-get delivered :known)
+                               (and family-ok (workbench-delivery--known-p data :yesterday)
+                                    (not (memq :yesterday (plist-get data :limited)))))
+          :yesterday (workbench-delivery--distinct
+                      (append yesterday (plist-get delivered :yesterday)))
           :events (workbench-delivery--events issues
                                                (workbench-delivery--previous-date (plist-get data :checked)))
           :queue-known queue-known
@@ -500,7 +670,7 @@ A direct Story already planned elsewhere must never reserve two slots."
          (items (workbench-delivery--distinct
                  (cl-loop for row in rows append (copy-sequence (plist-get row :items)))))
          (assigned (append (workbench-delivery--keys items)
-                           (mapcar (lambda (f) (plist-get f :feature)) flows)))
+                           (cl-loop for row in rows append (copy-sequence (plist-get row :feature-keys)))))
          (wip (+ (cl-count-if (lambda (f) (plist-get f :outcome)) flows)
                  (cl-count-if-not (lambda (i) (eq (plist-get i :state) 'done)) items)))
          (active (cl-count-if (lambda (row) (> (plist-get row :wip) 0)) rows))

@@ -181,9 +181,7 @@ caller shows the native page."
                                       (funcall scale (list pad 110 (- wd (* 2 pad)) 96)))))))
               (list :mode 'workflow :width width :height height :k k :columns columns :zoom zoom
                     :unit unit :pad pad :gap gap :cards cards :sections sections :order order
-                    :target target :hits hits :first 0 :position 0
-                    :suggestions (workbench-delivery--feature-suggestions
-                                  row (plist-get workbench-delivery--model :rows))))))))))
+                    :target target :hits hits :first 0 :position 0))))))))
 
 (load! "delivery-paint")
 

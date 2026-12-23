@@ -39,7 +39,7 @@ terminal input and agent escape keys.
 | Team delivery | `i` or `I` | Read the ticket and full comments in Emacs |
 | Ticket reader | `d`, `c`, `M`, `Tab`, `RET`, `q` | Description, comments, load older, select related key, follow, back |
 | Team delivery | `e` | Cycle rows, cards and tree |
-| Team delivery | `RET` | Open the workflow page. On it, `RET` reads a ticket and `F` links a suggested Feature |
+| Team delivery | `RET` | Open the workflow page. On it, `RET` reads a ticket and `F` links a Feature by hand |
 | Team delivery | `p`, `m`, `s`, `L` | People, move home, temporary support, choose lead |
 | People | `a`, `A`, `m`, `D`, `j` `k`, `RET`, `q` | Add a name, browse Jira, move, forget, choose workflow, confirm, cancel |
 | Jira people | `/`, `[` `]`, `C`, `R` | Search names, change range, link a local name, retry |

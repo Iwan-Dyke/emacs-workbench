@@ -137,10 +137,12 @@ FILL, RADIUS, STROKE and THICKNESS are shared by every card."
          (doing (length (plist-get feature :doing)))
          (label #'workbench-delivery--label-at))
     (funcall label brush 1
-             (if feature (format "Feature  %s   ·   %s" (plist-get feature :key)
-                                 (or (plist-get feature :summary) "Feature unavailable"))
-               "F    Link a Feature")
-             x (+ y 83) width (if feature :fg :accent))
+             (cond ((plist-get feature :multiple)
+                    (format "Features  %s" (string-join (plist-get feature :keys) ", ")))
+                   (feature (format "Feature  %s   ·   %s" (plist-get feature :key)
+                                    (or (plist-get feature :summary) "Feature unavailable")))
+                   (t "F    Link a Feature"))
+             x (+ y 83) width (cond ((plist-get feature :multiple) :warn) (feature :fg) (t :accent)))
     (workbench-delivery--box brush x (+ y 101) width 4 :line 2)
     (when (and complete (> total 0))
       (let ((filled (* width (/ (float done) total))))
@@ -148,8 +150,12 @@ FILL, RADIUS, STROKE and THICKNESS are shared by every card."
         (when (> doing 0)
           (workbench-delivery--box brush (+ x filled) (+ y 101)
                                     (* width (/ (float doing) total)) 4 :accent 2))))
-    (funcall label brush 0 (workbench-delivery--progress feature) x (+ y 119) width
-             (if (and feature (not complete)) :warn :muted))))
+    (funcall label brush 0
+             (if (plist-get feature :multiple)
+                 (format "Exception: %d Features in this workflow" (length (plist-get feature :keys)))
+               (workbench-delivery--progress feature))
+             x (+ y 119) width
+             (if (or (plist-get feature :multiple) (and feature (not complete))) :warn :muted))))
 
 (defun workbench-delivery--paint-card (brush row selected rect)
   "Paint one workflow ROW on BRUSH inside RECT, highlighting SELECTED."
@@ -296,6 +302,11 @@ SELECTED draws the focus outline. FULL lifts the tree's line limit."
       (when-let* (((plist-get row :yesterday-known)) (resolved (car (plist-get row :yesterday))))
         (label 0 (concat "Resolved   " (plist-get resolved :key)) xc 34 :good nil wc))
       (label 1 (workbench-delivery--delivery-day row) xc 56 :fg nil wc)
+      (when-let* ((summary (workbench-delivery--delivery-summary row)))
+        (let ((tone (pcase (cdr summary) ('good :good) ('warn :warn) (_ :muted))))
+          ;; The column is narrow. Put each clause on its own line.
+          (cl-loop for part in (split-string (car summary) "  ·  ") for y from 84 by 16
+                   do (label 0 part xc y tone nil wc))))
       ;; Next.
       (label 0 (format "NEXT   ·   %s" (if known (length next) "—")) xd 16 :accent nil wd)
       (if-let* ((previous (plist-get row :previous-choice)))
@@ -352,14 +363,19 @@ FULL lifts the line limit. Work outside the Feature carries its own tag."
                  (let ((ex (+ x (* col (+ slot 24)))) (ey (+ y 12 (* line 22))))
                    (pcase entry
                      (`(:person ,p)
-                      (funcall label brush 0
-                               (concat (upcase (plist-get p :name))
-                                       (cond ((not (plist-get p :known)) "    unavailable")
-                                             ((not (plist-get p :linked)) "    link a Jira account")
-                                             ((null (plist-get p :stories)) "    no active work")
-                                             (t "")))
-                               ex (+ ey 2) slot
-                               (if (and (plist-get p :known) (plist-get p :linked)) :accent :muted)))
+                      (let ((delivery (workbench-delivery--person-delivery-text p)))
+                        (funcall label brush 0
+                                 (concat (upcase (plist-get p :name))
+                                         (cond ((not (plist-get p :known)) "    unavailable")
+                                               ((not (plist-get p :linked)) "    link a Jira account")
+                                               ((null (plist-get p :stories)) "    no active work")
+                                               (t ""))
+                                         (when delivery (concat "    ·    " (car delivery))))
+                                 ex (+ ey 2) slot
+                                 (cond ((eq (cdr delivery) 'warn) :warn)
+                                       ((eq (cdr delivery) 'good) :good)
+                                       ((and (plist-get p :known) (plist-get p :linked)) :accent)
+                                       (t :muted)))))
                      (`(:story ,s)
                       (funcall label brush 1
                                (format "%s    %s    %s%s" (plist-get s :key)
@@ -479,32 +495,40 @@ FULL lifts the line limit. Work outside the Feature carries its own tag."
              (+ pad 48) 50 (- wd 380) :muted)
     (funcall label brush 1 (workbench-delivery--wip-label row) (- wd 330) 22 312
              (if (> (plist-get row :wip) (plist-get flow :limit)) :warn :muted) 'right)
-    ;; Feature.
+    ;; Feature, or the Features this workflow's people hold.
     (workbench-delivery--box brush pad 90 (- wd (* 2 pad)) 96 :panel 12)
-    (let ((x (+ pad 18)) (w (- wd (* 2 pad) 36)) (suggestions (plist-get layout :suggestions)))
-      (if feature
-          (progn
-            (funcall label brush 0 (upcase (format "Feature   ·   %s" (plist-get feature :key)))
-                     x 106 w :accent)
-            (funcall label brush 2 (or (plist-get feature :summary) "Feature unavailable") x 126 w :fg)
-            (let* ((total (plist-get feature :total)) (done (length (plist-get feature :done)))
-                   (doing (length (plist-get feature :doing))))
-              (workbench-delivery--box brush x 156 w 4 :line 2)
-              (when (and (plist-get feature :complete) (> total 0))
-                (when (> done 0) (workbench-delivery--box brush x 156 (* w (/ (float done) total)) 4 :good 2))
-                (when (> doing 0)
-                  (workbench-delivery--box brush (+ x (* w (/ (float done) total))) 156
-                                            (* w (/ (float doing) total)) 4 :accent 2)))
-              (funcall label brush 0 (workbench-delivery--progress feature) x 166 w :muted)))
+    (let ((x (+ pad 18)) (w (- wd (* 2 pad) 36)))
+      (cond
+       ((plist-get feature :multiple)
+        (funcall label brush 0 (upcase (format "%d Features   ·   exception" (length (plist-get feature :keys))))
+                 x 100 w :warn)
+        (cl-loop for object in (seq-take (plist-get row :feature-objects) 3)
+                 for entry in (plist-get row :features)
+                 for y from 122 by 22 do
+                 (funcall label brush 1
+                          (format "%s   %s%s" (plist-get object :key)
+                                  (or (plist-get object :summary) "Feature unavailable")
+                                  (if (stringp (cdr entry)) (format "    ·    held by %s" (cdr entry)) ""))
+                          x y w :warn)))
+       (feature
+        (funcall label brush 0
+                 (upcase (concat (format "Feature   ·   %s" (plist-get feature :key))
+                                 (when (stringp (plist-get feature :source))
+                                   (format "   ·   held by %s" (plist-get feature :source)))))
+                 x 106 w :accent)
+        (funcall label brush 2 (or (plist-get feature :summary) "Feature unavailable") x 126 w :fg)
+        (let* ((total (plist-get feature :total)) (done (length (plist-get feature :done)))
+               (doing (length (plist-get feature :doing))))
+          (workbench-delivery--box brush x 156 w 4 :line 2)
+          (when (and (plist-get feature :complete) (> total 0))
+            (when (> done 0) (workbench-delivery--box brush x 156 (* w (/ (float done) total)) 4 :good 2))
+            (when (> doing 0)
+              (workbench-delivery--box brush (+ x (* w (/ (float done) total))) 156
+                                        (* w (/ (float doing) total)) 4 :accent 2)))
+          (funcall label brush 0 (workbench-delivery--progress feature) x 166 w :muted)))
+       (t
         (funcall label brush 2 "No Feature linked" x 104 w :fg)
-        (if suggestions
-            (cl-loop for sug in (seq-take suggestions 2) for y from 134 by 22 for i from 0 do
-                     (funcall label brush 1
-                              (format "%s   %s   %s    ·    %s" (if (= i 0) "F    Link" "          ")
-                                      (plist-get sug :key) (or (plist-get sug :summary) "")
-                                      (plist-get sug :owner))
-                              x y w (if (= i 0) :accent :muted)))
-          (funcall label brush 1 "F    Link a Jira Feature to see its Stories here" x 134 w :accent))))
+        (funcall label brush 1 "Nobody here holds a Feature. F  links one by hand." x 134 w :muted))))
     ;; Ticket cards by section.
     (dolist (section (plist-get layout :sections))
       (funcall label brush 0
