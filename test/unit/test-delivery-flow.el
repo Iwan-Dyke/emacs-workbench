@@ -502,6 +502,101 @@
       (should (equal "A" (workbench-delivery--selection)))
       (should (equal '("A" "B") workbench-delivery--open-flows)))))
 
+(defmacro test-flow--overview-keys (&rest forms)
+  "Evaluate FORMS on a text overview of three workflows, two with Stories."
+  (declare (indent 0))
+  `(let* ((workbench-delivery--page 'overview) (workbench-delivery--selected "A")
+          (workbench-delivery--canvas nil) (workbench-delivery--target nil)
+          (workbench-delivery--open-flows nil) (workbench-delivery--story-offsets nil)
+          (workbench-delivery--expanded nil) (workbench-delivery--positions nil)
+          (workbench-delivery--model
+           '(:rows ((:id "A" :story-cards ((:key "WB-1") (:key "WB-2")))
+                    (:id "B" :story-cards ((:key "WB-3"))) (:id "C")))))
+     (cl-letf (((symbol-function 'workbench-delivery-render) #'ignore)
+               ((symbol-function 'workbench-delivery--highlight) #'ignore))
+       ,@forms)))
+
+(ert-deftest delivery-flow/j-and-k-walk-headers-and-open-stories-without-wrapping ()
+  (test-flow--overview-keys
+    ;; Folded workflows: j and k stop at both ends instead of wrapping.
+    (workbench-delivery-up)
+    (should (equal "A" (workbench-delivery--selection)))
+    (dolist (id '("B" "C" "C")) (workbench-delivery-down) (should (equal id (workbench-delivery--selection))))
+    ;; An open workflow's Stories sit between it and the next workflow.
+    (setq workbench-delivery--selected "A" workbench-delivery--open-flows '("A"))
+    (dolist (id '(("A" . "WB-1") ("A" . "WB-2") "B" "C"))
+      (workbench-delivery-down)
+      (should (equal id (workbench-delivery--selection))))
+    (dolist (id '("B" ("A" . "WB-2") ("A" . "WB-1") "A" "A"))
+      (workbench-delivery-up)
+      (should (equal id (workbench-delivery--selection))))))
+
+(ert-deftest delivery-flow/l-looks-inside-a-workflow-and-h-steps-back-out ()
+  (test-flow--overview-keys
+    (cl-letf (((symbol-function 'workbench-delivery--open-detail)
+               (lambda (key) (setq workbench-delivery--ticket key))))
+      (let ((workbench-delivery--ticket nil))
+        (workbench-delivery-right)
+        (should (equal '("A" . "WB-1") (workbench-delivery--selection)))
+        (should-not workbench-delivery--open-flows)
+        ;; A temporary look still walks on to the next workflow, then closes.
+        (workbench-delivery-down)
+        (workbench-delivery-down)
+        (should (equal "B" (workbench-delivery--selection)))
+        (workbench-delivery-up)
+        (should (equal "A" (workbench-delivery--selection)))
+        (workbench-delivery-right)
+        (workbench-delivery-right)
+        (should (equal "WB-1" workbench-delivery--ticket))
+        ;; h closes the look in one press, so j moves on to the next workflow.
+        (workbench-delivery-left)
+        (should (equal "A" (workbench-delivery--selection)))
+        (workbench-delivery-down)
+        (should (equal "B" (workbench-delivery--selection)))
+        ;; A workflow opened with Tab stays open until h folds it.
+        (setq workbench-delivery--selected "A")
+        (workbench-delivery-expand)
+        (should (equal '("A") workbench-delivery--open-flows))
+        (workbench-delivery-down)
+        (should (equal '("A" . "WB-1") (workbench-delivery--selection)))
+        (workbench-delivery-left)
+        (should (equal "A" (workbench-delivery--selection)))
+        (should (equal '("A") workbench-delivery--open-flows))
+        (workbench-delivery-left)
+        (should-not workbench-delivery--open-flows)))))
+
+(ert-deftest delivery-flow/workflow-page-moves-by-grid-row-and-column ()
+  ;; Two Features above a three-column grid with a short second row.
+  (let ((layout '(:mode workflow
+                  :hits (("F1" 18 100 700 86) ("F2" 730 100 700 86)
+                         ("A1" 18 236 300 104) ("A2" 330 236 300 104) ("A3" 642 236 300 104)
+                         ("A4" 18 352 300 104)
+                         ("N1" 330 500 300 104)
+                         (ignore 0 0 10 10)))))
+    (pcase-dolist (`(,from ,direction ,to)
+                   '(("A1" right "A2") ("A2" right "A3") ("A3" right "A3")
+                     ("A2" left "A1") ("A1" left "A1")
+                     ("A2" down "A4") ("A3" down "A4") ("A4" down "N1") ("N1" down "N1")
+                     ("A4" up "A1") ("A2" up "F1") ("A3" up "F2") ("F1" up "F1")
+                     ("F1" right "F2") ("F2" down "A3") ("N1" up "A4")))
+      (should (equal to (car (workbench-delivery--grid-step layout from direction)))))
+    (should (equal "F1" (car (workbench-delivery--grid-step layout "WB-missing" 'down))))))
+
+(ert-deftest delivery-flow/a-feature-that-is-also-active-work-does-not-trap-the-grid ()
+  ;; The live shape: one wide Feature card, and the same key again in the row.
+  (let* ((feature '(21 115 3775 99)) (copy '(1536 283 744 120))
+         (layout `(:hits (("DPT-1066" ,@feature) ("DPT-1246" 21 283 744 120)
+                          ("DPT-1239" 778 283 744 120) ("DPT-1066" ,@copy)
+                          ("DPT-708" 2294 283 744 120)))))
+    (should (equal "DPT-1246" (car (workbench-delivery--grid-step layout "DPT-1066" 'down))))
+    (should (equal (cons "DPT-1066" copy) (workbench-delivery--grid-step layout "DPT-1239" 'right)))
+    (should (equal "DPT-708" (car (workbench-delivery--grid-step layout "DPT-1066" 'right copy))))
+    (should (equal "DPT-1239" (car (workbench-delivery--grid-step layout "DPT-1066" 'left copy))))
+    (should (equal (cons "DPT-1066" feature)
+                   (workbench-delivery--grid-step layout "DPT-1066" 'up copy)))
+    (should (equal (cons "DPT-1066" feature)
+                   (workbench-delivery--grid-step layout "DPT-1066" 'right)))))
+
 (ert-deftest delivery-flow/invalid-dates-and-contradictory-starts-stay-unknown ()
   (dolist (stamp '(nil "2026-11-01" "2026-02-29T10:00:00Z" "2026-04-31T10:00:00Z"
                    "2026-11-01T27:00:00Z" "2026-10-15T12:63:32Z"

@@ -37,6 +37,15 @@
   (wb-delivery-wait (lambda () (and (eq workbench-delivery--page 'detail)
                                     (not workbench-delivery--pending)))))
 
+(defun wb-delivery-next-workflow ()
+  "Press j through the open Stories until the next workflow is selected."
+  (let ((start (workbench-delivery--selection)) (n 0))
+    (while (and (< n 50) (or (consp (workbench-delivery--selection))
+                             (equal start (workbench-delivery--selection))))
+      (wb-delivery-key "j") (cl-incf n))
+    (and (stringp (workbench-delivery--selection))
+         (not (equal start (workbench-delivery--selection))))))
+
 (defun wb-delivery-seen (string)
   (and (string-match-p (regexp-quote string) (buffer-string)) t))
 
@@ -119,7 +128,11 @@
        (let ((starts (wb-delivery-calls "starts")))
          (and (wb-delivery-refresh) (= starts (wb-delivery-calls "starts"))))
        (equal '("A" . "WB-110") workbench-delivery--target)
-       (wb-delivery-key "h" "j" "l")
+       (wb-delivery-key "h")
+       ;; h closes a temporary look, so j moves on to the next workflow.
+       (equal "A" (workbench-delivery--selection))
+       (null workbench-delivery--open-flows)
+       (wb-delivery-key "j" "l")
        (equal '("B" . "WB-102") workbench-delivery--target)
        (wb-delivery-key "q")
        (equal "WB-20" (workbench-delivery--key))
@@ -137,8 +150,9 @@
     (unwind-protect
         (and (null workbench-delivery--open-flows)
              (equal '("A" "B" "C") (workbench-delivery--report-targets))
-             (wb-delivery-key "TAB" "j" "TAB")
-             (equal '("B" "A") workbench-delivery--open-flows)
+             (wb-delivery-key "j" "TAB" "k" "TAB")
+             (equal '("A" "B") workbench-delivery--open-flows)
+             (wb-delivery-next-workflow)
              (equal "WB-20" (workbench-delivery--key))
              (member '("A" . "WB-110") (workbench-delivery--report-targets))
              (member '("B" . "WB-102") (workbench-delivery--report-targets))
@@ -146,7 +160,7 @@
              (wb-delivery-key "RET" "j")
              (equal "WB-111" (workbench-delivery--key))
              (wb-delivery-key "q")
-             (equal '("B" "A") workbench-delivery--open-flows)
+             (equal '("A" "B") workbench-delivery--open-flows)
              (wb-delivery-key "TAB")
              (equal '("A") workbench-delivery--open-flows)
              (wb-delivery-key "<backtab>") (= 3 (length workbench-delivery--open-flows))
@@ -216,7 +230,7 @@
              (wb-delivery-seen "Features over 7 working days")
              (wb-delivery-key "q" "k")
              (wb-delivery-overview-p))
-      (setq workbench-delivery--selected "A")
+      (setq workbench-delivery--selected "A" workbench-delivery--open-flows nil)
       (workbench-delivery-overview))))
 
 (defun wb-delivery-tasks-failure ()
@@ -238,7 +252,7 @@
                (wb-delivery-seen "Tasks 2/1") (wb-delivery-key "q" "k")
                (wb-delivery-overview-p)))
       (when (file-exists-p flag) (delete-file flag))
-      (setq workbench-delivery--selected "A")
+      (setq workbench-delivery--selected "A" workbench-delivery--open-flows nil)
       (workbench-delivery-overview))))
 
 (defun wb-delivery-parallel ()
@@ -270,6 +284,7 @@
                (equal "A" workbench-delivery--selected)
                (not workbench-delivery--target)))
       (dolist (path (list missing parallel)) (when (file-exists-p path) (delete-file path)))
+      (setq workbench-delivery--open-flows nil)
       (wb-delivery-key "o")
       (wb-delivery-refresh))))
 

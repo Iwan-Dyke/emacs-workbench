@@ -8,13 +8,16 @@ choices about who works together and what to pull next.
 
 ## From dashboard to report
 
-- **Scan.** `j` and `k` move through workflows. `i` or `I` on a workflow
+- **Scan.** `j` and `k` move through everything visible, in order: a
+  workflow, the Stories of an open workflow, then the next workflow. They
+  stop at the first and last item. `i` or `I` on a workflow
   reads its Feature and comments inside Emacs. If several Features are
   linked, choose one. A workflow without a Feature uses its current item.
 - **Look inside.** Press `RET` or `l`, then `j` or `k` to move through
   that workflow's Stories. `i` reads the selected Story, `RET` shows
   evidence. `q` returns to the same selection. `h` or `q` on a Story
-  returns to its workflow and closes a temporary look.
+  returns to its workflow and closes a temporary look. `h` on a pinned
+  workflow folds it.
 - **Compare.** `Tab` pins the selected workflow open, keeping the cursor
   on the workflow. Move to another and press `Tab` again. `Shift-Tab`
   opens them all or folds the full report. `Tab` closes one pinned group.
@@ -109,7 +112,8 @@ Keys are local to Command Centre, including Evil normal state.
 | Goal | Keys |
 | --- | --- |
 | Scan workflows | `j k` or arrows, `i` or `I` reads the Feature |
-| Look inside | `l` or `RET` enters Stories, `j k` selects, `i` reads, `RET` shows evidence, `h` or `q` goes up |
+| Look inside | `l` or `RET` enters Stories, `j k` selects, `i` reads, `RET` shows evidence, `h` or `q` goes up, `h` folds a pinned workflow |
+| Workflow page | `h j k l` or arrows move left, down, up and right through the card grid |
 | Build a report | `Tab` toggles one section, `Shift-Tab` toggles all, wheel or Page Up and Page Down scroll |
 | Explore | `T` workflow Tasks, `t` team signals, `y` yesterday, `f` Stories, `O` workflow, `P` assignments |
 | Inspect | `/` or `C-s` finds a loaded ticket, `v` value, `c` comments, `d` description, `M` older comments, `Tab` next link, `RET` follows it. Only `J` opens Jira externally |

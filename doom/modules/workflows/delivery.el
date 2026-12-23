@@ -279,34 +279,65 @@ general ready queue is never evidence of ownership."
   (workbench-delivery--goto 'workflow (cdr-safe workbench-delivery--target)))
 
 (defun workbench-delivery--move (step)
-  "Move STEP rows or workflows. Ordinary detail pages use line motions."
-  (let* ((options (cond ((and workbench-delivery--canvas (eq workbench-delivery--page 'workflow))
+  "Move STEP rows or workflows. Ordinary detail pages use line motions.
+The overview follows the report order, through each open workflow's
+Stories, and stops at both ends."
+  (let* ((overview (eq workbench-delivery--page 'overview))
+         (options (cond ((and workbench-delivery--canvas (eq workbench-delivery--page 'workflow))
                          (plist-get workbench-delivery--canvas :order))
-                        ((workbench-delivery--inside-p) (workbench-delivery--children))
-                        ((eq workbench-delivery--page 'overview)
-                         (mapcar (lambda (r) (plist-get r :id))
-                                 (plist-get workbench-delivery--model :rows)))
+                        (overview (workbench-delivery--report-targets))
                         (t (mapcar #'car workbench-delivery--positions))))
          (index (seq-position options (workbench-delivery--selection) #'equal)))
     (cond
      (options
-      (let ((id (nth (mod (+ (or index 0) step) (length options)) options))
-            (old workbench-delivery--selected))
+      (let* ((n (length options)) (i (+ (or index 0) step))
+             (id (nth (if overview (max 0 (min (1- n) i)) (mod i n)) options))
+             (old workbench-delivery--selected)
+             (before (workbench-delivery--selection)))
         (workbench-delivery--select id)
-        (cond ((workbench-delivery--inside-p)
-               (cond ((not workbench-delivery--canvas) (workbench-delivery--highlight))
-                     ((not (workbench-delivery--repaint-story)) (workbench-delivery-render))))
+        (cond ((equal id before))
+              ((and overview (not workbench-delivery--canvas))
+               (if (and (not workbench-delivery--expanded) (assoc id workbench-delivery--positions))
+                   (workbench-delivery--highlight)
+                 (workbench-delivery-render)))
+              ((workbench-delivery--inside-p)
+               (unless (and (equal (car-safe before) (car id)) (workbench-delivery--repaint-story))
+                 (workbench-delivery-render)))
               ((and workbench-delivery--canvas (eq workbench-delivery--page 'workflow))
                (workbench-delivery-render))
-              (workbench-delivery--canvas
+              ((and workbench-delivery--canvas (not (consp before)))
                (unless (workbench-delivery--repaint-focus old) (workbench-delivery-render)))
-              ((and (eq workbench-delivery--page 'overview) workbench-delivery--expanded)
+              ((or workbench-delivery--canvas
+                   (and overview workbench-delivery--expanded))
                (workbench-delivery-render))
               (t (workbench-delivery--highlight)))))
      ((not workbench-delivery--canvas) (vertical-motion step)))))
 
-(defun workbench-delivery-down () "Move to the next item." (interactive) (workbench-delivery--move 1))
-(defun workbench-delivery-up () "Move to the previous item." (interactive) (workbench-delivery--move -1))
+(defvar-local workbench-delivery--grid-at nil
+  "The (KEY . RECT) card last reached on the workflow page grid.")
+
+(defun workbench-delivery--grid-move (direction)
+  "Move the workflow page selection one card in DIRECTION on its grid."
+  (let* ((at workbench-delivery--grid-at)
+         (target workbench-delivery--target)
+         (from (and (equal (car at) target) (cdr at)))
+         (here (or from (cdr (assoc target (plist-get workbench-delivery--canvas :hits)))))
+         (card (workbench-delivery--grid-step workbench-delivery--canvas target direction from)))
+    (when (and card (not (equal (cdr card) here)))
+      (setq workbench-delivery--grid-at card)
+      (workbench-delivery--select (car card))
+      (workbench-delivery-render))))
+
+(defun workbench-delivery--workflow-canvas-p ()
+  "Whether the workflow page is showing its Canvas card grid."
+  (and workbench-delivery--canvas (eq workbench-delivery--page 'workflow)))
+
+(defun workbench-delivery-down () "Move to the next item." (interactive)
+  (if (workbench-delivery--workflow-canvas-p) (workbench-delivery--grid-move 'down)
+    (workbench-delivery--move 1)))
+(defun workbench-delivery-up () "Move to the previous item." (interactive)
+  (if (workbench-delivery--workflow-canvas-p) (workbench-delivery--grid-move 'up)
+    (workbench-delivery--move -1)))
 
 (defun workbench-delivery--fold-dashboard ()
   "Fold the report in place, preserving the selected workflow."
@@ -371,10 +402,10 @@ general ready queue is never evidence of ownership."
   (workbench-delivery-overview))
 
 (defun workbench-delivery-left ()
-  "Move left on the card strip or collapse the tree."
+  "Go up a level or fold a workflow. Move left on the workflow page grid."
   (interactive)
   (cond ((workbench-delivery--inside-p) (workbench-delivery--up-level))
-        ((and workbench-delivery--canvas (eq workbench-delivery--page 'workflow)) (workbench-delivery-up))
+        ((workbench-delivery--workflow-canvas-p) (workbench-delivery--grid-move 'left))
         ((and (eq workbench-delivery--page 'overview)
               (member workbench-delivery--selected workbench-delivery--open-flows))
          (workbench-delivery-expand))
@@ -383,11 +414,10 @@ general ready queue is never evidence of ownership."
         ((not (eq workbench-delivery--page 'overview)) (workbench-delivery-back))))
 
 (defun workbench-delivery-right ()
-  "Move right on the card strip or expand a workflow."
+  "Open a workflow or Story. Move right on the workflow page grid."
   (interactive)
-  (cond ((and workbench-delivery--canvas (eq workbench-delivery--page 'workflow))
-         (workbench-delivery-down))
-        (t (workbench-delivery-enter))))
+  (if (workbench-delivery--workflow-canvas-p) (workbench-delivery--grid-move 'right)
+    (workbench-delivery-enter)))
 
 (defun workbench-delivery-enter ()
   "Inspect the selected Story, confirm a local choice or open a member picker."

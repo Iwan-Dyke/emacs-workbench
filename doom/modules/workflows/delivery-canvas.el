@@ -265,6 +265,40 @@ caller shows the native page."
                     :sections sections :order order
                     :target target :hits hits :first 0 :position 0))))))))
 
+(defun workbench-delivery--grid-step (layout key direction &optional from)
+  "Return (KEY . RECT) for the card reached from KEY in DIRECTION on LAYOUT.
+DIRECTION is `left', `right', `up' or `down'. FROM is the rectangle the
+selection is on when KEY has several cards, as a Feature that is also
+active work does. Sideways moves stay on the same row. Vertical moves go
+to the nearest row and the card whose left edge is closest, so a wide
+card leads to the first card below it. At an edge return the current
+card. Without a known KEY return the first card."
+  (let* ((cards (cl-loop for (id . rect) in (plist-get layout :hits)
+                         when (stringp id) collect (cons id rect)))
+         (here (or (and from (member (cons key from) cards) from)
+                   (cdr (assoc key cards)))))
+    (if (not here) (car cards)
+      (pcase-let* ((`(,x ,y ,w ,_) here)
+                   (centre (+ x (/ w 2.0)))
+                   (sign (if (memq direction '(right down)) 1 -1))
+                   (best nil) (score nil))
+        (dolist (card cards)
+          (pcase-let* ((`(,_ ,cx ,cy ,cw ,_) card)
+                       (dx (- (+ cx (/ cw 2.0)) centre)) (dy (- cy y))
+                       (s (cond ((equal (cdr card) here) nil)
+                                ((memq direction '(left right))
+                                 (and (= dy 0) (> (* sign dx) 0) (list (abs dx))))
+                                (t (and (> (* sign dy) 0) (list (abs dy) (abs (- cx x))))))))
+            (when (and s (or (not score) (workbench-delivery--closer-p s score)))
+              (setq best card score s))))
+        (or best (cons key here))))))
+
+(defun workbench-delivery--closer-p (a b)
+  "Compare distance lists A and B lexicographically, nearest first."
+  (cond ((null a) nil) ((null b) t)
+        ((< (car a) (car b)) t) ((> (car a) (car b)) nil)
+        (t (workbench-delivery--closer-p (cdr a) (cdr b)))))
+
 (load! "delivery-paint")
 
 (defun workbench-delivery--paint (layout data &optional old previous)
