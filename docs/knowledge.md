@@ -27,6 +27,12 @@ cache per daemon. The dashboard owns periodic collection while its buffer
 is alive, including while hidden. Killing it returns refresh ownership to
 the Jira timer when configured. The default interval is five minutes.
 
+[Team delivery](delivery.md) shares only your personal In Progress queue
+with the Org export. Moving or supporting a workflow, choosing a Story and
+starting it locally never change an assignee or add a ticket to your agenda.
+The private plan lives outside Org and the checkout. The dashboard reads
+fields and comments into memory and leaves them out of the plan.
+
 Each successful queue updates independently. A successful empty result
 clears that queue. An unavailable queue retains its last good data and
 freshness timestamp. The export contains your active tickets, with Jira

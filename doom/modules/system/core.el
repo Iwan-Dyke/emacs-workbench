@@ -66,7 +66,8 @@ The daemon name has priority because macOS can retain an old environment."
   "Default AI tool for the active workbench profile. Overridden by profile files.")
 
 (defvar workbench/command-centre-view 'ic
-  "Dashboard view for this profile, `ic', `team-lead' or `jira-canvas'.
+  "Dashboard view, `delivery', `ic', `team-lead' or `jira-canvas'.
+Delivery uses workflow cards and a text tree with the Jira board on b.
 The canvas view falls back to `team-lead' without graphical canvas support.")
 
 (defvar workbench-code-root "~/code/"

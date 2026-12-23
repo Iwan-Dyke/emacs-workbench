@@ -67,13 +67,16 @@ inside that check as well.
 Repos uses `workbench-repos-roots` when set and otherwise scans the
 Jira code root. The fetch timeout is in seconds per checkout.
 
-See [the local settings example](../doom/profiles/local.el.example)
-for team identifiers, members and work-in-progress limits. Set
-`workbench/command-centre-view` to `'ic` for the individual view or
-`'team-lead` for the team board. The work profile uses `'jira-canvas`,
-which opens the [Jira board](workflows.md#review-the-jira-board) on graphical
-Emacs 32 builds with Canvas. It falls back to `'team-lead` elsewhere.
-If your Jira workflow uses different names, set `workbench-jira-status-backlog`,
-`workbench-jira-status-next`, `workbench-jira-status-wip`, `workbench-jira-status-review`
-and `workbench-jira-status-done` to match the board. Restart the affected
-daemon after changing profile files.
+Work defaults to `'delivery`. [Team delivery](delivery.md) uses workflow
+cards on graphical Emacs 32 with Canvas and an expandable text tree elsewhere.
+`b` opens the four-stage [Jira board](workflows.md#review-the-jira-board).
+The team ID scopes the reference queues. Manage local allocations with `p`
+independently of team membership. See the
+[local settings example](../doom/profiles/local.el.example) for field and
+status mappings.
+
+Other values of `workbench/command-centre-view` remain available.
+`'ic` selects the individual dashboard. `'team-lead` selects the original
+team text view. `'jira-canvas` opens the original five-column board and
+falls back to `'team-lead` without Canvas. `workbench-jira-status-review`
+applies to that standalone board. Restart the affected daemon after edits.

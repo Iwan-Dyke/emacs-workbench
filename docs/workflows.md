@@ -59,7 +59,15 @@ change roots, timeouts or concurrency.
 
 ## Read and refresh Command Centre
 
-Use `M-x workbench-cc-open` in either profile. The team view keeps the
+Use `M-x workbench-cc-open` in either profile. Work opens
+[Team delivery](delivery.md) with a card per workflow. Read yesterday's
+evidence, today's outcome and the next few ranked Stories together. Use
+`Tab` to expand the selected Feature, `e` for a native tree, `RET` for
+evidence and `p` to plan who is working together. `u` opens the separate
+Backlog. `o` returns to the overview. Run `just demo-delivery` to try this
+with a synthetic team and a disposable plan.
+
+The optional `team-lead` view keeps the
 ticket, age and owner together and stacks fields in narrow windows. The
 individual view uses a scrollable SVG on a wide graphical display and a
 text view on small displays or when SVG is unavailable. Shared views fit
@@ -74,9 +82,12 @@ update time and the thresholds in your profile.
 
 ### Review the Jira board
 
-The work profile opens the five-column board on a graphical Emacs 32 with
-Canvas support. Other builds and terminals use the Team Lead text view.
-The board starts on In Progress when there is active work.
+Press `b` from Team delivery for Backlog, Next for development, In Progress
+and Done. On graphical Emacs 32 with Canvas the reference board starts on
+In Progress when there is active work. `q` takes you back. Other builds
+and terminals show the same four queues in native text. The Canvas controls
+below apply to the graphical board. The standalone `jira-canvas` option
+retains its original five queues and Team Lead fallback.
 
 **Press `-` to see more tickets, `+` to enlarge the cards and `0` to fit the
 window.** You can also pinch on a trackpad or click the controls below the
@@ -84,20 +95,22 @@ board. The percentage shows the current card size. Zooming keeps the
 selected ticket in view and uses cached data. Other buffers keep their
 usual text size.
 
-Auto fit makes room for all five columns when possible. In a narrow split
+Auto fit makes room for all columns when possible. In a narrow split
 the visible columns follow your selection. The range below a long queue
 tells you where you are. Every issue returned by Jira CLI is reachable,
 including older Backlog and Done items.
 
-For a stand-up, check **Team WIP** and **Board WIP** first. Each compares
-the number in progress with its own limit. Green means below capacity,
+**Team WIP** and **Board WIP** on the reference board count Jira issues
+in progress, including Features. The overview's **Workflow WIP** counts
+current work across workflows. Each has its own scope. Green means below capacity,
 amber means at capacity and red means over. Without `workbench-jira-team-id`
 you see the whole project and only the board limit. An empty query counts
 as zero. A failed count shows `?`. Set the limits with
 `workbench-jira-team-wip-limit` and `workbench-jira-wip-limit`.
 
-Press `s` to cycle through stale Next, In Progress and Review tickets,
-oldest first. `Stale · 17d` means the last update was 17 days ago. Set the
+Press `s` to cycle through stale Next and In Progress tickets, oldest
+first. The standalone five-column board also includes Review.
+`Stale · 17d` means the last update was 17 days ago. Set the
 threshold with `workbench-jira-stale-days`. A plus sign on the stale count
 means an active queue is unavailable and there may be more stale work.
 A `?` in the stale count means some active work could not be checked.
@@ -136,7 +149,8 @@ For the code behind a refresh or a click, see the
 Service labels show `up`, `down` or `n/a`. An idle Docker daemon counts
 as up. A missing tool or an unconfigured Spark URL shows `n/a`.
 
-Press `Tab` or `Shift-Tab` to move between text ticket rows. Press `RET`
+In the older Team Lead and individual views, press `Tab` or `Shift-Tab`
+to move between text ticket rows. Press `RET`
 on a row to open it with Jira CLI. Away from a ticket, including in an SVG,
 `RET` offers a ticket chooser. `r` redraws cached data and `R` requests a
 new collection. Check [Knowledge](knowledge.md) for agenda and export behaviour.

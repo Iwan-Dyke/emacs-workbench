@@ -115,8 +115,8 @@ taller than another copy, so compute the available height independently."
     (list (max 1 (- (window-body-width window t) 4))
           (max 1 height) (workbench-cc-canvas--pixel-scale (window-frame window)) width)))
 
-(defun workbench-cc-canvas--hints (width)
-  "Return complete, prioritised command hints for WIDTH character cells."
+(defun workbench-cc-canvas--hints (width &optional embedded)
+  "Return command hints for WIDTH cells, including the EMBEDDED board exit."
   (let* ((actions (cond
                    ((>= width 100) '(("Tab/hjkl" "move") ("/" "find") ("s" "stale")
                                      ("i" "details") ("RET" "open") ("r" "redraw")
@@ -127,7 +127,8 @@ taller than another copy, so compute the available height independently."
                    ((>= width 28) '(("/" "find") ("RET" "open") ("?" "help")))
                    (t '(("?" "help")))))
          (hints (mapcar (pcase-lambda (`(,key ,label))
-                          (concat (propertize key 'face 'font-lock-keyword-face) " " label))
+                          (concat (propertize key 'face 'font-lock-keyword-face) " "
+                                  (if (and embedded (equal key "q")) "back" label)))
                         actions)))
     (string-join hints "   ")))
 
@@ -148,8 +149,8 @@ taller than another copy, so compute the available height independently."
                         (unless workbench-cc-canvas-zoom 'success))
                 (if compact " " "   "))))))
 
-(defun workbench-cc-canvas--footer (infra width &optional inactive zoom)
-  "Fit controls, ZOOM and INFRA to WIDTH columns.  INACTIVE hides ticket actions."
+(defun workbench-cc-canvas--footer (infra width &optional inactive zoom embedded)
+  "Fit ZOOM and INFRA to WIDTH. Hide actions when INACTIVE. Respect EMBEDDED."
   (let* ((room (max 0 (- width 5)))
          (services
           (mapconcat
@@ -166,8 +167,9 @@ taller than another copy, so compute the available height independently."
          (controls (and zoom (workbench-cc-canvas--zoom-controls zoom available)))
          (space (- available (length controls)))
          (hints (concat controls
-                        (cond ((not inactive) (workbench-cc-canvas--hints space))
-                              ((>= space 27) "R refresh   ? help   q quit")
+                        (cond ((not inactive) (workbench-cc-canvas--hints space embedded))
+                              ((>= space 27) (concat "R refresh   ? help   q "
+                                                    (if embedded "back" "quit")))
                               ((>= space 16) "R retry   ? help")
                               (t "? help")))))
     (concat "  " (truncate-string-to-width hints room)
@@ -209,7 +211,8 @@ taller than another copy, so compute the available height independently."
       (insert (workbench-cc-canvas--footer
                (plist-get state :infra) (nth 3 workbench-cc--last-viewport)
                (or (null (plist-get state :selected)) (plist-get layout :tiny))
-               (plist-get layout :zoom))))))
+               (plist-get layout :zoom)
+               (plist-get (plist-get state :model) :embedded))))))
 
 ;;; ── Rendering ──────────────────────────────────────────────────────────────
 
@@ -449,7 +452,10 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
           (insert (plist-get lane :name) "   " reason "\n")))
       (insert "\n")))
   (insert (propertize "Board controls\n\n" 'face 'bold))
-  (dolist (entry '(("Arrows or hjkl" "Move between cards")
+  (when (plist-get model :embedded)
+    (insert "The board counts all In Progress issues, including Feature parents.\n"
+            "The delivery overview counts current workflow work only.\n\n"))
+  (dolist (entry `(("Arrows or hjkl" "Move between cards")
                    ("- / + / 0" "Smaller cards / larger cards / fit the window")
                    ("Trackpad pinch" "Zoom the board without changing editor text")
                    ("Tab / Shift-Tab" "Move across all queues")
@@ -460,7 +466,7 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
                    ("RET or click" "Open in Jira")
                    ("i or ?" "Show ticket details and controls")
                    ("r / R" "Redraw / fetch fresh data")
-                   ("q" "Close this window")))
+                   ("q" ,(if (plist-get model :embedded) "Return to workflows" "Close this window"))))
     (insert (propertize (format "%-19s" (car entry)) 'face 'font-lock-keyword-face)
             (cadr entry) "\n"))
   (insert "\n" (propertize (format "Active tickets go stale after %s without an update."

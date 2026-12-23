@@ -1,7 +1,7 @@
 ;;; workflows/command-centre.el -*- lexical-binding: t; -*-
 
-;; SVG command centre dashboard replacing the Doom dashboard (work profile only).
-;; Shows: Jira tickets, git repo status, recent commits, infrastructure health.
+;; The work dashboard owns the shared Jira refresh cycle. Delivery adds
+;; local workflow planning without changing the individual or legacy views.
 ;; ADR 0058.
 
 (declare-function workbench-view-window "../tools/display")
@@ -33,6 +33,14 @@
 (declare-function workbench-jira-merge-cache "../tools/jira")
 (declare-function workbench-jira-stop-timer "../tools/jira")
 
+(declare-function workbench-delivery-render "delivery")
+(declare-function workbench-delivery--collect-form "delivery-session")
+(declare-function workbench-delivery--sync "delivery-session")
+(declare-function workbench-delivery--merge "delivery-data")
+(declare-function workbench-delivery--after-refresh "delivery-session")
+(declare-function workbench-delivery--viewport "delivery")
+(declare-function workbench-delivery--leave "delivery")
+(declare-function workbench-delivery--cancel-detail "delivery-session")
 (defvar workbench-jira--timer)
 (defvar workbench-cc-canvas--state)
 (defvar workbench-jira-external-refresh-p)
@@ -88,15 +96,20 @@ The wide layout needs room for its repository status and timestamp columns."
 (defun workbench-cc--effective-view ()
   "Return the view to use, falling back from `jira-canvas' to `team-lead'.
 The canvas board needs a graphical frame and Emacs with the `canvas' image type."
-  (if (and (eq workbench/command-centre-view 'jira-canvas)
-           (not (workbench-cc-canvas-available-p)))
-      'team-lead
-    workbench/command-centre-view))
+  (cond ((and (eq workbench/command-centre-view 'delivery)
+              (not (equal workbench/profile "work"))) 'ic)
+        ((and (eq workbench/command-centre-view 'jira-canvas)
+              (not (workbench-cc-canvas-available-p))) 'team-lead)
+        (t workbench/command-centre-view)))
 
 (defun workbench-cc--render-current ()
   "Render the current cached data without refetching."
-  (when workbench-cc--data
+  (when (or workbench-cc--data (eq (workbench-cc--effective-view) 'delivery))
+    (when-let* (((not (eq (workbench-cc--effective-view) 'delivery)))
+                (buffer (get-buffer workbench-cc--buffer-name)))
+      (with-current-buffer buffer (workbench-delivery--leave)))
     (pcase (workbench-cc--effective-view)
+      ('delivery (workbench-delivery-render))
       ('jira-canvas (workbench-cc--render-jira-canvas workbench-cc--data))
       (view
        ;; Drop the board state so its keys stop taking over the text view.
@@ -108,6 +121,9 @@ The canvas board needs a graphical frame and Emacs with the `canvas' image type.
 
 (defun workbench-cc--theme-changed ()
   "Rebuild an existing image from cache after its embedded colours change."
+  (when (and (eq workbench/command-centre-view 'delivery)
+             (get-buffer-window workbench-cc--buffer-name t))
+    (workbench-cc--render-current))
   (when-let* ((data workbench-cc--data)
               ((eq workbench/command-centre-view 'ic))
               (buffer (get-buffer workbench-cc--buffer-name)))
@@ -138,6 +154,7 @@ plist on success, or nil on failure."
                   (load ,repos-data-file nil t)
                   (load ,data-file nil t)
                   (let ((result ,(pcase view
+                                   ('delivery (workbench-delivery--collect-form))
                                    ('jira-canvas '(workbench-cc--collect-jira-canvas))
                                    ('team-lead '(workbench-cc--collect-team-lead))
                                    (_ '(workbench-cc--collect-all)))))
@@ -176,7 +193,7 @@ plist on success, or nil on failure."
 (defun workbench-cc--merge-personal-data (view data request)
   "Share only personal queues from VIEW's DATA, respecting REQUEST order."
   (workbench-jira-merge-cache
-   (if (memq view '(team-lead jira-canvas))
+   (if (memq view '(team-lead jira-canvas delivery))
        (when (plist-member data :tickets)
          (list :tickets (plist-get data :tickets)))
      data)
@@ -208,6 +225,10 @@ plist on success, or nil on failure."
          (cond
           ((not (eq view (workbench-cc--effective-view)))
            (workbench-cc-refresh))
+          ((eq view 'delivery)
+           (setq workbench-cc--data (workbench-delivery--merge workbench-cc--data data request))
+           (workbench-cc--render-current)
+           (with-current-buffer owner (workbench-delivery--after-refresh)))
           (data
            (setq workbench-cc--data data)
            (workbench-cc--render-current)
@@ -234,6 +255,7 @@ plist on success, or nil on failure."
     (setq workbench-cc--latest-refresh request
           workbench-cc--data
           (pcase view
+            ('delivery (workbench-delivery--sync request))
             ('jira-canvas (workbench-cc--collect-jira-canvas))
             ('team-lead (workbench-cc--collect-team-lead))
             (_ (workbench-cc--collect-all))))
@@ -318,13 +340,15 @@ Continue when hidden so Org consumers receive current personal tickets."
     [down] #'workbench-cc-canvas-down
     "q" #'quit-window))
 
+(load! "delivery")
+
 (defun workbench-cc-open ()
   "Open the command centre dashboard."
   (interactive)
   (let ((buf (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode)))
     (switch-to-buffer buf)
     (unless (derived-mode-p 'workbench-cc-mode) (workbench-cc-mode))
-    (if workbench-cc--data
+    (if (or workbench-cc--data (eq (workbench-cc--effective-view) 'delivery))
         (progn
           (workbench-cc--render-current)
           ;; Refresh in background — existing data is shown immediately
@@ -337,6 +361,7 @@ Continue when hidden so Org consumers receive current personal tickets."
 
 (defun workbench-cc--cancel-timer-on-kill ()
   "Clean up command centre timers and return refresh ownership to Jira."
+  (workbench-delivery--cancel-detail)
   (when (timerp workbench-cc--timer)
     (cancel-timer workbench-cc--timer))
   (setq workbench-cc--timer nil
@@ -388,6 +413,8 @@ happens to be current."
         (insert "Command centre loading...")))
     (switch-to-buffer buf)
     (workbench-cc-mode))
+  (when (eq (workbench-cc--effective-view) 'delivery)
+    (workbench-cc--render-current))
   ;; Fetch data without blocking
   (workbench-cc-refresh))
 
@@ -402,6 +429,8 @@ happens to be current."
        (let* ((buffer (window-buffer window))
               (target (workbench-view-window buffer))
               (viewport (pcase (workbench-cc--effective-view)
+                          ('delivery (with-current-buffer buffer
+                                       (workbench-delivery--viewport target)))
                           ('jira-canvas (workbench-cc-canvas--viewport target))
                           ('team-lead (window-body-width target))
                           (_ (workbench-cc--viewport target)))))

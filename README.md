@@ -38,7 +38,7 @@ Working:
 - profile-specific personal/work daemons
 - Doom workspaces
 - startup workspaces (agenda, AI agent, files, repos)
-- Command Centre with a team board, scrollable individual view and compact text layout
+- [Team delivery](docs/delivery.md) in Command Centre with expandable workflow cards, a native tree, people planning and a secondary Jira board
 - project coding workspace with full layout (Treemacs | Dashboard | AI)
 - project intelligence dashboard (overview, git, languages, deps, CI/CD)
 - multi-repo operations dashboard (repos workspace, vtable-based)

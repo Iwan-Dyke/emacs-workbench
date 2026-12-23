@@ -52,7 +52,9 @@ Without `workbench-jira-team-id' the whole board is the only figure.  With
          (tickets (unless (workbench-jira-error-p raw) raw))
          (known (and (plist-member data :wip) (listp raw)
                      (not (workbench-jira-error-p raw))))
-         (members workbench-jira-team-members)
+         ;; In the delivery board the Jira team filter defines the reference
+         ;; queue. A display name never determines membership or allocation.
+         (members (unless (plist-get data :queues) workbench-jira-team-members))
          (mine (if members
                    (seq-filter (lambda (ticket) (member (plist-get ticket :assignee) members))
                                tickets)
@@ -90,7 +92,9 @@ Without `workbench-jira-team-id' the whole board is the only figure.  With
          (error (cond ((workbench-jira-error-p raw) (cadr raw))
                       ((not (plist-member data queue)) "Not loaded")))
          (tickets (unless error (mapcar #'workbench-cc-canvas--ticket raw))))
-    (list :queue queue :name (workbench-cc-canvas--column-name queue)
+    (list :queue queue :name (or (and (eq queue :next) (plist-get data :next-label))
+                                  (workbench-cc-canvas--column-name queue))
+          :limited (and (memq queue (plist-get data :limited)) t)
           :error error :tickets tickets :count (unless error (length tickets)))))
 
 (defun workbench-cc-canvas--notice (errors)
@@ -127,7 +131,8 @@ key would make Tab circle back to its first occurrence indefinitely."
 
 (defun workbench-cc-canvas--model (data &optional stale-days)
   "Prepare board DATA, including the oldest active tickets over STALE-DAYS."
-  (let* ((data (workbench-cc-canvas--unique-queues data))
+  (let* ((workbench-cc-canvas--queues (or (plist-get data :queues) workbench-cc-canvas--queues))
+         (data (workbench-cc-canvas--unique-queues data))
          (days (or stale-days 14))
          (columns (mapcar (lambda (queue) (workbench-cc-canvas--column data queue))
                           workbench-cc-canvas--queues))
@@ -139,7 +144,7 @@ key would make Tab circle back to its first occurrence indefinitely."
                          append (cl-loop for ticket in (plist-get column :tickets)
                                          when (workbench-cc-canvas--stale-p ticket queue days)
                                          collect ticket))))
-    (list :columns columns :stale-days days
+    (list :columns columns :stale-days days :embedded (and (plist-get data :queues) t)
           :notice (workbench-cc-canvas--notice errors)
           :warning (cond ((plist-get data :refresh-failed) "Refresh failed · R to retry")
                          (errors (format "%d %s unavailable" (length errors)
@@ -218,18 +223,18 @@ first card."
   "Can WIDTH and HEIGHT hold a single lane and a card at scale UNIT?"
   (and (>= width (* 190 unit)) (>= height (* 198 unit))))
 
-(defun workbench-cc-canvas--fit (width height &optional preferred)
-  "Choose a zoom for logical WIDTH and HEIGHT, respecting PREFERRED.
+(defun workbench-cc-canvas--fit (width height &optional preferred lanes)
+  "Choose a zoom for logical WIDTH and HEIGHT, respecting PREFERRED and LANES.
 Auto fit shows all the lanes at up to 100% when possible.  In a narrow
 split, page through a readable subset.  Temporarily cap larger presets
 so resizing cannot hide the selected card."
   (let* ((levels (reverse workbench-cc-canvas--zoom-levels))
          ;; Express the available width in percentages of one normal lane.
          (budget (/ (* 100 width) workbench-cc-canvas--lane-width))
-         (fit (/ budget (length workbench-cc-canvas--queues)))
+         (fit (/ budget (or lanes (length workbench-cc-canvas--queues))))
          (target (cond ((memq preferred levels) preferred)
                        ((>= fit (car workbench-cc-canvas--zoom-levels)) (min fit 100))
-                       ;; Below five lanes, shrink one step if it reveals another.
+                       ;; If some lanes are hidden, shrink one step if it reveals another.
                        ((> (/ budget 85) (/ budget 100)) 85)
                        (t 100))))
     (or (cl-loop for z in levels
@@ -286,10 +291,11 @@ Keep ROW in view and retain the scroll PREVIOUS-OFFSET while it fits."
   "Lay MODEL out on a WIDTH by HEIGHT canvas at device scale K.
 ZOOM is a percentage.  It changes the grid and typography without changing
 the image dimensions or the conversion between mouse and image coordinates.
-Prefer all five lanes.  On splits slide a readable subset into view.
+Prefer all lanes.  On splits slide a readable subset into view.
 Rectangles are (X Y WIDTH HEIGHT).  Keep SELECTED visible, retaining
 the scroll positions from PREVIOUS unless PAGE overrides a lane offset."
-  (let* ((zoom (workbench-cc-canvas--fit (/ width k) (/ height k) zoom))
+  (let* ((zoom (workbench-cc-canvas--fit (/ width k) (/ height k) zoom
+                                          (length (plist-get model :columns))))
          (unit (/ (* k zoom) 100.0))
          (columns (plist-get model :columns))
          (count (length columns))

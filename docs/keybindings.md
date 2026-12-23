@@ -34,7 +34,13 @@ terminal input and agent escape keys.
 
 | View | Keys | Action |
 | --- | --- | --- |
-| Command Centre | `Tab`, `Shift-Tab`, `RET` | Move between text tickets, open one or choose a ticket |
+| [Team delivery](delivery.md#keyboard-reference) | `j` `k`, `Tab`, `e`, `RET` | Select a workflow, expand its Stories, toggle tree or inspect work |
+| Team delivery | `f`, `y`, `t`, `v`, `c`, `d` | Feature, yesterday, team signals, value, comments, source |
+| Team delivery | `p`, `m`, `s`, `L` | People, move home, temporary support, choose lead |
+| Team delivery | `W`, `w`, `F`, `a` | Create, manage, link Feature, add current work or a person |
+| Team delivery | `n`, `n` again, `S` | View ranked options, nominate one, confirm a local start |
+| Team delivery | `N`, `u`, `b`, `q`, `o` | Team Next, Backlog, reference board, back, overview |
+| Individual and Team Lead | `Tab`, `Shift-Tab`, `RET` | Move between text tickets, open one or choose a ticket |
 | [Jira board](workflows.md#review-the-jira-board) | `Tab`, `Shift-Tab`, arrows, `h` `j` `k` `l` | Move between tickets and queues |
 | Jira board | `-`, `+` or `=`, trackpad pinch | Shrink or enlarge the cards and their text |
 | Jira board | `0` or click the zoom percentage | Fit the board to the window |
@@ -42,7 +48,7 @@ terminal input and agent escape keys.
 | Jira board | `Page Up`, `Page Down`, range arrows, mouse wheel | Browse a long queue |
 | Jira board | `i` or `?` | Read the full ticket, copy its key and see controls |
 | Jira board | `RET`, mouse-1 on a card | Open the issue in Jira |
-| Command Centre | `r`, `R`, `q` | Redraw cached data, refresh sources or quit |
+| Command Centre | `r`, `R`, `q` | Redraw cached data, refresh sources, go back or quit the top-level view |
 | Project | `Tab`, `Shift-Tab`, `RET` | Move between buttons and activate |
 | Project | `f`, `s`, `g`, `t` | Find a file, search, open Magit or toggle the terminal |
 | Project | `a`, `e`, `r`, `R` | Toggle agent or explorer, open README or refresh data |

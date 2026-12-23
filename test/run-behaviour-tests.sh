@@ -4,13 +4,14 @@ set -uo pipefail
 # Behaviour test harness for emacs-workbench.
 # Starts an isolated Doom daemon and checks it via emacsclient.
 #
-# Usage: test/run-behaviour-tests.sh [work|personal] [all|files-frames]
+# Usage: test/run-behaviour-tests.sh [work|personal] [all|files-frames|delivery|delivery-demo]
 # Default profile: work (has the most to test — command centre, Jira board)
 # Requires a synced Doom installation and a graphical display.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROFILE="${1:-work}"
 SUITE="${2:-all}"
+DEMO=false
 TIMEOUT=5
 PASSED=0
 FAILED=0
@@ -177,6 +178,9 @@ ORG
     done
     cat > "$HOME/bin/jira" <<'SH'
 #!/bin/sh
+if [ -f "$HOME/delivery-clock" ]; then
+    exec python3 -I "$HOME/bin/delivery-jira.py" "$@"
+fi
 case "$*" in
     *"issue view WB-12"*) printf 'Task  🔑 WB-12  👪 WB-1\n\nTaylor • Wed, 24 Nov 21 • Latest comment\n\nReady for review\n' ;;
     *"status = \"Empty\""*) printf '\033[0;31m✗\033[0m No result found for given query in project "WB"\n' >&2; exit 1 ;;
@@ -185,6 +189,7 @@ case "$*" in
     *) echo "Expected a CSV Jira query" >&2; exit 1 ;;
 esac
 case "$*" in
+    *'statusCategory = "To Do"'*) printf 'WB-16,Document project shortcuts,Morgan,,Next\n' ;;
     *"status = \"Backlog\""*) printf 'WB-20,"Sort alerts, then triage",,2021-04-01 11:00:00\n' ;;
     *"status = \"In Progress\""*) printf 'WB-12,Review dashboard navigation,Taylor,\n' ;;
     *"status = \"Next\""*) printf 'WB-16,Document project shortcuts,Morgan,\n' ;;
@@ -197,6 +202,12 @@ case "$*" in
         printf 'WB-12,Review dashboard navigation,Taylor,\nWB-18,Another team,Lee,\n' ;;
 esac
 SH
+    if [[ "$SUITE" = delivery ]]; then
+        cp "$REPO_ROOT/test/fixtures/"delivery-{jira.py,plan.el,steps.el} "$HOME/bin/" ||
+            die "Cannot copy delivery fixtures"
+        touch "$HOME/delivery-clock"
+        printf '(setq workbench-jira-team-name "Example Data Engineering" workbench-jira-team-wip-limit 3 workbench-delivery-time-zone "UTC")\n' >> "$DOOMDIR/profiles/local.el"
+    fi
     # Retain the invoking Just binary even if the login shell drops local tools.
     if command -v just >/dev/null 2>&1; then
         ln -s "$(command -v just)" "$HOME/bin/just" || die "Cannot expose just to the test daemon"
@@ -281,6 +292,113 @@ trigger_startup() {
 
 # ── Test Suites ──────────────────────────────────────────────────────────────
 
+seed_delivery() {
+    assert_true "save the six-person plan before creating the first frame" \
+        '(progn (load (expand-file-name "~/bin/delivery-plan.el") nil t)
+                (workbench-delivery--store (workbench-test-delivery-plan) nil) t)'
+}
+
+delivery_check() {
+    assert_true "$1" "(with-selected-window (get-buffer-window \"*command-centre*\" t) $2)"
+}
+
+test_delivery() {
+    info "── Workflow delivery ──"
+    TIMEOUT=14
+    assert_true "the shared worker has finished" \
+        '(progn (load (expand-file-name "~/bin/delivery-steps.el") nil t) (wb-delivery-ready))'
+    delivery_check "open to team outcomes and separate outside WIP" '(wb-delivery-overview-p)'
+    delivery_check "one ranked Story read and one evidence batch replace per-ticket requests" \
+        '(and (= 1 (wb-delivery-calls "stories")) (= 1 (wb-delivery-calls "batch"))
+              (= 0 (wb-delivery-calls "detail")) (= 0 (wb-delivery-calls "unexpected")))'
+    delivery_check "the Org cache gets only personal WIP" \
+        '(equal (workbench-delivery--keys (workbench-jira-cache-tickets)) (quote ("WB-101")))'
+    delivery_check "narrow window and zoom preserve the selected workflow" '(wb-delivery-resize)'
+    delivery_check "expand the native tree and return to the overview" \
+        '(and (wb-delivery-key "e" "TAB") (wb-delivery-seen "WB-110")
+              (wb-delivery-seen "Dependency")
+              (wb-delivery-key "TAB" "e") (wb-delivery-overview-p))'
+    delivery_check "yesterday's comment opens its own evidence and returns to the same event" \
+        '(and (wb-delivery-key "y" "k")
+              (equal (workbench-delivery--key) "WB-103")
+              (looking-at-p " *WB-103 +Jules commented")
+              (let ((event workbench-delivery--target))
+                (and (wb-delivery-detail) (equal "C" workbench-delivery--selected)
+                     (wb-delivery-seen "Support confirmed the report is live.")
+                     (wb-delivery-key "q")
+                     (equal event workbench-delivery--target)))
+              (wb-delivery-key "o") (equal "A" workbench-delivery--selected))'
+    delivery_check "a dependency links to the right workflow and back to the exact signal" \
+        '(and (wb-delivery-key "t") (wb-delivery-seen "Platform access request WB-210")
+              (equal (workbench-delivery--key) "WB-102")
+              (wb-delivery-detail) (equal "B" workbench-delivery--selected)
+              (wb-delivery-seen "Noor (lead)") (wb-delivery-key "c")
+              (let ((start (window-start)))
+                (and (> start 1) (wb-delivery-refresh)
+                     (= start (window-start))
+                     (eq (get-text-property (point) (quote delivery-section)) (quote comments))))
+              (wb-delivery-key "q")
+              (equal "A" workbench-delivery--selected)
+              (eq workbench-delivery--page (quote signals))
+              (equal (workbench-delivery--key) "WB-102") (wb-delivery-key "o"))'
+    delivery_check "the selected Story survives a background refresh" \
+        '(and (wb-delivery-key "n" "j") (equal (workbench-delivery--key) "WB-110")
+              (wb-delivery-seen "Needs value") (wb-delivery-seen "Prepared")
+              (let ((before (window-start)))
+                (and (wb-delivery-refresh) (equal (workbench-delivery--key) "WB-110")
+                     (= (window-start) before)))
+              (wb-delivery-key "o"))'
+    delivery_check "Feature includes Done, In Progress and ranked To Do, with Backlog separate" \
+        '(and (wb-delivery-key "f") (wb-delivery-seen "WB-108") (wb-delivery-seen "WB-101")
+              (wb-delivery-seen "WB-106") (wb-delivery-seen "WB-110")
+              (not (wb-delivery-seen "Retire legacy exports"))
+              (wb-delivery-key "u") (wb-delivery-seen "Retire legacy exports")
+              (wb-delivery-key "o"))'
+    delivery_check "inspect the current outcome, recorded value and chronological comments" \
+        '(and (wb-delivery-detail) (wb-delivery-key "v")
+              (wb-delivery-seen "Finance can close the books without manual checks.")
+              (wb-delivery-key "c") (wb-delivery-seen "The last three sample days now balance.")
+              (wb-delivery-key "d") (wb-delivery-seen "Business benefit:")
+              (wb-delivery-key "q" "o"))'
+    delivery_check "an unchanged redraw and refresh reuse verified fields and comments" \
+        '(let ((details (wb-delivery-calls "detail")) (batches (wb-delivery-calls "batch")))
+           (and (wb-delivery-detail) (wb-delivery-key "r") (wb-delivery-refresh)
+                (= details (wb-delivery-calls "detail")) (= batches (wb-delivery-calls "batch"))
+                (wb-delivery-key "o")))'
+    delivery_check "the active older Story still counts once and has a separate owner" \
+        '(and (wb-delivery-key "j") (wb-delivery-detail) (wb-delivery-seen ">24h")
+              (wb-delivery-seen "Harper") (wb-delivery-seen "Grant read access")
+              (wb-delivery-seen "Jira assignee") (wb-delivery-seen "Platform access team"))'
+    delivery_check "support, move and return without issuing a Jira request" '(wb-delivery-allocation)'
+    delivery_check "a prepared next pull is deliberate and local only" '(wb-delivery-start)'
+    delivery_check "the reference board has four stages and returns to delivery" \
+        '(and (wb-delivery-key "b")
+              (if (workbench-cc-canvas-available-p)
+                  (and (= 4 (length (plist-get (plist-get workbench-cc-canvas--state :model) :columns)))
+                       (eq (key-binding "/") (quote workbench-cc-canvas-find)))
+                (wb-delivery-seen "Next for development"))
+              (wb-delivery-key "q") (eq workbench-delivery--page (quote overview)))'
+    delivery_check "unavailable queue disables choosing work and retains last success" \
+        '(wb-delivery-failure "next")'
+    delivery_check "failed comments are distinct from no comments" '(wb-delivery-failure "comments")'
+    delivery_check "a failed Feature read leaves progress unknown" '(wb-delivery-failure "stories")'
+
+    info "Restarting the isolated daemon against the same private plan"
+    timeout 3 emacsclient --socket-name "$SOCKET" --eval "(kill-emacs)" >/dev/null 2>&1 || true
+    stop_test_process "$CLIENT_PID"
+    stop_test_process "$DAEMON_PID"
+    start_daemon
+    trigger_startup
+    assert_true "fresh daemon loads its work profile" \
+        '(progn (load (expand-file-name "~/bin/delivery-steps.el") nil t) (wb-delivery-ready))'
+    delivery_check "home, support, chosen work and unchanged Jira facts survive a restart" \
+        '(and (wb-delivery-support-check)
+              (equal (plist-get (plist-get (wb-delivery-row "C") :flow) :items) (quote ("WB-105")))
+              (= 3 (plist-get workbench-delivery--model :wip)))'
+    delivery_check "create a first workflow, link a Feature, allocate a lead and rename" \
+        '(wb-delivery-setup)'
+}
+
 test_profile_detection() {
     info "── Profile Detection ──"
 
@@ -292,9 +410,9 @@ test_profile_detection() {
         assert_equal "default AI tool is kiro (work)" \
             'workbench/default-ai-tool' \
             '"kiro"'
-        assert_equal "command centre view is jira-canvas (work)" \
+        assert_equal "command centre view is delivery (work)" \
             'workbench/command-centre-view' \
-            "jira-canvas"
+            "delivery"
     else
         assert_equal "default AI tool is codex (personal)" \
             'workbench/default-ai-tool' \
@@ -340,7 +458,22 @@ test_command_centre() {
         '(with-current-buffer "*command-centre*" major-mode)' \
         "workbench-cc-mode"
 
-    assert_true "command centre renders the fixture board after startup" \
+    assert_true "delivery opens first and b reaches the reference board" \
+        '(let ((deadline (+ (float-time) 5)))
+           (while (and (not workbench-cc--data) (< (float-time) deadline))
+             (accept-process-output nil 0.05))
+           (with-selected-window (get-buffer-window "*command-centre*" t)
+             (and (eq workbench-delivery--page (quote overview))
+                  (eq (key-binding "b") (quote workbench-delivery-board))
+                  (progn (call-interactively (key-binding "b"))
+                         (eq workbench-delivery--page (quote board))))))'
+
+    # Exercise the original opt-in five-column renderer and team fallback too.
+    assert_true "legacy board can still be selected independently" \
+        '(progn (setq workbench/command-centre-view (quote jira-canvas)
+                      workbench-cc--data nil)
+                (workbench-cc-refresh) t)'
+    assert_true "command centre renders the fixture board after refresh" \
         '(let ((deadline (+ (float-time) 4)))
            (while (and (not workbench-cc--data) (< (float-time) deadline))
              (accept-process-output nil 0.05))
@@ -2761,16 +2894,34 @@ printf '\n\033[1mEmacs Workbench — Behaviour Tests (%s profile)\033[0m\n\n' "$
 
 case "$SUITE" in
     all|files-frames) ;;
-    *) die "Expected all or files-frames suite, got $SUITE" ;;
+    delivery|delivery-demo)
+        [[ "$PROFILE" = work ]] || die "Delivery requires the work profile"
+        if [[ "$SUITE" = delivery-demo ]]; then
+            DEMO=true
+            SUITE=delivery
+        fi
+        ;;
+    *) die "Expected all, delivery or files-frames suite, got $SUITE" ;;
 esac
 
 prepare_environment
 start_daemon
+if [[ "$SUITE" = delivery ]]; then
+    seed_delivery
+fi
 trigger_startup
 
 # Use a fresh daemon for the two-client test so it starts with its own layouts.
-if [[ "$SUITE" = files-frames ]]; then
+if [[ "$DEMO" = true ]]; then
+    [[ "$FAILED" -eq 0 ]] || die "Could not prepare the synthetic plan"
+    info "Synthetic team only. Close the temporary frame to discard this demo."
+    info "j/k move, Tab expands Stories, p opens People, ? lists keys."
+    wait "$CLIENT_PID"
+    exit "$?"
+elif [[ "$SUITE" = files-frames ]]; then
     test_files_frames
+elif [[ "$SUITE" = delivery ]]; then
+    test_delivery
 else
     test_profile_detection
     test_startup_workspaces

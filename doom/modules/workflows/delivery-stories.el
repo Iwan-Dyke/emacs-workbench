@@ -1,0 +1,157 @@
+;;; workflows/delivery-stories.el --- Feature and Story projection -*- lexical-binding: t; -*-
+
+;; Features are context, never a second WIP reservation. The only relationship
+;; we accept is Jira's direct parent link. A subtask is not a Story.
+(require 'cl-lib)
+(require 'seq)
+(require 'subr-x)
+(defvar workbench-jira-project)
+(defvar workbench-jira-status-wip)
+(defvar workbench-jira-status-next)
+(defvar workbench-jira-status-backlog)
+(defvar workbench-jira-status-done)
+(defvar workbench-delivery-queue-order)
+(declare-function workbench-jira-valid-key-p "../tools/jira")
+(declare-function workbench-delivery--raw "delivery-data")
+(declare-function workbench-delivery--time "delivery-evidence")
+
+(defcustom workbench-delivery-feature-types '("Feature")
+  "Jira issue types used as workflow projects. Add Epic if appropriate."
+  :type '(repeat string) :group 'workbench)
+
+(defcustom workbench-delivery-story-types '("Story")
+  "Direct child issue types to include in Feature progress."
+  :type '(repeat string) :group 'workbench)
+
+(defcustom workbench-delivery-todo-statuses '("To Do" "Todo" "Next for development")
+  "Additional Story statuses in each Feature's ranked Next queue.
+The board's Next status is always included. Backlog stays separate."
+  :type '(repeat string) :group 'workbench)
+
+(defun workbench-delivery--todo-p (story)
+  "Return non-nil if STORY is in the Next or To Do queue."
+  (when-let* ((status (plist-get story :status)))
+    (member-ignore-case status (cons workbench-jira-status-next workbench-delivery-todo-statuses))))
+
+(defcustom workbench-delivery-story-statuses
+  '((left "Open") (done "Closed"))
+  "Extra exact Jira status names for Story groups.
+Standard board status names are also used."
+  :type '(repeat (cons symbol (repeat string))) :group 'workbench)
+
+(defun workbench-delivery--story-group (story)
+  "Classify STORY by Jira category or exact status, never by assignee."
+  (let ((status (plist-get story :status)))
+    (or (pcase (plist-get story :category)
+          ("done" 'done) ("indeterminate" 'doing) ("new" 'left))
+        (cl-loop for (group . names) in workbench-delivery-story-statuses
+                 when (and (memq group '(left doing done)) (member status names))
+                 return group)
+        (cond ((not status) 'unknown)
+              ((equal status workbench-jira-status-done) 'done)
+              ((or (equal status workbench-jira-status-backlog)
+                   (workbench-delivery--todo-p story)) 'left)
+              ((equal status workbench-jira-status-wip) 'doing)
+              (t 'unknown)))))
+
+(defun workbench-delivery--over-day-p (date)
+  "Return t strictly after 24 elapsed hours from a timestamp DATE."
+  (when-let* ((stamp (workbench-delivery--time date))) (> (- (float-time) stamp) 86400)))
+
+(defun workbench-delivery--outline (issue)
+  "Keep only the child-list fields from ISSUE when crossing the worker boundary."
+  (cl-loop for field in '(:key :parent :type :summary :status :category :created :updated)
+           append (list field (plist-get issue field))))
+
+(defun workbench-delivery--families (keys)
+  "Read KEYS and their direct Stories together, independent of Jira membership.
+Preserve Jira rank. Some Cloud versions ignore a numeric offset.
+Never equate a missing parent, failed page or a hard cap with completion."
+  (when keys
+    (let* ((valid (seq-filter #'workbench-jira-valid-key-p keys))
+           (ids (string-join valid ","))
+           (types (mapconcat #'prin1-to-string workbench-delivery-story-types ","))
+           (query (format "(key in (%s) OR (parent in (%s) AND issuetype in (%s)))"
+                          ids ids types))
+           (seen (make-hash-table :test 'equal))
+           (state (when (and workbench-jira-project (equal valid keys)
+                             (stringp workbench-delivery-queue-order)
+                             (string-match-p "\\`[[:alnum:]_.-]+\\'" workbench-delivery-queue-order)
+                             (not (string-empty-p types))) 'reading))
+           (pages 0) rows)
+      (while (eq state 'reading)
+        (let ((page (workbench-delivery--raw
+                     (list "issue" "list" "-p" workbench-jira-project "--raw"
+                           "--jql" query "--order-by" workbench-delivery-queue-order
+                           "--reverse" "--paginate" (format "%s:100" (* 100 pages)))
+                     'page)))
+          (cl-incf pages)
+          (if (not (vectorp page))
+              (setq state 'partial)
+            (seq-doseq (issue page)
+              (let ((key (plist-get issue :key)))
+                (if (or (not key) (gethash key seen)
+                        (not (or (member key keys)
+                                 (and (member (plist-get issue :parent) keys)
+                                      (member (plist-get issue :type) workbench-delivery-story-types)))))
+                    (setq state 'partial)
+                  (puthash key issue seen)
+                  (push issue rows))))
+            (when (eq state 'reading)
+              (cond ((< (length page) 100) (setq state 'complete))
+                    ((>= pages 5) (setq state 'partial)))))))
+      (unless (and state
+                   (cl-every (lambda (id)
+                               (member (plist-get (gethash id seen) :type)
+                                       workbench-delivery-feature-types)) keys))
+        (setq state 'partial))
+      (list :state state :rows (nreverse rows)))))
+
+(defun workbench-delivery--feature (key data)
+  "Group direct child Stories of KEY in DATA for both the card and drilldown."
+  (when key
+    (let* ((families (plist-get data :families))
+           (items (plist-get families :rows))
+           (parent (seq-find (lambda (i) (equal (plist-get i :key) key)) items))
+           (valid (member (plist-get parent :type) workbench-delivery-feature-types))
+           (complete (and valid (eq (plist-get families :state) 'complete)
+                          (not (plist-get data :refresh-failed))))
+           (children (and valid
+                          (seq-filter (lambda (i)
+                                        (and (equal key (plist-get i :parent))
+                                             (member (plist-get i :type)
+                                                     workbench-delivery-story-types))) items)))
+           (result (list :key key :summary (plist-get parent :summary)
+                         :wrong-type (and parent (not valid))
+                         :complete complete :total (length children))))
+      (dolist (child children)
+        (let* ((group (workbench-delivery--story-group child))
+               (field (pcase group ('doing :doing) ('done :done) ('left :left) (_ :unknown)))
+               (age (and (memq group '(doing left))
+                         (workbench-delivery--over-day-p (plist-get child :created))))
+               (story (plist-put (copy-sequence child) :over-day age)))
+          (when (and age (not (equal (plist-get story :status) workbench-jira-status-backlog)))
+            (push story (plist-get result :over-day)))
+          (push story (plist-get result field))))
+      (dolist (field '(:doing :done :left :unknown :over-day))
+        (setf (plist-get result field) (nreverse (plist-get result field))))
+      (setf (plist-get result :todo)
+            (seq-filter #'workbench-delivery--todo-p (plist-get result :left))
+            (plist-get result :backlog)
+            (seq-filter (lambda (s) (equal (plist-get s :status) workbench-jira-status-backlog))
+                        (plist-get result :left)))
+      result)))
+
+(defun workbench-delivery--progress (feature)
+  "Summarise counts for FEATURE. Omit totals when the read is incomplete."
+  (cond ((null feature) "No Feature linked")
+        ((plist-get feature :wrong-type) "Check Feature type")
+        ((not (plist-get feature :complete)) "Stories unavailable or incomplete")
+        (t (let ((unknown (length (plist-get feature :unknown))))
+             (format "%d done   ·   %d in progress   ·   %d left%s"
+                     (length (plist-get feature :done)) (length (plist-get feature :doing))
+                     (length (plist-get feature :left))
+                     (if (zerop unknown) "" (format "   %d unknown" unknown)))))))
+
+(provide 'workbench-delivery-stories)
+;;; delivery-stories.el ends here

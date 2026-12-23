@@ -1,0 +1,201 @@
+;;; workflows/delivery-session.el --- Planning and refresh lifecycle -*- lexical-binding: t; -*-
+
+(require 'cl-lib)
+(require 'seq)
+(require 'subr-x)
+
+(defvar doom-user-dir)
+(defvar workbench-cc--data)
+(defvar workbench-cc--buffer-name)
+(defvar workbench-cc--latest-refresh)
+(defvar workbench-delivery-fields)
+(defvar workbench-delivery-headings)
+(defvar workbench-delivery-feature-types)
+(defvar workbench-delivery-story-types)
+(defvar workbench-delivery-todo-statuses)
+(defvar workbench-delivery-queue-order)
+(defvar workbench-delivery-ready-depth)
+(declare-function workbench-cc--owner-p "command-centre")
+(declare-function workbench-cc-refresh "command-centre")
+(declare-function workbench-jira--config-form "../tools/jira")
+(declare-function workbench-async-eval "../tools/async-eval")
+(declare-function workbench-async-cancel "../tools/async-eval")
+(declare-function workbench-delivery-render "delivery")
+(declare-function workbench-delivery--by-id "delivery-plan")
+(declare-function workbench-delivery--scope "delivery-plan")
+(declare-function workbench-delivery--change "delivery-plan")
+(declare-function workbench-delivery--flows "delivery-plan")
+(declare-function workbench-delivery--load "delivery-store")
+(declare-function workbench-delivery--store "delivery-store")
+(declare-function workbench-delivery--collect "delivery-data")
+(declare-function workbench-delivery--index "delivery-data")
+(declare-function workbench-delivery--signature "delivery-data")
+(declare-function workbench-delivery--merge "delivery-data")
+(declare-function workbench-delivery--known "delivery-data")
+(declare-function workbench-delivery--preserve-evidence "delivery-data")
+
+(defvar-local workbench-delivery--active nil)
+(defvar-local workbench-delivery--plan nil)
+(defvar-local workbench-delivery--token nil)
+(defvar-local workbench-delivery--plan-error nil)
+(defvar-local workbench-delivery--model nil)
+(defvar-local workbench-delivery--page 'overview)
+(defvar-local workbench-delivery--selected nil "Selected workflow ID.")
+(defvar-local workbench-delivery--target nil "Selected person, choice or ticket key.")
+(defvar-local workbench-delivery--ticket nil "Ticket displayed in detail.")
+(defvar-local workbench-delivery--history nil)
+(defvar-local workbench-delivery--allocation nil)
+(defvar-local workbench-delivery--pending nil)
+(defvar-local workbench-delivery--detail-error nil)
+(defvar-local workbench-delivery--new-page nil)
+(defvar-local workbench-delivery--expanded nil)
+(defvar-local workbench-delivery--layout-mode 'auto)
+(defvar-local workbench-delivery--canvas nil)
+(defvar-local workbench-delivery--zoom nil)
+
+(defun workbench-delivery--install (pair)
+  "Publish a validated, durable plan and revision token from PAIR."
+  (setq workbench-delivery--plan (car pair)
+        workbench-delivery--token (cdr pair)
+        workbench-delivery--plan-error nil))
+
+(defun workbench-delivery--ensure-plan ()
+  "Load local state once. Do not silently replace unreadable state."
+  (unless (or workbench-delivery--plan-error
+              (and workbench-delivery--plan
+                   (equal (plist-get workbench-delivery--plan :scope)
+                          (workbench-delivery--scope))))
+    (condition-case nil
+        (workbench-delivery--install (workbench-delivery--load))
+      (error (setq workbench-delivery--plan nil workbench-delivery--token nil
+                   workbench-delivery--plan-error t)))))
+
+(defun workbench-delivery--save (action &rest args)
+  "Apply a local ACTION with ARGS. Never call Jira from an allocation edit."
+  (when (or workbench-delivery--plan-error (not workbench-delivery--plan))
+    (user-error "Plan unavailable. Reload or recover it before editing"))
+  (let ((plan (apply #'workbench-delivery--change workbench-delivery--plan action args)))
+    (workbench-delivery--install (workbench-delivery--store plan workbench-delivery--token))))
+
+(defun workbench-delivery-reload ()
+  "Reload the current local plan from disk and refresh its Jira evidence."
+  (interactive)
+  (with-current-buffer workbench-cc--buffer-name
+    (workbench-delivery--install (workbench-delivery--load))
+    (workbench-delivery-render)
+    (workbench-cc-refresh)))
+
+(defun workbench-delivery-recover ()
+  "Recover the previous local revision and keep the replaced bytes separately."
+  (interactive)
+  (with-current-buffer workbench-cc--buffer-name
+    (when (yes-or-no-p "Replace this local plan with its previous saved revision? ")
+      (workbench-delivery--install (workbench-delivery--store nil nil t))
+      (workbench-delivery-render)
+      (workbench-cc-refresh))))
+
+(defun workbench-delivery--row ()
+  "Return the currently selected workflow row, or nil."
+  (workbench-delivery--by-id (plist-get workbench-delivery--model :rows)
+                             workbench-delivery--selected))
+
+(defun workbench-delivery--arguments ()
+  "Pass only issue references and update stamps into the collection worker."
+  (with-current-buffer workbench-cc--buffer-name
+    (workbench-delivery--ensure-plan)
+    (let ((flows (workbench-delivery--flows workbench-delivery--plan)))
+      (list (cl-loop for f in flows append (copy-sequence (plist-get f :items)))
+            (delq nil (mapcar (lambda (f) (plist-get f :next)) flows))
+            (workbench-delivery--known workbench-cc--data)
+            (delq nil (mapcar (lambda (f) (plist-get f :feature)) flows))))))
+
+(defun workbench-delivery--worker-setup ()
+  "Set up only the read path in a clean asynchronous child."
+  `(progn
+     ,@(mapcar (lambda (file) `(load ,(expand-file-name
+                                       (concat "modules/workflows/delivery-" file ".el")
+                                       doom-user-dir) nil t))
+               '("evidence" "stories" "data"))
+     (setq workbench-delivery-fields ',workbench-delivery-fields
+           workbench-delivery-headings ',workbench-delivery-headings
+           workbench-delivery-feature-types ',workbench-delivery-feature-types
+           workbench-delivery-story-types ',workbench-delivery-story-types
+           workbench-delivery-todo-statuses ',workbench-delivery-todo-statuses
+           workbench-delivery-queue-order ,workbench-delivery-queue-order
+           workbench-delivery-ready-depth ,workbench-delivery-ready-depth)))
+
+(defun workbench-delivery--collect-form ()
+  "Build the delivery branch of the existing Command Centre collection."
+  `(progn ,(workbench-delivery--worker-setup)
+          (apply #'workbench-delivery--collect ',(workbench-delivery--arguments))))
+
+(defun workbench-delivery--sync (request)
+  "Collect and merge synchronously for the developer command with REQUEST."
+  (workbench-delivery--merge workbench-cc--data
+                             (apply #'workbench-delivery--collect
+                                    (workbench-delivery--arguments))
+                             request))
+
+(defun workbench-delivery--cancel-detail ()
+  "Invalidate outstanding detail reads without cancelling a shared refresh."
+  (when workbench-delivery--pending
+    (setq workbench-delivery--pending nil)
+    (workbench-async-cancel 'delivery-issue)))
+
+(defun workbench-delivery--accept-detail (key issue)
+  "Merge one explicitly requested ISSUE for KEY with verified evidence."
+  (let* ((entries (plist-get workbench-cc--data :evidence))
+         (old (cdr (assoc key entries)))
+         (fresh (and (equal key (plist-get issue :key))
+                     (workbench-delivery--preserve-evidence issue old))))
+    (if (or (not fresh) (plist-get fresh :unavailable))
+        (setq workbench-delivery--detail-error key)
+      (setq workbench-delivery--detail-error nil)
+      (setf (plist-get fresh :signature)
+            (workbench-delivery--signature (workbench-delivery--index workbench-cc--data) key)
+            (plist-get workbench-cc--data :evidence)
+            (cons (cons key fresh) (assoc-delete-all key (copy-sequence entries)))))))
+
+(defun workbench-delivery--request-detail (&optional force)
+  "Read one original issue on drilldown, unless cached or pending.
+FORCE retries an explicit request. A newer dashboard refresh or selection
+invalidates the previous response, including when a key is selected twice."
+  (let* ((key workbench-delivery--ticket)
+         (cached (cdr (assoc key (plist-get workbench-cc--data :evidence))))
+         (owner (current-buffer))
+         (generation workbench-cc--latest-refresh)
+         (request (cons key generation)))
+    (when (and (memq workbench-delivery--page '(detail source)) key
+               (not (equal workbench-delivery--pending request))
+               (or force (not (plist-get cached :full)) (plist-get cached :unavailable)
+                   (memq (plist-get cached :comment-state) '(unavailable partial))))
+      (workbench-delivery--cancel-detail)
+      (setq workbench-delivery--pending request workbench-delivery--detail-error nil)
+      (workbench-async-eval
+       'delivery-issue
+       `(progn
+          (load ,(expand-file-name "modules/tools/shell.el" doom-user-dir) nil t)
+          ,(workbench-jira--config-form)
+          (load ,(expand-file-name "modules/tools/jira.el" doom-user-dir) nil t)
+          ,(workbench-delivery--worker-setup)
+          (workbench-delivery--read-issue ,key))
+       (lambda (result)
+         (when (workbench-cc--owner-p owner)
+           (with-current-buffer owner
+             (when (eq request workbench-delivery--pending)
+               (setq workbench-delivery--pending nil)
+               (when (and (eq generation workbench-cc--latest-refresh)
+                          (equal key workbench-delivery--ticket))
+                 (workbench-delivery--accept-detail key result)
+                 (workbench-delivery-render))))))
+       30 "Jira detail"))))
+
+(defun workbench-delivery--after-refresh ()
+  "Top up changed evidence for the one open issue and report partial reads."
+  (unless (plist-get workbench-cc--data :refresh-failed)
+    (workbench-delivery--request-detail (equal workbench-delivery--detail-error
+                                                workbench-delivery--ticket)))
+  (message "%s" (plist-get workbench-delivery--model :freshness)))
+
+(provide 'workbench-delivery-session)
+;;; delivery-session.el ends here

@@ -219,17 +219,20 @@ Use the team's tickets, or the whole project board when no team is set."
       (workbench-cc--team-tickets-by-status status)
     (workbench-jira--fetch-board-by-status status)))
 
-(defun workbench-cc--collect-jira-canvas ()
+(defun workbench-cc--collect-jira-canvas (&optional next-reader skip-review)
   "Collect every board column for the Jira canvas view.
+Use NEXT-READER when the delivery view needs Jira's ranked queue.
+Omit the extra status request when SKIP-REVIEW is non-nil.
 Unlike the team lead collection this skips per-ticket comment lookups.  With a
 team set, one more query counts every In Progress ticket on the project board
 (`:board-wip-count'), so the view can compare it with the board limit."
   (let ((board (and workbench-jira-team-id
                     (workbench-jira--fetch-board-by-status workbench-jira-status-wip))))
     (list :backlog (workbench-cc--canvas-tickets workbench-jira-status-backlog)
-          :next (workbench-cc--canvas-tickets workbench-jira-status-next)
+          :next (if next-reader (funcall next-reader)
+                  (workbench-cc--canvas-tickets workbench-jira-status-next))
           :wip (workbench-cc--canvas-tickets workbench-jira-status-wip)
-          :review (workbench-cc--canvas-tickets workbench-jira-status-review)
+          :review (unless skip-review (workbench-cc--canvas-tickets workbench-jira-status-review))
           :done (workbench-cc--canvas-tickets workbench-jira-status-done)
           :board-wip-count (and workbench-jira-team-id
                                 (not (workbench-jira-error-p board)) (length board))

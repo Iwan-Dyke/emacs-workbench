@@ -5,10 +5,17 @@
 
 (setq user-full-name "Your Name")
 
-;; Jira config (required for command centre and org agenda sync)
-;; (setq workbench-jira-project "DPT"
-;;       workbench-jira-user "your.name@example.com"
-;;       workbench-jira-git-author "your-name")
+;; Both daemons read this file. Keep Jira settings in a work-only guard.
+;; Jira CLI handles authentication. Use p in Command Centre to add people.
+;; (when (equal workbench/profile "work")
+;;   (setq workbench-jira-project "WB"
+;;         workbench-jira-user "your.name@example.invalid"
+;;         workbench-jira-git-author "your-name"
+;;         workbench-jira-team-name "Your Team"
+;;         workbench-jira-team-wip-limit 3
+;;         workbench-jira-status-next "Next for development"))
+;; Optionally set workbench-jira-team-id to your Jira team's UUID in this
+;; guard to narrow the reference queues. See docs/delivery.md.
 
 ;; Shared code root for Command Centre, Repos and ADR discovery.
 ;; (setq workbench-code-root "~/code/")
@@ -16,26 +23,24 @@
 ;; (setq workbench-jira-code-root "~/projects/"
 ;;       workbench-org-adr-scan-root "~/decisions/")
 
-;; Team Lead needs a team ID. Canvas can also show the whole project without one.
-;; (setq workbench-jira-team-name "Your Team"
-;;       workbench-jira-team-id "uuid-from-jira-rest-api"
-;;       workbench-jira-team-wip-limit 2
-;;       workbench-jira-status-next "Next"
-;;       workbench-jira-team-members
-;;       '("Alice Smith" "Bob Jones"))
-
 ;; Repos dashboard — directories to scan for git repos
 ;; (setq workbench-repos-roots '("~/code/" "~/projects/")
 ;;       workbench-repos-fetch-concurrency 4
 ;;       workbench-repos-fetch-timeout 60)
 
-;; Both daemons load this file. Restrict work-only overrides to that profile.
-;; Jira board zoom defaults to automatic fit (nil). Use 85 for smaller cards.
+;; Choose auto, cards, expanded or tree. Nil zoom fits the visible window.
 ;; (when (equal workbench/profile "work")
-;;   (setq workbench-cc-canvas-zoom 85
+;;   (setq workbench/command-centre-view 'delivery
+;;         workbench-delivery-initial-layout 'auto
+;;         workbench-delivery-initial-zoom nil
+;;         workbench-delivery-default-limit 1
+;;         workbench-delivery-feature-types '("Feature")
+;;         workbench-delivery-story-types '("Story")
+;;         workbench-delivery-todo-statuses '("To Do" "Todo" "Next for development")
+;;         workbench-delivery-queue-order "Rank"
+;;         workbench-cc-canvas-zoom nil
 ;;         workbench-jira-stale-days 14
 ;;         workbench-jira-wip-limit 9
 ;;         workbench-jira-status-backlog "Backlog"
 ;;         workbench-jira-status-wip "In Progress"
-;;         workbench-jira-status-review "Review"
 ;;         workbench-jira-status-done "Done"))

@@ -99,12 +99,13 @@ No graphical test installs Node dependencies or changes a user's agent settings.
 ```bash
 just test-daemon
 just test-behaviour work
+just test-behaviour work delivery
 just test-behaviour personal
 just test-behaviour personal files-frames
 just test-all
 ```
 
-`just test-all` runs `just test`, `just test-daemon` and all three graphical suites.
+`just test-all` runs `just test`, `just test-daemon` and all four graphical suites.
 The daemon suite uses a private local socket and a temporary home. It exercises
 real stop and restart checks with a disposable draft and a suspended test
 server. It needs Unix sockets and signals but no Doom or graphical display.
@@ -115,7 +116,23 @@ rsync, timeout and a graphical display. A matching compiled vterm module
 can be staged using `WORKBENCH_TEST_VTERM_MODULE`. When Pandoc is available
 the suite renders a themed HTML document in memory.
 
-On graphical Emacs 32, the work suite launches the actual Canvas board with
+The [delivery](delivery.md) suite opens a seeded six-person plan in a real
+work frame. A synthetic CLI records request kinds and rejects unexpected
+operations. Checks cover card fit, the text tree, ordered evidence, the
+separate Backlog, support and home moves, a deliberate local start, failures,
+the Org boundary, reopening the plan after a daemon restart and creating a
+workflow from an empty plan. The interactive
+`just demo-delivery` recipe opens the same fixture. Close that frame to
+discard its private home. Both commands also require Python 3.
+
+With the upstream `jira` executable on PATH, `just test-delivery-cli` checks
+the installed client's query ordering, field projection, cache reuse and
+on-demand original against synthetic responses from a loopback HTTP server.
+It uses a temporary home, a separate CLI config and no real Jira credentials.
+This optional check exercises the client. Jira permissions and server-side
+JQL evaluation still depend on the site's configuration.
+
+On graphical Emacs 32, the general work suite opens the reference board with
 the bundled fonts and a local Jira CLI fixture. It checks quoted CSV, counts,
 Evil bindings, finding an issue beyond the fifth card, and opening tickets by
 keyboard and pixel position. It intercepts the open command. It also exercises

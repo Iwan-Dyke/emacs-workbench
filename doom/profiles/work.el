@@ -2,4 +2,4 @@
 
 (setq workbench/default-ai-tool "kiro"
       workbench/default-theme 'workbench-wayne-tech
-      workbench/command-centre-view 'jira-canvas)
+      workbench/command-centre-view 'delivery)

@@ -49,6 +49,7 @@ test:
       -l test/unit/test-command-centre.el \
       -l test/unit/test-canvas-draw.el \
       -l test/unit/test-command-centre-canvas.el \
+      -l test/unit/test-delivery.el \
       -l test/unit/test-interface.el \
       -l test/unit/test-keybindings.el \
       -f ert-run-tests-batch-and-exit
@@ -62,6 +63,14 @@ test-isolated:
 
 test-behaviour $profile="work" $suite="all":
     ./test/run-behaviour-tests.sh "$profile" "$suite"
+
+# Open the synthetic team in a disposable work profile with a fake Jira CLI.
+demo-delivery:
+    ./test/run-behaviour-tests.sh work delivery-demo
+
+# Optional compatibility check with the installed CLI, no live Jira account.
+test-delivery-cli:
+    python3 -I test/test-delivery-cli.py
 
 test-daemon:
     bash ./test/test-daemon.sh
@@ -83,6 +92,7 @@ test-all:
     just test
     just test-daemon
     just test-behaviour work
+    just test-behaviour work delivery
     just test-behaviour personal
     just test-behaviour personal files-frames
 
