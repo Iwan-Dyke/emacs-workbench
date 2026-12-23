@@ -4,7 +4,8 @@ set -uo pipefail
 # Behaviour test harness for emacs-workbench.
 # Starts an isolated Doom daemon and checks it via emacsclient.
 #
-# Usage: test/run-behaviour-tests.sh [work|personal] [all|files-frames|delivery|delivery-demo]
+# Usage: test/run-behaviour-tests.sh [work|personal] [suite]
+# Suites: all, files-frames, delivery, delivery-demo, knot, knot-text, knot-mouse, knot-bench
 # Default profile: work (has the most to test — command centre, Jira board)
 # Requires a synced Doom installation and a graphical display.
 
@@ -662,6 +663,12 @@ test_command_centre() {
 
 test_keybindings() {
     info "── Keybindings ──"
+
+    assert_equal "SPC n k → optional KNOT workspace" \
+        '(lookup-key doom-leader-map "nk")' "workbench/open-knot"
+    assert_true "KNOT needs an explicit profile dataset" \
+        '(condition-case nil (progn (workbench/open-knot) nil)
+           (user-error (not (member "KNOT" (+workspace-list-names)))))'
 
     assert_equal "SPC e → open-project-tree" \
         '(lookup-key doom-leader-map "e")' \
@@ -2922,7 +2929,7 @@ esac
 printf '\n\033[1mEmacs Workbench — Behaviour Tests (%s profile)\033[0m\n\n' "$PROFILE"
 
 case "$SUITE" in
-    all|files-frames) ;;
+    all|files-frames|knot|knot-text|knot-mouse|knot-bench) ;;
     delivery|delivery-demo)
         [[ "$PROFILE" = work ]] || die "Delivery requires the work profile"
         if [[ "$SUITE" = delivery-demo ]]; then
@@ -2930,10 +2937,38 @@ case "$SUITE" in
             SUITE=delivery
         fi
         ;;
-    *) die "Expected all, delivery or files-frames suite, got $SUITE" ;;
+    *) die "Expected all, files-frames, delivery, delivery-demo, knot, knot-text, knot-mouse or knot-bench suite, got $SUITE" ;;
 esac
 
 prepare_environment
+if [[ "$SUITE" == knot* ]]; then
+    [[ ("$PROFILE" == personal || "$SUITE" == knot) &&
+        ${WORKBENCH_KNOT_PYTHON:-} == /* && -x $WORKBENCH_KNOT_PYTHON ]] ||
+        die "Set WORKBENCH_KNOT_PYTHON to an absolute KNOT Python executable. Use personal for text, mouse or benchmarks"
+    mkdir -p "$HOME/.config/tools"
+    cp "$REPO_ROOT/tools/"knot_{bridge.py,questions.cjs,motion.cjs} "$HOME/.config/tools/" || die "Cannot stage bridge"
+    export WORKBENCH_KNOT_RESULT="$RUN_DIR/result" WORKBENCH_KNOT_SUITE="$SUITE"
+    export TMPDIR="$RUN_DIR" KNOT_CONFIG="$RUN_DIR/config.json" KNOT_DATA_ROOT="$RUN_DIR/not-selected"
+    touch "$WORKBENCH_KNOT_RESULT"
+    export WORKBENCH_KNOT_DRIVER="$REPO_ROOT/test/knot/e2e.el"
+    if [[ "$SUITE" == knot-mouse ]]; then
+        command -v xvfb-run >/dev/null || die "knot-mouse needs a private Xvfb display"
+        command -v node >/dev/null || die "Questions needs Node"
+        unset WAYLAND_DISPLAY
+        GDK_BACKEND=x11 timeout 180 xvfb-run -a -s "-screen 0 1600x1040x24 -nolisten tcp" \
+            sh -c 'export KNOT_XTEST_DISPLAY=$DISPLAY; exec emacs -g 163x46+0+0 -l "$WORKBENCH_KNOT_DRIVER"'
+    elif [[ "$SUITE" == knot-text ]]; then
+        command -v script >/dev/null || die "knot-text requires util-linux script"
+        TERM=xterm-256color timeout 90 script -eqc \
+            'stty rows 36 cols 120; exec emacs -nw -l "$WORKBENCH_KNOT_DRIVER"' /dev/null >/dev/null
+    else
+        timeout 300 emacs -l "$WORKBENCH_KNOT_DRIVER"
+    fi
+    status=$?
+    cat "$WORKBENCH_KNOT_RESULT"
+    [[ -s "$WORKBENCH_KNOT_RESULT" ]] || die "Emacs exited without a result"
+    exit "$status"
+fi
 start_daemon
 if [[ "$SUITE" = delivery ]]; then
     seed_delivery

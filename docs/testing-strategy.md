@@ -106,6 +106,12 @@ just test-all
 ```
 
 `just test-all` runs `just test`, `just test-daemon` and all four graphical suites.
+
+The [optional KNOT suites](knot.md#verification) add real mouse and
+keyboard journeys for Library, Canvas, Questions, pinned evidence and note
+editing, plus terminal checks and benchmarks. Use the separate KNOT Python
+environment. The pointer suite uses a private Xvfb display and Node.
+
 The daemon suite uses a private local socket and a temporary home. It exercises
 real stop and restart checks with a disposable draft and a suspended test
 server. It needs Unix sockets and signals but no Doom or graphical display.

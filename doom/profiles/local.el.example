@@ -44,3 +44,14 @@
 ;;         workbench-jira-status-backlog "Backlog"
 ;;         workbench-jira-status-wip "In Progress"
 ;;         workbench-jira-status-done "Done"))
+
+;; KNOT. Use a separate, explicit grant for each authorised profile.
+;; (when (equal workbench/profile "personal")
+;;   (setq workbench-knot-profiles
+;;         '(("personal" "/absolute/authorised-dataset" "/absolute/knot/.venv/bin/python"))
+;;         workbench-knot-startup t       ; optional, personal only
+;;         workbench-knot-start-tab 'library
+;;         ;; Optional. Also supplies the Node executable for Questions.
+;;         workbench-knot-live-profiles '(("personal" "/absolute/path/to/node"))))
+;; Without large-map motion, Questions uses Node on exec-path or
+;; workbench-knot-node-program. No other KNOT view needs Node.

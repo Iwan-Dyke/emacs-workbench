@@ -52,6 +52,7 @@ Working:
 - [live editor context](docs/ai-context.md) for project agents, with an optional MCP tool
 - [Trace](docs/code-maps.md) for entry points, callers, hook registrations and tests
 - org-roam knowledge graph, Jira-to-org sync, ADR discovery
+- optional [KNOT workspace](docs/knot.md) with Library, live Canvas graph, Questions and revision-safe editing
 - custom agenda views (today, stale, weeknotes, inbox)
 - visual enhancements (lin, org-modern, hl-line)
 - frame close and daemon shutdown commands

@@ -16,6 +16,7 @@
        :desc "Repos dashboard" "g" #'workbench/open-repos)
 
       (:prefix-map ("n" . "notes")
+       :desc "Open KNOT" "k" #'workbench/open-knot
        :desc "Open agenda" "a" #'workbench-org/open-agenda
        :desc "Weeknote" "w" #'workbench-org/open-weeknote
        :desc "Find node" "f" #'org-roam-node-find
