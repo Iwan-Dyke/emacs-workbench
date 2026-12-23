@@ -88,7 +88,7 @@ person has no account, so they cannot hold one. Only home members count, not
 people who support.
 
 **More than one Feature in progress is a warning.** The card reads
-`Features DPT-1, DPT-2` with `Exception: 2 Features in this workflow` in amber.
+`Features WB-1, WB-2` with `Exception: 2 Features in this workflow` in amber.
 The workflow page lists every Feature as its own amber card with who holds it
 and its status (three fit, and `+1 more Feature` says how many more). The
 overview header counts them, for example `1 Feature exception`. The same
