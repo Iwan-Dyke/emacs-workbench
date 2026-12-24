@@ -137,6 +137,11 @@
 
 ;;; ── Text properties (colour coding) ────────────────────────────────────────
 
+(defun test-repos-render--primary-face (pos)
+  "Return the leading face at POS, before vtable's default face."
+  (let ((face (get-text-property pos 'face)))
+    (if (listp face) (car face) face)))
+
 (ert-deftest repos-render/clean-repos-have-success-face ()
   "Clean repos are rendered with success face."
   (let ((buf (workbench-repos--render test-repos-render--sample)))
@@ -147,11 +152,7 @@
           ;; Check the status pip before the name
           (goto-char (match-beginning 0))
           (backward-char 2)
-          (let ((face (get-text-property (point) 'face)))
-            (should (or (eq face 'success)
-                        (and (listp face) (memq 'success face))
-                        ;; May be a custom face inheriting success
-                        (equal face 'workbench-repos-clean)))))
+          (should (eq (test-repos-render--primary-face (point)) 'workbench-repos-clean)))
       (kill-buffer buf))))
 
 (ert-deftest repos-render/dirty-repos-have-warning-face ()
@@ -163,10 +164,7 @@
           (search-forward "sifft")
           (goto-char (match-beginning 0))
           (backward-char 2)
-          (let ((face (get-text-property (point) 'face)))
-            (should (or (eq face 'warning)
-                        (and (listp face) (memq 'warning face))
-                        (equal face 'workbench-repos-dirty)))))
+          (should (eq (test-repos-render--primary-face (point)) 'workbench-repos-dirty)))
       (kill-buffer buf))))
 
 ;;; ── Path text property for navigation ──────────────────────────────────────
@@ -291,9 +289,7 @@
         (with-current-buffer buf
           (goto-char (point-min))
           (search-forward "↓3")
-          (let ((face (get-text-property (match-beginning 0) 'face)))
-            (should (or (eq face 'error)
-                        (eq face 'workbench-repos-behind)))))
+          (should (eq (test-repos-render--primary-face (match-beginning 0)) 'workbench-repos-behind)))
       (kill-buffer buf))))
 
 ;;; ── Render ordering ────────────────────────────────────────────────────────

@@ -348,6 +348,8 @@
                    (if subject-width (+ subject-width 2) 0)))
          (name-width (if compact (max 5 names) (min (if wide 42 30) (/ names 2))))
          (branch-width (- names name-width)))
+    ;; Return styled strings directly. vtable can reuse its initial width
+    ;; measurements when no formatter changes the string at insertion.
     (make-vtable
      :use-header-line nil
      :face 'default
@@ -359,45 +361,45 @@
      (delq nil
            (list
             (list :name "" :width 1
-                  :getter (lambda (repo _table) (plist-get repo :state))
-                  :formatter (lambda (state)
-                               (propertize (if (eq state 'unknown) "?" "●")
-                                           'face (if (eq state 'clean)
-                                                     'workbench-repos-clean
-                                                   'workbench-repos-dirty))))
+                  :getter (lambda (repo _table)
+                            (pcase (plist-get repo :state)
+                              ('clean (propertize "●" 'face 'workbench-repos-clean))
+                              ('dirty (propertize "●" 'face 'workbench-repos-dirty))
+                              (_ (propertize "?" 'face 'workbench-repos-dirty)))))
             (list :name "Repository" :width name-width
                   :getter (lambda (repo _table)
-                            (workbench-repos--display-name repo counts name-width))
-                  :formatter (lambda (name) (propertize name 'face 'workbench-repos-name)))
+                            (propertize (workbench-repos--display-name repo counts name-width)
+                                        'face 'workbench-repos-name)))
             (unless compact
               (list :name "Branch" :width branch-width
-                    :getter (lambda (repo _table) (plist-get repo :branch))
-                    :formatter (lambda (branch) (propertize branch 'face 'workbench-repos-branch))))
+                    :getter (lambda (repo _table)
+                              (propertize (or (plist-get repo :branch) "—") 'face 'workbench-repos-branch))))
             (list :name "Status" :width status-width
                   :getter (lambda (repo _table)
                             (pcase (plist-get repo :state)
-                              ('clean "Clean")
-                              ('dirty (format (if tiny "%d dirty" "%d changed") (plist-get repo :dirty)))
-                              (_ "unknown")))
-                  :formatter (lambda (status)
-                               (propertize status 'face (if (equal "Clean" status)
-                                                            'workbench-repos-dim
-                                                          'workbench-repos-dirty))))
+                              ('clean (propertize "Clean" 'face 'workbench-repos-dim))
+                              ('dirty (propertize
+                                       (format (if tiny "%d dirty" "%d changed") (plist-get repo :dirty))
+                                       'face 'workbench-repos-dirty))
+                              (_ (propertize "unknown" 'face 'workbench-repos-dirty)))))
             (list :name "Sync" :width sync-width
-                  :getter (lambda (repo _table) (workbench-repos--sync-label repo))
-                  :formatter (lambda (sync)
-                               (propertize sync 'face (if (string-match-p "↓" sync)
-                                                          'workbench-repos-behind
-                                                        'workbench-repos-dim))))
+                  :getter (lambda (repo _table)
+                            (propertize (workbench-repos--sync-label repo)
+                                        'face (if (> (plist-get repo :behind) 0)
+                                                  'workbench-repos-behind
+                                                'workbench-repos-dim))))
             (when wide
               (list :name "Last Commit" :width 18
-                    :getter (lambda (repo _table) (or (plist-get repo :last-commit) ""))
-                    :formatter (lambda (time) (propertize time 'face 'workbench-repos-dim))))
+                    :getter (lambda (repo _table)
+                              (propertize (or (plist-get repo :last-commit) "") 'face 'workbench-repos-dim))))
             (when subject-width
               (list :name "Subject" :width subject-width
                     :getter (lambda (repo _table)
-                              (replace-regexp-in-string "[\t\r\n]+" " " (or (plist-get repo :last-msg) "")))
-                    :formatter (lambda (subject) (propertize subject 'face 'workbench-repos-dim)))))))))
+                              (propertize (truncate-string-to-width
+                                           (replace-regexp-in-string
+                                            "[\t\r\n]+" " " (or (plist-get repo :last-msg) ""))
+                                           subject-width nil nil "…")
+                                          'face 'workbench-repos-dim)))))))))
 
 (defun workbench-repos--sync-label (repo)
   "Return the outgoing, incoming and stashed counts for REPO."
