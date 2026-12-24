@@ -1,6 +1,7 @@
-# Team delivery in Command Centre
+# Team delivery in PACE
 
-Run `M-x workbench-cc-open` in the work profile. The dashboard opens with
+**PACE** stands for Planning, Allocation, Commitments and Evidence. Return
+with `SPC w h` or run `M-x workbench-cc-open` on work. The dashboard opens with
 one folded card per workflow. Scan the people, Feature, current ticket,
 yesterday and Next. The right side separates working time from the last
 comment and issue update. Jira owns the facts. The local plan owns the
@@ -28,12 +29,24 @@ choices about who works together and what to pull next.
   work, commitments and recent resolutions. `T` filters to open Tasks
   in this workflow. `u` opens the separate team Backlog.
 
-Active Stories appear first, with violations first. Other
-active work, uncertain statuses, ranked Next and completed tickets follow.
+Look first for a breached time limit or an unexpected active ticket type.
+Tickets past target and stale open work follow, ahead of routine work and
+ranked Next. An old update is a reason to check in, never a judgement
+about effort. A Task can breach its open-time limit while still in Next.
 Rows show type, Jira status, assignee, timing or readiness, last visible
 comment and update. Narrow panes stack the metadata. Scroll with the
 wheel or Page Up and Page Down. Canvas keeps the workflow heading in
 view while scrolling a long list.
+
+**Today and yesterday** appear at the end of the list. `H` jumps to the
+first earlier completion from the rolling last seven days. Press `H` again
+to fold that group. This affects just the selected workflow. The Feature
+totals, WIP, team throughput and `/` search retain their own scopes.
+Jira resolution timestamps and dated Jira query results establish the
+window. A comment or last edit cannot establish when a ticket finished.
+The report shows a count when dates cannot be verified. Older tickets
+stay out of the list. The seven-day clock ends at the last collection,
+and the day boundary follows the Jira timezone. Use `R` to update it.
 
 Folding and navigation use the existing snapshot. Workflow IDs and ticket
 keys preserve selection across refreshes. If a ticket leaves the workflow,
@@ -133,6 +146,7 @@ Keys are local to Command Centre, including Evil normal state.
 | Open inline | `RET`, `l` or `O` on a heading enters tickets. On a ticket, `i` reads it and `RET` shows evidence. `h` or `q` goes up |
 | Build a report | `Tab` toggles one section, `Shift-Tab` toggles all, wheel or Page Up and Page Down scroll |
 | Explore | `T` workflow Tasks, `t` team signals, `y` yesterday, `f` Stories, `P` assignments |
+| Completion history | `H` show or fold earlier completions within the last seven days |
 | Inspect | `/` or `C-s` finds a loaded ticket, `v` value, `c` comments, `d` description, `M` older comments, `Tab` next link, `RET` follows it. Only `J` opens Jira externally |
 | Plan | `W` create, `w` rename, reorder, archive, change limit or exception, purpose or local outcome, release or clear Next. `F` links or clears a Feature. `a` associates current work |
 | Choose next | `n` candidates, `n` again to nominate, `S` confirm a prepared local start. `N` team Next, `u` Backlog, `b` [board](workflows.md#review-the-jira-board) |
@@ -163,7 +177,7 @@ actual Jira field ID. Restart the work daemon after changing settings.
         workbench-delivery-extra-ticket-types nil  ; e.g. '("Research")
         workbench-jira-status-backlog "Backlog"
         workbench-jira-status-next "Next for development"
-        workbench-delivery-todo-statuses '("To Do" "Todo" "Next for development")
+        workbench-delivery-todo-statuses '("To Do" "Todo" "Next for development" "Selected for Development")
         workbench-jira-status-wip "In Progress"
         workbench-jira-status-done "Done"
         workbench-delivery-queue-order "Rank"
@@ -280,7 +294,8 @@ include other people in the same project.
 | Story capacity | Active and locally started Stories compared with distinct home and supporting participants. A shared Story and up to one Story per participant are both valid. Unallocated people add no capacity. This check makes no claims about individual effort |
 | Task capacity | Active Tasks compared with one across the entire workflow. More than one is flagged independently of age. Recording a local exception requires a reason. A Jira change can exceed the limit without a local edit |
 | Timing totals | Distinct active workflow Stories over two working days and visible open Tasks over one working day. The latter includes unmatched team Tasks. `t` also lists Features beyond seven working days |
-| Type violations | Each distinct inline ticket of a known, unapproved type counts once, including Done and Also assigned. Folded headings summarise their own tickets. The team list in `t` uses the same snapshot. Missing types are unknown |
+| Type violations | Each distinct workflow ticket of a known, unapproved type counts once, including Also assigned. Confirmed completions older than seven days are excluded. Missing dates cannot establish age. The team list in `t` uses the same snapshot. Missing types are unknown |
+| Workflow completions | Done tickets linked to the workflow, including children. Resolution dates take priority. If the CLI omits them, PACE can use linked-account history or positive Jira date-window matches. The collector reuses yesterday and team queries and can add at most two scoped key-only queries for missing dates. Opening or folding a group reads the cached snapshot |
 | Feature progress | Direct children of configured Story types. Jira category or configured status determines Done, In Progress and left. Left includes Next and Backlog. A partial family read suppresses totals. `i` on the Feature shows the breakdown |
 | Next and Backlog | Direct To Do Stories and Tasks in Jira rank order, with one optional local nomination. Without a Feature the card identifies team queue suggestions. A type warning can appear on a To Do ticket outside the candidate list. `u` keeps Backlog separate. Local choices never change Jira board counts |
 | Prepared | A recently verified ranked candidate with stated value and acceptance criteria. Empty or placeholder text does not qualify. This checks presence only. Inspect the full ticket if a search omitted fields |

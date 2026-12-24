@@ -23,20 +23,26 @@
 ;; (setq workbench-jira-code-root "~/projects/"
 ;;       workbench-org-adr-scan-root "~/decisions/")
 
-;; Repos dashboard — directories to scan for git repos
+;; Order after PACE (work) or main (personal). Add weeknote to open it on
+;; startup. The knot entry still requires personal KNOT opt-in and a grant.
+;; (setq workbench-startup-workspaces '(agenda knot repos files ai))
+;; (setq workbench-dashboard-canvas nil) ; Text in Project and Repos
+
+;; Repos scans locally. Git network commands share one paced queue per daemon.
 ;; (setq workbench-repos-roots '("~/code/" "~/projects/")
-;;       workbench-repos-fetch-concurrency 4
+;;       workbench-repos-fetch-concurrency 1
+;;       workbench-repos-network-interval 3
 ;;       workbench-repos-fetch-timeout 60)
 
-;; Choose auto, cards, expanded or tree. Nil zoom fits the visible window.
+;; Choose rows, auto, cards, expanded or tree. Nil zoom fits the visible window.
 ;; (when (equal workbench/profile "work")
 ;;   (setq workbench/command-centre-view 'delivery
-;;         workbench-delivery-initial-layout 'auto
+;;         workbench-delivery-initial-layout 'rows
 ;;         workbench-delivery-initial-zoom nil
 ;;         workbench-delivery-default-limit 1
 ;;         workbench-delivery-feature-types '("Feature")
 ;;         workbench-delivery-story-types '("Story")
-;;         workbench-delivery-todo-statuses '("To Do" "Todo" "Next for development")
+;;         workbench-delivery-todo-statuses '("To Do" "Todo" "Next for development" "Selected for Development")
 ;;         workbench-delivery-queue-order "Rank"
 ;;         workbench-cc-canvas-zoom nil
 ;;         workbench-jira-stale-days 14

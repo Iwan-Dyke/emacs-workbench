@@ -8,7 +8,9 @@ Use Doom’s `SPC` leader in Evil normal mode. Capital letters matter.
 | --- | --- |
 | `SPC TAB TAB` | Switch workspace |
 | `SPC TAB n`, `SPC TAB r`, `SPC TAB d` | Create, rename or delete a workspace |
-| `SPC w s`, `SPC w g` | Prepare startup workspaces or open Repos |
+| `SPC w h` | Return to PACE on work or the main workspace on personal |
+| `SPC w d`, `SPC w n` | Reopen the project dashboard or visit this week’s note in its own workspace |
+| `SPC w s`, `SPC w g` | Prepare missing startup workspaces or open Repos |
 | `SPC w p`, `SPC w a` | Show profile or default agent |
 | `SPC w t` | Switch theme |
 | `SPC w r` | Resize with `h l` for width, `j k` for height, `=` to balance, `Esc` to exit |
@@ -36,6 +38,7 @@ terminal input and agent escape keys.
 | --- | --- | --- |
 | [Team delivery](delivery.md#keyboard-reference) | `j k`, `RET` or `l`, `h` or `q` | Follow visible rows, enter the inline ticket list, go up |
 | Delivery report | `Tab`, `Shift-Tab`, `Page Up` and `Page Down` | Toggle one workflow, toggle all, scroll the report |
+| Delivery report | `H` | Show or fold earlier completions in this workflow’s last seven days |
 | Team delivery | `T`, `P` | Inspect open Tasks or show workflow assignments |
 | Team delivery | `f`, `y`, `t`, `v`, `c`, `d` | Stories, yesterday, team signals and type violations, value, comments, source |
 | Team delivery | `i` or `I` | Read the heading’s Feature or the selected ticket and comments in Emacs |
@@ -62,11 +65,14 @@ terminal input and agent escape keys.
 | Project | `Tab`, `Shift-Tab`, `RET` | Move between buttons and activate |
 | Project | `f`, `s`, `g`, `t` | Find a file, search, open Magit or toggle the terminal |
 | Project | `a`, `e`, `r`, `R` | Toggle agent or explorer, open README or refresh data |
-| Repos | `j`, `k`, `RET` | Move down, move up or open project |
+| Project and Repos | `+`, `-`, `0`, `C-c v` | Enlarge, shrink, reset size or toggle Canvas and text locally |
+| Repos | `j`, `k`, `RET`, `o` | Move down, move up, open a lightweight project or open its full layout |
 | Repos | `i`, `g` | Inspect row details or toggle Magit |
 | Repos | `f`, `s`, `/`, `c` | Cycle filter, cycle sort, search by name or clear search and filter |
-| Repos | `r`, `u` | Rescan or fetch all |
-| Repos | `p`, `P`, `q` | Pull selected, pull all eligible checkouts including hidden rows, or quit |
+| Repos | `1` through `6` | All, dirty, clean, behind, ahead, unknown |
+| Repos | `r`, `U`, `F`, `u` | Rescan locally, fetch selected, fetch all matches or fetch every checkout |
+| Repos | `p`, `P` | Fast-forward the selected checkout or all eligible checkouts including hidden rows |
+| Repos | `x`, `!`, `?`, `q` | Stop pending operations, visit the next failure in this view, show help or quit |
 
 ## Notes
 

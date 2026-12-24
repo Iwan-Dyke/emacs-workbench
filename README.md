@@ -37,11 +37,11 @@ Working:
 - focused sync wrapper
 - profile-specific personal/work daemons
 - Doom workspaces
-- startup workspaces (agenda, AI agent, files, repos)
-- [Team delivery](docs/delivery.md) in Command Centre with expandable workflow cards, a native tree, people planning and a secondary Jira board
+- ordered startup workspaces and an optional ISO weeknote workspace
+- [PACE](docs/delivery.md), the work Command Centre for Planning, Allocation, Commitments and Evidence
 - project coding workspace with full layout (Treemacs | Dashboard | AI)
-- project intelligence dashboard (overview, git, languages, deps, CI/CD)
-- multi-repo operations dashboard (repos workspace, vtable-based)
+- responsive Emacs 32 Canvas summaries in Project and Repos, with native text fallback
+- searchable repository table with paced background fetches and fast-forward pulls
 - Treemacs project tree on demand
 - popup Magit with frame-specific workspace restoration
 - popup terminal with frame-specific workspace restoration
@@ -57,32 +57,38 @@ Working:
 - visual enhancements (lin, org-modern, hl-line)
 - frame close and daemon shutdown commands
 
-## Workflow
+## A day in Workbench
 
-The default workflow is command-centre-first (work profile):
+Start in **PACE** on work. Scan the team, expand a workflow with `RET`,
+read the Feature or selected ticket with `i`, then use `SPC w g` to
+choose a checkout. `SPC w h` takes you home from any workspace.
 
 ```text
-Command Centre → files workspace (Dirvish) → SPC p o → project workspace
+PACE → Agenda → Repos or Files → SPC p o → project workspace
 ```
 
-`SPC p o` from Dirvish builds the full coding layout at once:
+`SPC p o` uses the selection in Repos or Dirvish to build the full coding layout.
 
 ```text
 Treemacs | Project Dashboard | AI Pane (kiro/claude/codex)
 ```
 
-The repos workspace (`SPC w g`) shows all repos under `~/code/` with
-branch, status and ahead/behind counts. Use `i` for details, `c` to reset
-filters and `u` to fetch. `P` considers all eligible checkouts, including
-rows hidden by your filter.
+Use `SPC w d` to return to the project summary. Project and Repos support
+`+`, `-`, `0` and `C-c v` for size and text mode. Repos scans locally.
+Fetch one checkout with `U`, search with `/` and fetch matches with `F`,
+or fetch all with `u`. `P` includes hidden eligible checkouts. See the
+[Git queue controls and limits](docs/workflows.md#check-multiple-repositories).
 
-Startup workspaces (auto-created on first frame):
+The first graphical frame prepares these workspaces in order.
 
-1. Command Centre (work) or Doom dashboard (personal)
-2. Agenda (org-agenda today view)
-3. AI (profile default tool running full-window)
-4. Files (full-frame Dirvish with cursor memory)
-5. Repos (multi-repo status dashboard)
+1. `PACE` on work or `main` with the Doom dashboard on personal
+2. `agenda` with today’s commitments
+3. `repos` with local Git status
+4. `files` with a full-frame Dirvish preview
+5. `ai` with the profile’s default agent
+
+[Configure the order](docs/profiles.md#startup-order) to include `weeknote`.
+Personal KNOT startup remains opt-in and follows Agenda by default.
 
 ## Commands
 
@@ -227,6 +233,7 @@ just stop work
 
 | Action | Keys |
 | --- | --- |
+| Return home, reopen the project summary or visit the weeknote workspace | `SPC w h`, `SPC w d` or `SPC w n` |
 | Open Files or toggle the tree | `SPC f m` or `SPC e` |
 | Open a full or lightweight project workspace | `SPC p o` or `SPC p O` |
 | Find a project file or search | `SPC p f` or `SPC p s` |

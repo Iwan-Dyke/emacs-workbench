@@ -1,10 +1,18 @@
 # Workflows
 
 Each profile has a separate daemon. Run `startup` for personal or
-`startup-work` for work. The first graphical frame prepares Agenda, the
-profile’s AI workspace, Files and Repos, then returns to the starting
-workspace. Work opens Command Centre there. Personal keeps the Doom dashboard.
-Use `SPC TAB TAB` to switch workspaces and `SPC w s` to retry startup.
+`startup-work` for work. The first graphical frame opens **PACE** on work
+and `main` with the Doom dashboard on personal. Use `SPC w h` to return.
+Agenda, Repos, Files and the profile agent follow home in the tab list.
+Personal KNOT startup remains optional. [Set the order](profiles.md#startup-order)
+or add a weeknote. `SPC TAB TAB` switches workspaces and `SPC w s` retries
+missing destinations.
+
+Start by scanning team delivery and your agenda. Use `SPC w n` to capture
+a decision in this week’s note. `SPC w g` shows the available checkouts.
+Select one and press `o` to start coding or `RET` for just the project.
+From an editor, `SPC w d` returns to the project dashboard while keeping
+the other panes and agent. `SPC w h` returns to team delivery on work.
 
 ## A project from Files
 
@@ -13,8 +21,8 @@ Use `SPC TAB TAB` to switch workspaces and `SPC w s` to retry startup.
    full-frame preview when Dirvish is active.
 2. Select a directory, or a file inside it, and press `SPC p o`. Workbench
    uses that directory as the workspace root, including folders inside a
-   repository. The agent starts at the detected project root. Elsewhere
-   the same command prompts for a directory.
+   repository. The agent starts at the detected project root. In Repos
+   the same keys use the selected checkout. Elsewhere they ask for a directory.
 3. Use `SPC p O` for a lightweight project workspace. A new one starts on
    the project dashboard. Press `Tab` to step through actions, `RET` to use
    one, `r` for the README and `R` to recollect project data.
@@ -28,6 +36,15 @@ Files remembers each frame’s directory and selected file. After the last
 graphical frame closes, the next one inherits its Files position. When a
 remembered local directory disappears, Files opens the closest available parent.
 
+On graphical Emacs 32 with Canvas, the project summary shows the branch,
+local changes, upstream comparison and a breakdown of tracked files by
+extension. The action row is usable while a background worker reads the
+checkout. `R` collects a fresh snapshot. A warning identifies cached
+information after a failed refresh or a pull. Project and Repos keep
+their actions and text table or sections in ordinary buffers. Use `+`,
+`-` and `0` for size, `C-c v` to toggle the summary and text. Narrow
+splits, terminals and older Emacs builds fall back to text.
+
 A project dashboard reads literal Make targets without running Make. Included,
 generated and computed rules may be absent. A Justfile uses `just --summary`.
 Statistics reflect tracked files, with binary files excluded from line counts.
@@ -40,26 +57,46 @@ symlinks and ignored directories are skipped. See [profiles](profiles.md) to
 change roots, timeouts or concurrency.
 
 - Press `/` to narrow names, `f` to cycle filters, `s` to sort, and `c` to
-  clear the search and filter while keeping your sort.
+  clear the search and filter while keeping your sort. `1` through `6`
+  select All, Dirty, Clean, Behind, Ahead and Unknown. On Canvas, click a
+  count for the same filter. A dirty branch can also be behind.
 - Use `j` and `k` to move. `i` shows details even in a narrow window. `g`
-  opens Magit for that checkout. `RET` opens its project workspace.
+  opens Magit. `RET` opens its project and `o` opens the full layout.
   The active row stays highlighted after a background refresh. If you
   have two windows on Repos, each can follow a different checkout.
-- `r` rescans local checkouts. `u` fetches in the background and updates
-  existing rows. A failed scan keeps the last rows with a warning. Press `r`
-  to retry. A question mark means Git could not establish the working state.
+- Startup and `r` read local Git state. Incoming and outgoing counts
+  compare against the local tracking ref. Use `U` to fetch one checkout,
+  `F` to fetch the full set matching your filter and search, or `u` to
+  fetch all, including hidden rows. Changing filters leaves a running
+  batch alone. A failed scan keeps the last rows with a warning.
+  A question mark means Git could not establish the working state.
 - `p` pulls the selected branch. `P` considers **every cached checkout**,
   including those hidden by the current filter. Both use fast-forward only.
   Workbench checks the live branch, commit, upstream and working tree first.
   Fetch before pulling to update incoming counts. Inspect diverged branches
-  in Magit. Pulling runs synchronously and may take time on slow remotes.
+  in Magit. Pulls run in the background. Changed checkouts are skipped.
+- `x` stops pending starts. The current Git process finishes normally.
+  `!` jumps to the next failed checkout in this view. Clear filters with
+  `c` if needed. `?` lists the controls.
 - After a successful pull, project dashboards inside that checkout display
   a warning until you press `R`. This also refreshes the cached project data.
   Changes made outside Repos still need a manual refresh.
 
+**For a large Bitbucket workspace**, start with `/` then `F`. Each daemon
+defaults to one Git operation at a time and at least three seconds between
+starts. A batch of 127 takes at least 6 minutes 18 seconds to reach the
+last launch. Workbench never runs catch-up bursts after a pause. An
+explicit throttle stops pending work for at least five minutes and
+honours a longer numeric `Retry-After` when Git exposes it. Three
+consecutive failures stop the batch for at least one minute. Restart
+manually after the cooldown. Fetches time out after 60 seconds. Pulls
+are allowed to finish. The limit covers Workbench Git launches in this
+daemon. Other clients, other daemons and Git’s internal network requests
+have separate behaviour. See [configuration](profiles.md#local-settings).
+
 ## Read and refresh Command Centre
 
-Use `M-x workbench-cc-open` in either profile. Work opens
+Use `M-x workbench-cc-open` in either profile. Work opens PACE for
 [Team delivery](delivery.md) with a card per workflow. Read yesterday's
 evidence, today's outcome and the next ranked work together. Use
 `Tab` to pin or fold a workflow and `Shift-Tab` to toggle the whole report.
@@ -68,6 +105,8 @@ Stories. Features stay in the heading. Other ticket types outside the
 [approved list](delivery.md#how-work-joins-a-workflow) stay visible with
 a warning. `j k` follow visible rows and `h` or `q` goes up. `i` reads
 the Feature or selected ticket in Emacs.
+Check flagged work first. Today’s and yesterday’s completions follow
+ranked Next. `H` reveals earlier completions in the last seven days.
 `T` opens workflow Tasks and `t` opens team signals. `e` cycles layouts.
 `p a` adds a name, `p A`
 [browses Jira](delivery.md#add-someone-without-an-account-id). Press

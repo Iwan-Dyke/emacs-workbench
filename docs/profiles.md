@@ -21,7 +21,7 @@ frame leaves its daemon available for reconnection.
 | Profile | Daemon | Default agent | First view |
 | --- | --- | --- | --- |
 | Personal | `workbench-personal` | Codex | Doom dashboard |
-| Work | `workbench-work` | Kiro via `kiro-cli` | Team Command Centre |
+| Work | `workbench-work` | Kiro via `kiro-cli` | PACE, the team Command Centre |
 
 Use `SPC w p` and `SPC w a` to check the active profile and agent. Both
 profiles start with Wayne Tech. `SPC w t` switches themes at runtime.
@@ -49,7 +49,8 @@ inside that check as well.
 ```elisp
 (setq workbench-code-root "~/code/"
       workbench-repos-roots '("~/code/" "~/projects/")
-      workbench-repos-fetch-concurrency 4
+      workbench-repos-fetch-concurrency 1
+      workbench-repos-network-interval 3
       workbench-repos-fetch-timeout 60)
 
 (when (equal workbench/profile "work")
@@ -65,7 +66,35 @@ inside that check as well.
 `workbench-jira-code-root` for Command Centre or
 `workbench-org-adr-scan-root` for [decision discovery](knowledge.md).
 Repos uses `workbench-repos-roots` when set and otherwise scans the
-Jira code root. The fetch timeout is in seconds per checkout.
+Jira code root. The fetch timeout applies per checkout. The interval is
+the minimum number of seconds between starts across fetch and pull commands
+in one daemon. Raising fetch concurrency still respects that interval.
+Pulls always run one at a time. Leave the interval positive for remote Git.
+Use `(setq workbench-dashboard-canvas nil)` for text-only Project and Repos
+buffers. The delivery dashboard has its own layout setting.
+
+## Startup order
+
+`SPC w h` returns to the named home. Work calls it `PACE` and personal keeps
+`main`. Both default to `(agenda knot repos files ai)` after home. The
+`knot` entry only runs with the existing [personal KNOT setup](knot.md)
+and `workbench-knot-startup` enabled. Listing it grants no data access.
+For example, to prepare a weeknote on work and leave the full-window agent
+on demand, put this in `doom/profiles/local.el`.
+
+```elisp
+(when (equal workbench/profile "work")
+  (setq workbench-startup-workspaces '(agenda weeknote repos files)))
+```
+
+`SPC w n` opens the current ISO week in `weeknote` at any time. `SPC n w`
+visits the same note in place. `SPC w s` retries failed destinations and
+opens missing ones without reordering existing tabs or restarting agents.
+The new order takes effect on the next daemon start. An empty list keeps
+only the profile home. Project directories sharing a tool name get a
+numeric suffix so opening a tool later leaves their editors intact.
+
+## Command Centre views
 
 Work defaults to `'delivery`. [Team delivery](delivery.md) uses workflow
 cards on graphical Emacs 32 with Canvas and an expandable text tree elsewhere.

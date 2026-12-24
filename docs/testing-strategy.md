@@ -45,6 +45,15 @@ The async tests send a large multilingual form through a real batch child.
 They also replace a request during transmission, force a write failure and
 check that a timeout delivers once and removes the process and buffer.
 
+## Large repository rehearsal
+
+`just test-repos-bulk` creates 127 disposable clones and an incoming
+commit, scans, fetches and fast-forwards them at the default interval.
+It verifies the gap between all 254 Git launches, post-pull hooks and
+the final status. Git permits only the local file protocol. Allow about
+13 minutes. The regular unit suite uses a simulated clock to check early
+timers, sleep, scope, refusal, cooldown, cancellation and changed checkouts.
+
 ## Live editor context
 
 `test/test-context.py` checks both named sockets through a stub client,
@@ -106,6 +115,10 @@ just test-all
 ```
 
 `just test-all` runs `just test`, `just test-daemon` and all four graphical suites.
+The graphical checks exercise the profile home and workspace order,
+weeknote return, the visible Treemacs root, project and Repos controls,
+Canvas zoom and text fallback. Delivery tests exercise the weekly fold
+using synthetic Jira data, including an old ticket edited today.
 
 The [optional KNOT suites](knot.md#verification) add real mouse and
 keyboard journeys for Library, Canvas, Questions, pinned evidence and note
