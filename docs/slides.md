@@ -1,64 +1,115 @@
 # Slides
 
-Press **`SPC w v`** in either profile, or run `M-x workbench/open-slides`.
-The first visit outside Org opens [After hours](../doom/examples/after-hours.org),
-a four-slide example with fictional data. Further visits resume the deck.
-Opening Slides from a saved Org file starts at the heading containing point.
+Press **`SPC w v`** in a saved Org or Slidev Markdown file to present from
+the slide at point. In another buffer, the first visit opens an example.
+Further visits resume the last deck in the profile's `slides` workspace.
+
+**Try it in a minute.** Press `d` for [After hours](../doom/examples/after-hours.org)
+or [The 7am feed](../doom/examples/pipeline.md). Step through with `j` and `k`.
+Press `e` to inspect the source. Copy the example before editing it, save
+and press `SPC w v` again. Both examples use fictional data.
+
+| Org • After hours | Slidev Markdown • The 7am feed |
+| --- | --- |
+| ![A train crosses a viaduct at night](images/slides-rail.png) | ![An isometric chart above three data layers](images/slides-layers.png) |
+
+| Trend from a table | Code with a line range |
+| --- | --- |
+| ![Five trials plotted from the source table](images/slides-trend.png) | ![A Python example with lines three and four highlighted](images/slides-code.png) |
+
+These are full HD exports from the same Canvas painter used in Emacs.
+
+## Present
 
 | Key | Action |
 | --- | --- |
-| `→`, `l`, `j`, `n`, `RET`, `Page Down` | Next slide |
-| `←`, `h`, `k`, `p`, `Page Up` | Previous slide |
+| `j`, `l`, `→`, `n`, `RET`, `Page Down` | Next slide |
+| `k`, `h`, `←`, `p`, `Page Up` | Previous slide |
 | `Home`, `End` | First or last slide |
-| `/` | Pick a numbered title with completion |
-| `1` to `4` | Follow a numbered choice on a menu slide |
-| `F11` | Toggle full screen for the Emacs frame |
-| `f` | Hide or show the control strip |
-| `v` | Switch between text and automatic display |
-| `o` | Choose another saved Org file or image folder |
-| `e` | Visit the slide heading or original image |
-| `g` | Reload from disk and try to keep the same slide |
-| `q` | Return to the workspace that opened Slides |
+| `/` | Jump by title or slide number |
+| `1` to `4` | Follow a numbered choice on an Org menu |
+| `F11`, `f` | Toggle frame fullscreen and the viewer's control strip separately |
+| `b` | Blank the slide. Move with `j` or `k` and press `b` to resume |
+| `?` | Show the shortcuts and current rendering size |
+| `v` | Switch between public source text and automatic display |
+| `o`, `d` | Open a file or image folder, or choose a bundled example |
+| `e`, `g` | Visit the source, or reload the saved deck at the same slide |
+| `E` | Export the loaded Canvas deck to a new full HD or 4K PNG folder |
+| `q` | Dismiss the guide or blank screen. On a slide, return to the previous workspace |
 
-## Make a deck
+For a projector, show Slides in one window and use `F11` then `f`. All copies
+of the viewer in a profile share the current page. `b` blanks the viewer
+buffer only. Other windows, messages, prompts and the source editor remain
+visible on a shared screen. Leave screen sharing before editing private notes.
 
-Copy the example or save this as `talk.org`. Each top-level heading starts
-a slide. The optional `#+title` labels the deck. Keep the opening and
-closing text short for the illustrated layout.
+You can also use `M-x workbench/open-slides`. With a prefix argument it asks
+for a file or folder. A failed read leaves the previous deck available.
+Slides opens on demand in either profile. To start it with the daemon, add
+`slides` to the [startup order](profiles.md#startup-order).
+
+## Write an Org deck
+
+Each visible top-level heading starts a slide. Use `#+title` for the running
+label. Nested headings stay off screen, as do top-level `COMMENT` and
+`:noexport:` headings. Slides reads the saved file without visiting it or
+evaluating links, Babel code or file-local variables.
 
 ```org
 #+title: Station survey
+#+slides_art: rail
 
-* Where do people board?
-We counted riders on four Friday nights.
+* A later train
+Can station staff catch the last service?
 
 ** Notes
-Ask the audience to guess the busiest stop.
+Ask the audience when they think the shift finishes.
 
-* Two changes to try
-- Run one later departure.
-- Time the connection with the last bus.
+* Eight minutes too late
+#+slide_layout: timeline
+- 23:00 :: The hospital shift ends.
+- 23:10 :: The last train leaves.
+- 23:18 :: Staff reach the station on foot.
 
-* Friday boardings by station
-| Central | 148 |
-| Quays   |  74 |
+* Friday boardings
+#+slide_layout: trend
+| Week | Riders |
+|------+--------|
+| One  |    148 |
+| Two  |    171 |
+| Three |   162 |
+
+* Run the pilot
+#+slide_layout: center
+Count riders for four Fridays.
 ```
 
-Start each list item with `-` or `+` and a space for numbered points.
-For horizontal bars, use a table on its own with up to six label and number
-pairs. Use nonnegative numbers with at least one positive value and omit
-the column header. Orange marks every row tied for the largest value.
+A short opening or closing paragraph gets an illustrated layout. Choose
+`rail`, `layers`, `lake` (the default) or `none` for full-width text.
+`#+slide_art` within a heading changes just that illustration.
+`#+slide_layout: cover` forces a cover on an interior slide.
 
-Subheadings are for notes and stay off the slide. The viewer skips
-top-level `COMMENT` and `:noexport:` headings.
+### Let the content choose the layout
 
-Press `e` to edit the source. Save it and press `SPC w v` to preview that
-slide. If you edit elsewhere, use `g` in Slides. A failed read leaves the
-previous deck in place.
-
-## More layouts
-
-These slides also work together as a short deck.
+- Begin each point with `- ` or `+ `. Paragraphs and lists share the available height.
+- Put positive or zero values in a two-column table, with at least one
+  positive value. Up to six rows become horizontal bars. All maxima are
+  orange. A header with a rule is optional.
+- To show a trend, set `#+slide_layout: trend`. Two to eight points are
+  equally spaced in source order with a zero baseline. Label irregular
+  time intervals explicitly or use bars.
+- A three-column table with a header and rule compares two series on a
+  common scale, with up to five rows. An unsupported table stays in text.
+- Set `#+slide_layout: timeline` for two to four `- Label :: Description`
+  items. The spacing shows order only. For headline figures, omit the
+  layout and use two or three numeric labels, optionally signed or percentages.
+- For side-by-side notes, use `#+slide_layout: two-cols`. Put `::right::`
+  on its own line followed by the second heading as plain text, then its list.
+- For a full-image slide, use a single `[[file:images/plot.png]]` link.
+  The heading identifies the slide in the jump list. Press `e` to visit
+  the heading. Only relative PNG or JPEG files inside the deck folder work.
+- For a code slide, put one named language and `-n` on the source block.
+  Keep to six lines, use spaces for indentation and omit other options.
+  Set `#+slide_focus: 1,3-4` to highlight selected lines.
 
 ```org
 * Pick a question
@@ -78,43 +129,119 @@ These slides also work together as a short deck.
 | Quays   |        74 |       100 |
 
 * Check the sum
+#+slide_focus: 2
 #+begin_src emacs-lisp -n
-(+ 150 100)
+(let ((counts '(150 100)))
+  (apply #'+ counts))
 #+end_src
 ```
 
-- **Menu.** Put one to four links to headings in a list. Press the
-  corresponding number to jump. Each target must exactly match one
-  visible title. Use `/` to return to the menu.
-- **Figures.** Write two or three numeric description items with `::`
-  between the number and its caption. Signs, decimals and percentages work.
-- **Comparison.** Use a three-column table with a header, a separator and
-  up to five rows. Both numeric columns share one scale. Use nonnegative
-  values with at least one positive number.
-- **Code.** Give a single source block a language and the `-n` switch.
-  Keep it to six lines or fewer, indent with spaces and omit other options.
-  Slides displays the code without evaluating it. Press `v` for the original
-  Org text.
+On a menu slide use one to four links to unique visible headings.
+Press the corresponding number to jump, then `/` to return to the menu.
 
-## View an existing presentation
+## Present Slidev Markdown
 
-Export one PNG or JPEG per slide to a dedicated directory. Press `o` and
-choose the directory. The viewer fits each image to the window and orders
-filenames naturally, so `Slide2.PNG` precedes `Slide10.PNG`. It reads the
-images directly. PowerPoint and PDF decks need this export step.
+Open `slides.md` directly. Workbench uses its own typography and colours
+for a static subset of [Slidev syntax](https://sli.dev/guide/syntax).
+It does not start a browser, install Node packages, fetch assets or run Vue.
+The [technical example](../doom/examples/pipeline.md) works in both viewers.
 
-## Display
+```markdown
+---
+theme: default
+title: Delivery lab
+workbenchArt: layers
+---
 
-Org slides use a centred 16:9 Canvas in graphical Emacs 32. Each page
-fits between 640 × 360 and 3840 × 2160 logical pixels. Slides tries large
-type first and a smaller layout if needed. Small splits, dense pages,
-unsupported tables or code, missing glyphs and sessions without Canvas
-use ordinary text. Use Emacs text scaling in that view.
-Image decks use Emacs image support and show filenames in text mode.
+# The 7am feed
 
-The viewer shares one deck and page across the profile’s client frames.
-It fits the smallest visible window. For the largest slide, show Slides
-in one window, press `F11` and hide the controls with `f`.
-Slides opens on demand unless you
-add `slides` to the [startup order](profiles.md#startup-order).
-See the [Canvas module guide](canvas.md) to build another graphical view.
+Can we publish before the morning shift?
+
+<!-- Speaker notes stay off screen. -->
+
+---
+workbenchLayout: trend
+---
+
+# Runtime across three trials
+
+| Trial | Minutes |
+| --- | ---: |
+| A | 48 |
+| B | 26 |
+| C | 12 |
+
+---
+
+# Check the result
+
+- Compare totals.
+- Publish the report.
+```
+
+- Leave a blank line after a plain `---` divider. For slide options,
+  put simple `key: value` pairs immediately after it, then a closing `---`.
+  Leading YAML fences are also supported. The first heading is the
+  displayed title. An initial `title` option labels the deck.
+- Static layouts include `cover`, `intro`, `section`, `center`, `statement`,
+  `end`, `default`, `two-cols` and single local images. For `two-cols` use a
+  heading on each side of `::right::`. Use `workbenchLayout` for `timeline`
+  and `trend`. `workbenchArt` selects the same illustrations as Org.
+- Plain paragraphs, short lists, simple bold or inline code delimiters,
+  numeric tables and one fenced code block per slide work directly. A
+  static line range such as `{3-4}` after the language highlights code.
+  `![Chart](./chart.png)` on its own displays a local image.
+- HTML comments outside code are omitted. `hide: true` and `disabled: true`
+  skip a slide. Code fences keep literal comments and dividers as source.
+  Use simple metadata and check the public text with `v` before presenting.
+  The reader is not a general YAML, Markdown or Slidev runtime.
+
+For custom themes, diagrams rendered by web components, imports, complex
+YAML, animations or click steps, use [Slidev's exporter](https://sli.dev/guide/exporting)
+in a trusted Slidev project. For example, with the CLI and its browser
+already installed, run this in the project directory.
+
+```sh
+./node_modules/.bin/slidev export slides.md --format png --scale 2 --output presentation
+```
+
+Press `o` and select `presentation/`. `g` reloads all updated pictures.
+Images preserve the exported appearance as static pages. Use the actual
+Slidev runtime for interactive components or motion. A folder of PNGs
+or JPEGs also works for PowerPoint, Keynote and PDF exports. Names are
+sorted naturally so `Slide2.png` comes before `Slide10.png`.
+
+## Resolution, export and fallback
+
+Graphical Emacs 32 paints the deck at the current 16:9 size, from
+640 × 360 to 3840 × 2160. Outline glyphs and paths are rasterised at
+the backing resolution. The smallest visible window and the safest
+display density across those windows determine the shared size. On a
+compatible high-density frame up to 1920 × 1080, the backing store can
+be twice as wide and tall. Cocoa and Mac frames retain the
+[one-to-one safeguard](../design_decisions/0075-separate-jira-zoom-from-display-density.md)
+to prevent clipping after a refresh.
+
+Use `E` to choose 1920 × 1080 or 3840 × 2160 independently of the window.
+Give it a **new local folder**. The optional exporter uses Python 3 and
+its standard library locally. It renders the loaded public pages from
+scratch and publishes the numbered PNGs together. Press `g` first if
+the saved deck changed. A text-only page stops the export with its page
+number. For image decks or mixed decks, keep the originals or use the
+upstream exporter. No Python is needed to present a deck.
+
+Small splits, terminals, very dense content and missing glyphs use normal
+Emacs text. Try a larger window, `v` or text scaling. Without zlib or JSON
+support, Canvas uses the bundled bitmap fonts. Image folders use Emacs's
+native PNG and JPEG display and show filenames in text mode.
+
+## Update and rollback
+
+On an existing Workbench installation, switch to the checkout containing
+these changes. Save any work and restart only the affected profile with
+`workbench restart personal` or `workbench restart work`. No Doom package
+change is needed. Verify `SPC w v`, `d` and `?`. To roll back, restore your
+previous checkout and restart that profile. Deck files are unchanged.
+
+See [Canvas](canvas.md) for the drawing API and [the rendering decision](../design_decisions/0079-render-slide-outlines-at-display-size.md)
+for the performance and compatibility tradeoffs.
