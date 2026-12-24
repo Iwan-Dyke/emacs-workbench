@@ -70,8 +70,9 @@ Re-normalising every run to its last positions would repeatedly shrink a hub."
 (defun workbench-knot--scene (s ids window &optional gesture)
   "Keep positions by reference. GESTURE omits the solver topology and bounds."
   (with-selected-window window
-    (let* ((image workbench-knot--image) (spec (cdr image))
-           (width (plist-get spec :data-width)) (height (plist-get spec :data-height))
+    (let* ((image workbench-knot--image)
+           (surface (workbench-canvas-image-surface image))
+           (width (workbench-canvas-surface-width surface))
            (index (make-hash-table :test 'equal))
            (small (< (workbench-knot--zoom s) 0.49))
            (bg (workbench-knot--colour 'default t))
@@ -114,8 +115,7 @@ Re-normalising every run to its last positions would repeatedly shrink a hub."
        :ids (vconcat ids) :small small
        :points (vconcat (mapcar (lambda (id) (workbench-knot--point s id)) ids))
        :edges (vconcat (nreverse links)) :bounds (unless gesture (workbench-knot--live-bounds s ids))
-       :image image :bg bg
-       :surface (workbench-canvas-make-surface width height nil (plist-get spec :data))
+       :image image :bg bg :surface surface
        :markers (vconcat (nreverse markers)) :screen (make-vector (* 2 i) 0)
        :paths (if gesture
                   (workbench-knot--gesture-paths s index bg ink note-colour typed accent)

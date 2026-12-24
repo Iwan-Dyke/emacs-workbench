@@ -14,7 +14,7 @@
 (declare-function workbench-async-eval "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
 (declare-function workbench-panel-toggle "dashboard-canvas")
-(declare-function workbench-panel-watch "dashboard-canvas")
+(declare-function workbench-canvas-watch "../tools/canvas-ui")
 (declare-function workbench-panel--changed "dashboard-canvas")
 (declare-function cursor-intangible-mode "cursor-sensor")
 (defvar workbench-panel-keys)
@@ -125,7 +125,7 @@
 (define-derived-mode workbench-project-dashboard-mode special-mode "Project Dashboard"
   "Major mode for the workbench project dashboard."
   (setq-local truncate-lines nil truncate-partial-width-windows nil word-wrap t)
-  (workbench-panel-watch #'workbench--dashboard-redraw
+  (workbench-canvas-watch #'workbench--dashboard-redraw
                          (lambda (w) (and workbench--dashboard-data (workbench-panel--changed w))))
   (cursor-intangible-mode 1)
   (add-hook 'change-major-mode-hook #'workbench--dashboard-release-cache nil t)

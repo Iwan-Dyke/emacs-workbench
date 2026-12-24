@@ -26,6 +26,7 @@
 (ert-deftest coding/identity-name/protects-on-demand-workspaces-before-first-use ()
   (let ((workbench-test--workspaces '("weeknote<2>")))
     (should (equal (workbench--project-identity-name "/tmp/weeknote") "weeknote<3>"))
+    (should (equal (workbench--project-identity-name "/tmp/slides") "slides<2>"))
     (should (equal (workbench--project-identity-name "/tmp/repos") "repos<2>"))
     (should (equal (workbench--project-identity-name "/tmp/KNOT") "KNOT<2>"))))
 

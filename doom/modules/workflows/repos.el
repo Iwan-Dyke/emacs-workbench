@@ -12,8 +12,8 @@
 
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-view-highlight-rows "../tools/display")
-(declare-function workbench-panel--resize "dashboard-canvas")
-(declare-function workbench-panel-watch "dashboard-canvas")
+(declare-function workbench-canvas--resize "../tools/canvas-ui")
+(declare-function workbench-canvas-watch "../tools/canvas-ui")
 (declare-function workbench-panel-toggle "dashboard-canvas")
 (declare-function workbench-panel--changed "dashboard-canvas")
 (declare-function workbench-repos--progress-line "repos-queue")
@@ -86,7 +86,7 @@
        (or (/= workbench-repos--rendered-width (workbench-repos--width window))
            (workbench-panel--changed window))))
 
-(defalias 'workbench-repos--on-resize #'workbench-panel--resize)
+(defalias 'workbench-repos--on-resize #'workbench-canvas--resize)
 
 (defun workbench-repos-info ()
   "Show the full path, branch, sync counts and last commit of the current row."
@@ -179,7 +179,7 @@
 (define-derived-mode workbench-repos-mode special-mode "Repos"
   "Major mode for the workbench repos dashboard."
   (workbench-view-highlight-rows #'workbench-repos--path-at-point)
-  (workbench-panel-watch #'workbench-repos--redraw-if-ready #'workbench-repos--needs-resize-p)
+  (workbench-canvas-watch #'workbench-repos--redraw-if-ready #'workbench-repos--needs-resize-p)
   (workbench-repos--update-header)
   (setq-local cursor-type nil cursor-in-non-selected-windows nil evil-normal-state-cursor '(nil))
   (setq-local truncate-lines nil

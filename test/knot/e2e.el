@@ -324,8 +324,11 @@
         (workbench--load-theme 'modus-operandi)
         (should-not (= dark (workbench-knot--colour 'default t)))
         (should (= (workbench-knot--colour 'default t) (aref (plist-get (cdr workbench-knot--image) :data) 0))))
-      (set-frame-width nil 76)
+      ;; Some window managers ignore width changes on maximized frames.
+      (set-frame-parameter nil 'fullscreen nil)
       (sit-for 0.2)
+      (set-frame-width nil 76)
+      (knot-test-wait (lambda () (< (frame-width) 106)) 3)
       (knot-test-keys "b")
       (should (eq workbench-knot--role 'library))
       (knot-test-keys "q")

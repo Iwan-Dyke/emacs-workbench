@@ -14,6 +14,13 @@ Select one and press `o` to start coding or `RET` for just the project.
 From an editor, `SPC w d` returns to the project dashboard while keeping
 the other panes and agent. `SPC w h` returns to team delivery on work.
 
+## Present a deck
+
+From a saved Org file, press `SPC w v` to start at the current heading.
+Outside Org, the first visit opens [After hours](../doom/examples/after-hours.org).
+Use `o` to open a deck or folder of slide images, `f` to hide the controls
+and `q` to return. See [Slides](slides.md) for layouts and navigation.
+
 ## A project from Files
 
 1. Switch to `files` or use `SPC f m` for a Dired window in your current layout.

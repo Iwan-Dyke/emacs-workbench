@@ -1,8 +1,9 @@
-;;; tools/canvas-ui.el --- Shared graphical dashboard primitives -*- lexical-binding: t; -*-
+;;; tools/canvas-ui.el --- Shared Canvas views and drawing helpers -*- lexical-binding: t; -*-
 
 ;; Logical geometry is independent of the backing vector's density.
 (require 'cl-lib)
 (require 'subr-x)
+(unless (featurep 'workbench-display) (load! "display"))
 (unless (featurep 'workbench-canvas-draw) (load! "canvas-draw"))
 (declare-function workbench-canvas-font "canvas-draw")
 (declare-function workbench-canvas-round-rect "canvas-draw")
@@ -10,6 +11,9 @@
 (declare-function workbench-canvas-text-width "canvas-draw")
 (declare-function workbench-canvas-truncate "canvas-draw")
 (declare-function workbench-canvas-mix "canvas-draw")
+(declare-function workbench-canvas-make-surface "canvas-draw")
+(declare-function workbench-view-resize "display")
+(declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
 
 (defun workbench-canvas-available-p (&optional frame)
   "Return non-nil when this Emacs can show a canvas image on FRAME."
@@ -26,6 +30,66 @@ Even `image-size' can report the requested size while the pixels overflow."
     (min 2 (max 1 (or preferred
                       (and (fboundp 'frame-scale-factor) (round (frame-scale-factor frame)))
                       1)))))
+
+(defun workbench-canvas-image (previous width height &optional density)
+  "Reuse PREVIOUS or create a private Canvas of WIDTH by HEIGHT logical pixels.
+DENSITY is the number of backing pixels per logical pixel, default 1.
+Keep the returned spec as the display property.  Copying it with
+`insert-image' would detach it from subsequent `canvas-refresh' calls."
+  (let* ((spec (cdr previous))
+         (dw (* width (or density 1)))
+         (dh (* height (or density 1))))
+    (if (and (eq (plist-get spec :scale) 1)
+             (eq (plist-get spec :width) width) (eq (plist-get spec :height) height)
+             (eq (plist-get spec :data-width) dw) (eq (plist-get spec :data-height) dh))
+        previous
+      (create-image (make-vector (* dw dh) 0) 'canvas t
+                    :id (make-symbol "workbench") :scale 1
+                    :data-width dw :data-height dh :width width :height height
+                    :transform-smoothing nil))))
+
+(defun workbench-canvas-image-surface (image &optional background)
+  "Wrap the backing pixels of IMAGE, optionally clearing them to BACKGROUND."
+  (let ((spec (cdr image)))
+    (workbench-canvas-make-surface (plist-get spec :data-width) (plist-get spec :data-height)
+                                   background (plist-get spec :data))))
+
+(defun workbench-canvas-insert (image alternate &rest properties)
+  "Refresh IMAGE once and display it over ALTERNATE with text PROPERTIES.
+Use the original spec as the display property so repaints update in place."
+  (canvas-refresh image t)
+  (insert (apply #'propertize alternate 'display image 'rear-nonsticky t properties)))
+
+(defvar-local workbench-canvas--redraw nil)
+(defvar-local workbench-canvas--needs-redraw nil)
+
+(defun workbench-canvas--resize (&rest _)
+  "Coalesce appearance, size and visibility changes without running collectors."
+  (let (seen)
+    (walk-windows
+     (lambda (window)
+       (with-current-buffer (window-buffer window)
+         (when (and workbench-canvas--redraw (not (memq (current-buffer) seen)))
+           (push (current-buffer) seen)
+           (workbench-view-resize (buffer-name) major-mode 0.12
+                                  workbench-canvas--needs-redraw workbench-canvas--redraw))))
+     'no-minibuf 'visible)))
+
+(defun workbench-canvas-watch (fn check)
+  "Call FN in this buffer after a resize, visibility or theme change.
+CHECK receives a live window and returns non-nil if a repaint is needed.
+Text scale changes call FN immediately."
+  (setq-local workbench-canvas--redraw fn
+              workbench-canvas--needs-redraw check)
+  (add-hook 'text-scale-mode-hook fn nil t))
+
+(defun workbench-canvas-redraw ()
+  "Run the current view's repaint callback, if registered."
+  (when workbench-canvas--redraw (funcall workbench-canvas--redraw)))
+
+(dolist (hook '(window-size-change-functions window-buffer-change-functions
+                after-delete-frame-functions doom-load-theme-hook enable-theme-functions))
+  (add-hook hook #'workbench-canvas--resize))
 
 (defconst workbench-canvas-font-sizes
   '((75  ui-10 ui-11 ui-15 ui-12)
@@ -53,6 +117,19 @@ can use an integer multiple of the corresponding logical font."
              (body (if (< unit (* 0.9 scale)) small
                      (cons (workbench-canvas-font '8x16) scale))))
         (list small body body body)))))
+
+(defun workbench-canvas-face (pixels &optional strong)
+  "Return a bitmap face for a requested type size in backing PIXELS.
+Use regular type for prose and the heavier bitmaps for STRONG labels.
+Prefer native glyphs, using integer multiples for large titles."
+  (if (and (fboundp 'zlib-available-p) (zlib-available-p))
+      (let* ((sizes (if strong '(40 36 30 24 22 20 15 12 10) '(28 21 18 16 14 11)))
+             ;; Keep a native 28px face near 30px instead of doubling 14px.
+             (scale (max 1 (ceiling (* pixels 0.90) (car sizes))))
+             (size (or (seq-find (lambda (n) (<= (* n scale) pixels)) sizes)
+                       (car (last sizes)))))
+        (cons (workbench-canvas-font (intern (format "ui-%d" size))) scale))
+    (cons (workbench-canvas-font '8x16) (max 1 (round pixels 16)))))
 
 (defun workbench-canvas-measure (face text)
   "Measure TEXT with FACE."

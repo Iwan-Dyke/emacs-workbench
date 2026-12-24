@@ -51,6 +51,8 @@ test:
       -l test/unit/test-visual.el \
       -l test/unit/test-command-centre.el \
       -l test/unit/test-canvas-draw.el \
+      -l test/unit/test-canvas-ui.el \
+      -l test/unit/test-slides.el \
       -l test/unit/test-command-centre-canvas.el \
       -l test/unit/test-delivery.el \
       -l test/unit/test-delivery-api.el \

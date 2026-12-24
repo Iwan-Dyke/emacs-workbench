@@ -16,6 +16,7 @@
        :desc "Open startup workspaces" "s" #'workbench/open-startup-workspaces
        :desc "Resize windows" "r" #'workbench/resize-mode
        :desc "Switch theme" "t" #'workbench/switch-theme
+       :desc "View slides" "v" #'workbench/open-slides
        :desc "Repos dashboard" "g" #'workbench/open-repos)
 
       (:prefix-map ("n" . "notes")

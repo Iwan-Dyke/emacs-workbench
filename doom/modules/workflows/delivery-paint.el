@@ -21,6 +21,8 @@
 (declare-function workbench-cc-canvas--measure "command-centre-canvas-paint")
 (declare-function workbench-cc-canvas--label "command-centre-canvas-paint")
 (declare-function workbench-canvas-mix "../tools/canvas-draw")
+(declare-function workbench-canvas-image "../tools/canvas-ui")
+(declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 (declare-function workbench-canvas-palette "../tools/canvas-ui")
 (declare-function workbench-canvas-make-brush "../tools/canvas-ui" (&rest args) t)
 (declare-function workbench-canvas-box "../tools/canvas-ui")
@@ -727,13 +729,8 @@ FEATURE is the Feature record when ISSUE is a Feature with Stories."
            (fonts (workbench-cc-canvas--fonts k 100))
            (laid (workbench-delivery--hero-ops issue feature width fonts k colours))
            (height (car laid)) (ops (cdr laid))
-           (image (create-image (make-vector (* width k height k) 0) 'canvas t
-                                :id 'workbench-delivery-hero :scale 1
-                                :data-width (* width k) :data-height (* height k)
-                                :width width :height height :transform-smoothing nil))
-           (surface (workbench-canvas-make-surface (* width k) (* height k)
-                                                   (plist-get colours :bg)
-                                                   (plist-get (cdr image) :data)))
+           (image (workbench-canvas-image nil width height k))
+           (surface (workbench-canvas-image-surface image (plist-get colours :bg)))
            (brush (workbench-delivery--make-brush :surface surface :colours colours
                                                    :fonts fonts :scale k)))
       (workbench-delivery--box brush 0 0 width height :panel 14)

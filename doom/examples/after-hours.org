@@ -1,0 +1,21 @@
+#+title: Night service   /   Pilot study
+
+* After hours
+What would one more train change for people working late?
+
+** Notes
+This is a fictional service and sample data. Copy this file to start a new deck.
+
+* The last train leaves at 23:10
+- The hospital shift ends at 23:00.
+- The walk to the station takes 18 minutes.
+- Eight minutes decide who gets a ride home.
+
+* Riders by stop after 23:00
+| Central    | 148 |
+| East Bank  | 106 |
+| The Quays  |  74 |
+| Park Road  |  39 |
+
+* Try a 23:30 departure
+For four Fridays, count boardings and ask riders how they would have travelled home.

@@ -87,6 +87,7 @@ on demand, put this in `doom/profiles/local.el`.
   (setq workbench-startup-workspaces '(agenda weeknote repos files)))
 ```
 
+Add `slides` to the list to open the [slide viewer](slides.md) at startup.
 `SPC w n` opens the current ISO week in `weeknote` at any time. `SPC n w`
 visits the same note in place. `SPC w s` retries failed destinations and
 opens missing ones without reordering existing tabs or restarting agents.

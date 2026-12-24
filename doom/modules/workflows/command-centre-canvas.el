@@ -13,7 +13,8 @@
 (declare-function workbench-cc--open-ticket "command-centre-text")
 (declare-function workbench-cc--infra-pip "command-centre-text")
 (declare-function workbench-cc--service-label "command-centre-text")
-(declare-function workbench-canvas-make-surface "../tools/canvas-draw")
+(declare-function workbench-canvas-image "../tools/canvas-ui")
+(declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 (declare-function workbench-canvas-available-p "../tools/canvas-ui")
 (declare-function workbench-cc-canvas--paint "command-centre-canvas-paint")
 (declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
@@ -71,21 +72,9 @@ Do not print it: the spec holds the whole pixel vector.")
 
 (defun workbench-cc-canvas--image (width height k)
   "Return a canvas image of WIDTH by HEIGHT pixels displayed at 1/K that size.
-Reuse the existing spec when the size matches, so a repaint only mutates its
-:data vector.  Explicitly suppress the font-based default image scale."
-  (let ((spec workbench-cc-canvas--image))
-    (if (and spec
-             (eql (plist-get (cdr spec) :scale) 1)
-             (eq (plist-get (cdr spec) :data-width) width)
-             (eq (plist-get (cdr spec) :data-height) height)
-             (eql (plist-get (cdr spec) :width) (/ width k)))
-        spec
-      (setq workbench-cc-canvas--image
-            (create-image (make-vector (* width height) 0) 'canvas t
-                          :id 'workbench-cc-canvas :scale 1
-                          :data-width width :data-height height
-                          :width (/ width k) :height (/ height k)
-                          :transform-smoothing nil)))))
+Reuse the existing spec when the size matches."
+  (setq workbench-cc-canvas--image
+        (workbench-canvas-image workbench-cc-canvas--image (/ width k) (/ height k) k)))
 
 (defun workbench-cc-canvas--refresh (image)
   "Show the changed pixels of canvas IMAGE."
@@ -183,7 +172,6 @@ taller than another copy, so compute the available height independently."
   "Repaint the board, honouring PAGE or offsets RETAINED across refreshes."
   (let* ((state workbench-cc-canvas--state)
          (image (plist-get state :image))
-         (data (plist-get (cdr image) :data))
          (width (plist-get (cdr image) :data-width))
          (height (plist-get (cdr image) :data-height))
          (logical-width (plist-get (cdr image) :width))
@@ -194,7 +182,7 @@ taller than another copy, so compute the available height independently."
          (layout (workbench-cc-canvas--layout model width height k selected
                                               (or previous retained) page workbench-cc-canvas-zoom)))
     (workbench-cc-canvas--paint
-     (workbench-canvas-make-surface width height nil data) model layout selected previous)
+     (workbench-canvas-image-surface image) model layout selected previous)
     (setq workbench-cc-canvas--state (plist-put state :layout layout))
     (workbench-cc-canvas--refresh image)))
 

@@ -102,10 +102,7 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
                        (let ((image workbench-knot--image))
                          (setf (workbench-knot--width s) (plist-get (cdr image) :data-width)
                                (workbench-knot--height s) (plist-get (cdr image) :data-height))
-                         (workbench-knot--paint
-                          s (workbench-canvas-make-surface
-                             (workbench-knot--width s) (workbench-knot--height s) nil
-                             (plist-get (cdr image) :data)))
+                         (workbench-knot--paint s (workbench-canvas-image-surface image))
                          (canvas-refresh image t)))
                      (if (and (> (cl-decf remaining) 0) (> speed 0.16))
                          (setf (workbench-knot--simulation s) (run-at-time (max .004 (- .020 (- (float-time) start))) nil #'tick))

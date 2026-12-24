@@ -792,6 +792,20 @@
     (dolist (key '("WB-1" "WB-2" "WB-3"))
       (should (equal key (get-text-property (string-match key text) 'delivery-link text))))))
 
+(ert-deftest delivery/same-size-ticket-headers-have-independent-canvas-images ()
+  (cl-letf (((symbol-function 'workbench-cc-canvas-available-p) (lambda () t))
+            ((symbol-function 'canvas-refresh) #'ignore)
+            ((symbol-function 'create-image)
+             (lambda (data type _p &rest props)
+               (append (list 'image :type type :data data) props))))
+    (let* ((make-header (lambda (key)
+                          (car (workbench-delivery--hero-image
+                                (list :key key :status "Done") nil (selected-window)))))
+           (one (cdr (funcall make-header "WB-1")))
+           (two (cdr (funcall make-header "WB-2"))))
+      (should (= (plist-get one :height) (plist-get two :height)))
+      (should-not (eq (plist-get one :id) (plist-get two :id))))))
+
 (ert-deftest delivery/the-graphic-header-paints-every-part-where-it-belongs ()
   (let* ((workbench-jira-status-wip "In Progress") (workbench-jira-stale-days 14)
          (colours (workbench-delivery--palette)) (k 1) (width 900)

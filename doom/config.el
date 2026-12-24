@@ -42,6 +42,7 @@
 (load! "modules/workflows/repos")
 (load! "modules/workflows/project-dashboard")
 (load! "modules/workflows/org")
+(load! "modules/workflows/slides")
 (load! "modules/workflows/knot")
 (load! "modules/workflows/session")
 (load! "modules/workflows/command-centre")

@@ -149,7 +149,7 @@ prepare_environment() {
     export WORKBENCH_TEST_LAUNCHER="$REPO_ROOT/bin/workbench"
     mkdir -p "$DOOMDIR/profiles" "$EMACSDIR/.local/straight" "$HOME/bin" "$HOME/org" "$HOME/code" ||
         die "Cannot create test directories"
-    cp -R "$REPO_ROOT/doom/"{init.el,config.el,packages.el,modules,fonts,themes} "$DOOMDIR/" ||
+    cp -R "$REPO_ROOT/doom/"{init.el,config.el,packages.el,modules,fonts,themes,examples} "$DOOMDIR/" ||
         die "Cannot copy workbench configuration"
     cp "$REPO_ROOT/doom/profiles/"{personal.el,work.el} "$DOOMDIR/profiles/" ||
         die "Cannot copy workbench profiles"
@@ -706,6 +706,45 @@ test_command_centre() {
                    (workbench-cc-canvas-select key)
                    (workbench-cc-canvas-fit)
                    (workbench-cc-redraw)))))'
+}
+
+test_slides() {
+    info "── Slides ──"
+
+    assert_equal "SPC w v → slide viewer" \
+        '(lookup-key doom-leader-map "wv")' "workbench/open-slides"
+    assert_true "open the sample, turn a page, read it as text and return" \
+        '(with-selected-frame (seq-find (lambda (frame)
+                                         (and (display-graphic-p frame) (frame-visible-p frame)
+                                              (not (frame-parent frame))))
+                                       (frame-list))
+           (let ((home (+workspace-current-name)) (editor (window-buffer)))
+             (set-frame-parameter nil (quote fullscreen) nil)
+             (sit-for 0.2)
+             (set-frame-size nil 1100 800 t)
+             (sit-for 0.2)
+             (workbench/open-slides)
+             (redisplay t)
+             (and (equal (+workspace-current-name) "slides")
+                  (derived-mode-p (quote workbench-slides-mode))
+                  (eq (key-binding "n") (quote workbench-slides-next))
+                  (let ((image workbench-slides--image))
+                    (call-interactively (key-binding "n"))
+                    (and (= 1 workbench-slides--index)
+                         (if (workbench-canvas-available-p)
+                             (and image (eq image workbench-slides--image)
+                                  (text-property-any (point-min) (point-max) (quote display) image)
+                                  (<= (car (image-size image t)) (window-body-width nil t))
+                                  (<= (cdr (image-size image t)) (window-body-height nil t)))
+                           (not workbench-slides--image))))
+                  (progn (call-interactively (key-binding "f"))
+                         (not header-line-format))
+                  (progn (call-interactively (key-binding "v"))
+                         (and (not workbench-slides--image)
+                              (string-search "The hospital shift" (buffer-string))))
+                  (progn (call-interactively (key-binding "q"))
+                         (and (equal home (+workspace-current-name))
+                              (eq editor (window-buffer)))))))'
 }
 
 test_keybindings() {
@@ -2288,8 +2327,12 @@ test_cc_refresh() {
                  (when (get-buffer workbench-cc--buffer-name)
                    (kill-buffer workbench-cc--buffer-name))))))'
 
+    # A child frame can precede the main client in frame-list.
     assert_true "long IC board is navigable beyond one frame" \
-        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+        '(with-selected-frame (seq-find (lambda (frame)
+                                         (and (display-graphic-p frame) (frame-visible-p frame)
+                                              (not (frame-parent frame))))
+                                       (frame-list))
            (save-window-excursion
              (let ((workbench-cc--buffer-name "*test-tall-cc*")
                    (svg (image-type-available-p (quote svg))))
@@ -3223,6 +3266,7 @@ else
     test_visual_enhancements
     test_markdown_preview
     test_repos_workspace
+    test_slides
 fi
 
 # ── Summary ──────────────────────────────────────────────────────────────────

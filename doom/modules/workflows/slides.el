@@ -1,0 +1,330 @@
+;;; workflows/slides.el --- Read Org decks in a dedicated workspace -*- lexical-binding: t; -*-
+
+(require 'cl-lib)
+(require 'subr-x)
+(unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
+(load! "slides-canvas")
+
+(declare-function org-element-parse-buffer "org-element")
+(declare-function org-element-contents "org-element-ast")
+(declare-function org-element-property "org-element-ast" (property node &optional default force) t)
+(declare-function org-element-type "org-element-ast")
+(declare-function org-fold-show-context "org-fold")
+(declare-function workbench-view-buffer "../tools/display")
+(declare-function workbench-canvas-insert "../tools/canvas-ui")
+(declare-function workbench/open-home "session")
+
+(defconst workbench-slides--example
+  (expand-file-name "../../examples/after-hours.org" (file-name-directory load-file-name)))
+(defvar workbench-slides--name "*Workbench Slides*")
+(defvar-local workbench-slides--deck nil)
+(defvar-local workbench-slides--index 0)
+(defvar-local workbench-slides--image nil)
+(defvar-local workbench-slides--geometry nil)
+(defvar-local workbench-slides--text nil)
+
+(defun workbench-slides--content (heading)
+  "Read the public section of HEADING, leaving subheadings for notes."
+  (let* ((section (car (org-element-contents heading)))
+         (blocks (when (eq (org-element-type section) 'section)
+                   (cl-loop for block in (org-element-contents section)
+                            when (memq (org-element-type block)
+                                       '(paragraph plain-list table src-block example-block))
+                            collect block)))
+         (only (and (not (cdr blocks)) (car blocks)))
+         (body (string-trim
+                (mapconcat (lambda (block)
+                             (buffer-substring-no-properties
+                              (org-element-property :post-affiliated block)
+                              (org-element-property :end block)))
+                           blocks "")))
+         (choices (workbench-slides--pairs
+                   body (rx bol (any "-+") (+ blank) "[[*" (group (+ (not (any "[]"))))
+                            "][" (group (+ (not (any "[]")))) "]]" (* blank) eol))))
+    (list :body body :choices (when (<= (length choices) 4) choices)
+          :code (when (and only (eq (org-element-type only) 'src-block)
+                           (org-element-property :language only)
+                           (equal (org-element-property :switches only) "-n")
+                           (not (org-element-property :parameters only)))
+                  (cons (org-element-property :language only)
+                        (split-string (string-remove-suffix "\n" (org-element-property :value only))
+                                      "\n"))))))
+
+(defun workbench-slides--read-org (file)
+  "Read saved FILE as data without visiting it or processing Org startup options."
+  (require 'org-element)
+  (with-temp-buffer
+    (insert-file-contents file)
+    (let (title slides)
+      (dolist (item (org-element-contents (org-element-parse-buffer 'element)))
+        (pcase (org-element-type item)
+          ('section
+           (dolist (keyword (org-element-contents item))
+             (when (equal (org-element-property :key keyword) "TITLE")
+               (setq title (org-element-property :value keyword)))))
+          ('headline
+           (when (and (= 1 (org-element-property :level item))
+                      (not (org-element-property :commentedp item))
+                      (not (member "noexport" (org-element-property :tags item))))
+             (push (cl-list* :title (org-element-property :raw-value item)
+                             :begin (org-element-property :begin item)
+                             (workbench-slides--content item))
+                   slides)))))
+      (unless slides (user-error "No visible top-level Org headings in this deck"))
+      (list :file file :title (or title (file-name-base file)) :slides (vconcat (nreverse slides))))))
+
+(defun workbench-slides--read (source)
+  "Load an Org deck or index exported images in SOURCE without decoding them."
+  (cond
+   ((file-directory-p source)
+    (let ((files (cl-loop for path in (directory-files source t "^[^.]" t)
+                          when (and (member (downcase (or (file-name-extension path) ""))
+                                            '("png" "jpg" "jpeg"))
+                                    (file-regular-p path))
+                          collect path)))
+      (unless files (user-error "No PNG or JPEG slides in this directory"))
+      (list :file source :title (file-name-nondirectory (directory-file-name source))
+            :slides (vconcat
+                     (mapcar (lambda (file)
+                               (list :title (file-name-base file) :image file
+                                     :body (file-name-nondirectory file)))
+                             (sort files #'string-version-lessp))))))
+   ((member (downcase (or (file-name-extension source) "")) '("pdf" "ppt" "pptx" "key" "odp"))
+    (user-error "Export the slides to PNG or JPEG and choose the image folder"))
+   (t (workbench-slides--read-org source))))
+
+(defun workbench-slides--pages ()
+  (plist-get workbench-slides--deck :slides))
+
+(defun workbench-slides--fit ()
+  "Return the space available in every visible copy, or nil for native text."
+  (when-let* ((workbench-slides--deck)
+              ((not workbench-slides--text))
+              (windows (get-buffer-window-list (current-buffer) nil 'visible))
+              (supported (if (plist-get (aref (workbench-slides--pages) 0) :image)
+                             #'display-graphic-p #'workbench-canvas-available-p))
+              ((cl-every (lambda (w) (funcall supported (window-frame w))) windows)))
+    (list (cl-loop for w in windows minimize (- (window-body-width w t) 8))
+          (cl-loop for w in windows minimize (- (window-body-height w t) 4)))))
+
+(defun workbench-slides--canvas (width height)
+  "Fit a 16:9 slide between 640 and 3840 logical pixels wide."
+  (let ((unit (min 240 (/ width 16) (/ height 9))))
+    (when (>= unit 40)
+      (let ((image (workbench-canvas-image workbench-slides--image (* 16 unit) (* 9 unit))))
+        (when (workbench-slides--paint (workbench-canvas-image-surface image)
+                                       workbench-slides--deck workbench-slides--index)
+          image)))))
+
+(defun workbench-slides--show (file text)
+  "Centre the image from FILE or a painted slide over its alternate TEXT."
+  (when workbench-slides--geometry
+    (condition-case err
+        (pcase-let* ((`(,w ,h) workbench-slides--geometry)
+                     (image (if file (create-image file nil nil :scale 1 :max-width w :max-height h)
+                              (workbench-slides--canvas w h))))
+          (when image
+            (let* ((size (image-size image t))
+                   (x (/ (- w (car size)) 2)) (y (/ (- h (cdr size)) 2)))
+              (when (and (>= x 0) (>= y 0))
+                (atomic-change-group
+                  (when (> y (frame-char-height))
+                    (insert (propertize " " 'display `(space :height (,y))) "\n"))
+                  (when (> x 0) (insert (propertize " " 'display `(space :width (,x)))))
+                  (if file (insert (propertize text 'display image 'rear-nonsticky t))
+                    (workbench-canvas-insert image text 'pointer 'arrow)))
+                image))))
+      (error (message "Slides using text (%s)" (error-message-string err)) nil))))
+
+(defun workbench-slides--render ()
+  "Redraw the selected slide entirely from the in-memory deck."
+  (let* ((inhibit-read-only t)
+         (page (aref (workbench-slides--pages) workbench-slides--index))
+         (text (concat (propertize (plist-get page :title) 'face '(:height 1.5 :weight bold))
+                       "\n\n" (plist-get page :body))))
+    (erase-buffer)
+    (setq workbench-slides--geometry (workbench-slides--fit)
+          workbench-slides--image (workbench-slides--show (plist-get page :image) text)
+          truncate-lines (and workbench-slides--image t))
+    (unless workbench-slides--image (insert text))
+    (goto-char (point-min))
+    (dolist (window (get-buffer-window-list nil nil 'visible))
+      (set-window-start window (point-min))
+      (set-window-hscroll window 0))
+    (set-buffer-modified-p nil)))
+
+(defun workbench-slides--go (index)
+  (setq workbench-slides--index (max 0 (min index (1- (length (workbench-slides--pages))))))
+  (workbench-slides--render))
+
+(defun workbench-slides-first ()
+  "Go to the first slide."
+  (interactive)
+  (workbench-slides--go 0))
+
+(defun workbench-slides-last ()
+  "Go to the last slide."
+  (interactive)
+  (workbench-slides--go (1- (length (workbench-slides--pages)))))
+
+(defun workbench-slides-next ()
+  "Advance one slide."
+  (interactive)
+  (workbench-slides--go (1+ workbench-slides--index)))
+
+(defun workbench-slides-previous ()
+  "Go back one slide."
+  (interactive)
+  (workbench-slides--go (1- workbench-slides--index)))
+
+(defun workbench-slides-jump ()
+  "Choose a slide by number or title."
+  (interactive)
+  (let ((choices (cl-loop for slide across (workbench-slides--pages) for i from 0
+                          collect (cons (format "%02d  %s" (1+ i) (plist-get slide :title)) i))))
+    (when-let* ((choice (assoc (completing-read "Slide: " choices nil t) choices)))
+      (workbench-slides--go (cdr choice)))))
+
+(defun workbench-slides-choose (number)
+  "Follow choice NUMBER to a unique visible slide in this deck."
+  (interactive (list (if (memq last-command-event '(?1 ?2 ?3 ?4))
+                         (- last-command-event ?0)
+                       (read-number "Choice: "))))
+  (let* ((pages (workbench-slides--pages))
+         (choices (plist-get (aref pages workbench-slides--index) :choices))
+         (title (and (integerp number) (<= 1 number (length choices))
+                     (car (nth (1- number) choices))))
+         (matches (cl-loop for page across pages for i from 0
+                           when (equal (plist-get page :title) title) collect i)))
+    (unless title (user-error "No such choice on this slide"))
+    (unless (length= matches 1) (user-error "Expected one slide named %s" title))
+    (workbench-slides--go (car matches))))
+
+(defun workbench-slides-reload ()
+  "Reload the saved deck, keeping the current slide when possible."
+  (interactive)
+  (let ((title (plist-get (aref (workbench-slides--pages) workbench-slides--index) :title))
+        (index workbench-slides--index))
+    (setq workbench-slides--deck (workbench-slides--read (plist-get workbench-slides--deck :file)))
+    (when (plist-get (cdr workbench-slides--image) :file)
+      (image-flush workbench-slides--image t))
+    (let ((pages (workbench-slides--pages)))
+      (workbench-slides--go
+       (or (and (< index (length pages)) (equal title (plist-get (aref pages index) :title)) index)
+           (cl-position title pages :key (lambda (s) (plist-get s :title)) :test #'equal)
+           index)))))
+
+(defun workbench-slides-source ()
+  "Visit the current slide’s source heading or image."
+  (interactive)
+  (let ((page (aref (workbench-slides--pages) workbench-slides--index)))
+    (if-let* ((image (plist-get page :image)))
+        (find-file image)
+      (find-file (plist-get workbench-slides--deck :file))
+      (goto-char (plist-get page :begin))
+      (when (derived-mode-p 'org-mode) (org-fold-show-context)))))
+
+(defun workbench-slides-toggle-text ()
+  "Switch between native text and automatic Canvas display."
+  (interactive)
+  (setq workbench-slides--text (not workbench-slides--text))
+  (workbench-slides--render))
+
+(defun workbench-slides-open-file (file)
+  "Open an Org FILE or a directory of exported slides."
+  (interactive "fOrg deck or image folder: ")
+  (workbench/open-slides file))
+
+(defun workbench-slides-quit ()
+  "Return to the workspace that opened this viewer in the current frame."
+  (interactive)
+  (let ((previous (frame-parameter nil 'workbench-slides-return)))
+    (if (and previous (+workspace-exists-p previous))
+        (+workspace-switch previous)
+      (workbench/open-home))))
+
+(defun workbench-slides--header ()
+  "Keep the return key visible in narrow windows."
+  (let* ((pages (workbench-slides--pages))
+         (choices (and pages (plist-get (aref pages workbench-slides--index) :choices)))
+         (header (if pages (format "  Slides  %d/%d" (1+ workbench-slides--index) (length pages))
+                   "  Slides"))
+         (quit "   q return")
+         (room (- (window-body-width) (string-width quit) 2)))
+    (dolist (hint (list (cond ((cdr choices) (format "   1-%d choose" (length choices)))
+                              (choices "   1 choose") (t ""))
+                        "   ← → move" "   / jump" "   f hide" "   F11 full screen"
+                        "   o open" "   e source" "   g reload"
+                        (if workbench-slides--text "   v auto" "   v text")))
+      (when (<= (+ (string-width header) (string-width hint)) room)
+        (setq header (concat header hint))))
+    (concat header quit)))
+
+(defun workbench-slides-present ()
+  "Show or hide the control strip in this viewer."
+  (interactive)
+  (setq header-line-format (unless header-line-format '(:eval (workbench-slides--header))))
+  (force-mode-line-update))
+
+(defconst workbench-slides--keys
+  '((workbench-slides-next "n" "j" "l" "<right>" "<next>" "RET")
+    (workbench-slides-previous "p" "k" "h" "<left>" "<prior>")
+    (workbench-slides-first "<home>") (workbench-slides-last "<end>")
+    (workbench-slides-choose "1" "2" "3" "4")
+    (workbench-slides-jump "/") (workbench-slides-reload "g")
+    (workbench-slides-source "e") (workbench-slides-present "f")
+    (workbench-slides-toggle-text "v") (workbench-slides-open-file "o")
+    (workbench-slides-quit "q")))
+
+(defvar workbench-slides-mode-map (make-sparse-keymap))
+
+;; A running viewer keeps its keymap when the module is reloaded.
+(dolist (entry workbench-slides--keys)
+  (dolist (key (cdr entry))
+    (define-key workbench-slides-mode-map (kbd key) (car entry))))
+
+(define-derived-mode workbench-slides-mode special-mode "Slides"
+  "Read a deck one slide at a time."
+  (setq-local cursor-type nil cursor-in-non-selected-windows nil
+              evil-normal-state-cursor '(nil) line-spacing nil word-wrap t
+              mode-line-format nil header-line-format '(:eval (workbench-slides--header)))
+  (when (display-graphic-p)
+    (face-remap-add-relative 'default :background "#0b1729" :foreground "#fff6e6"))
+  (workbench-canvas-watch #'workbench-slides--render
+                          (lambda (_) (not (equal workbench-slides--geometry (workbench-slides--fit))))))
+
+(after! evil
+  (evil-set-initial-state 'workbench-slides-mode 'normal)
+  (dolist (entry workbench-slides--keys)
+    (dolist (key (cdr entry))
+      (evil-define-key 'normal workbench-slides-mode-map (kbd key) (car entry)))))
+
+(defun workbench/open-slides (&optional file)
+  "View FILE, the current saved Org file, or the last deck in Slides.
+Outside Org the first visit shows the example.  Use a prefix to choose a file."
+  (interactive
+   (list (cond (current-prefix-arg (read-file-name "Org deck or image folder: " nil nil t))
+               ((and buffer-file-name (derived-mode-p 'org-mode))
+                (when (buffer-modified-p) (user-error "Save the deck before presenting"))
+                buffer-file-name))))
+  (let* ((previous (+workspace-current-name))
+         (buffer (workbench-view-buffer workbench-slides--name 'workbench-slides-mode))
+         (source (or file (unless (buffer-local-value 'workbench-slides--deck buffer)
+                            workbench-slides--example)))
+         (deck (when source (workbench-slides--read (expand-file-name source))))
+         (pos (and file (equal buffer-file-name file) (point))))
+    (unless (equal previous "slides")
+      (+workspace-switch "slides" t)
+      (set-frame-parameter nil 'workbench-slides-return previous))
+    (switch-to-buffer buffer)
+    (unless (derived-mode-p 'workbench-slides-mode) (workbench-slides-mode))
+    (when deck
+      (setq workbench-slides--deck deck workbench-slides--text nil
+            workbench-slides--index
+            (or (and pos (cl-position-if (lambda (s) (<= (plist-get s :begin) pos))
+                                         (workbench-slides--pages) :from-end t))
+                0)))
+    (workbench-slides--render)))
+
+(provide 'workbench-slides)
+;;; slides.el ends here

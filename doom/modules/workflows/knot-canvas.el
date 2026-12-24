@@ -1,5 +1,7 @@
 ;;; knot-canvas.el --- One native ARGB canvas per graph buffer -*- lexical-binding: t; -*-
 
+(unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
+
 (defvar-local workbench-knot--image nil)
 (defvar-local workbench-knot--canvas-failed nil)
 (defvar-local workbench-knot--hit-labels nil)
@@ -9,8 +11,7 @@
 (defvar-local workbench-knot--moving-scene nil)
 
 (defun workbench-knot--canvas-p ()
-  (and (not workbench-knot--canvas-failed) (display-graphic-p)
-       (fboundp 'canvas-refresh) (image-type-available-p 'canvas)))
+  (and (not workbench-knot--canvas-failed) (workbench-canvas-available-p)))
 
 (defun workbench-knot--colour (face &optional background)
   (let* ((value (face-attribute face (if background :background :foreground) nil t))
@@ -305,16 +306,10 @@
   "Reuse the image specification and refresh exactly once per repaint."
   (setq-local track-mouse t evil-normal-state-cursor '(nil) cursor-type nil
               cursor-in-non-selected-windows nil)
-  (let* ((w (workbench-knot--width s)) (h (workbench-knot--height s))
-         (spec (cdr workbench-knot--image)))
-    (unless (and (eq w (plist-get spec :data-width)) (eq h (plist-get spec :data-height)))
-      (setq workbench-knot--image
-            (create-image (make-vector (* w h) 0) 'canvas t :id (make-symbol "knot")
-                          :data-width w :data-height h :scale 1)))
-    (workbench-knot--paint s (workbench-canvas-make-surface
-                              w h nil (plist-get (cdr workbench-knot--image) :data)))
-    ;; insert-image copies the cons. Emacs keys canvas storage by eq.
-    (insert (propertize " " 'display workbench-knot--image 'rear-nonsticky t
-                        'pointer 'crosshair
-                        'help-echo "Click to select · Double-click to open · Drag a node or the map · Wheel to zoom"))
-    (canvas-refresh workbench-knot--image t)))
+  (setq workbench-knot--image
+        (workbench-canvas-image workbench-knot--image (workbench-knot--width s)
+                                (workbench-knot--height s)))
+  (workbench-knot--paint s (workbench-canvas-image-surface workbench-knot--image))
+  (workbench-canvas-insert
+   workbench-knot--image " " 'pointer 'crosshair
+   'help-echo "Click to select · Double-click to open · Drag a node or the map · Wheel to zoom"))

@@ -5,14 +5,15 @@
 (require 'cl-lib)
 (require 'seq)
 (unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
-(declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
+(declare-function workbench-canvas-insert "../tools/canvas-ui")
 (declare-function workbench-canvas-available-p "../tools/canvas-ui")
 (declare-function workbench-canvas-pixel-scale "../tools/canvas-ui")
 (declare-function workbench-canvas-fonts "../tools/canvas-ui")
 (declare-function workbench-canvas-palette "../tools/canvas-ui")
 (declare-function workbench-canvas-make-brush "../tools/canvas-ui" (&rest args) t)
-(declare-function workbench-canvas-make-surface "../tools/canvas-draw")
-(declare-function workbench-view-resize "../tools/display")
+(declare-function workbench-canvas-image "../tools/canvas-ui")
+(declare-function workbench-canvas-image-surface "../tools/canvas-ui")
+(declare-function workbench-canvas-redraw "../tools/canvas-ui")
 (declare-function workbench-view-window "../tools/display")
 (declare-function text-scale-set "face-remap")
 (declare-function text-scale-increase "face-remap")
@@ -27,8 +28,6 @@
 (defvar-local workbench-panel--image nil)
 (defvar-local workbench-panel--layout nil)
 (defvar-local workbench-panel--hits nil)
-(defvar-local workbench-panel--redraw nil)
-(defvar-local workbench-panel--needs-redraw nil)
 
 (defun workbench-panel-scale-reset ()
   "Return this dashboard to the frame's normal text size."
@@ -113,28 +112,18 @@ and design width.  ALTERNATE remains readable in the underlying buffer."
                      (unit (/ zoom 100.0))
                      (width (round (* w unit)))
                      (h (round (* (funcall height w) unit)))
-                     (dw (* width k)) (dh (* h k))
-                     (prev (cdr workbench-panel--image))
                      (palette (workbench-canvas-palette)))
-          (unless (and (eq (plist-get prev :data-width) dw)
-                       (eq (plist-get prev :data-height) dh)
-                       (eq (plist-get prev :width) width))
-            (setq workbench-panel--image
-                  (create-image (make-vector (* dw dh) 0) 'canvas t
-                                :id (make-symbol "dashboard") :scale 1
-                                :data-width dw :data-height dh :width width :height h
-                                :transform-smoothing nil)))
+          (setq workbench-panel--image (workbench-canvas-image workbench-panel--image width h k))
           (funcall paint
                    (workbench-canvas-make-brush
-                    :surface (workbench-canvas-make-surface
-                              dw dh (plist-get palette :bg)
-                              (plist-get (cdr workbench-panel--image) :data))
+                    :surface (workbench-canvas-image-surface workbench-panel--image
+                                                             (plist-get palette :bg))
                     :fonts (workbench-canvas-fonts k zoom) :colours palette :scale (* unit k))
                    w)
-          (canvas-refresh workbench-panel--image t)
-          (insert (propertize alternate 'display workbench-panel--image
-                              'keymap workbench-panel--map 'pointer 'arrow
-                              'cursor-intangible t 'rear-nonsticky t) "\n")
+          (workbench-canvas-insert workbench-panel--image alternate
+                                   'keymap workbench-panel--map 'pointer 'arrow
+                                   'cursor-intangible t)
+          (insert "\n")
           t)
       (error
        (setq workbench-panel--image nil workbench-panel--hits nil)
@@ -145,33 +134,11 @@ and design width.  ALTERNATE remains readable in the underlying buffer."
   "Switch between text and automatic fit in this dashboard only."
   (interactive)
   (setq-local workbench-dashboard-canvas (not workbench-dashboard-canvas))
-  (when workbench-panel--redraw (funcall workbench-panel--redraw)))
+  (workbench-canvas-redraw))
 
 (defun workbench-panel--changed (_window)
   "Return non-nil if the cached presentation has gone out of date."
   (not (equal workbench-panel--layout (workbench-panel--geometry))))
-
-(defun workbench-panel--resize (&rest _)
-  "Coalesce appearance, size and visibility changes without running collectors."
-  (let (seen)
-    (walk-windows
-     (lambda (window)
-       (with-current-buffer (window-buffer window)
-         (when (and workbench-panel--redraw (not (memq (current-buffer) seen)))
-           (push (current-buffer) seen)
-           (workbench-view-resize (buffer-name) major-mode 0.12
-                                  workbench-panel--needs-redraw workbench-panel--redraw))))
-     'no-minibuf 'visible)))
-
-(defun workbench-panel-watch (fn &optional check)
-  "Use FN for presentation-only changes, optionally gated by CHECK."
-  (setq-local workbench-panel--redraw fn
-              workbench-panel--needs-redraw (or check #'workbench-panel--changed))
-  (add-hook 'text-scale-mode-hook fn nil t))
-
-(dolist (hook '(window-size-change-functions window-buffer-change-functions
-                after-delete-frame-functions doom-load-theme-hook enable-theme-functions))
-  (add-hook hook #'workbench-panel--resize))
 
 (provide 'workbench-dashboard-canvas)
 ;;; dashboard-canvas.el ends here

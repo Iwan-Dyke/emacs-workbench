@@ -180,6 +180,12 @@
   (should (equal (workbench-test--startup-events)
                  '("agenda" agenda "repos" repos "files" files ai "main" display))))
 
+(ert-deftest session/startup-workspaces/slides-is-opt-in ()
+  (let ((workbench-startup-workspaces '(slides)) opened)
+    (cl-letf (((symbol-function 'workbench/open-slides) (lambda () (setq opened t))))
+      (workbench/open-startup-workspaces)
+      (should opened))))
+
 (defvar workbench-knot-startup)
 (defvar +workspaces-main)
 (defvar workbench-cc--buffer-name)
