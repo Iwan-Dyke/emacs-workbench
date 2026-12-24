@@ -745,6 +745,42 @@ test_slides() {
                   (progn (call-interactively (key-binding "q"))
                          (and (equal home (+workspace-current-name))
                               (eq editor (window-buffer)))))))'
+    assert_true "Slidev, keys, blackout, resize and fallback preserve the selected page" \
+        '(with-selected-frame (seq-find (lambda (frame)
+                                         (and (display-graphic-p frame) (frame-visible-p frame)
+                                              (not (frame-parent frame))))
+                                       (frame-list))
+           (let ((home (+workspace-current-name)) (editor (window-buffer)))
+             (workbench/open-slides workbench-slides--example-markdown)
+             (and (= 6 (length (workbench-slides--pages)))
+                  (eq (key-binding "d") (quote workbench-slides-demo))
+                  (not (string-search "Fictional timings" (buffer-string)))
+                  (progn (call-interactively (key-binding "?"))
+                         (string-search "Example decks" (buffer-string)))
+                  (progn (call-interactively (key-binding "q"))
+                         (call-interactively (key-binding "b"))
+                         (call-interactively (key-binding "j"))
+                         (and (= 1 workbench-slides--index)
+                              (zerop (buffer-size)) (not header-line-format)))
+                  (progn (call-interactively (key-binding "b"))
+                         (string-search "Daily merge" (buffer-string)))
+                  (cl-loop for i from 0 below 6
+                           do (workbench-slides--go i)
+                           always (if (workbench-canvas-available-p)
+                                      (and workbench-slides--image
+                                           (eq (plist-get (cdr workbench-slides--image) :type)
+                                               (quote canvas)))
+                                    (not workbench-slides--image)))
+                  (progn (set-frame-size nil 545 480 t) (sit-for 0.45)
+                         (and (not workbench-slides--image)
+                              (string-search "Run both jobs" (buffer-string))))
+                  (progn (set-frame-size nil 1100 800 t) (sit-for 0.45)
+                         (and (= 5 workbench-slides--index)
+                              (or (not (workbench-canvas-available-p))
+                                  workbench-slides--image)))
+                  (progn (call-interactively (key-binding "q"))
+                         (and (equal home (+workspace-current-name))
+                              (eq editor (window-buffer)))))))'
 }
 
 test_keybindings() {

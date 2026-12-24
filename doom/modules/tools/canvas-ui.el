@@ -31,22 +31,25 @@ Even `image-size' can report the requested size while the pixels overflow."
                       (and (fboundp 'frame-scale-factor) (round (frame-scale-factor frame)))
                       1)))))
 
-(defun workbench-canvas-image (previous width height &optional density)
+(defun workbench-canvas-image (previous width height &optional density smoothing)
   "Reuse PREVIOUS or create a private Canvas of WIDTH by HEIGHT logical pixels.
 DENSITY is the number of backing pixels per logical pixel, default 1.
+SMOOTHING enables interpolation for continuous graphics at higher density.
 Keep the returned spec as the display property.  Copying it with
 `insert-image' would detach it from subsequent `canvas-refresh' calls."
   (let* ((spec (cdr previous))
          (dw (* width (or density 1)))
          (dh (* height (or density 1))))
-    (if (and (eq (plist-get spec :scale) 1)
+    (if (and (eq (plist-get spec :type) 'canvas)
+             (eq (plist-get spec :scale) 1)
+             (eq (plist-get spec :transform-smoothing) smoothing)
              (eq (plist-get spec :width) width) (eq (plist-get spec :height) height)
              (eq (plist-get spec :data-width) dw) (eq (plist-get spec :data-height) dh))
         previous
       (create-image (make-vector (* dw dh) 0) 'canvas t
                     :id (make-symbol "workbench") :scale 1
                     :data-width dw :data-height dh :width width :height height
-                    :transform-smoothing nil))))
+                    :transform-smoothing smoothing))))
 
 (defun workbench-canvas-image-surface (image &optional background)
   "Wrap the backing pixels of IMAGE, optionally clearing them to BACKGROUND."

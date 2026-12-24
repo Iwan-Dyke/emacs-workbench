@@ -19,6 +19,10 @@
       (should-not (eq (plist-get (cdr image) :id) (plist-get (cdr other) :id)))
       (should-not (eq image (workbench-canvas-image image 60 40 1)))
       (should-not (eq image (workbench-canvas-image image 30 20 1)))
+      (let ((smooth (workbench-canvas-image image 30 20 2 t)))
+        (should-not (eq smooth image))
+        (should (plist-get (cdr smooth) :transform-smoothing))
+        (should (eq smooth (workbench-canvas-image smooth 30 20 2 t))))
       (should-not (eq image (workbench-canvas-image image 30 22 2))))))
 
 (ert-deftest canvas-ui/display-refreshes-the-original-spec-once-and-preserves-text ()

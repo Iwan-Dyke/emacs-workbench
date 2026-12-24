@@ -26,6 +26,8 @@
 (defvar-local workbench-slides--image nil)
 (defvar-local workbench-slides--geometry nil)
 (defvar-local workbench-slides--text nil)
+(defvar-local workbench-slides--controls t)
+(defvar-local workbench-slides--panel nil)
 
 (defun workbench-slides--content (heading)
   "Read the public section of HEADING, leaving subheadings for notes."
@@ -111,21 +113,27 @@
   (plist-get workbench-slides--deck :slides))
 
 (defun workbench-slides--fit ()
-  "Return the space available in every visible copy, or nil for native text."
+  "Return common logical width, height and safe backing density, or nil."
   (when-let* ((workbench-slides--deck)
-              ((not workbench-slides--text))
+              ((not (or workbench-slides--text workbench-slides--panel)))
               (windows (get-buffer-window-list (current-buffer) nil 'visible))
-              (supported (if (plist-get (aref (workbench-slides--pages) 0) :image)
-                             #'display-graphic-p #'workbench-canvas-available-p))
+              (supported (if (plist-get (aref (workbench-slides--pages) workbench-slides--index)
+                                        :image)
+                             #'display-graphic-p
+                           #'workbench-canvas-available-p))
               ((cl-every (lambda (w) (funcall supported (window-frame w))) windows)))
     (list (cl-loop for w in windows minimize (- (window-body-width w t) 8))
-          (cl-loop for w in windows minimize (- (window-body-height w t) 4)))))
+          (cl-loop for w in windows minimize (- (window-body-height w t) 4))
+          (cl-loop for w in windows minimize (workbench-canvas-pixel-scale (window-frame w))))))
 
-(defun workbench-slides--canvas (width height)
-  "Fit a 16:9 slide between 640 and 3840 logical pixels wide."
+(defun workbench-slides--canvas (width height &optional density)
+  "Fit WIDTH and HEIGHT, with a 4K budget for the backing pixels at DENSITY."
   (let ((unit (min 240 (/ width 16) (/ height 9))))
     (when (>= unit 40)
-      (let ((image (workbench-canvas-image workbench-slides--image (* 16 unit) (* 9 unit))))
+      (let* ((w (* 16 unit)) (h (* 9 unit))
+             (image (if (and (= (or density 1) 2) (<= unit 120))
+                        (workbench-canvas-image workbench-slides--image w h 2 t)
+                      (workbench-canvas-image workbench-slides--image w h))))
         (when (workbench-slides--paint (workbench-canvas-image-surface image)
                                        workbench-slides--deck workbench-slides--index)
           image)))))
@@ -134,9 +142,10 @@
   "Centre the image from FILE or a painted slide over its alternate TEXT."
   (when workbench-slides--geometry
     (condition-case err
-        (pcase-let* ((`(,w ,h) workbench-slides--geometry)
-                     (image (if file (create-image file nil nil :scale 1 :max-width w :max-height h)
-                              (workbench-slides--canvas w h))))
+        (pcase-let* ((`(,w ,h . ,rest) workbench-slides--geometry)
+                     (image (if file (create-image file nil nil :scale 1 :max-width w :max-height h
+                                                   :transform-smoothing t)
+                              (workbench-slides--canvas w h (car rest)))))
           (when image
             (let* ((size (image-size image t))
                    (x (/ (- w (car size)) 2)) (y (/ (- h (cdr size)) 2)))
@@ -148,7 +157,30 @@
                   (if file (insert (propertize text 'display image 'rear-nonsticky t))
                     (workbench-canvas-insert image text 'pointer 'arrow)))
                 image))))
-      (error (message "Slides using text (%s)" (error-message-string err)) nil))))
+      (error (when workbench-slides--controls
+               (message "Slides using text (%s)" (error-message-string err)))
+             nil))))
+
+(defun workbench-slides--help ()
+  "Describe viewer actions without showing a file path or speaker notes."
+  (let ((spec (cdr workbench-slides--image)))
+    (concat
+     (propertize "  Slides" 'face '(:weight bold :height 1.5))
+     (cond ((eq (plist-get spec :type) 'canvas)
+            (format "     Canvas   %d × %d pixels" (plist-get spec :data-width)
+                    (plist-get spec :data-height)))
+           (spec "     Image") (workbench-slides--text "     Text")
+           (t "     Text fallback"))
+     "\n\n"
+     "  Move      j / l / RET   Next        k / h   Previous\n"
+     "            ← / →         Change slide     Home / End   First / last\n"
+     "            /             Jump by title    1–4          Follow choice\n\n"
+     "  Present   f             Controls          F11          Full screen\n"
+     "            b             Blank / resume    v            Text / auto\n\n"
+     "  Prepare   o             Open deck         d            Example decks\n"
+     "            e             Edit source       g            Reload saved deck\n"
+     "            SPC w v       Preview from the saved source\n\n"
+     "  Return    ? / q         Close this guide. Press q on a slide to leave.")))
 
 (defun workbench-slides--render ()
   "Redraw the selected slide entirely from the in-memory deck."
@@ -157,10 +189,17 @@
          (text (concat (propertize (plist-get page :title) 'face '(:height 1.5 :weight bold))
                        "\n\n" (plist-get page :body))))
     (erase-buffer)
-    (setq workbench-slides--geometry (workbench-slides--fit)
-          workbench-slides--image (workbench-slides--show (plist-get page :image) text)
-          truncate-lines (and workbench-slides--image t))
-    (unless workbench-slides--image (insert text))
+    (setq header-line-format (and workbench-slides--controls (not workbench-slides--panel)
+                                  '(:eval (workbench-slides--header)))
+          truncate-lines nil
+          workbench-slides--geometry (workbench-slides--fit))
+    (pcase workbench-slides--panel
+      ('blank nil)
+      ('guide (insert (workbench-slides--help)))
+      (_
+       (setq workbench-slides--image (workbench-slides--show (plist-get page :image) text)
+             truncate-lines (and workbench-slides--image t))
+       (unless workbench-slides--image (insert text))))
     (goto-char (point-min))
     (dolist (window (get-buffer-window-list nil nil 'visible))
       (set-window-start window (point-min))
@@ -168,6 +207,7 @@
     (set-buffer-modified-p nil)))
 
 (defun workbench-slides--go (index)
+  (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
   (setq workbench-slides--index (max 0 (min index (1- (length (workbench-slides--pages))))))
   (workbench-slides--render))
 
@@ -220,8 +260,10 @@
   (let ((title (plist-get (aref (workbench-slides--pages) workbench-slides--index) :title))
         (index workbench-slides--index))
     (setq workbench-slides--deck (workbench-slides--read (plist-get workbench-slides--deck :file)))
-    (when (plist-get (cdr workbench-slides--image) :file)
-      (image-flush workbench-slides--image t))
+    ;; The exporter can replace every PNG, including pages already visited
+    ;; at different sizes. Invalidate only files belonging to this deck.
+    (cl-loop for page across (workbench-slides--pages)
+             for file = (plist-get page :image) when file do (clear-image-cache file))
     (let ((pages (workbench-slides--pages)))
       (workbench-slides--go
        (or (and (< index (length pages)) (equal title (plist-get (aref pages index) :title)) index)
@@ -241,6 +283,7 @@
 (defun workbench-slides-toggle-text ()
   "Switch between native text and automatic Canvas display."
   (interactive)
+  (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
   (setq workbench-slides--text (not workbench-slides--text))
   (workbench-slides--render))
 
@@ -250,12 +293,36 @@
   (workbench/open-slides file))
 
 (defun workbench-slides-quit ()
-  "Return to the workspace that opened this viewer in the current frame."
+  "Dismiss the guide or blank screen, then return to the previous workspace."
   (interactive)
-  (let ((previous (frame-parameter nil 'workbench-slides-return)))
-    (if (and previous (+workspace-exists-p previous))
-        (+workspace-switch previous)
-      (workbench/open-home))))
+  (if workbench-slides--panel
+      (progn (setq workbench-slides--panel nil) (workbench-slides--render))
+    (let ((previous (frame-parameter nil 'workbench-slides-return)))
+      (if (and previous (+workspace-exists-p previous))
+          (+workspace-switch previous)
+        (workbench/open-home)))))
+
+(defun workbench-slides-guide ()
+  "Toggle the local key reference and current display information."
+  (interactive)
+  (unless (eq workbench-slides--panel 'blank)
+    (setq workbench-slides--panel (unless workbench-slides--panel 'guide))
+    (workbench-slides--render)))
+
+(defun workbench-slides-blank ()
+  "Blank all copies of the viewer. Turn pages privately and press b to resume."
+  (interactive)
+  (setq workbench-slides--panel (unless (eq workbench-slides--panel 'blank) 'blank))
+  (message nil)
+  (workbench-slides--render))
+
+(defun workbench-slides-demo ()
+  "Choose a bundled example to present and inspect."
+  (interactive)
+  (let* ((choices `(("After hours   /   Org" . ,workbench-slides--example)
+                    ("The 7am feed  /   Slidev" . ,workbench-slides--example-markdown)))
+         (choice (completing-read "Example deck: " choices nil t)))
+    (when-let* ((file (cdr (assoc choice choices)))) (workbench/open-slides file))))
 
 (defun workbench-slides--header ()
   "Keep the return key visible in narrow windows."
@@ -267,8 +334,8 @@
          (room (- (window-body-width) (string-width quit) 2)))
     (dolist (hint (list (cond ((cdr choices) (format "   1-%d choose" (length choices)))
                               (choices "   1 choose") (t ""))
-                        "   ← → move" "   / jump" "   f hide" "   F11 full screen"
-                        "   o open" "   e source" "   g reload"
+                        "   ? help" "   ← → move" "   / jump" "   f hide" "   b blank"
+                        "   o open" "   d demos" "   e source" "   g reload"
                         (if workbench-slides--text "   v auto" "   v text")))
       (when (<= (+ (string-width header) (string-width hint)) room)
         (setq header (concat header hint))))
@@ -277,8 +344,10 @@
 (defun workbench-slides-present ()
   "Show or hide the control strip in this viewer."
   (interactive)
-  (setq header-line-format (unless header-line-format '(:eval (workbench-slides--header))))
-  (force-mode-line-update))
+  (setq workbench-slides--controls (not workbench-slides--controls))
+  (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
+  (message nil)
+  (workbench-slides--render))
 
 (defconst workbench-slides--keys
   '((workbench-slides-next "n" "j" "l" "<right>" "<next>" "RET")
@@ -287,6 +356,7 @@
     (workbench-slides-choose "1" "2" "3" "4")
     (workbench-slides-jump "/") (workbench-slides-reload "g")
     (workbench-slides-source "e") (workbench-slides-present "f")
+    (workbench-slides-guide "?") (workbench-slides-blank "b") (workbench-slides-demo "d")
     (workbench-slides-toggle-text "v") (workbench-slides-open-file "o")
     (workbench-slides-quit "q")))
 
@@ -299,6 +369,7 @@
 
 (define-derived-mode workbench-slides-mode special-mode "Slides"
   "Read a deck one slide at a time."
+  (buffer-disable-undo)
   (setq-local cursor-type nil cursor-in-non-selected-windows nil
               evil-normal-state-cursor '(nil) line-spacing nil word-wrap t
               mode-line-format nil header-line-format '(:eval (workbench-slides--header)))
@@ -334,7 +405,7 @@ The first visit outside a deck shows the example. Use a prefix to choose a file.
     (switch-to-buffer buffer)
     (unless (derived-mode-p 'workbench-slides-mode) (workbench-slides-mode))
     (when deck
-      (setq workbench-slides--deck deck workbench-slides--text nil
+      (setq workbench-slides--deck deck workbench-slides--text nil workbench-slides--panel nil
             workbench-slides--index
             (or (and pos (cl-position-if (lambda (s) (<= (or (plist-get s :start)
                                                             (plist-get s :begin)) pos))

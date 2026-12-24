@@ -35,6 +35,34 @@
     (should-not (workbench-slides--canvas 639 720))
     (should-not (workbench-slides--canvas 1280 359))))
 
+(ert-deftest slides/retina-density-never-exceeds-the-4k-backing-budget ()
+  (cl-letf (((symbol-function 'workbench-canvas-image)
+             (lambda (_ w h &optional k smooth) (list (* (or k 1) w) (* (or k 1) h) smooth)))
+            ((symbol-function 'workbench-canvas-image-surface) #'identity)
+            ((symbol-function 'workbench-slides--paint) (lambda (&rest _) t)))
+    (should (equal '(2560 1440 t) (workbench-slides--canvas 1280 720 2)))
+    (should (equal '(3840 2160 t) (workbench-slides--canvas 1920 1080 2)))
+    (should (equal '(2560 1440 nil) (workbench-slides--canvas 2560 1600 2)))
+    (should (equal '(3840 2160 nil) (workbench-slides--canvas 5120 3200 2)))
+    (should-not (workbench-slides--canvas 630 580 2))))
+
+(ert-deftest slides/mixed-frames-use-common-bounds-and-safe-density ()
+  (with-temp-buffer
+    (setq workbench-slides--deck (workbench-slides--read workbench-slides--example))
+    (let ((windows '(small large)))
+      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) windows))
+                ((symbol-function 'window-frame) #'identity)
+                ((symbol-function 'window-body-width) (lambda (w _) (if (eq w 'small) 728 1640)))
+                ((symbol-function 'window-body-height) (lambda (w _) (if (eq w 'small) 905 804)))
+                ((symbol-function 'workbench-canvas-available-p) (lambda (f) (not (eq f 'tty))))
+                ((symbol-function 'workbench-canvas-pixel-scale)
+                 (lambda (f) (if (eq f 'small) 1 2))))
+        (should (equal '(720 800 1) (workbench-slides--fit)))
+        (setq windows '(large))
+        (should (equal '(1632 800 2) (workbench-slides--fit)))
+        (setq windows '(large tty))
+        (should-not (workbench-slides--fit))))))
+
 (ert-deftest slides/org-timeline-requires-complete-milestones ()
   (workbench-test-with-temp-file file
       "#+slides_art: none\n* Trip\n#+slide_layout: timeline\n- 08:24 :: Depart\n- 10:01 :: Arrive\n"
@@ -182,6 +210,43 @@
         (workbench-slides--go 1)
         (should (string-search "Slide2.jpeg" (buffer-string)))
         (should-not workbench-slides--image)))))
+
+(ert-deftest slides/reload-replaces-all-exported-pages-without-flushing-other-decks ()
+  (workbench-test-with-temp-dir dir
+    (dolist (file '("1.png" "2.jpg" "notes.md"))
+      (write-region "" nil (expand-file-name file dir) nil 'silent))
+    (with-temp-buffer
+      (workbench-slides-mode)
+      (setq workbench-slides--deck (workbench-slides--read dir))
+      (workbench-slides-next)
+      (let (flushed)
+        (cl-letf (((symbol-function 'clear-image-cache)
+                   (lambda (file) (push (file-name-nondirectory file) flushed))))
+          (workbench-slides-reload)
+          (should (equal '("2.jpg" "1.png") flushed))
+          (should (= 1 workbench-slides--index)))))))
+
+(ert-deftest slides/guide-and-blank-screen-are-local-and-do-not-leak-public-text ()
+  (with-temp-buffer
+    (workbench-slides-mode)
+    (setq workbench-slides--deck (workbench-slides--read workbench-slides--example))
+    (workbench-slides-first)
+    (call-interactively (key-binding "?"))
+    (should (string-search "Example decks" (buffer-string)))
+    (should-not (string-search "After hours" (buffer-string)))
+    (call-interactively (key-binding "q"))
+    (should (string-search "After hours" (buffer-string)))
+    (call-interactively (key-binding "f"))
+    (call-interactively (key-binding "b"))
+    (call-interactively (key-binding "j"))
+    (should (zerop (buffer-size)))
+    (should-not header-line-format)
+    (workbench-slides--render)
+    (should (zerop (buffer-size)))
+    (call-interactively (key-binding "b"))
+    (should (string-search "The hospital shift" (buffer-string)))
+    (should-not header-line-format)
+    (should (= 1 workbench-slides--index))))
 
 (ert-deftest slides/edit-save-and-preview-the-same-heading-with-duplicate-titles ()
   (workbench-test-with-temp-dir dir
