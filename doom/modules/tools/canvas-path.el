@@ -13,6 +13,7 @@
 (declare-function workbench-canvas-surface-vec "canvas-draw" (surface) t)
 (declare-function workbench-canvas-mix "canvas-draw")
 (declare-function workbench-canvas-fill-rect "canvas-draw")
+(declare-function workbench-canvas--solid-span "canvas-draw")
 
 (defun workbench-canvas--edge (rows offset x0 y0 x1 y1)
   "Add intersections with four sample lines per row, clipped to ROWS.
@@ -127,10 +128,12 @@ For example, a triangle is `[[10 10] [80 60] [10 60]]'."
       (let* ((base (* sw (aref runs i)))
              (x (aref runs (+ i 1))) (coverage (aref runs (+ i 3)))
              (from (+ base (max 0 x))) (end (+ base (min sw (+ x (aref runs (+ i 2)))))))
-        (while (< from end)
-          (aset vec from (if (= coverage 15) ink
-                           (workbench-canvas-mix (aref vec from) ink (/ coverage 15.0))))
-          (setq from (1+ from)))
+        (if (= coverage 15)
+            (workbench-canvas--solid-span vec from end ink)
+          (let ((ratio (/ coverage 15.0)))
+            (while (< from end)
+              (aset vec from (workbench-canvas-mix (aref vec from) ink ratio))
+              (setq from (1+ from)))))
         (setq i (+ i 4))))))
 
 (defun workbench-canvas-disc (brush x y radius fill)

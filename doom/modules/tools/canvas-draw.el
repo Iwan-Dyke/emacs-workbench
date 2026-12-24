@@ -36,6 +36,25 @@ Wrap VEC, which must hold WIDTH * HEIGHT pixels, instead of allocating."
 
 ;;; ── Rectangles ─────────────────────────────────────────────────────────────
 
+(defun workbench-canvas--solid-span (vec i end colour)
+  "Fill VEC from I up to but excluding END, with clipping done by the caller.
+Process eight pixels per loop. In byte-compiled Lisp the loop overhead
+otherwise accounts for nearly half the cost of a long opaque run."
+  (let ((stop (- end 7)))
+    (while (< i stop)
+      (aset vec i colour)
+      (aset vec (+ i 1) colour)
+      (aset vec (+ i 2) colour)
+      (aset vec (+ i 3) colour)
+      (aset vec (+ i 4) colour)
+      (aset vec (+ i 5) colour)
+      (aset vec (+ i 6) colour)
+      (aset vec (+ i 7) colour)
+      (setq i (+ i 8))))
+  (while (< i end)
+    (aset vec i colour)
+    (setq i (1+ i))))
+
 (defun workbench-canvas-fill-rect (surface x y width height colour)
   "Fill the WIDTH by HEIGHT rectangle at X, Y of SURFACE with COLOUR, clipped."
   (let* ((vec (workbench-canvas-surface-vec surface))
@@ -43,13 +62,15 @@ Wrap VEC, which must hold WIDTH * HEIGHT pixels, instead of allocating."
          (sh (workbench-canvas-surface-height surface))
          (x0 (max 0 x)) (x1 (min sw (+ x width)))
          (row (max 0 y)) (row-end (min sh (+ y height))))
-    (when (< x0 x1)
+    (cond
+     ((and (zerop x0) (= x1 sw) (zerop row) (= row-end sh))
+      (fillarray vec colour)
+      nil)
+     ((< x0 x1)
       (while (< row row-end)
-        (let ((i (+ x0 (* row sw))) (end (+ x1 (* row sw))))
-          (while (< i end)
-            (aset vec i colour)
-            (setq i (1+ i))))
-        (setq row (1+ row))))))
+        (let ((base (* row sw)))
+          (workbench-canvas--solid-span vec (+ x0 base) (+ x1 base) colour))
+        (setq row (1+ row)))))))
 
 (defun workbench-canvas-stroke-rect (surface x y width height thickness colour)
   "Draw a THICKNESS pixel border inside the rectangle at X, Y in COLOUR."
@@ -338,7 +359,7 @@ whole SURFACE.  Return the x after the text."
 (require 'bytecomp)
 (defvar byte-compile-warnings)
 (let ((byte-compile-warnings nil))
-  (dolist (function '(workbench-canvas-mix workbench-canvas-fill-rect
+  (dolist (function '(workbench-canvas-mix workbench-canvas--solid-span workbench-canvas-fill-rect
                       workbench-canvas-stroke-rect workbench-canvas--round-edge
                       workbench-canvas-fill-round-rect workbench-canvas-round-rect
                       workbench-canvas--glyph workbench-canvas-text-width

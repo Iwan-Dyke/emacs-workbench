@@ -6,6 +6,19 @@
 
 (workbench-test-load-module "modules/tools/canvas-draw")
 
+(ert-deftest canvas-draw/solid-runs-clip-every-partial-batch ()
+  (let* ((s (workbench-canvas-make-surface 19 3))
+         (pixels (workbench-canvas-surface-vec s)))
+    (cl-loop for x from -3 to 21 do
+             (cl-loop for w from 0 to 23 do
+                      (workbench-canvas-fill-rect s -1 -1 22 5 0)
+                      (workbench-canvas-fill-rect s x 1 w 2 5)
+                      (let ((expected (make-vector 57 0)))
+                        (cl-loop for j from (max x 0) below (min (+ x w) 19)
+                                 do (aset expected (+ j 19) 5)
+                                 (aset expected (+ j 38) 5))
+                        (should (equal pixels expected)))))))
+
 (defconst test-canvas-draw--bdf
   "STARTFONT 2.1
 FONTBOUNDINGBOX 4 4 0 -1

@@ -16,7 +16,6 @@
         (low (if dawn #xffffc088 #xffeb9480)))
     (workbench-canvas-gradient b 640 0 640 250 high middle)
     (workbench-canvas-gradient b 640 250 640 178 middle low)
-    (workbench-canvas-box b 640 428 640 292 low)
     (unless dawn
       (dolist (p '((810 98 1.7) (894 52 1.2) (925 137 1.2) (1152 67 1.8) (1214 158 1.2)
                    (987 78 1.5) (1087 120 1) (767 212 1.5) (838 180 1) (1181 221 1.5)
@@ -31,10 +30,10 @@
                            [[749 289] [989 281] [901 291]])
     (workbench-canvas-path b (if dawn #xffb96259 #xff615785)
                            [[640 320] [816 379 926 339] [1030 301 1085 319]
-                            [1198 351 1280 267] [1280 483] [640 483]])
+                            [1198 351 1280 267] [1280 420] [640 420]])
     (workbench-canvas-path b (if dawn #xff874657 #xff383f67)
                            [[640 318] [719 285 857 352] [986 411 1148 342]
-                            [1225 312 1280 327] [1280 530] [640 530]])))
+                            [1225 312 1280 327] [1280 420] [640 420]])))
 
 (defun workbench-slides--city (b)
   "Light a small skyline in the distance on B."
