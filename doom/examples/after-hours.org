@@ -1,4 +1,5 @@
 #+title: Night service   /   Pilot study
+#+slides_art: rail
 
 * After hours
 What would one more train change for people working late?
@@ -6,10 +7,11 @@ What would one more train change for people working late?
 ** Notes
 This is a fictional service and sample data. Copy this file to start a new deck.
 
-* The last train leaves at 23:10
-- The hospital shift ends at 23:00.
-- The walk to the station takes 18 minutes.
-- Eight minutes decide who gets a ride home.
+* Eight minutes too late
+#+slide_layout: timeline
+- 23:00 :: The hospital shift ends.
+- 23:10 :: The last train leaves.
+- 23:18 :: Staff reach the station on foot.
 
 * Riders by stop after 23:00
 | Central    | 148 |
@@ -18,4 +20,4 @@ This is a fictional service and sample data. Copy this file to start a new deck.
 | Park Road  |  39 |
 
 * Try a 23:30 departure
-For four Fridays, count boardings and ask riders how they would have travelled home.
+Count riders for four Fridays. Ask how they would have got home.

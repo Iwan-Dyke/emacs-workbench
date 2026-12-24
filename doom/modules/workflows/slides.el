@@ -32,6 +32,10 @@
                                        '(paragraph plain-list table src-block example-block))
                             collect block)))
          (only (and (not (cdr blocks)) (car blocks)))
+         (layout (and (eq (org-element-type section) 'section)
+                      (cl-loop for item in (org-element-contents section)
+                               when (equal (org-element-property :key item) "SLIDE_LAYOUT")
+                               return (org-element-property :value item))))
          (body (string-trim
                 (mapconcat (lambda (block)
                              (buffer-substring-no-properties
@@ -41,7 +45,7 @@
          (choices (workbench-slides--pairs
                    body (rx bol (any "-+") (+ blank) "[[*" (group (+ (not (any "[]"))))
                             "][" (group (+ (not (any "[]")))) "]]" (* blank) eol))))
-    (list :body body :choices (when (<= (length choices) 4) choices)
+    (list :body body :layout layout :choices (when (<= (length choices) 4) choices)
           :code (when (and only (eq (org-element-type only) 'src-block)
                            (org-element-property :language only)
                            (equal (org-element-property :switches only) "-n")
@@ -55,13 +59,14 @@
   (require 'org-element)
   (with-temp-buffer
     (insert-file-contents file)
-    (let (title slides)
+    (let (title slides art)
       (dolist (item (org-element-contents (org-element-parse-buffer 'element)))
         (pcase (org-element-type item)
           ('section
            (dolist (keyword (org-element-contents item))
-             (when (equal (org-element-property :key keyword) "TITLE")
-               (setq title (org-element-property :value keyword)))))
+             (pcase (org-element-property :key keyword)
+               ("TITLE" (setq title (org-element-property :value keyword)))
+               ("SLIDES_ART" (setq art (org-element-property :value keyword))))))
           ('headline
            (when (and (= 1 (org-element-property :level item))
                       (not (org-element-property :commentedp item))
@@ -71,7 +76,8 @@
                              (workbench-slides--content item))
                    slides)))))
       (unless slides (user-error "No visible top-level Org headings in this deck"))
-      (list :file file :title (or title (file-name-base file)) :slides (vconcat (nreverse slides))))))
+      (list :file file :title (or title (file-name-base file)) :art art
+            :slides (vconcat (nreverse slides))))))
 
 (defun workbench-slides--read (source)
   "Load an Org deck or index exported images in SOURCE without decoding them."

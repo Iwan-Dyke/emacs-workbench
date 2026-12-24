@@ -12,6 +12,7 @@
 (declare-function workbench-canvas-surface-width "canvas-draw" (surface) t)
 (declare-function workbench-canvas-surface-vec "canvas-draw" (surface) t)
 (declare-function workbench-canvas-mix "canvas-draw")
+(declare-function workbench-canvas-fill-rect "canvas-draw")
 
 (defun workbench-canvas--edge (rows offset x0 y0 x1 y1)
   "Add intersections with four sample lines per row, clipped to ROWS.
@@ -131,6 +132,39 @@ For example, a triangle is `[[10 10] [80 60] [10 60]]'."
                            (workbench-canvas-mix (aref vec from) ink (/ coverage 15.0))))
           (setq from (1+ from)))
         (setq i (+ i 4))))))
+
+(defun workbench-canvas-disc (brush x y radius fill)
+  "Draw a disc with a smooth edge over existing pixels at X, Y."
+  (let ((offset (* radius (tan (/ float-pi 8))))
+        (points (list (vector (+ x radius) y))))
+    (dotimes (i 8)
+      (let* ((a (* (1+ i) (/ float-pi 4))) (sin-a (sin a)) (cos-a (cos a))
+             (px (+ x (* radius cos-a))) (py (+ y (* radius sin-a))))
+        (push (vector (+ px (* offset sin-a)) (- py (* offset cos-a)) px py) points)))
+    (workbench-canvas-path brush fill (nreverse points))))
+
+(defun workbench-canvas-gradient (brush x y width height from to)
+  "Paint a vertical opaque gradient FROM one ARGB colour TO another."
+  (let* ((s (workbench-canvas-brush-scale brush))
+         (surface (workbench-canvas-brush-surface brush))
+         (left (round (* s x))) (top (round (* s y)))
+         (w (- (round (* s (+ x width))) left))
+         (h (- (round (* s (+ y height))) top)))
+    (dotimes (i h)
+      (workbench-canvas-fill-rect
+       surface left (+ top i) w 1
+       (workbench-canvas-mix from to (/ (float i) (max 1 (1- h))))))))
+
+(defun workbench-canvas-segment (brush x1 y1 x2 y2 width fill)
+  "Draw a flat-ended segment of WIDTH from X1,Y1 to X2,Y2 in FILL.
+Place discs at the endpoints for round caps or round polyline joins."
+  (let* ((dx (- x2 x1)) (dy (- y2 y1))
+         (length (sqrt (+ (* dx dx) (* dy dy)))))
+    (when (and (> length 0) (> width 0))
+      (let* ((s (/ width (* 2 length))) (x (* s dy)) (y (* s dx)))
+        (workbench-canvas-path brush fill
+          (vector (vector (- x1 x) (+ y1 y)) (vector (+ x1 x) (- y1 y))
+                  (vector (+ x2 x) (- y2 y)) (vector (- x2 x) (+ y2 y))))))))
 
 ;; Compile the loops in memory when Doom loads this module from source.
 (defvar byte-compile-warnings)

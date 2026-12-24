@@ -63,5 +63,24 @@
         (should (> (workbench-canvas-measure (workbench-canvas-outline-face 48 style) "Hello") 0)))
       (should-not workbench-canvas--sizes))))
 
+(ert-deftest canvas-path/scaled-primitives-share-coordinates-and-clip-to-surface ()
+  (let* ((s (workbench-canvas-make-surface 16 16 #xff000000))
+         (v (workbench-canvas-surface-vec s))
+         (b (workbench-canvas-make-brush :surface s :scale 2 :colours '(:fg #xffbbccdd))))
+    (workbench-canvas-gradient b -1 0 10 8 #xff112233 #xff556677)
+    (should (= (aref v 0) #xff112233))
+    (should (= (aref v 255) #xff556677))
+    (workbench-canvas-segment b 0 0 8 8 1 :fg)
+    (should (= (aref v 17) #xffbbccdd))
+    (should-not (= (aref v 95) #xffbbccdd))
+    (workbench-canvas-disc b 4 4 2 #xff001122)
+    (should (= (aref v 136) #xff001122))
+    ;; (5,5) straddles the circular edge on the light diagonal.
+    (should (< #xff001122 (aref v 85) #xffbbccdd))
+    (should (= (aref v 102) #xff001122))
+    (let ((copy (copy-sequence v)))
+      (workbench-canvas-segment b 3 3 3 3 10 :fg)
+      (should (equal copy v)))))
+
 (provide 'test-canvas-path)
 ;;; test-canvas-path.el ends here
