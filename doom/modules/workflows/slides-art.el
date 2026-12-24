@@ -7,6 +7,7 @@
 (declare-function workbench-canvas-disc "../tools/canvas-path")
 (declare-function workbench-canvas-gradient "../tools/canvas-path")
 (declare-function workbench-canvas-box "../tools/canvas-ui")
+(declare-function workbench-canvas-segment "../tools/canvas-path")
 
 (defun workbench-slides--sky (b dawn)
   "Paint the sky, moon and distant ridges on brush B, optionally at DAWN."
@@ -128,9 +129,52 @@
             (vector (vector x top) (vector (- x w) (+ top (* h 0.6)))
                     (vector (+ x w) (+ top (* h 0.6))))))))))
 
+(defun workbench-slides--slab (b x y r h top left right)
+  "Draw an isometric block around X,Y with radius R and height H on B."
+  (let* ((d (/ r 2.0)) (a (vector (- x r) y)) (c (vector (+ x r) y))
+         (front (vector x (+ y d))) (foot (vector x (+ y d h))))
+    (workbench-canvas-path b left (vector a front foot (vector (- x r) (+ y h))))
+    (workbench-canvas-path b right (vector front c (vector (+ x r) (+ y h)) foot))
+    (workbench-canvas-path b top (vector a (vector x (- y d)) c front))))
+
+(defun workbench-slides--layers (b)
+  "Illustrate a data pipeline as three floating layers on brush B."
+  (workbench-canvas-disc b 968 352 274 #xff112b43)
+  (dolist (p '((721 190 4) (791 108 2) (820 562 2) (1122 94 3)
+               (1168 580 3) (1232 216 2) (718 521 3) (1152 133 2)))
+    (workbench-canvas-disc b (car p) (cadr p) (nth 2 p) #xff508698))
+  (cl-loop for y in '(466 372 278)
+           for top in '(#xff194562 #xff207e8a #xff7ce1d2)
+           for side in '(#xff12324e #xff155369 #xff278287)
+           for edge in '(#xff235d73 #xff208791 #xff38afa9)
+           do (workbench-slides--slab b 968 y 220 26 top side edge)
+           ;; Perspective grid on the upper surface.
+           (dotimes (i 6)
+             (let ((u (* 44 i)) (ink (if (= y 278) #xffb8f8de #xff53b6b4)))
+               (workbench-canvas-segment b (+ 748 u) (+ y (/ u 2)) (+ 968 u)
+                                         (+ y (/ u 2) -110) 1.5 ink)
+               (workbench-canvas-segment b (+ 748 u) (- y (/ u 2)) (+ 968 u)
+                                         (+ y 110 (- (/ u 2))) 1.5 ink)))
+           (dotimes (i 3)
+             (workbench-canvas-disc b (+ 766 (* i 13)) (+ y 21 (* i 6.5)) 3.2
+                                    (if (= i 0) :accent :fg))))
+  (dolist (x '(748 968 1188))
+    (dotimes (i 2)
+      (let ((y (+ (if (= x 968) 421 311) (* i 94))))
+        (dotimes (j 5)
+          (workbench-canvas-box b (1- x) (+ y (* 12 j)) 2 6 :blue)))))
+  (cl-loop for x in '(884 948 1012 1076) for h in '(46 72 104 144)
+           for y = (- 278 (/ (- x 968) 2) h)
+           do (workbench-slides--slab b x y 24 h #xffffe4aa #xffff8158 #xffe95343))
+  (workbench-canvas-path b :fg [[828 138] [831 152] [845 155] [831 158]
+                                [828 172] [825 158] [811 155] [825 152]]))
+
 (defun workbench-slides--art (brush motif dawn)
   "Render MOTIF in the right half of BRUSH.  Use DAWN for the final slide."
-  (unless (equal motif "none")
+  (pcase motif
+    ("none" nil)
+    ("layers" (workbench-slides--layers brush))
+    (_
     (workbench-slides--sky brush dawn)
     (if (equal motif "rail")
         (progn (workbench-slides--city brush)
@@ -140,7 +184,7 @@
     ;; Crop to an arched window. The footer remains on solid ground.
     (workbench-canvas-path brush :bg
       [[630 0] [1040 0] [695 35 695 342] [695 630 1015 630]
-       [1180 630 1280 537] [1280 720] [630 720]])))
+       [1180 630 1280 537] [1280 720] [630 720]]))))
 
 (provide 'workbench-slides-art)
 ;;; slides-art.el ends here

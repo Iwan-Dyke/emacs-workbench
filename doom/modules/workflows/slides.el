@@ -1,9 +1,11 @@
-;;; workflows/slides.el --- Read Org decks in a dedicated workspace -*- lexical-binding: t; -*-
+;;; workflows/slides.el --- Present saved decks in a dedicated workspace -*- lexical-binding: t; -*-
 
 (require 'cl-lib)
 (require 'subr-x)
 (unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
 (load! "slides-canvas")
+(load! "slides-markdown")
+(declare-function workbench-slides--read-markdown "slides-markdown")
 
 (declare-function org-element-parse-buffer "org-element")
 (declare-function org-element-contents "org-element-ast")
@@ -16,6 +18,8 @@
 
 (defconst workbench-slides--example
   (expand-file-name "../../examples/after-hours.org" (file-name-directory load-file-name)))
+(defconst workbench-slides--example-markdown
+  (expand-file-name "../../examples/pipeline.md" (file-name-directory load-file-name)))
 (defvar workbench-slides--name "*Workbench Slides*")
 (defvar-local workbench-slides--deck nil)
 (defvar-local workbench-slides--index 0)
@@ -79,8 +83,11 @@
       (list :file file :title (or title (file-name-base file)) :art art
             :slides (vconcat (nreverse slides))))))
 
+(defun workbench-slides--markdown-p (source)
+  (member (downcase (or (file-name-extension source) "")) '("md" "markdown")))
+
 (defun workbench-slides--read (source)
-  "Load an Org deck or index exported images in SOURCE without decoding them."
+  "Read an Org or Slidev deck, or index images in SOURCE without decoding them."
   (cond
    ((file-directory-p source)
     (let ((files (cl-loop for path in (directory-files source t "^[^.]" t)
@@ -95,6 +102,7 @@
                                (list :title (file-name-base file) :image file
                                      :body (file-name-nondirectory file)))
                              (sort files #'string-version-lessp))))))
+   ((workbench-slides--markdown-p source) (workbench-slides--read-markdown source))
    ((member (downcase (or (file-name-extension source) "")) '("pdf" "ppt" "pptx" "key" "odp"))
     (user-error "Export the slides to PNG or JPEG and choose the image folder"))
    (t (workbench-slides--read-org source))))
@@ -237,8 +245,8 @@
   (workbench-slides--render))
 
 (defun workbench-slides-open-file (file)
-  "Open an Org FILE or a directory of exported slides."
-  (interactive "fOrg deck or image folder: ")
+  "Open an Org or Slidev FILE or a directory of exported slides."
+  (interactive "fOrg, Slidev Markdown or image folder: ")
   (workbench/open-slides file))
 
 (defun workbench-slides-quit ()
@@ -306,11 +314,12 @@
       (evil-define-key 'normal workbench-slides-mode-map (kbd key) (car entry)))))
 
 (defun workbench/open-slides (&optional file)
-  "View FILE, the current saved Org file, or the last deck in Slides.
-Outside Org the first visit shows the example.  Use a prefix to choose a file."
+  "View FILE, a saved Org or Markdown buffer, or the last deck in Slides.
+The first visit outside a deck shows the example. Use a prefix to choose a file."
   (interactive
-   (list (cond (current-prefix-arg (read-file-name "Org deck or image folder: " nil nil t))
-               ((and buffer-file-name (derived-mode-p 'org-mode))
+   (list (cond (current-prefix-arg (read-file-name "Org, Slidev Markdown or image folder: " nil nil t))
+               ((and buffer-file-name (or (derived-mode-p 'org-mode)
+                                          (workbench-slides--markdown-p buffer-file-name)))
                 (when (buffer-modified-p) (user-error "Save the deck before presenting"))
                 buffer-file-name))))
   (let* ((previous (+workspace-current-name))
@@ -327,7 +336,8 @@ Outside Org the first visit shows the example.  Use a prefix to choose a file."
     (when deck
       (setq workbench-slides--deck deck workbench-slides--text nil
             workbench-slides--index
-            (or (and pos (cl-position-if (lambda (s) (<= (plist-get s :begin) pos))
+            (or (and pos (cl-position-if (lambda (s) (<= (or (plist-get s :start)
+                                                            (plist-get s :begin)) pos))
                                          (workbench-slides--pages) :from-end t))
                 0)))
     (workbench-slides--render)))
