@@ -32,6 +32,8 @@
 (defvar workbench-delivery-mode-map)
 (defvar workbench-delivery-board-map)
 (defvar workbench-delivery-directory-map)
+(defvar workbench-delivery--week-flows)
+(declare-function workbench-delivery--visible-tickets "delivery-report")
 (defvar evil-normal-state-cursor)
 (defvar-local workbench-delivery--positions nil)
 

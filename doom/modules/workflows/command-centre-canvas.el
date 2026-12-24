@@ -14,6 +14,7 @@
 (declare-function workbench-cc--infra-pip "command-centre-text")
 (declare-function workbench-cc--service-label "command-centre-text")
 (declare-function workbench-canvas-make-surface "../tools/canvas-draw")
+(declare-function workbench-canvas-available-p "../tools/canvas-ui")
 (declare-function workbench-cc-canvas--paint "command-centre-canvas-paint")
 (declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
 (declare-function workbench-delivery-inspect "delivery")

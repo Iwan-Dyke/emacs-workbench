@@ -40,6 +40,7 @@
 (defvar workbench-repos--failures)
 (defvar workbench-panel-keys)
 (defvar evil-normal-state-cursor)
+(defvar evil-snipe-disabled-modes)
 
 (declare-function workbench/open-project-workspace "coding")
 (declare-function workbench/open-project-workspace-full-layout "coding")

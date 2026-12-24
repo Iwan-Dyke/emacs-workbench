@@ -1,6 +1,16 @@
 ;;; tools/files.el -*- lexical-binding: t; -*-
 
 (require 'cl-lib)
+(declare-function project-root "project")
+(declare-function treemacs--init "ext:treemacs-core-utils")
+(declare-function treemacs-get-local-buffer "ext:treemacs-scope")
+(declare-function treemacs-current-scope "ext:treemacs-scope")
+(declare-function treemacs-current-scope-type "ext:treemacs-scope")
+(declare-function treemacs-scope->current-scope-name "ext:treemacs-scope")
+(declare-function treemacs-persp--ensure-workspace-exists "ext:treemacs-persp")
+(declare-function treemacs--remove-project-from-current-workspace "ext:treemacs-workspaces")
+(declare-function treemacs-workspace->name "ext:treemacs-workspaces" (workspace) t)
+(declare-function treemacs-do-create-workspace "ext:treemacs-workspaces")
 (declare-function workbench-call-with-window-recovery "display")
 (declare-function workbench/open-project-workspace "../workflows/coding")
 (declare-function workbench--treemacs-window "../system/interface")
@@ -91,7 +101,7 @@ The interactive removal command edits live buffers only. On the first
 open it leaves an inherited parent in place, preventing the actual
 checkout from being added. Only edit the active ephemeral workspace."
   (dolist (project (copy-sequence (treemacs-workspace->projects (treemacs-current-workspace))))
-    (unless (treemacs-is-path path :same-as (treemacs-project->path project))
+    (unless (string= path (treemacs-project->path project))
       (treemacs--remove-project-from-current-workspace project)))
   (unless (treemacs-workspace->projects (treemacs-current-workspace))
     (unless (eq 'success (car (treemacs-do-add-project-to-workspace path name)))
@@ -105,7 +115,6 @@ the optional root argument is processed."
   (require 'treemacs)
   (unless (file-accessible-directory-p directory)
     (user-error "The selected project directory is unavailable"))
-  (treemacs--maybe-load-workspaces)
   ;; The perspective hook runs on a timer. Do not let an immediate second
   ;; project open edit the first project's fallback workspace.
   (when (and (eq (treemacs-current-scope-type) 'treemacs-persp-scope)
@@ -119,7 +128,7 @@ the optional root argument is processed."
          (buffer (treemacs-get-local-buffer))
          (projects (treemacs-workspace->projects (treemacs-current-workspace)))
          (same (and (= (length projects) 1)
-                    (treemacs-is-path path :same-as (treemacs-project->path (car projects))))))
+                    (string= path (treemacs-project->path (car projects))))))
     (cond
      ((and same tree) (select-window tree))
      ((and same (buffer-live-p buffer)) (treemacs-select-window))
@@ -197,6 +206,11 @@ toggle reads an independent buffer-local flag, initially true."
 
 (defvar treemacs-persist-file)
 (defvar treemacs-missing-project-action)
+(defvar treemacs--workspaces)
+(defvar treemacs-position)
+(defvar treemacs-width)
+(defvar treemacs-width-is-initially-locked)
+(defvar treemacs-show-hidden-files)
 
 ;; Workbench sets its roots explicitly. Treemacs supports a nil persistence
 ;; path, so other sessions' saved workspaces can remain untouched on disk.
@@ -221,7 +235,7 @@ correct root explicitly after the workspace switch completes."
              (ws-status (car ws-result))
              (ws (cadr ws-result)))
         (unless (eq ws-status 'success)
-          (treemacs-log "Failed to create workspace for perspective: %s" ws)
+          (message "Workbench could not prepare a project tree for this perspective")
           (setq ws (car treemacs--workspaces)))
         ws)))
 

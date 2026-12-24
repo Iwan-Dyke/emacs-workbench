@@ -19,6 +19,7 @@
 (declare-function cursor-intangible-mode "cursor-sensor")
 (defvar workbench-panel-keys)
 (defvar workbench-panel--image)
+(defvar evil-snipe-disabled-modes)
 (declare-function workbench--dashboard-snapshot "project-dashboard-data")
 (declare-function workbench--dashboard-readme "project-dashboard-data")
 (declare-function workbench--dashboard-render-actions "project-dashboard-render")
