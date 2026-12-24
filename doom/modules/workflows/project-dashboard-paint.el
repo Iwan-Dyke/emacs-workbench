@@ -7,15 +7,7 @@
 (declare-function workbench-canvas-label-at "../tools/canvas-ui")
 (declare-function workbench-canvas-box "../tools/canvas-ui")
 (declare-function magit-status "ext:magit-status")
-
-(defun workbench--dashboard-sync (git)
-  "Describe GIT's local tracking refs without implying a recent fetch."
-  (let ((ahead (plist-get git :ahead)) (behind (plist-get git :behind))
-        (upstream (plist-get git :upstream)))
-    (cond ((not upstream) "No upstream configured")
-          ((not (plist-get git :compared)) "Tracking comparison unavailable")
-          ((and (zerop ahead) (zerop behind)) (concat "Even with " upstream))
-          (t (format "%d behind    %d ahead    %s" behind ahead upstream)))))
+(declare-function workbench--dashboard-sync "project-dashboard-render")
 
 (defun workbench--dashboard-paint-git (brush git x y w)
   "Draw the actionable GIT card on BRUSH at X, Y within W."
@@ -48,7 +40,7 @@
     (workbench-canvas-label-at brush 0 "By extension" left (+ y 18) 95 :muted)
     (when size
       (workbench-canvas-label-at
-       brush 0 (concat (format "%d tracked" (plist-get size :files))
+       brush 0 (concat (format "%d of %d files" total (plist-get size :files))
                        (when (> (or (plist-get size :lines) 0) 0)
                          (format "    %d lines" (plist-get size :lines))))
        (+ left 98) (+ y 18) (- content 98) :fg 'right))

@@ -145,6 +145,15 @@
       (insert "\n")))
   (insert "\n"))
 
+(defun workbench--dashboard-sync (git)
+  "Describe GIT's local tracking refs without implying a recent fetch."
+  (let ((ahead (plist-get git :ahead)) (behind (plist-get git :behind))
+        (upstream (plist-get git :upstream)))
+    (cond ((not upstream) "No upstream configured")
+          ((not (plist-get git :compared)) "Tracking comparison unavailable")
+          ((and (zerop ahead) (zerop behind)) (concat "Even with " upstream))
+          (t (format "%d behind    %d ahead    %s" behind ahead upstream)))))
+
 (defun workbench--dashboard-render-git (data)
   "Render the git section from DATA plist."
   (workbench--dashboard-separator)
@@ -165,14 +174,9 @@
                 " " (propertize (format "%d modified" mod) 'face 'workbench-dashboard-dirty))
         (when (> unt 0)
           (insert (propertize (format " +%d untracked" unt) 'face 'shadow)))))
-    (insert "\n")
-    (let ((ahead (plist-get data :ahead))
-          (behind (plist-get data :behind)))
-      (when (or (> ahead 0) (> behind 0))
-        (insert "    "
-                (workbench--dashboard-icon 'nerd-icons-codicon "nf-cod-arrow_up") (format " %d  " ahead)
-                (workbench--dashboard-icon 'nerd-icons-codicon "nf-cod-arrow_down") (format " %d" behind)
-                "\n")))
+    (insert "\n    " (propertize (workbench--dashboard-sync data)
+                               'face (if (> (plist-get data :behind) 0) 'warning 'shadow))
+            "\n")
     (when-let* ((commit (plist-get data :last-commit)))
       (insert "    " (workbench--dashboard-icon 'nerd-icons-octicon "nf-oct-git_commit") " "
               (if (string-match "\\([a-f0-9]+\\) \\(.*\\) (\\(.*\\))" commit)
@@ -187,9 +191,11 @@
   "Render language breakdown from DATA alist."
   (when data
     (workbench--dashboard-separator)
-    (workbench--dashboard-render-heading (workbench--dashboard-icon 'nerd-icons-faicon "nf-fa-code") "Languages")
     (let ((total (float (apply #'+ (mapcar #'cdr data))))
           (width (max 3 (min workbench--dashboard-bar-width (- (window-body-width) 23)))))
+      (workbench--dashboard-render-heading
+       (workbench--dashboard-icon 'nerd-icons-faicon "nf-fa-code")
+       (format "Languages · %d files with extensions" total))
       (when (> total 0)
         (dolist (pair data)
           (let* ((pct (round (* 100.0 (/ (cdr pair) total))))

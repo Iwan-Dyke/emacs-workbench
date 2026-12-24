@@ -47,7 +47,8 @@ splits, terminals and older Emacs builds fall back to text.
 
 A project dashboard reads literal Make targets without running Make. Included,
 generated and computed rules may be absent. A Justfile uses `just --summary`.
-Statistics reflect tracked files, with binary files excluded from line counts.
+Extension shares use only tracked files with extensions. The file total
+includes extensionless files. Line counts exclude binary files.
 
 ## Check multiple repositories
 

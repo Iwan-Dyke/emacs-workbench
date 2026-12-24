@@ -109,8 +109,25 @@
                   ("# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -3" "↑2 ↓3" "3 behind")))
     (let ((git (workbench-repos--parse-status (car pair))))
       (should (equal (workbench-repos--sync-label git) (nth 1 pair)))
-      (should (string-search (nth 2 pair) (workbench--dashboard-sync git)))))
+      (should (string-search (nth 2 pair) (workbench--dashboard-sync git)))
+      (with-temp-buffer
+        (workbench--dashboard-render-git git)
+        (should (string-search (workbench--dashboard-sync git) (buffer-string))))))
   (should-not (workbench-repos--pullable '((:state clean :ahead 0 :behind 1)))))
+
+(ert-deftest dashboard-canvas/extension-share-excludes-extensionless-files-visibly ()
+  (let* ((data (workbench-test--project-snapshot "Example"))
+         (types (plist-get data :languages))
+         (size (plist-get (plist-get data :overview) :size))
+         labels)
+    (cl-letf (((symbol-function 'workbench-canvas-label-at)
+               (lambda (_brush _font label &rest _) (push label labels)))
+              ((symbol-function 'workbench-canvas-box) #'ignore))
+      (workbench--dashboard-paint-types nil types size 0 0 400))
+    (should (member "40 of 42 files    1200 lines" labels))
+    (with-temp-buffer
+      (workbench--dashboard-render-languages types)
+      (should (string-search "40 files with extensions" (buffer-string))))))
 
 (ert-deftest dashboard-canvas/repo-filter-and-selection-work-without-canvas ()
   (let ((workbench-repos--buffer-name "*repos-filter-test*")
