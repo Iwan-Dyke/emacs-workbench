@@ -974,6 +974,14 @@ test_full_layout() {
         '(with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
            (workbench--treemacs-window))'
 
+    assert_true "the first tree still displays the selected directory after deferred updates" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let ((dir (expand-file-name "doom" (getenv "WORKBENCH_TEST_ROOT"))))
+             (with-current-buffer (window-buffer (workbench--treemacs-window))
+               (and (string-search "config.el" (buffer-string))
+                    (let ((roots (treemacs-workspace->projects (treemacs-current-workspace))))
+                      (and (= (length roots) 1) (file-equal-p dir (treemacs-project->path (car roots)))))))))'
+
     assert_true "a real Treemacs layout preserves other sessions' saved state" \
         '(and (featurep (quote treemacs)) (null treemacs-persist-file)
               (with-temp-buffer

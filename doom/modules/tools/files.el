@@ -85,13 +85,17 @@ Signal `user-error' when point is outside a file entry."
   (workbench/open-project-workspace
    (workbench--project-directory-for-path (workbench--selected-path))))
 
-(defun workbench--treemacs-strip-extra-projects (keep-path)
-  "Keep only KEEP-PATH in this project's ephemeral Treemacs workspace."
+(defun workbench--treemacs-prepare-root (path name)
+  "Prepare PATH as the only root named NAME before creating a tree buffer.
+The interactive removal command edits live buffers only. On the first
+open it leaves an inherited parent in place, preventing the actual
+checkout from being added. Only edit the active ephemeral workspace."
   (dolist (project (copy-sequence (treemacs-workspace->projects (treemacs-current-workspace))))
-    (unless (treemacs-is-path keep-path :same-as (treemacs-project->path project))
-      ;; A replacement root may be a parent or child of the old one.
-      ;; Treemacs refuses either while the old root is still registered.
-      (treemacs-do-remove-project-from-workspace project t))))
+    (unless (treemacs-is-path path :same-as (treemacs-project->path project))
+      (treemacs--remove-project-from-current-workspace project)))
+  (unless (treemacs-workspace->projects (treemacs-current-workspace))
+    (unless (eq 'success (car (treemacs-do-add-project-to-workspace path name)))
+      (user-error "Treemacs could not open the selected project"))))
 
 (defun workbench--treemacs-display (directory)
   "Open the selected DIRECTORY as this workspace's only tree root.
@@ -102,6 +106,13 @@ the optional root argument is processed."
   (unless (file-accessible-directory-p directory)
     (user-error "The selected project directory is unavailable"))
   (treemacs--maybe-load-workspaces)
+  ;; The perspective hook runs on a timer. Do not let an immediate second
+  ;; project open edit the first project's fallback workspace.
+  (when (and (eq (treemacs-current-scope-type) 'treemacs-persp-scope)
+             (not (equal (treemacs-workspace->name (treemacs-current-workspace))
+                         (treemacs-scope->current-scope-name (treemacs-current-scope-type)
+                                                             (treemacs-current-scope)))))
+    (treemacs-persp--ensure-workspace-exists))
   (let* ((path (treemacs--canonical-path (file-truename directory)))
          (name (workbench--directory-name path))
          (tree (workbench--treemacs-window))
@@ -115,13 +126,8 @@ the optional root argument is processed."
      (t
       (when tree (delete-window tree))
       (when (buffer-live-p buffer) (kill-buffer buffer))
-      (workbench--treemacs-strip-extra-projects path)
-      (unless (treemacs-workspace->projects (treemacs-current-workspace))
-        (unless (eq 'success (car (treemacs-do-add-project-to-workspace path name)))
-          (user-error "Treemacs could not open the selected project")))
+      (workbench--treemacs-prepare-root path name)
       (treemacs--init)))
-    ;; Some integrations add a second root when the window is restored.
-    (workbench--treemacs-strip-extra-projects path)
     (when-let* ((window (workbench--treemacs-window)))
       (select-window window))))
 
