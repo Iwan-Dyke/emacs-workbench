@@ -427,6 +427,31 @@ This test verifies both are present and data appears after the footer."
             (should (eq (lookup-key (current-local-map) "r") #'workbench-repos-refresh))))
       (kill-buffer workbench-repos--buffer-name))))
 
+(ert-deftest repos-render/redraw-preserves-scroll-and-selection-by-path-in-each-window ()
+  (let* ((workbench-repos--buffer-name "*repos-scroll-test*")
+         (workbench-repos--statuses
+          (cl-loop for i from 0 below 60 collect
+                   (list :path (format "/%d" i) :name (number-to-string i)
+                         :branch "main" :state 'clean :ahead 0 :behind 0))))
+    (unwind-protect
+        (save-window-excursion
+          (switch-to-buffer (workbench-repos--render workbench-repos--statuses))
+          (let ((other (split-window-below)))
+            (cl-flet ((follow (start selected)
+                        (workbench-repos--select-row start)
+                        (set-window-start nil (point) t)
+                        (workbench-repos--select-row selected)))
+              (follow "/14" "/16")
+              (with-selected-window other (follow "/38" "/40")))
+            (workbench-repos--render (cdr workbench-repos--statuses))
+            (dolist (info (list (list (selected-window) "/14" "/16") (list other "/38" "/40")))
+              (with-selected-window (car info)
+                (should (equal (nth 2 info) (workbench-repos--path-at-point)))
+                (save-excursion
+                  (goto-char (window-start))
+                  (should (equal (nth 1 info) (workbench-repos--path-at-point))))))))
+      (when-let* ((buf (get-buffer workbench-repos--buffer-name))) (kill-buffer buf)))))
+
 (ert-deftest repos-render/actions-target-the-live-filtered-checkout ()
   (workbench-test-with-temp-dir dir
     (let* ((workbench-repos--buffer-name "*repos-actions*")

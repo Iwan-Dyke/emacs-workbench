@@ -129,6 +129,24 @@ the user's window selection untouched during background updates."
   (when (and (eq (current-buffer) (window-buffer)) (bound-and-true-p hl-line-mode))
     (hl-line-highlight)))
 
+(defun workbench-view-save-starts (identify)
+  "Save the logical content at the top of each window using IDENTIFY."
+  (mapcar (lambda (window)
+            (cons window (save-excursion
+                           (goto-char (window-start window))
+                           (funcall identify))))
+          (get-buffer-window-list nil nil t)))
+
+(defun workbench-view-restore-starts (starts move)
+  "Restore window STARTS with MOVE without changing point or focus.
+Let redisplay adjust when a user explicitly sorts or hides the selection."
+  (save-excursion
+    (dolist (entry starts)
+      (let ((window (car entry)))
+        (when (and (window-live-p window) (eq (window-buffer window) (current-buffer)))
+          (funcall move (cdr entry))
+          (set-window-start window (point) t))))))
+
 (defun workbench-icon (fn name &optional face)
   "Call nerd-icons FN with NAME and FACE, or return an empty string.
 FACE is applied via `propertize' after the icon is generated."

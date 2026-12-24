@@ -9,6 +9,8 @@
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-view-save-selections "../tools/display")
 (declare-function workbench-view-restore-selections "../tools/display")
+(declare-function workbench-view-save-starts "../tools/display")
+(declare-function workbench-view-restore-starts "../tools/display")
 (declare-function workbench-async-eval "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
 (declare-function workbench-panel-toggle "dashboard-canvas")
@@ -197,11 +199,7 @@
                                :path (abbreviate-file-name directory))))
            (inhibit-read-only t)
            (selection (workbench-view-save-selections #'workbench--dashboard-anchor))
-           (starts (mapcar (lambda (w)
-                             (cons w (save-excursion
-                                       (goto-char (window-start w))
-                                       (workbench--dashboard-anchor))))
-                           (get-buffer-window-list nil nil t))))
+           (starts (workbench-view-save-starts #'workbench--dashboard-anchor)))
       (erase-buffer)
       (let ((graphic (and data (workbench--dashboard-panel data))))
         (unless graphic
@@ -223,11 +221,7 @@
           (workbench--dashboard-render-section #'workbench--dashboard-render-readme
                                                directory (plist-get data :readme))))
       (workbench-view-restore-selections selection #'workbench--dashboard-goto)
-      (save-excursion
-        (dolist (entry starts)
-          (when (window-live-p (car entry))
-            (workbench--dashboard-goto (cdr entry) t)
-            (set-window-start (car entry) (point) t)))))))
+      (workbench-view-restore-starts starts (lambda (anchor) (workbench--dashboard-goto anchor t))))))
 
 (defun workbench--dashboard-publish (directory key data)
   "Only publish DATA if KEY still owns the request for DIRECTORY."
