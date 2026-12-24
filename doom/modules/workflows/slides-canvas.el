@@ -2,6 +2,8 @@
 
 ;; Measure in backing pixels on a 1280 by 720 design grid. Dense slides
 ;; and unsupported glyphs go to the native reader instead of disappearing.
+(unless (featurep 'workbench-canvas-type) (load! "../tools/canvas-type"))
+(declare-function workbench-canvas-outline-face "../tools/canvas-type")
 (defconst workbench-slides--ink
   '(:bg #xff0b1729 :fg #xfffff6e6 :muted #xffb5c9de :line #xff2b405b
     :accent #xffff845c :blue #xff69d7cd))
@@ -116,12 +118,7 @@
   "Display CODE verbatim in a fixed-width face.  Never wrap source lines."
   (let* ((lines (cdr code))
          (unit (workbench-canvas-brush-scale brush))
-         ;; Rounding a single bitmap up can make it taller than the line.
-         (large (floor (* 2 unit)))
-         (small (floor (* 3 unit)))
-         (face (if (>= (* 24 large) (* 16 small))
-                   (cons (workbench-canvas-font '12x24) large)
-                 (cons (workbench-canvas-font '8x16) small)))
+         (face (workbench-canvas-outline-face (* 36 unit) 'mono))
          (glyphs (plist-get (car face) :glyphs))
          (width (round (* unit 982))))
     (when (or (> (length lines) 6)
@@ -200,10 +197,10 @@
            (unit (/ (workbench-canvas-surface-width surface) 1280.0))
            (brush (workbench-canvas-make-brush
                    :surface surface :colours workbench-slides--ink :scale unit
-                   :fonts (list (workbench-canvas-face (* unit (if compact 20 24)) t)
-                                (workbench-canvas-face (* unit (if compact 30 42)))
-                                (workbench-canvas-face (* unit (if compact 60 72)) t)
-                                (workbench-canvas-face (* unit (if compact 80 88)) t))))
+                   :fonts (list (workbench-canvas-outline-face (* unit (if compact 20 22)) 'bold)
+                                (workbench-canvas-outline-face (* unit (if compact 30 39)))
+                                (workbench-canvas-outline-face (* unit (if compact 54 64)) 'bold)
+                                (workbench-canvas-outline-face (* unit (if compact 74 90)) 'bold))))
            (rows (workbench-slides--bars body))
            (comparison (workbench-slides--comparison body))
            (figures (workbench-slides--figures body)))

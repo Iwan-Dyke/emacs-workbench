@@ -1,0 +1,143 @@
+;;; tools/canvas-path.el --- Antialiased paths for Canvas -*- lexical-binding: t; -*-
+
+;; Paths and outline glyphs use the same coverage runs as the 4-bit BDF
+;; reader. No supersampled full-frame buffer is needed. Only edges generate
+;; events. A wide interior remains one run per row.
+(require 'cl-lib)
+(unless (featurep 'workbench-canvas-ui) (load! "canvas-ui"))
+(declare-function workbench-canvas-brush-scale "canvas-ui" (brush) t)
+(declare-function workbench-canvas-brush-colours "canvas-ui" (brush) t)
+(declare-function workbench-canvas-brush-surface "canvas-ui" (brush) t)
+(declare-function workbench-canvas-surface-height "canvas-draw" (surface) t)
+(declare-function workbench-canvas-surface-width "canvas-draw" (surface) t)
+(declare-function workbench-canvas-surface-vec "canvas-draw" (surface) t)
+(declare-function workbench-canvas-mix "canvas-draw")
+
+(defun workbench-canvas--edge (rows offset x0 y0 x1 y1)
+  "Add intersections with four sample lines per row, clipped to ROWS.
+OFFSET is the first output row. Include the lower coordinate and exclude
+the upper one so a shared vertex is counted once."
+  (when (> y0 y1)
+    (cl-rotatef y0 y1)
+    (cl-rotatef x0 x1))
+  (let* ((start (- (* 4 (- y0 offset)) 0.5))
+         (end (- (* 4 (- y1 offset)) 0.5))
+         (row (max 0 (ceiling start)))
+         (limit (min (length rows) (ceiling end))))
+    (when (< row limit)
+      (let* ((step (/ (- x1 x0) (- end start)))
+             (x (+ x0 (* (- row start) step))))
+        (while (< row limit)
+          (push x (aref rows row))
+          (setq x (+ x step) row (1+ row)))))))
+
+(defun workbench-canvas--contour (rows offset contour scale)
+  "Scan one closed CONTOUR at SCALE into ROWS starting at OFFSET.
+The first pair is a move. Two coordinates are a line and four are
+a quadratic control point and endpoint. Coordinates are absolute."
+  (let* ((first (elt contour 0))
+         (x0 (* scale (aref first 0))) (y0 (* scale (aref first 1)))
+         (x x0) (y y0))
+    (mapc
+     (lambda (point)
+       (let* ((qx (* scale (aref point 0))) (qy (* scale (aref point 1)))
+              (curve (= 4 (length point)))
+              (xx (if curve (* scale (aref point 2)) qx))
+              (yy (if curve (* scale (aref point 3)) qy)))
+         (if (not curve)
+             (workbench-canvas--edge rows offset x y xx yy)
+           ;; A quadratic's midpoint error falls with the square of the
+           ;; number of segments. Bound each coordinate to 1/8 pixel.
+           (let* ((dx (+ x xx (* -2 qx))) (dy (+ y yy (* -2 qy)))
+                  (n (max 1 (ceiling (sqrt (* 2 (max (abs dx) (abs dy)))))))
+                  (px x) (py y))
+             (dotimes (i n)
+               (let* ((u (/ (1+ i) (float n)))
+                      (nx (+ x (* u (+ (* 2 (- qx x)) (* u dx)))))
+                      (ny (+ y (* u (+ (* 2 (- qy y)) (* u dy))))))
+                 (workbench-canvas--edge rows offset px py nx ny)
+                 (setq px nx py ny)))))
+         (setq x xx y yy)))
+     contour)
+    (workbench-canvas--edge rows offset x y x0 y0)))
+
+(defun workbench-canvas--coverage (rows offset)
+  "Convert even-odd crossings in ROWS to [Y X LENGTH INK ...] runs.
+Accumulate horizontal area analytically at each edge. OFFSET converts
+the first sample back to surface coordinates."
+  (let (runs)
+    (dotimes (y (/ (length rows) 4))
+      (let (events)
+        (dotimes (i 4)
+          (let ((sign 1))
+            (dolist (x (sort (aref rows (+ (* 4 y) i)) #'<))
+              (let* ((left (floor x)) (frac (- x left)))
+                (push (cons left (* sign (- 1 frac))) events)
+                (unless (zerop frac)
+                  (push (cons (1+ left) (* sign frac)) events))
+                (setq sign (- sign))))))
+        (let ((coverage 0.0) left)
+          (dolist (event (sort events #'car-less-than-car))
+            (when (and left (> (car event) left))
+              (let ((ink (round (* 3.75 coverage))))
+                (when (> ink 0)
+                  (push (+ offset y) runs)
+                  (push left runs)
+                  (push (- (car event) left) runs)
+                  (push (min 15 ink) runs))))
+            (setq left (car event) coverage (+ coverage (cdr event)))))))
+    (vconcat (nreverse runs))))
+
+(defun workbench-canvas-path-runs (contours scale height)
+  "Rasterize closed CONTOURS at SCALE, clipped vertically to HEIGHT.
+Use one coordinate pair for an endpoint and two for a quadratic."
+  (let ((lo height) (hi 0))
+    (mapc (lambda (contour)
+            (mapc (lambda (pt)
+                    (unless (memq (length pt) '(2 4)) (error "Invalid Canvas path point"))
+                    (let ((y (* scale (aref pt 1))))
+                      (setq lo (min lo y) hi (max hi y)))
+                    (when (= 4 (length pt))
+                      (let ((y (* scale (aref pt 3))))
+                        (setq lo (min lo y) hi (max hi y)))))
+                  contour))
+          contours)
+    (let* ((top (max 0 (floor lo))) (end (min height (ceiling hi)))
+           (rows (make-vector (* 4 (max 0 (- end top))) nil)))
+      (when (< top end)
+        (mapc (lambda (contour)
+                (when (> (length contour) 1)
+                  (workbench-canvas--contour rows top contour scale)))
+              contours))
+      (workbench-canvas--coverage rows top))))
+
+(defun workbench-canvas-path (brush fill &rest contours)
+  "Paint CONTOURS in design coordinates with BRUSH and opaque FILL.
+Each contour is implicitly closed. Overlapping contours cut out holes.
+For example, a triangle is `[[10 10] [80 60] [10 60]]'."
+  (let* ((surface (workbench-canvas-brush-surface brush))
+         (ink (if (integerp fill) fill (plist-get (workbench-canvas-brush-colours brush) fill)))
+         (sw (workbench-canvas-surface-width surface))
+         (vec (workbench-canvas-surface-vec surface))
+         (runs (workbench-canvas-path-runs contours (workbench-canvas-brush-scale brush)
+                                           (workbench-canvas-surface-height surface)))
+         (i 0))
+    (while (< i (length runs))
+      (let* ((base (* sw (aref runs i)))
+             (x (aref runs (+ i 1))) (coverage (aref runs (+ i 3)))
+             (from (+ base (max 0 x))) (end (+ base (min sw (+ x (aref runs (+ i 2)))))))
+        (while (< from end)
+          (aset vec from (if (= coverage 15) ink
+                           (workbench-canvas-mix (aref vec from) ink (/ coverage 15.0))))
+          (setq from (1+ from)))
+        (setq i (+ i 4))))))
+
+;; Compile the loops in memory when Doom loads this module from source.
+(defvar byte-compile-warnings)
+(let ((byte-compile-warnings nil))
+  (dolist (fn '(workbench-canvas--edge workbench-canvas--contour workbench-canvas--coverage
+                workbench-canvas-path-runs workbench-canvas-path))
+    (unless (compiled-function-p (symbol-function fn)) (byte-compile fn))))
+
+(provide 'workbench-canvas-path)
+;;; canvas-path.el ends here

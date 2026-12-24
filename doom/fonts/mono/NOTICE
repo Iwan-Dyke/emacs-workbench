@@ -1,0 +1,13 @@
+Workbench Mono
+
+regular.json.gz contains modified, subsetted outlines made from the
+regular monospace face of the Debian fonts-liberation 2.1.5-3 package.
+Source available at https://github.com/liberationfonts/liberation-fonts
+
+Digitized data copyright (c) 2010 Google Corporation with Reserved Font
+Arimo, Tinos and Cousine.
+Copyright (c) 2012 Red Hat, Inc. with Reserved Font Name Liberation.
+Distributed under the SIL Open Font License 1.1. See LICENSE.
+
+Run python3 tools/build-canvas-outlines.py with fontTools and the Debian
+fonts-liberation and fonts-open-sans packages installed to rebuild.

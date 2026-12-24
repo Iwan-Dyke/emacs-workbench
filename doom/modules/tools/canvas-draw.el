@@ -294,7 +294,9 @@ whole SURFACE.  Return the x after the text."
          (pen x))
     (dotimes (i (length string))
       (let* ((glyph (workbench-canvas--glyph font (aref string i)))
-             (runs (aref glyph 1))
+             ;; Outline faces expose the same metrics as bitmaps. Only
+             ;; rasterize a glyph when it is actually needed for drawing.
+             (runs (or (aref glyph 1) (funcall (plist-get font :rasterize) font glyph)))
              (advance (* scale (aref glyph 0)))
              (k 0))
         (when (and (< pen cx1) (> (+ pen advance) cx0))

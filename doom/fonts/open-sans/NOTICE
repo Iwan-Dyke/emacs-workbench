@@ -10,5 +10,11 @@ To regenerate them with Pillow 13.0.0 and the Debian fonts installed, run
 
     python3 tools/build-canvas-fonts.py /usr/share/fonts/truetype/open-sans
 
+The regular.json.gz and bold.json.gz files are modified, subsetted outlines
+of the same Regular and Bold fonts for Canvas at presentation sizes. Run
+python3 tools/build-canvas-outlines.py with fontTools and the Debian fonts
+installed to rebuild them. The generator resolves compound glyphs and
+converts coordinates to a top-left origin.
+
 Workbench only loads the generated fonts. No system font or Python is
-required to display the board.
+required for display.
