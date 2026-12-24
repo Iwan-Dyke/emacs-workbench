@@ -12,19 +12,18 @@
 (declare-function workbench--show-project-ai "ai")
 (declare-function workbench--project-ai-window "ai")
 (declare-function workbench-repos--selected-checkout "repos")
+(defvar workbench--workspace-destinations)
 
 (defun workbench--project-identity-name (directory)
-  "Return a workspace name for DIRECTORY: the bare directory name.
-If a workspace with that name already exists for a different directory,
-appends a numeric suffix (e.g. utils<2>)."
+  "Name DIRECTORY by its basename, suffixing collisions with tools or projects."
   (let ((base (file-name-nondirectory (directory-file-name (file-truename directory)))))
-    (if (or (not (fboundp '+workspace-exists-p))
-            (not (+workspace-exists-p base)))
+    (if (not (or (rassoc base workbench--workspace-destinations)
+                 (and (fboundp '+workspace-exists-p) (+workspace-exists-p base))))
         base
       (let ((n 2) candidate)
         (while (progn
                  (setq candidate (format "%s<%d>" base n))
-                 (+workspace-exists-p candidate))
+                 (and (fboundp '+workspace-exists-p) (+workspace-exists-p candidate)))
           (when (> n 100)
             (error "Too many workspace name collisions for %s" base))
           (setq n (1+ n)))

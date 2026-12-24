@@ -7,6 +7,7 @@
 (workbench-test-load-module "modules/tools/git")
 (workbench-test-load-module "modules/tools/terminals")
 (workbench-test-load-module "modules/workflows/coding")
+(workbench-test-load-module "modules/workflows/repos")
 
 ;; Stub AI workspace function before loading session
 (unless (fboundp 'workbench/open-default-ai-workspace)
@@ -147,6 +148,7 @@
   "Record the startup sequence, optionally failing the opener named FAIL."
   (let ((workbench-test--current-workspace "main")
         (workbench--failed-startup-steps nil)
+        (workbench-repos--statuses nil)
         (existing (get-buffer "*repos*"))
         events)
     (cl-flet ((opened (step)

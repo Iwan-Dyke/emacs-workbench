@@ -84,6 +84,11 @@ Used by terminals (fallback root), repos workspace, and command centre.")
 (defvar workbench--workspace-directories (make-hash-table :test 'equal)
   "Canonical project directory for each named Workbench workspace.")
 
+(defconst workbench--workspace-destinations
+  '((agenda . "agenda") (weeknote . "weeknote") (knot . "KNOT")
+    (repos . "repos") (files . "files") (ai . "ai"))
+  "Reserve tool workspace names even when the profile opens them on demand.")
+
 (defun workbench--workspace-directory ()
   "Return the current workspace's explicit project directory, if any."
   (gethash (+workspace-current-name) workbench--workspace-directories))

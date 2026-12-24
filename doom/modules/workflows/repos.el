@@ -397,18 +397,21 @@ blocking the UI. CALLBACK receives the list of status plists, or nil on failure.
 ;;; ── Entry point ────────────────────────────────────────────────────────────
 
 (defun workbench/open-repos ()
-  "Open the repos dashboard in its own workspace."
+  "Open Repos, preserving its splits and the selection in each window."
   (interactive)
-  (let ((buffer (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode)))
+  (let ((buffer (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode))
+        (new (not (+workspace-exists-p "repos"))))
     (+workspace-switch "repos" t)
-    (switch-to-buffer buffer)
+    (if-let* ((window (get-buffer-window buffer)))
+        (select-window window)
+      (switch-to-buffer buffer))
+    (when new (delete-other-windows))
     (if (and (derived-mode-p 'workbench-repos-mode) workbench-repos--statuses)
         ;; Doom may restore a point that was saved on the loading screen.
         (unless (workbench-repos--path-at-point)
           (workbench-repos--select-row))
       (when workbench-repos--statuses (workbench-repos--redraw))
-      (workbench-repos-refresh)))
-  (delete-other-windows))
+      (workbench-repos-refresh))))
 
 (provide 'workbench-repos)
 ;;; repos.el ends here

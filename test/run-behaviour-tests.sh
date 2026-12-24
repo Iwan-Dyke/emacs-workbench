@@ -1769,6 +1769,25 @@ test_org_integration() {
                         (file-directory-p (file-name-directory buffer-file-name))))
                (kill-buffer buf))))'
 
+    assert_true "SPC w n reuses the ISO weeknote workspace and SPC w h returns home" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let ((before (+workspace-current-name)))
+             (unwind-protect
+                 (progn
+                   (workbench/open-home)
+                   (set-buffer (window-buffer))
+                   (call-interactively (key-binding (kbd "SPC w n")))
+                   (let ((note (window-buffer)))
+                     (and (equal (+workspace-current-name) "weeknote")
+                          (equal (file-name-nondirectory (buffer-file-name note))
+                                 (format-time-string "%G-W%V.org"))
+                          (progn
+                            (set-buffer note)
+                            (call-interactively (key-binding (kbd "SPC w h")))
+                            (equal (+workspace-current-name) +workspaces-main))
+                          (progn (workbench/open-weeknote-workspace) (eq note (window-buffer))))))
+               (+workspace-switch before))))'
+
     # Custom agenda commands should be registered
     assert_not_nil "custom agenda commands exist" \
         '(bound-and-true-p org-agenda-custom-commands)'

@@ -10,7 +10,8 @@
 (declare-function workbench-org/open-agenda "../workflows/org")
 (declare-function workbench-cc-open "command-centre")
 (declare-function workbench-delivery-overview "delivery")
-(declare-function workbench-repos-refresh "repos")
+(declare-function workbench/open-repos "repos")
+(defvar workbench--workspace-destinations)
 (defvar workbench-cc--buffer-name)
 (defvar workbench/profile)
 (defvar workbench/command-centre-view)
@@ -106,11 +107,7 @@ KNOT still needs the personal startup grant.  A weeknote is opt-in.")
      (workbench-org/open-agenda))
     ('weeknote (workbench/open-weeknote-workspace))
     ('knot (workbench/open-knot))
-    ('repos
-     (+workspace-switch "repos" t)
-     (workbench-repos-refresh)
-     (switch-to-buffer (get-buffer-create "*repos*"))
-     (delete-other-windows))
+    ('repos (workbench/open-repos))
     ('files
      (+workspace-switch "files" t)
      (workbench/open-files))
@@ -131,7 +128,8 @@ Isolate failed openers and leave existing editors and terminals alone."
     (unwind-protect
         (dolist (step (delete-dups (copy-sequence workbench-startup-workspaces)))
           (condition-case err
-              (let ((name (if (eq step 'knot) "KNOT" (symbol-name step))))
+              (let ((name (or (alist-get step workbench--workspace-destinations)
+                              (user-error "Unknown startup workspace"))))
                 (when (and (or (not (eq step 'knot))
                                (and (bound-and-true-p workbench-knot-startup)
                                     (equal workbench/profile "personal")))
