@@ -23,7 +23,8 @@
   "Direct child issue types to include in Feature progress."
   :type '(repeat string) :group 'workbench)
 
-(defcustom workbench-delivery-todo-statuses '("To Do" "Todo" "Next for development")
+(defcustom workbench-delivery-todo-statuses
+  '("To Do" "Todo" "Next for development" "Selected for Development")
   "Additional Story statuses in each Feature's ranked Next queue.
 The board's Next status is always included. Backlog stays separate."
   :type '(repeat string) :group 'workbench)
@@ -58,7 +59,7 @@ Standard board status names are also used."
   "Keep ticket metadata and direct child references from ISSUE for the report."
   (let ((latest (plist-get issue :latest)))
     (append
-     (cl-loop for field in '(:key :parent :type :summary :status :category :created :updated
+     (cl-loop for field in '(:key :parent :type :summary :status :category :created :updated :resolved
                              :assignee :assignee-known :status-since :progress-since :comment-state)
               append (list field (plist-get issue field)))
      ;; Preserve Jira's own subtask references without importing arbitrary

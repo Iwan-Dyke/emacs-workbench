@@ -9,7 +9,13 @@
 (defvar workbench-jira-status-backlog)
 (defvar workbench-delivery-feature-types)
 (defvar workbench-delivery-story-types)
+(defvar workbench-delivery--week-flows)
+(defvar workbench-delivery-time-zone)
 (declare-function workbench-jira-valid-key-p "../tools/jira")
+(declare-function workbench-delivery--date-of "delivery-model")
+(declare-function workbench-delivery--previous-date "delivery-model")
+(declare-function workbench-delivery--stale-p "delivery-model")
+(declare-function workbench-delivery--keys "delivery-model")
 (declare-function workbench-delivery--rows "delivery-data")
 (declare-function workbench-delivery--time "delivery-evidence")
 (declare-function workbench-delivery--issue "delivery-model")
@@ -97,9 +103,83 @@ Keep today's Stories first, then other active work, then Next and Done."
   (let ((done (seq-filter (lambda (i) (eq (plist-get i :state) 'done)) tickets)))
     (append (seq-sort-by #'workbench-delivery--report-order #'<
                          (seq-remove (lambda (i) (eq (plist-get i :state) 'done)) tickets))
-            (seq-sort-by (lambda (i) (or (workbench-delivery--time (plist-get i :resolved))
-                                        (workbench-delivery--time (plist-get i :updated)) 0))
+            (seq-sort-by (lambda (i) (or (workbench-delivery--time (plist-get i :resolved)) 0))
                          #'> done))))
+
+(defun workbench-delivery--report-slice (tickets data)
+  "Project TICKETS onto the working view at DATA's collection time.
+Keep the full joined list for ownership, search, Feature totals and WIP.
+Bucket each ticket once, preserving Jira rank within each priority.
+An edit, a comment and an undated Done status cannot date a completion."
+  (let* ((checked (or (plist-get data :checked) (float-time)))
+         (today (workbench-delivery--date-of checked))
+         (yesterday (workbench-delivery--previous-date checked))
+         (since (- checked (* 7 86400)))
+         (resolved-today (workbench-delivery--keys (workbench-delivery--rows data :today)))
+         (resolved-yesterday (workbench-delivery--keys (workbench-delivery--rows data :yesterday)))
+         (resolved-week (workbench-delivery--keys (append (workbench-delivery--rows data :recent)
+                                                         (workbench-delivery--rows data :workflow-week))))
+         (history (plist-get data :history))
+         (records (and (plist-get history :fetched) (not (plist-get history :error))
+                       (plist-get history :rows)))
+         violations investigate other next finished previous earlier undated expired)
+    (dolist (issue tickets)
+      (let ((state (plist-get issue :state))
+            (band (plist-get (plist-get issue :pace) :band)))
+        (cond
+         ((eq state 'done)
+          (let* ((key (plist-get issue :key))
+                 (time (or (workbench-delivery--time (plist-get issue :resolved))
+                           ;; The first child search may omit the resolution
+                           ;; already present in verified account history.
+                           (unless (or (member key resolved-today) (member key resolved-yesterday))
+                             (plist-get (seq-find (lambda (record) (equal key (plist-get record :key)))
+                                                  records) :time))))
+                 (date (and time (<= time checked) (workbench-delivery--date-of time))))
+            (cond
+             ((and time (< time since)) (push key expired))
+             ((or (equal date today) (and (not time) (member key resolved-today)))
+              (push (cons "Today" issue) finished))
+             ((or (equal date yesterday) (and (not time) (member key resolved-yesterday)))
+              (push (cons "Yesterday" issue) previous))
+             (date
+              (push (cons (format-time-string "%d %b" (seconds-to-time time)
+                                              workbench-delivery-time-zone) issue) earlier))
+             ((and (not time) (member key resolved-week))
+              (push (cons "Past 7 days" issue) earlier))
+             (t (push issue undated)))))
+         ((eq band 'violation) (push issue violations))
+         ((and (eq state 'next) (not (plist-get issue :local))) (push issue next))
+         ((plist-get issue :type-violation) (push issue violations))
+         ((or (eq band 'past-target) (workbench-delivery--stale-p issue)) (push issue investigate))
+         (t (push issue other)))))
+    (cl-flet ((dated (pairs)
+                (mapcar (lambda (pair) (append (list :completed-label (car pair)) (cdr pair)))
+                        (nreverse pairs))))
+      (list :current (append (nreverse violations) (nreverse investigate) (nreverse other)
+                             (nreverse next) (dated finished) (dated previous))
+            :earlier (dated earlier) :undated (length undated) :expired expired))))
+
+(defun workbench-delivery--visible-tickets (row)
+  "The single ordered list for ROW's keyboard, mouse, Canvas and text views."
+  (if-let* ((report (plist-get row :report)))
+      (if (member (plist-get row :id) workbench-delivery--week-flows)
+          (append (plist-get report :current) (plist-get report :earlier))
+        (plist-get report :current))
+    (plist-get row :tickets)))
+
+(defun workbench-delivery--week-hint (row)
+  "Explain ROW's folded completions and missing resolution dates."
+  (let* ((report (plist-get row :report))
+         (n (length (plist-get report :earlier)))
+         (missing (or (plist-get report :undated) 0)))
+    (when (or (> n 0) (> missing 0))
+      (string-join
+       (delq nil (list (when (> n 0)
+                         (if (member (plist-get row :id) workbench-delivery--week-flows)
+                             "H  Fold past week" (format "H  +%d done in 7d" n)))
+                       (when (> missing 0) (format "%d done undated" missing))))
+       "  ·  "))))
 
 (defun workbench-delivery--report-rows (rows data index)
   "Populate ROWS with unique, scoped tickets from DATA and INDEX.
@@ -191,6 +271,7 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
           (add issue row)))
       (dolist (row rows)
         (let* ((tickets (workbench-delivery--report-sort (nreverse (plist-get row :tickets))))
+               (report (workbench-delivery--report-slice tickets data))
                (current (seq-find (lambda (ticket)
                                     (and (not (plist-get ticket :also-assigned))
                                          (or (plist-get ticket :local)
@@ -206,8 +287,11 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
             (when (memq (plist-get row :state) '(empty done))
               (setf (plist-get row :state) 'active)))
           (setf (plist-get row :tickets) tickets
+                (plist-get row :report) report
                 (plist-get row :type-violations)
-                (seq-filter (lambda (i) (plist-get i :type-violation)) tickets)))))
+                (seq-filter (lambda (i) (and (plist-get i :type-violation)
+                                              (not (member (plist-get i :key) (plist-get report :expired)))))
+                            tickets)))))
     rows))
 
 (defun workbench-delivery--empty-report (row)
@@ -215,6 +299,7 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
   (cond ((or (eq (plist-get row :state) 'unknown) (not (plist-get row :queue-known))
              (and (plist-member row :tasks-known) (not (plist-get row :tasks-known))))
          "Ticket data incomplete   ·   R to refresh")
+        ((workbench-delivery--week-hint row))
         ((plist-get row :feature) "No tickets to show   ·   n for Next   ·   u for Backlog")
         (t "No tickets linked   ·   F to link a Feature   ·   a to add work")))
 

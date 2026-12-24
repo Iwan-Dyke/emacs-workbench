@@ -96,6 +96,16 @@ for i, parent in zip(issues, [10, 20, 30, None, 30, 10, 10, 10, 20, 10, 20, 30])
             f["updated"] = stamp(hours=5)
 issues[0]["fields"]["statuscategorychangedate"] = stamp(hours=7)
 issues[1]["fields"]["statuscategorychangedate"] = stamp(days=5, hours=2)
+if (home / "week").exists():
+    for key, title, days in [
+            ("WB-991", "Match ledger currencies", 0),
+            ("WB-992", "Verify the opening balance", 3),
+            ("WB-993", "Import the original ledger", 9)]:
+        # All three were edited today. Only resolutiondate dates delivery.
+        story = issue(key, "Done", title, "Ivo", None, stamp())
+        story["fields"].update(parent={"key": "WB-10"}, issuetype={"name": "Story"},
+                               resolutiondate=stamp(days=days))
+        issues.append(story)
 if (home / "parallel").exists():
     for key, title, name, age, updated in [
             ("WB-113", "Validate incoming balances", "Ivo", 1, stamp(hours=3)),
@@ -232,6 +242,12 @@ def main(args):
                 rows = [i for i in issues if "duedate" in i["fields"]]
             elif "resolved >=" in jql:
                 rows = [i for i in issues if "resolutiondate" in i["fields"]]
+                if 'startOfDay("-1d")' in jql:
+                    rows = [i for i in rows if i["fields"]["resolutiondate"][:10] == stamp(days=1)[:10]]
+                elif "startOfDay()" in jql:
+                    rows = [i for i in rows if i["fields"]["resolutiondate"][:10] == stamp()[:10]]
+                elif "resolved >= -7d" in jql:
+                    rows = [i for i in rows if i["fields"]["resolutiondate"] >= stamp(days=7)]
             else:
                 status = (args[args.index("-s") + 1] if "-s" in args
                           else re.search(r'status = "([^"]+)"', jql).group(1))

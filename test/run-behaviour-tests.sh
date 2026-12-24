@@ -327,6 +327,8 @@ test_delivery() {
         '(wb-delivery-branch)'
     delivery_check "Tab pins separate reports and Shift-Tab folds all after a refresh" \
         '(wb-delivery-report)'
+    delivery_check "H reveals only the rest of the last week in place on Canvas and text" \
+        '(wb-delivery-week)'
     delivery_check "one batch clocks parallel Stories, recovers and keeps Feature WIP at one" \
         '(wb-delivery-parallel)'
     delivery_check "Task limits span the workflow and T i q returns to the selected Story" \

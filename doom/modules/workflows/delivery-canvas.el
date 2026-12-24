@@ -30,6 +30,7 @@
 (declare-function workbench-canvas-wrap "../tools/canvas-draw")
 (declare-function workbench-canvas-mix "../tools/canvas-draw")
 (declare-function workbench-delivery--row "delivery-session")
+(declare-function workbench-delivery--visible-tickets "delivery-report")
 (declare-function workbench-delivery--value "delivery-model")
 (declare-function workbench-delivery--stale-p "delivery-model")
 (declare-function workbench-delivery--label "delivery-model")
@@ -98,7 +99,7 @@ Return nil for a native tree when even one complete card cannot fit."
 WIDTH and ROOM use design pixels. PEOPLE opens the assignment tree.
 When OPEN keep the heading visible while scrolling the tickets."
   (let* ((heading (workbench-delivery--row-heading row width people))
-         (total (length (plist-get row :tickets)))
+         (total (length (workbench-delivery--visible-tickets row)))
          (table (and open (> total 0)))
          (count (if table (min total (floor (- room heading workbench-delivery--table-height)
                                             workbench-delivery--ticket-height)) 0))
@@ -111,7 +112,7 @@ When OPEN keep the heading visible while scrolling the tickets."
   "Lay out the vertical ticket table in ROW's RECT with measured SIZE.
 Follow KEY, retaining OFFSET when the focused row is still visible."
   (pcase-let* ((`(,x ,y ,w ,_) rect)
-               (items (plist-get row :tickets))
+               (items (workbench-delivery--visible-tickets row))
                (total (plist-get size :total)) (count (plist-get size :count))
                (index (and key (cl-position key items :test #'equal
                                             :key (lambda (i) (plist-get i :key)))))
@@ -297,6 +298,8 @@ Changing levels, pages or geometry still goes through the full renderer."
                      (if (plist-get layout :child)
                          '(("j/k" . "move") ("h/q" . "back") ("i" . "ticket") ("RET" . "evidence"))
                        '(("j/k" . "move") ("RET/l" . "tickets") ("i" . "Feature")))
+                     (when (plist-get (plist-get (workbench-delivery--row) :report) :earlier)
+                       '(("H" . "week")))
                      '(("Tab" . "toggle") ("S-Tab" . "all") ("T" . "Tasks") ("?" . "help")
                        ("p" . "people") ("n" . "next") ("t" . "signals") ("P" . "assignments")
                        ("e" . "layout") ("w" . "manage") ("b" . "board")

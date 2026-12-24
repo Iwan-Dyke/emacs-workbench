@@ -196,6 +196,43 @@
       (setq workbench-delivery--selected "A" workbench-delivery--open-flows nil)
       (workbench-delivery-overview))))
 
+(defun wb-delivery-week ()
+  "Keep earlier completions folded in both renderers without changing WIP."
+  (let ((file (expand-file-name "~/week"))
+        (layout workbench-delivery--layout-mode)
+        (plan (copy-tree workbench-delivery--plan)))
+    (unwind-protect
+        (progn
+          (with-temp-file file)
+          (and (wb-delivery-refresh) (wb-delivery-ready)
+               (let ((calls (wb-delivery-calls ".*")))
+                 (and
+                  (wb-delivery-key "RET")
+                  (member '("A" . "WB-991") (workbench-delivery--children))
+                  (member '("A" . "WB-108") (workbench-delivery--children))
+                  (not (member '("A" . "WB-992") (workbench-delivery--report-targets)))
+                  (wb-delivery-key "H")
+                  (equal '("A" . "WB-992") workbench-delivery--target)
+                  (not (member '("A" . "WB-993") (workbench-delivery--report-targets)))
+                  (if workbench-delivery--canvas
+                      (assoc workbench-delivery--target (plist-get workbench-delivery--canvas :hits))
+                    (wb-delivery-seen "WB-992"))
+                  (progn (setq workbench-delivery--layout-mode 'tree)
+                         (workbench-delivery-render)
+                         (and (wb-delivery-seen "WB-992") (wb-delivery-seen "Yesterday")
+                              (wb-delivery-seen "Today") (not (wb-delivery-seen "WB-993"))))
+                  (wb-delivery-key "H")
+                  (not (wb-delivery-seen "WB-992"))
+                  (equal "A" (workbench-delivery--selection))
+                  (wb-delivery-seen "WB-991")
+                  (= calls (wb-delivery-calls ".*"))
+                  (= 1 (plist-get (wb-delivery-row "A") :wip))
+                  (equal plan workbench-delivery--plan)))))
+      (delete-file file)
+      (setq workbench-delivery--layout-mode layout workbench-delivery--selected "A")
+      (workbench-delivery--fold-dashboard)
+      (wb-delivery-refresh))))
+
 (defun wb-delivery-mixed-work ()
   "Exercise the same branch on a workflow with no Stories using real maps."
   (let ((file (expand-file-name "~/mixed-work"))

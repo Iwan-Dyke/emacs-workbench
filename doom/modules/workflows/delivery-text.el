@@ -72,6 +72,8 @@
 (declare-function workbench-delivery--ticket-stage "delivery-report")
 (declare-function workbench-delivery--type-alert "delivery-report")
 (declare-function workbench-delivery--empty-report "delivery-report")
+(declare-function workbench-delivery--visible-tickets "delivery-report")
+(declare-function workbench-delivery--week-hint "delivery-report")
 (declare-function workbench-delivery--rows "delivery-data")
 (declare-function workbench-delivery--time "delivery-evidence")
 
@@ -213,13 +215,15 @@
 
 (defun workbench-delivery--tree-tickets (row open)
   "Insert the same selectable tickets as Canvas when ROW is OPEN."
-  (let ((items (and open (plist-get row :tickets)))
+  (let ((items (and open (workbench-delivery--visible-tickets row)))
         (compact (< workbench-delivery--text-width 72)))
     (workbench-delivery--task-line row)
     (when-let* ((alert (workbench-delivery--type-alert row)))
       (insert "     " (workbench-delivery--ink alert 'error) "\n"))
     (when (and open (not items))
       (insert "     " (workbench-delivery--muted (workbench-delivery--empty-report row)) "\n"))
+    (when-let* ((items) (hint (workbench-delivery--week-hint row)))
+      (insert "     " (workbench-delivery--ink hint 'font-lock-keyword-face) "\n"))
     (dolist (ticket items)
       (let* ((key (plist-get ticket :key))
              (marker (workbench-delivery--marker ticket t))
@@ -231,6 +235,8 @@
              (pace (workbench-delivery--ticket-age ticket))
              (state (plist-get ticket :state))
              (hint (cond (violation (workbench-delivery--ink "Type violation" 'error))
+                         ((plist-get ticket :completed-label)
+                          (workbench-delivery--ink (plist-get ticket :completed-label) 'success))
                          (pace (string-trim pace))
                          ((and (eq state 'next) (not (plist-get ticket :local)))
                           (workbench-delivery--ink (workbench-delivery--readiness ticket)
@@ -902,7 +908,8 @@ RANKED queues show the recorded readiness check, not a confidence score."
   "Show local Evil actions and mark the only external navigation command."
   (workbench-delivery--start-text "HELP" "Delivery keys" '("R" "refresh" "r" "redraw"))
   (dolist (section '(("Workflow" "j/k" "move" "l/RET" "enter tickets" "h/q" "go up" "i/I" "Feature or ticket"
-                      "RET" "ticket evidence" "T" "open Tasks" "Tab" "toggle tickets" "S-Tab" "expand or fold all" "P" "assignments" "e" "layout" "f" "Feature Stories" "y" "yesterday" "t" "team signals")
+                      "RET" "ticket evidence" "T" "open Tasks" "Tab" "toggle tickets" "S-Tab" "expand or fold all"
+                      "H" "toggle earlier completions in 7 days" "P" "assignments" "e" "layout" "f" "Feature Stories" "y" "yesterday" "t" "team signals")
                      ("Evidence" "/" "find" "v" "value" "c" "comments" "d" "description" "M" "older comments" "J" "open in Jira")
                      ("Plan" "W" "new workflow" "w" "manage" "F" "link Feature" "a" "link current"
                       "n" "Next, then n to choose" "S" "start agreed")

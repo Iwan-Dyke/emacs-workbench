@@ -74,17 +74,44 @@ Using the category avoids JQL errors from aliases the project does not use."
            '(:error "Jira status unavailable"))
           (t (seq-filter #'workbench-delivery--todo-p rows)))))
 
-(defun workbench-delivery--yesterday (current features)
-  "Read yesterday's resolutions for CURRENT tickets and children of FEATURES.
-Jira evaluates both day boundaries in the authenticated user's timezone."
+(defun workbench-delivery--resolved-window (current features window &optional keys-only)
+  "Read WINDOW for CURRENT keys and children of FEATURES, optionally KEYS-ONLY.
+Jira evaluates calendar boundaries in the authenticated user's timezone."
   (when (or current features)
     (workbench-delivery--query
-     (concat "resolved >= startOfDay(\"-1d\") AND resolved < startOfDay() AND ("
+     (concat window " AND ("
              (string-join
               (delq nil (list (when current (concat "key in (" (string-join current ",") ")"))
                               (when features (concat "parent in (" (string-join features ",") ")"))))
               " OR ")
-             ")") "resolved" nil nil t)))
+             ")") "resolved" nil (when keys-only '(:key)) t)))
+
+(defun workbench-delivery--completion-windows (current features families recent)
+  "Date workflow completions even when jira-cli omits resolutiondate.
+Keep the existing yesterday read. Only missing dates in FAMILIES can
+require up to two more key-only searches, regardless of ticket count.
+RECENT is team throughput and excludes subtasks and other teams."
+  (let* ((yesterday (workbench-delivery--resolved-window
+                     current features "resolved >= startOfDay(\"-1d\") AND resolved < startOfDay()"))
+         (missing (cl-loop for row in (plist-get families :rows)
+                           when (and (or (equal (plist-get row :status) workbench-jira-status-done)
+                                         (equal (plist-get row :category) "done"))
+                                     (not (member (plist-get row :type) workbench-delivery-feature-types))
+                                     (not (workbench-delivery--time (plist-get row :resolved))))
+                           collect (plist-get row :key))))
+    (cl-labels ((exclude (rows)
+                  (unless (workbench-jira-error-p rows)
+                    (dolist (row rows) (setq missing (delete (plist-get row :key) missing))))))
+      (exclude yesterday)
+      (let ((today (when missing
+                     (workbench-delivery--resolved-window
+                      current features "resolved >= startOfDay() AND resolved <= now()" t))))
+        (exclude today)
+        (exclude recent)
+        (list :yesterday yesterday :today today
+              :workflow-week (when missing
+                               (workbench-delivery--resolved-window
+                                current features "resolved >= -7d AND resolved <= now()" t)))))))
 
 (defun workbench-delivery--raw (args &optional kind)
   "Parse a read-only Jira query with ARGS.
@@ -397,10 +424,10 @@ ACCOUNTS are the linked Jira account IDs whose active tickets are listed."
               (mapcar #'workbench-delivery--outline (plist-get families :rows)))))
     (unless (workbench-jira-error-p tasks)
       (setf (plist-get base :tasks) (mapcar #'workbench-delivery--outline tasks)))
-    (append base batch (list :due due :recent recent
-                             :assigned assigned
-                             :yesterday (workbench-delivery--yesterday current (delete-dups (append features held)))
-                             :checked (float-time)))))
+    (append base batch (list :due due :recent recent :assigned assigned)
+            (workbench-delivery--completion-windows current (delete-dups (append features held))
+                                                    families recent)
+            (list :checked (float-time)))))
 
 (defun workbench-delivery--known (data &optional current)
   "Return only usable signatures. CURRENT may bring new keys into scope.
@@ -465,8 +492,9 @@ Keep the last verified rows separately so board error states stay intact."
           (new (plist-get result :evidence))
           (last (copy-sequence (plist-get previous :last-rows)))
           (failures nil) limited saved)
-      (dolist (q (if (plist-member result :tasks) (cons :tasks workbench-delivery--sources)
-                   workbench-delivery--sources))
+      (dolist (q (append workbench-delivery--sources
+                         (seq-filter (lambda (key) (plist-member result key))
+                                     '(:tasks :today :workflow-week))))
         (if (or (not (plist-member result q)) (workbench-jira-error-p (plist-get result q)))
             (push q failures)
           (when (>= (length (plist-get result q)) 100) (push q limited))

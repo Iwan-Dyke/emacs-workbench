@@ -1159,6 +1159,7 @@
   (test-delivery--work
     (let* ((plan (workbench-test-delivery-plan))
            (data (test-delivery--snapshot
+                  :yesterday '((:key "WB-103"))
                   :families '(:state complete
                               :rows ((:key "WB-30" :type "Feature")
                                      (:key "WB-103" :parent "WB-30" :type "Story" :status "Done")

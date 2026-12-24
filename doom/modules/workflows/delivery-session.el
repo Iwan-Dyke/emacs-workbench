@@ -62,6 +62,8 @@ Not the page return stack, which is `workbench-delivery--history'.")
 (defvar-local workbench-delivery--expanded nil "Show the selected workflow's people and assigned work.")
 (defvar-local workbench-delivery--open-flows nil
   "Workflow IDs kept open in the report. Never written to the planning file.")
+(defvar-local workbench-delivery--week-flows nil
+  "Workflows showing the rest of their seven-day completion history.")
 (defvar-local workbench-delivery--ticket-offsets nil
   "First visible ticket index per open workflow in this view.")
 (defvar-local workbench-delivery--layout-mode 'auto)

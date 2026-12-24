@@ -92,7 +92,8 @@ even at one card per page when it fits."
     (setq workbench-delivery--active nil workbench-delivery--canvas nil
           workbench-delivery--directory nil workbench-delivery--allocation nil
           workbench-delivery--history nil workbench-delivery--page 'overview
-          workbench-delivery--open-flows nil workbench-delivery--ticket-offsets nil
+          workbench-delivery--open-flows nil workbench-delivery--week-flows nil
+          workbench-delivery--ticket-offsets nil
           workbench-delivery--target nil workbench-delivery--ticket nil
           workbench-cc-canvas--image nil)
     (kill-local-variable 'evil-normal-state-cursor)
@@ -116,8 +117,14 @@ even at one card per page when it fits."
                                        workbench-delivery--plan
                                        (plist-put (copy-sequence workbench-cc--data)
                                                   :history workbench-delivery--resolutions)))
-      (let ((live (mapcar (lambda (r) (plist-get r :id)) (plist-get workbench-delivery--model :rows))))
+      (let* ((rows (plist-get workbench-delivery--model :rows))
+             (live (mapcar (lambda (r) (plist-get r :id)) rows)))
         (setq workbench-delivery--open-flows (seq-intersection workbench-delivery--open-flows live #'equal)
+              workbench-delivery--week-flows
+              (cl-loop for row in rows for id = (plist-get row :id)
+                       when (and (member id workbench-delivery--week-flows)
+                                 (plist-get (plist-get row :report) :earlier))
+                       collect id)
               workbench-delivery--ticket-offsets
               (seq-filter (lambda (pair) (member (car pair) live)) workbench-delivery--ticket-offsets)))
       (unless (workbench-delivery--row)
@@ -253,6 +260,12 @@ general ready queue is never evidence of ownership."
 
 (defun workbench-delivery--select (id)
   "Choose ID by stable identity so it survives a redraw."
+  (when (and (workbench-delivery--inside-p)
+             (not (equal workbench-delivery--selected (car-safe id)))
+             (not (member workbench-delivery--selected workbench-delivery--open-flows)))
+    ;; Leaving a temporary branch by k, by mouse or by h has one effect.
+    (setq workbench-delivery--week-flows (remove workbench-delivery--selected
+                                                  workbench-delivery--week-flows)))
   (if (eq workbench-delivery--page 'overview)
       (setq workbench-delivery--selected (if (consp id) (car id) id)
             workbench-delivery--target (and (consp id) id))
@@ -265,7 +278,7 @@ general ready queue is never evidence of ownership."
 (defun workbench-delivery--children ()
   "Return stable (WORKFLOW . KEY) selections for this ticket level."
   (mapcar (lambda (ticket) (cons workbench-delivery--selected (plist-get ticket :key)))
-          (plist-get (workbench-delivery--row) :tickets)))
+          (workbench-delivery--visible-tickets (workbench-delivery--row))))
 
 (defun workbench-delivery--up-level ()
   "Keep the workflow selected and return to the parent level."
@@ -323,6 +336,7 @@ tickets, and stops at both ends."
 (defun workbench-delivery--fold-dashboard ()
   "Fold the report in place, preserving the selected workflow."
   (setq workbench-delivery--target nil workbench-delivery--expanded nil
+        workbench-delivery--week-flows nil
         workbench-delivery--open-flows nil workbench-delivery--ticket-offsets nil)
   (workbench-delivery-render))
 
@@ -334,9 +348,30 @@ tickets, and stops at both ends."
     (setq workbench-delivery--ticket-offsets
           (assoc-delete-all id workbench-delivery--ticket-offsets))
     (if open
-        (setq workbench-delivery--open-flows (remove id workbench-delivery--open-flows))
+        (setq workbench-delivery--open-flows (remove id workbench-delivery--open-flows)
+              workbench-delivery--week-flows (remove id workbench-delivery--week-flows))
       (when row (push id workbench-delivery--open-flows)))
     (workbench-delivery-render)))
+
+(defun workbench-delivery-toggle-week ()
+  "Reveal earlier completions in this workflow or fold them in place."
+  (interactive)
+  (when (eq workbench-delivery--page 'overview)
+    (let* ((row (workbench-delivery--row))
+           (id (plist-get row :id))
+           (earlier (plist-get (plist-get row :report) :earlier)))
+      (cond
+       ((member id workbench-delivery--week-flows)
+        (setq workbench-delivery--week-flows (remove id workbench-delivery--week-flows))
+        (when (member (cdr-safe workbench-delivery--target) (workbench-delivery--keys earlier))
+          (workbench-delivery--select id)
+          (cl-pushnew id workbench-delivery--open-flows :test #'equal))
+        (workbench-delivery-render))
+       (earlier
+        (push id workbench-delivery--week-flows)
+        (workbench-delivery--select (cons id (plist-get (car earlier) :key)))
+        (workbench-delivery-render))
+       (t (message "No other verified completions in the past 7 days"))))))
 
 (defun workbench-delivery-report ()
   "Expand every ticket group or fold the entire report. Else move up."
@@ -375,7 +410,8 @@ tickets, and stops at both ends."
 (defun workbench-delivery-tree (&optional auto)
   "Cycle rows, cards and tree. With prefix AUTO resume automatic layout."
   (interactive "P")
-  (setq workbench-delivery--open-flows nil workbench-delivery--ticket-offsets nil
+  (setq workbench-delivery--open-flows nil workbench-delivery--week-flows nil
+        workbench-delivery--ticket-offsets nil
         workbench-delivery--expanded nil
         workbench-delivery--layout-mode
         (cond (auto 'auto)
@@ -533,7 +569,7 @@ tickets, and stops at both ends."
            collect id
            when (workbench-delivery--open-p row)
            append (mapcar (lambda (story) (cons id (plist-get story :key)))
-                          (plist-get row :tickets))))
+                          (workbench-delivery--visible-tickets row))))
 
 (defun workbench-delivery--scroll-report (step)
   "Scroll STEP rows through the open report without wrapping at the ends."
@@ -621,6 +657,7 @@ tickets, and stops at both ends."
     (keys #'workbench-delivery-left "h" "<left>")
     (keys #'workbench-delivery-right "l" "<right>")
     (keys #'workbench-delivery-expand "TAB" "<tab>")
+    (keys #'workbench-delivery-toggle-week "H")
     (keys #'workbench-delivery-enter "RET" "<return>")
     (keys #'workbench-delivery-inspect "i" "I")
     (keys #'workbench-delivery-tree "e")

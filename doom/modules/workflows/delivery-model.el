@@ -36,6 +36,7 @@
 (declare-function workbench-delivery--task-p "delivery-tasks")
 (declare-function workbench-delivery--task-map "delivery-tasks")
 (declare-function workbench-delivery--report-rows "delivery-report")
+(declare-function workbench-delivery--visible-tickets "delivery-report")
 (declare-function workbench-delivery--add-start "delivery-data")
 (defvar workbench-delivery-time-zone)
 
@@ -647,7 +648,7 @@ A direct Story already planned elsewhere must never reserve two slots."
     (append capacity
             (list :id id :flow flow :state state :focus focus :items issues
           :tasks nil :tasks-known nil :task-count 0 :task-excess nil
-          :tickets nil :type-violations nil
+          :tickets nil :report nil :type-violations nil
           :pull-ready (and current-done (not local) queue-known candidates t)
           :feature feature
           :observed (seq-difference doing planned #'equal)
@@ -717,7 +718,7 @@ A direct Story already planned elsewhere must never reserve two slots."
             (if (plist-get row :queue-known) "Next" "Check Next"))
            ((eq (plist-get ticket :state) 'done) "Done")
            (t (or (plist-get ticket :status) "Unknown"))))
-   (plist-get row :tickets)))
+   (workbench-delivery--visible-tickets row)))
 
 (defun workbench-delivery--label (state)
   "Return a short text label for STATE, independently of colour."
