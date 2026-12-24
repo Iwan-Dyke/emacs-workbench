@@ -6,6 +6,9 @@
 (load! "slides-canvas")
 (load! "slides-markdown")
 (declare-function workbench-slides--read-markdown "slides-markdown")
+(declare-function workbench-canvas-write-png "../tools/canvas-png")
+(defconst workbench-slides--encoder
+  (expand-file-name "../tools/canvas-png" (file-name-directory load-file-name)))
 
 (declare-function org-element-parse-buffer "org-element")
 (declare-function org-element-contents "org-element-ast")
@@ -179,7 +182,7 @@
      "            b             Blank / resume    v            Text / auto\n\n"
      "  Prepare   o             Open deck         d            Example decks\n"
      "            e             Edit source       g            Reload saved deck\n"
-     "            SPC w v       Preview from the saved source\n\n"
+     "            SPC w v       Preview source    E            Export PNGs\n\n"
      "  Return    ? / q         Close this guide. Press q on a slide to leave.")))
 
 (defun workbench-slides--render ()
@@ -324,6 +327,47 @@
          (choice (completing-read "Example deck: " choices nil t)))
     (when-let* ((file (cdr (assoc choice choices)))) (workbench/open-slides file))))
 
+(defun workbench-slides-export (directory &optional ultra)
+  "Paint the saved Canvas deck into a new local DIRECTORY as numbered PNGs.
+Use a prefix argument ULTRA for 4K instead of full HD. Export the public
+slides already loaded in the viewer, never source buffers or speaker notes."
+  (interactive
+   (let ((ultra (or current-prefix-arg
+                    (equal "4K   3840 × 2160"
+                           (completing-read "Export size: " '("HD   1920 × 1080" "4K   3840 × 2160")
+                                            nil t nil nil "HD   1920 × 1080")))))
+     (list (read-file-name "New local PNG folder: " nil nil nil
+                           (if ultra "slides-4k" "slides-hd"))
+           ultra)))
+  (unless workbench-slides--deck (user-error "Open a deck in Slides first"))
+  (let* ((target (directory-file-name (expand-file-name directory)))
+         (parent (file-name-directory target))
+         (deck workbench-slides--deck)
+         (pages (plist-get deck :slides))
+         (width (if ultra 3840 1920)) (height (if ultra 2160 1080)))
+    (when (or (file-remote-p target) (file-exists-p target) (file-symlink-p target)
+              (not (file-directory-p parent)))
+      (user-error "Choose a new local folder inside an existing directory"))
+    (when (seq-some (lambda (s) (plist-get s :image)) pages)
+      (user-error "PNG export is for native Canvas decks. Keep the original image files"))
+    (unless (featurep 'workbench-canvas-png) (load workbench-slides--encoder nil t))
+    ;; Keep the viewer's surface intact, reuse one export surface, and
+    ;; publish the directory only when every page has rendered successfully.
+    (let ((surface (workbench-canvas-make-surface width height))
+          (stage (make-temp-file (expand-file-name ".slides-" parent) t)))
+      (unwind-protect
+          (progn
+            (dotimes (i (length pages))
+              (message "Rendering slide %d of %d" (1+ i) (length pages))
+              (unless (workbench-slides--paint surface deck i)
+                (user-error "Slide %d needs text fallback. Simplify it before exporting" (1+ i)))
+              (workbench-canvas-write-png surface (expand-file-name (format "%03d.png" (1+ i)) stage)))
+            (rename-file stage target)
+            (setq stage nil)
+            (message "Exported %d slides at %d × %d" (length pages) width height)
+            target)
+        (when stage (delete-directory stage t))))))
+
 (defun workbench-slides--header ()
   "Keep the return key visible in narrow windows."
   (let* ((pages (workbench-slides--pages))
@@ -357,6 +401,7 @@
     (workbench-slides-jump "/") (workbench-slides-reload "g")
     (workbench-slides-source "e") (workbench-slides-present "f")
     (workbench-slides-guide "?") (workbench-slides-blank "b") (workbench-slides-demo "d")
+    (workbench-slides-export "E")
     (workbench-slides-toggle-text "v") (workbench-slides-open-file "o")
     (workbench-slides-quit "q")))
 
