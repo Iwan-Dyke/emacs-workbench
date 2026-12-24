@@ -5,6 +5,7 @@
 ;; own theme and runtime, open a trusted Slidev PNG export instead.
 (require 'cl-lib)
 (require 'subr-x)
+(declare-function workbench-slides--picture "slides-source")
 
 (defun workbench-slides--export-needed ()
   (user-error "This Slidev deck needs a PNG export. Open the exported folder with o"))
@@ -58,7 +59,8 @@ Consume comment delimiters before interpreting any following separators."
          (open (car lines)))
     (when (and (cdr lines)
                (string-match (rx bos (* blank) (group (or (>= 3 "`") (>= 3 "~")))
-                                 (* blank) (group (* (any alnum "_#+.-"))) (* blank) eos) open))
+                                 (* blank) (group (* (any alnum "_#+.-"))) (* blank)
+                                 (? "{" (+ (any digit ",-")) "}" (* blank)) eos) open))
       (let ((delimiter (match-string 1 open))
             (language (match-string 2 open))
             (code (butlast (cdr lines))))
@@ -74,7 +76,7 @@ Consume comment delimiters before interpreting any following separators."
       (setq text (replace-regexp-in-string (concat m "\\(.+?\\)" m) "\\1" text t))))
   text)
 
-(defun workbench-slides--markdown-page (text meta number start begin)
+(defun workbench-slides--markdown-page (file text meta number start begin)
   "Build public slide NUMBER with source positions START and BEGIN."
   (let* ((heading (string-match (rx bos (1+ "#") (+ blank) (group (+ nonl))) text))
          (title (if heading (string-trim (match-string 1 text))
@@ -82,20 +84,31 @@ Consume comment delimiters before interpreting any following separators."
                       (format "Slide %d" number))))
          (body (if heading (string-trim (substring text (match-end 0))) text))
          (code (workbench-slides--markdown-code body))
+         (focus (and code (string-match (rx bos (*? (not (any "\n"))) "{"
+                                             (group (+ (any digit ",-"))) "}" (* blank) eol) body)
+                     (match-string 1 body)))
+         (picture (cond ((and (string-empty-p body) (assoc "image" meta))
+                         (cdr (assoc "image" meta)))
+                        ((string-match (rx bos "![" (* (not (any "[]\n"))) "]("
+                                           (group (+ (not (any "()\n")))) ")" eos) body)
+                         (match-string 1 body))))
          (layout (or (cdr (assoc "workbenchLayout" meta)) (cdr (assoc "layout" meta)))))
-    (when (or (assoc "src" meta) (assoc "image" meta) (assoc "background" meta)
-              (and (not code)
+    (when (or (assoc "src" meta) (assoc "background" meta)
+              (and (not picture) (or (assoc "image" meta) (equal layout "image")))
+              (and (not picture) (not code)
                    (string-match-p (rx (or "{{" "<<<" "!["
                                            (seq bol (* blank) (or "hide" "disabled" "src") ":")
                                            (seq "<" (? "/") alpha (* (not (any ">\n"))) ">")))
                                    text))
               (and layout (not (member layout '("default" "cover" "intro" "section"
                                                 "center" "statement" "end" "two-cols"
-                                                "timeline" "trend")))))
+                                                "image" "timeline" "trend")))))
       (workbench-slides--export-needed))
-    (list :title (workbench-slides--markdown-prose title) :body body :code code
+    (list :title (workbench-slides--markdown-prose title)
+          :body (if (and picture (string-empty-p body)) picture body)
+          :code code :focus focus :image (and picture (workbench-slides--picture file picture))
           :display-body (unless code (workbench-slides--markdown-prose body))
-          :layout layout :art (cdr (assoc "workbenchArt" meta)) :start start :begin begin
+          :layout layout :art (cdr (assoc "workbenchArt" meta)) :start start :begin (or begin start)
           :plain (and (not code) (string-match-p (rx bol (* blank) (or "```" "~~~")) body)))))
 
 (defun workbench-slides--read-markdown (file)
@@ -114,7 +127,7 @@ Consume comment delimiters before interpreting any following separators."
                          art (cdr (assoc "workbenchArt" meta))))
                  (when (or (not (string-empty-p text)) (assoc "src" meta) (assoc "image" meta)
                            (assoc "background" meta))
-                   (push (workbench-slides--markdown-page text meta (cl-incf number) start begin)
+                   (push (workbench-slides--markdown-page file text meta (cl-incf number) start begin)
                          pages))))
              (setq lines nil meta nil begin nil))
            (emit (s pos)

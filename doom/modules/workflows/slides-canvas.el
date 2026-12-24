@@ -71,7 +71,20 @@
       (workbench-canvas-label-at brush 1 line 80 (+ y 47) width :muted)
       (setq y (+ y leading)))))
 
-(defun workbench-slides--code (brush code)
+(defun workbench-slides--focus-lines (spec count)
+  "Resolve a static line selection like 1,3-4 within COUNT lines."
+  (let (rows)
+    (when spec
+      (dolist (part (split-string spec "," nil "[ \t]+"))
+        (unless (string-match (rx bos (group digit) (? "-" (group digit)) eos) part)
+          (throw 'text nil))
+        (let* ((a (string-to-number (match-string 1 part)))
+               (b (if (match-string 2 part) (string-to-number (match-string 2 part)) a)))
+          (unless (<= 1 a b count) (throw 'text nil))
+          (setq rows (nconc rows (number-sequence a b))))))
+    rows))
+
+(defun workbench-slides--code (brush code focus)
   "Display CODE verbatim in a fixed-width face.  Never wrap source lines."
   (let* ((lines (cdr code))
          (unit (workbench-canvas-brush-scale brush))
@@ -84,32 +97,55 @@
                               (not (cl-every (lambda (ch) (gethash ch glyphs)) line))))
                         lines))
       (throw 'text nil))
-    (workbench-slides--label brush 0 (upcase (car code)) 80 242 1120 :blue)
-    (workbench-canvas-box brush 80 274 1120 2 :line)
-    (cl-loop for line in lines for i from 1
-             for y = (+ 456 (* 56 (- i (/ (1+ (length lines)) 2.0))))
-             do (workbench-canvas-label-at brush 0 (format "%02d" i) 80 y 64 :accent)
-             (workbench-canvas-text-line (workbench-canvas-brush-surface brush) face line
-                                         (round (* 178 unit)) (round (* y unit)) width
-                                         (plist-get workbench-slides--ink :fg)))))
+    (let ((active (workbench-slides--focus-lines focus (length lines))))
+      (workbench-slides--label brush 0 (upcase (car code)) 80 242 1120 :blue)
+      (workbench-canvas-box brush 80 274 1120 2 :line)
+      (cl-loop for line in lines for i from 1
+               for y = (+ 456 (* 56 (- i (/ (1+ (length lines)) 2.0))))
+               for selected = (memq i active)
+               for quiet = (and active (not selected))
+               do (when selected
+                    (workbench-canvas-box brush 80 (- y 28) 1120 56 #xff163348)
+                    (workbench-canvas-box brush 80 (- y 28) 5 56 :blue))
+               (workbench-canvas-label-at brush 0 (format "%02d" i) 105 y 64
+                                          (if quiet :muted :accent))
+               (workbench-canvas-text-line (workbench-canvas-brush-surface brush) face line
+                                           (round (* 178 unit)) (round (* y unit)) width
+                                           (plist-get workbench-slides--ink (if quiet :muted :fg)))))))
 
 (defun workbench-slides--points (brush body compact choices)
+  "Arrange whole paragraphs with even gaps, reserving space for the footer."
   (let* ((bullets (string-match-p (rx bos (any "-+") blank) body))
          (blocks (cond (choices (mapcar #'cdr choices))
                        (bullets (split-string body (rx bol (any "-+") blank) t))
                        (t (split-string body "\n\n+" t))))
-         (leading (if compact 46 56))
-         (y 250))
-    (cl-loop for block in blocks for i from 1
+         (x (if bullets 160 80))
+         (width (- 1200 x))
+         (groups (mapcar (lambda (block) (workbench-slides--lines brush 1 block width)) blocks))
+         (leading (if compact 44 54))
+         (ink (* leading (cl-loop for lines in groups sum (length lines))))
+         (gaps (max 0 (1- (length groups))))
+         (gap (min (if bullets 58 32) (/ (- 396 ink) (max 1 gaps))))
+         (y (+ (- 420 (/ (+ ink (* gaps gap)) 2)) (/ leading 2))))
+    (when (or (> ink 396) (and (> gaps 0) (< gap 18)) (memq nil groups))
+      (throw 'text nil))
+    (cl-loop for lines in groups for i from 1
              do (when bullets
                   (workbench-canvas-label-at brush 0 (format (if choices "[%d]" "%02d") i)
-                                             80 (+ y 22) 64 :accent))
-             (dolist (line (workbench-slides--lines brush 1 block 1030))
-               (when (> y 590) (throw 'text nil))
-               (workbench-canvas-label-at brush 1 line (if bullets 160 80) (+ y 22) 1030 :fg)
+                                             80 y 64 :accent))
+             (dolist (line lines)
+               (workbench-canvas-label-at brush 1 line x y width :fg)
                (setq y (+ y leading)))
-             (when bullets (workbench-canvas-box brush 80 (+ y 16) 1120 2 :line))
-             (setq y (+ y (if bullets (- 100 leading) 18))))))
+             (when (and bullets (<= i gaps))
+               (workbench-canvas-box brush 80 (+ y (/ (- gap leading) 2)) 1120 2 :line))
+             (setq y (+ y gap)))))
+
+(defun workbench-slides--heading (brush title compact)
+  "Allow a second balanced line in the compact layout."
+  (let ((lines (workbench-slides--balance brush 2 title 1124)))
+    (when (> (length lines) (if compact 2 1)) (throw 'text nil))
+    (cl-loop for line in lines for y from (if (cdr lines) 120 156) by 58
+             do (workbench-canvas-label-at brush 2 line 78 y 1124 :fg))))
 
 (defun workbench-slides--column (brush x title body compact ink)
   "Set a headed column with short paragraphs or spaced bullet points."
@@ -197,22 +233,31 @@
                       (or (zerop index) (string-empty-p body) (= (1+ index) (length pages))))))
         (if (member layout '("section" "center" "statement" "end"))
             (workbench-slides--centre brush title body compact)
-          (workbench-slides--statement brush title body compact
-                                      (or (plist-get slide :art) (plist-get deck :art))
-                                      (and (> index 0) (= (1+ index) (length pages))))))
+          (let ((draw (lambda ()
+                        (workbench-slides--statement
+                         brush title body compact (or (plist-get slide :art) (plist-get deck :art))
+                         (and (> index 0) (= (1+ index) (length pages))))
+                        t)))
+            (if (not compact) (funcall draw)
+              ;; Give the words the whole stage before falling back to text.
+              (unless (catch 'text (funcall draw))
+                (workbench-slides--centre brush title body compact))))))
        (t
-        (workbench-slides--label brush 2 title 78 156 1124 :fg)
+        (workbench-slides--heading brush title compact)
         (cond ((equal layout "timeline") (workbench-slides--timeline brush body))
               ((equal layout "trend") (workbench-slides--trend brush rows header))
               (rows (workbench-slides--chart brush rows header))
               (comparison (workbench-slides--compare brush comparison))
-              (code (workbench-slides--code brush code))
+              (code (workbench-slides--code brush code (plist-get slide :focus)))
               (figures (workbench-slides--totals brush figures))
               (t (workbench-slides--points brush body compact (plist-get slide :choices))))))
       (workbench-canvas-path brush :accent
         [[80 73] [92 50] [101 50] [89 73]]
         [[95 73] [107 50] [116 50] [104 73]])
-      (workbench-slides--label brush 0 (upcase (plist-get deck :title)) 129 61 600 :muted)
+      (let ((label (workbench-slides--balance brush 0 (upcase (plist-get deck :title)) 600)))
+        (when (> (length label) 2) (throw 'text nil))
+        (cl-loop for line in label for y from (if (cdr label) 41 61) by 26
+                 do (workbench-canvas-label-at brush 0 line 129 y 600 :muted)))
       (workbench-canvas-box brush 80 665 1000 3 :line)
       (workbench-canvas-box brush 80 665 (/ (* 1000 (1+ index)) (length pages)) 3 :accent)
       (workbench-canvas-label-at brush 0 (format "%02d  /  %02d" (1+ index) (length pages))

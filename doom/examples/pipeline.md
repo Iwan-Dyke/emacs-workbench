@@ -56,7 +56,7 @@ workbenchLayout: trend
 
 # Check before publishing
 
-```python
+```python {3-4}
 def can_publish(before, after):
     return (
         before.count == after.count

@@ -14,6 +14,7 @@
     (should (equal (mapcar (lambda (s) (plist-get s :layout)) pages)
                    '(nil "two-cols" nil "trend" nil "center")))
     (should (equal "    return (" (nth 2 (plist-get (aref pages 4) :code))))
+    (should (equal "3-4" (plist-get (aref pages 4) :focus)))
     (with-temp-buffer
       (insert-file-contents workbench-slides--example-markdown)
       (cl-loop for slide across pages
