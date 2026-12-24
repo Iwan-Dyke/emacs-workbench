@@ -21,18 +21,19 @@ stays local. The integration runs no browser, server or new database.
 ## Setup
 
 Use [KNOT f0e7f30](https://github.com/Iwan-Dyke/knot/commit/f0e7f30e21a9f64d9d300bbc01112c79d2633642)
-or a later version with the verified text snapshot API. If both checkouts
-already include the integration, go straight to the environment setup below.
+or a later version with the verified text snapshot API. The companion
+KNOT optimisation is optional. It reduces verification work within one
+read and preserves the same Python API, RDF and web output. Workbench
+works with the unmodified API as well.
 
-For a patch install, check the two corresponding clean checkouts first.
-Apply the KNOT patch in KNOT and the Workbench patch in Workbench.
-Skip this step if the changes are already present.
+If installing from the iteration bundle, start from clean checkouts and
+apply only the patches you need. Skip patches already included upstream.
 
 ```sh
-git -C /path/to/knot apply --check /path/to/knot-text-snapshot.patch
 git -C /path/to/emacs-workbench apply --check /path/to/emacs-workbench-knot.patch
-git -C /path/to/knot apply /path/to/knot-text-snapshot.patch
 git -C /path/to/emacs-workbench apply /path/to/emacs-workbench-knot.patch
+git -C /path/to/knot apply --check /path/to/knot-snapshot-performance.patch
+git -C /path/to/knot apply /path/to/knot-snapshot-performance.patch
 ```
 
 Use an existing synced Workbench checkout with Doom workspaces and Evil.
@@ -97,17 +98,22 @@ the separate profile option below.
 
 ## Try the community garden
 
-1. Click **Projects** in Library, then **Community garden plan**.
-   This is the current Markdown body. Click **Back** to return to the same
-   list. **Search notes** matches titles and themes. **Subjects** includes
-   aliases. **Title** and **Modified** toggle ordering. A subject opens
-   its associated notes. Occupied subfolders come from KNOT.
+1. Open **All notes** and click **Search**. Type `collection system`.
+   Open **Community garden plan** directly from the live results. The
+   Markdown buffer shows the current body. On wide windows, select
+   **Earlier revision** in Note details to read the older text. **Back**
+   returns to the same note, then the same search. Choose **Clear**.
+   Browse **Projects** or choose a subject to find its associated notes.
 2. Switch to **Graph**. Drag the background to pan or a marker to reposition
    it. On release its neighbours settle around the new pin unless paused.
    Use the wheel over the map to zoom around the pointer. Pinch uses the
    graphical backend's native Emacs gesture events. Try **Fit**, **Centre**,
    **More**, **Less**, **Overview**, **List** or **Motion** on the toolbar.
    Double-click a note to read it or an entity to focus and inspect it.
+   Hover over a marker or line to identify it in the mode line. Click
+   **All links** to cycle through claims, navigation, then both. This
+   changes the drawing only. Nodes and the camera stay in place. A selected
+   edge is cleared if you choose a layer that hides it.
 3. Click a line or a verb between **Community garden project** and
    **Water conservation**. The two routes correspond to separate claims.
    The inspector gives direction, predicate, review, origin, rationale,
@@ -115,16 +121,45 @@ the separate profile option below.
    observe the highlighted quotation in the earlier read-only text. Click
    **Back** to return. **Edges** lists all connections, including literals
    and relationships that overlap or are outside the drawing budget.
+   Use **Next** and **Prev** to page through long lists of records or
+   relationships with the mouse. The graph and its camera stay put.
 4. In **Questions**, choose **Any Project → depends on → Any Tool**.
    Click **+ Condition**, continue from **Start**, choose
    **Outgoing → relates to** and set the result to **Any Concept**.
-   The example returns two complete paths. Click a claim to inspect it
-   on the map or **Open passage** to read a specific citation directly.
+   The example returns two complete paths. Click a row to expand the
+   rationale, review details and exact quotation in place. **Graph** opens
+   the relationship on the map. **Open passage** opens the pinned source.
+   **Back** retains the question and the expanded evidence.
 5. Click **Shared passages**. One accepted explicit claim and one unreviewed
    inferred claim cite the same passage. Two claims do not establish two
    independent sources. Acceptance records a review decision. It cannot
    establish truth. **Earlier revisions** restricts results to pins to older
    heads. Click **Query builder** to resume your prior conditions.
+
+### Browsing and reading
+
+The Library updates as you type. Every word must match, in any order.
+Names, aliases, authors, types, themes and note kinds rank ahead of body
+matches. Body excerpts come only from the verified current revision.
+An **All notes** search also finds subjects. Other collections limit the
+search to their members. Click the row to open it, or choose **Graph**
+or **Ask** directly. `RET` keeps a filter and `C-g` restores the previous
+query, page and scroll position. Long titles keep their endings so numbered
+notes remain distinguishable. **Title** restores title order. **Recent**
+orders by last modification, with dates on wide screens. The counts next
+to collections describe the full collection. A folder includes notes in
+its nested folders, within that theme. **Recently opened** keeps at most
+six current notes per frame. Click **Clear list** to forget them. This list
+is never written to disk.
+
+At 112 columns and above the note view includes links, claims citing the
+note and the latest eight revisions. Click a relationship to inspect it,
+a note title to follow it, or a subject to focus it in Graph. Earlier
+revisions open only when KNOT included the exact, verified body in the
+snapshot. Other versions are marked **Metadata only**. **Full width**
+restores ordinary source presentation in the same buffer. **Reading view**
+brings back the wider line spacing, heading sizes and margins. There is
+no conversion to HTML or change to the underlying text.
 
 ### How Questions works
 
@@ -141,8 +176,11 @@ are computed over the full pattern. Workbench displays 12 answers or paths
 and 20 choices per page. The Library shows 24 records per page. **SPARQL**
 opens KNOT's portable SELECT as read-only text. There is no arbitrary query
 execution or natural language service. **New query** or **Reset** clears
-the builder. Presets and tabs preserve it. Closing the workspace releases
-this in-memory state.
+the builder. Presets and tabs preserve it. Results distinguish complete
+paths or claims from distinct located passages. If KNOT stopped early
+or a locator is missing, the passage count is omitted. The last 12 answers
+and picker pages are held in memory per frame. A changed query model or
+closing KNOT discards that cache.
 
 ## Keyboard reference
 
@@ -162,16 +200,16 @@ this in-memory state.
 | Map | `h j k l` · `H J K L` | Select spatially · pan |
 | Map | `+` or `=` · `-` · `0` · `c` | Zoom in · out · fit · centre on selection |
 | Map | `x` · `z` · `f` · `o` | Increase or decrease depth (0–8) · focus one hop here · toggle overview |
+| Map | `a` | Cycle all links, claims and navigation on Canvas |
 | Canvas | Arrow keys · `m` | Nudge the selection · pause or restart motion |
 | Text connections | `j k` · `RET` | Walk and open rows |
-| Reader | `C-c C-g` | Return to the previous tab, keeping the draft |
+| Reader | `C-c C-g` | Return to the previous note or tab, keeping the draft |
 | Ordinary note | `C-c C-s` · `C-x C-s` · `:w` | Save through KNOT |
 | Conflicted draft | `C-c C-r` | Confirm the displayed newer base after reconciling, then save separately |
 
 Use normal Workbench window motion between open panes. Below 94 columns,
 **Browse** or **Browse questions** opens the sidebar in the same window.
-For Graph, under 106 columns
-a requested panel takes the main window. Under 145 columns the inspector
+For Graph, under 106 columns a requested panel takes the main window. Under 145 columns the inspector
 takes precedence over the Library. `q` returns focus, and `b` or `i`
 hides an open pane. Circles are entities, squares are notes, solid arrows
 are claims and dashed lines are navigation. Literal attributes appear in
@@ -210,9 +248,10 @@ success, there is no graph to present. Fix the dataset or interpreter and
 press `r`. The workspace also checks on reentry and after a write.
 
 KNOT's authoritative directories and revision parents are watched.
-Events debounce for 180 ms. Polling covers missed events, nested changes
-and replaced directories. Add any of these settings to the profile condition
-before opening the workspace.
+Events debounce for 180 ms. Each read checks that watches still point to
+the current directories, even after a checkout with identical contents.
+Polling covers missed events and changes further down the tree. Add any
+of these settings to the profile condition before opening the workspace.
 
 | Variable | Default | Behaviour |
 | --- | --- | --- |
@@ -231,7 +270,7 @@ Without Node, motion runs for at most 55 steps on 2–64 visible nodes. Existing
 and the camera stay fixed during incremental data updates. Newly connected
 arrivals may settle. Use `0` to include records outside the viewport. The
 overview includes all nodes. Drawing limits each pass to about 650 visible
-connections, 28 node labels and six nearby verbs, reserving space for the
+connections, 28 node labels and seven nearby verbs, reserving space for the
 selection. Use `e` for the full list. The session shares selection, layout
 coordinates and camera across frames, with separate display buffers per
 frame. Closing the workspace releases its watches, workers and layout.
@@ -279,7 +318,11 @@ All eligible connections provide springs, capped at 40,000. Motion draws up
 to 650 connections, giving the selected relationship and assertions priority.
 Navigation links use dashed lines. The normal routing, captions and arrowheads
 return on pause or completion. The solver gets up to 55 steps per burst.
-This limit can stop movement before equilibrium. A failed worker leaves
+During zoom and pan, the preview reuses the displayed links. The detailed
+redraw picks up connections that just came into view. Gestures work even
+above the solver limit and require no Node process.
+
+The 55-step limit can stop movement before equilibrium. A failed worker leaves
 the last complete frame available for ordinary navigation. Larger maps stay
 still. Focus on a smaller neighbourhood to resume physics.
 
@@ -304,7 +347,7 @@ and an `op`. Errors have an `error` message without source text or paths.
 
 | Operation | Fields | Reply |
 | --- | --- | --- |
-| `snapshot` | Optional last `signature` and `known` table of row stamps | `state` is `unchanged` or `snapshot` with `data`, `watch` and a reusable signature when available |
+| `snapshot` | Optional last `signature` and `known` block and Questions stamps | `state` is `unchanged` or `snapshot` with `data`, `watch` and a reusable signature when available |
 | `create` | Stable new `note` IRI, `format`, optional `title` and `body` | `saved` with note and revision |
 | `save` | Existing `note`, full `body` and required `expected` revision | `saved` or `conflict` with a separate `current` head |
 
@@ -312,7 +355,14 @@ A snapshot supplies named `nodes`, `edges`, `sources` and `bodies` tables,
 an ordered index, themes and a Library stamp. Keys absent from the new
 tables have gone away. Null rows refer to the same key in the supplied
 base. Body keys are already content digests. Other rows include their
-own stamp. The Emacs client admits a reply only from the active read
+own stamp. For a bounded request size, Emacs sends the
+48 SHA-256 digests in `known.blocks` and the `known.question_stamp`.
+The adapter groups rows by a hash of each key and hashes sorted tuples
+of table, key and row stamp. It resends changed blocks. Emacs reuses
+identical rows within those blocks. An absent or incompatible block list
+falls back to a full reply. Version 1 still accepts per-row stamps.
+
+The Emacs client admits a reply only from the active read
 generation. It checks the index, endpoints, pins and body references
 before exchanging models. Do not expose this owner interface as a server.
 
@@ -337,7 +387,7 @@ error leaves the other views available.
 ## Verification
 
 From the Workbench checkout, use the existing test harness with a synced
-Doom installation. The KNOT suites need the companion Python environment.
+Doom installation. The KNOT suites need KNOT's Python environment.
 Only synthetic, temporary datasets are used. The graphical suites need a
 display and Canvas. The terminal suite uses util-linux `script`.
 The mouse suite creates its own Xvfb display. It needs Linux, `xvfb-run`,
@@ -369,63 +419,104 @@ reconciliation, edits made during an asynchronous write, modified drafts
 surviving workspace closure, and Org creation. It also exercises a broken
 registry and atomic restoration, overlapping requests and rapid saves,
 notification-only and polling-only reads, a disposable Git checkout,
-light theme switching, narrow windows, two frames and opt-in personal
-startup. The work run checks rejection of the personal grant and explicit
+a directory swap followed by a new note with polling disabled, light theme
+switching, narrow windows, two frames and opt-in personal startup. The work run checks rejection of the personal grant and explicit
 access with a work grant.
 
-The mouse suite opens Library first, clicks controls in actual Doom windows,
-builds a branched query, follows the shared passage, clicks two distinct
-Canvas relationships and verifies pan, zoom, drag and tab state. Publishing
-a new claim in a separate process changes an open Questions result.
+The mouse suite opens Library first, clicks through the live search, tests
+reader resize and history, builds a branched query and follows a shared
+passage. Real pointer events test hover, layers, two distinct Canvas claims,
+pan, zoom, drag and tab state. Publishing a new claim in a separate process
+changes an open Questions result.
 
 ### Measurements
 
-On 2026-12-23, the tabbed build ran on Linux with GNU Emacs 32.0.50
-(1c7cf25, PGTK, Cairo, no native compilation), Doom 49213b4, Xvfb,
-Python 3.12.14 and Node 24.22.3. Each fixture begins with eight garden
-notes, six entities and nine active claims. One in four added notes
-links to the focal entity. Each added body is about 1 KiB. Motion and
-polling are disabled for this test.
+The 23–24 December 2026 comparison used Linux, Xvfb, Emacs 32.0.50
+(1c7cf25, PGTK, Cairo, no native compilation), Doom 49213b4, Python
+3.12.14 and Node 24.22.3. The starting points were Workbench `7fb874d`
+and KNOT `f0e7f30`. All data was synthetic.
 
-| Initial notes | Library open (s) | Three external saves to display (s) | Questions (s) | First Graph / overview (s) | Worker peak / Emacs RSS (MiB) | Longest timer gap (s) |
-| ---: | ---: | --- | ---: | ---: | ---: | ---: |
-| 8 | 0.324 | 0.284 / 0.298 / 0.268 | 0.035 | 0.069 / 0.021 | 30 / 155 | 0.235 |
-| 108 | 0.245 | 0.433 / 0.447 / 0.539 | 0.038 | 0.023 / 0.007 | 34 / 174 | 0.079 |
-| 508 | 0.921 | 1.163 / 1.163 / 1.233 | 0.036 | 0.018 / 0.015 | 51 / 191 | 0.141 |
-| 1,008 | 1.812 | 2.066 / 2.264 / 2.099 | 0.052 | 0.043 / 0.028 | 71 / 218 | 0.161 |
+#### Library and external edits
 
-Open measures the workspace command through redisplay in one running Doom.
-The first row includes lazy module loading. Each refresh measures from
-completion of a CLI write through a matching entry appearing in a filtered
-Library. The 20 ms timer used to estimate responsiveness excludes the test
-writer. Memory uses sampled process RSS, including all of Emacs. Questions
-measures the first display of nine claims after the Library was ready.
-Focus sizes after the writes were 14, 39, 139 and 264 nodes. Full input
-verification still scales with the dataset. Small saves were typically
-visible within a second. The 1,008-note runs exceeded two seconds.
+The revised column includes both patches. Each fixture starts with eight
+community garden notes, six subjects and nine active claims. One in four
+extra notes links to the focal subject. Each added body is about 1 KiB.
+File notifications are on. Motion and polling are off.
 
-The large motion measurements use real KNOT notes, the optional solver
-and a separate pixel observer in a private Xvfb display. A moving frame
-draws all in-bounds markers and at most 650 links. Each row reports the
-median of six 55-step bursts in two series, with the selected entity held
-fixed. The observer counts changes in a region of the graph. It can miss
-a frame or count a final repaint.
+| Notes | Library open, before → revised (s) | Median refresh, before → revised (s) | Three revised saves (s) | Python peak / Emacs RSS (MiB) | Max timer gap (s) |
+| ---: | ---: | ---: | --- | ---: | ---: |
+| 8 | 0.615 → 0.511 | 0.395 → 0.491 | 0.491 / 0.323 / 0.537 | 30 / 155 | 0.329 |
+| 108 | 0.508 → 0.262 | 0.754 → 0.516 | 0.450 / 0.516 / 0.595 | 34 / 177 | 0.240 |
+| 508 | 1.483 → 0.645 | 2.036 → 1.093 | 0.957 / 1.175 / 1.093 | 51 / 196 | 0.163 |
+| 1,008 | 3.225 → 1.602 | 4.529 → 1.700 | 1.726 / 1.685 / 1.700 | 70 / 218 | 0.193 |
 
-| Synthetic overview | Nodes / links | Notes moved | Median visible changes/s (range) | Solver / paint (ms per step) | Node / Emacs RSS (MiB) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 1,008 notes, sparse | 1,014 / 284 | 664 | 53.0 (38.8–55.1) | 0.09 / 4.19 | 39 / 140 |
-| 1,008 notes, linked | 1,014 / 1,150 | 1,008 | 54.3 (39.9–58.4) | 0.12 / 7.37 | 40 / 170 |
-| 2,008 notes, six groups | 2,014 / 4,092 | 2,008 | 52.0 (34.6–57.1) | 0.28 / 7.58 | 42 / 163 |
+With just the Workbench patch on unmodified KNOT, the 1,008-note Library
+opened in 2.681 s. The median refresh took 2.799 s. Each
+combination had its own timed run, so these figures include scheduling
+variation as well as changes in application code. In an earlier run with
+both changes, three saves at 1,008 notes took 1.426, 1.580 and 1.436 s.
+The eight-note case did not consistently improve.
 
-Six XTest drags on each connected overview landed exactly 118 px right
-and 83 px down. The new pin held while neighbours moved. Median drag paints
-took 12 and 19 ms, respectively. Individual pauses can be longer. One
-earlier 2,008-note drag paint took 116 ms. The detailed redraw after a
-gesture reached 135 ms. During motion, the longest gap between callbacks
-of a 20 ms timer was 347 ms. These are measurements of a specific virtual
-display. Physical display refresh rates, macOS, Retina, WSL, trackpad
-gestures, network filesystems and large, dense assertion sets remain
-unverified. No browser performance comparison was made.
+Open measures the workspace command through redisplay in a running Doom.
+The first row includes loading the modules. A refresh starts when the
+external CLI finishes writing and ends when the expected entry appears
+in the filtered Library. The timer samples at 20 ms intervals and excludes
+the test writer. Memory includes the whole editor. On the largest fixture
+the first Questions page took 0.057 s, a 264-node focus took 0.090 s and
+the full map took 0.019 s once the Library was ready. Full verification
+still scales with the dataset. These samples do not guarantee a deadline.
+
+#### Pointer and Questions
+
+| Map | 24 wheel events (s) | 50 pointer hit tests (ms) | Four repeated questions (ms) |
+| --- | ---: | ---: | ---: |
+| 1,008 linked | 2.504 → 0.858 | 529.5 → 6.5 | 282.6 → 22.9 |
+| 2,008 in six groups | 3.553 → 1.118 | 531.5 → 4.0 | 223.8 → 14.2 |
+
+Values show before → revised. Zoom is the median of three bursts of 12
+in and 12 out with redisplay and an 8 ms input interval. The final detailed
+redraw follows after 100 ms of quiet. Individual dispatches still stalled
+for up to 0.319 s.
+Hit tests measure geometry lookup alone. The repeated presets use two warm
+runs. A new query model invalidates those results.
+
+#### Motion with the optional KNOT solver
+
+The same KNOT package drove both renderers. A separate X11 pixel observer
+sampled a 450 × 240 region on a private 1600 × 1040 display. Each build
+ran six 55-step bursts per dataset, split across two sessions. The order
+was original, revised, revised, original. The fixture order reversed for
+the last two sessions. The selected subject stayed fixed. Each step could
+draw up to 650 links. The observer can miss a frame or include the last
+repaint. The rate counts visible changes in the sample region.
+
+| Notes | Nodes / links | Notes moved | Median changes/s, before → revised | Revised range | Solver / paint per step (ms) | Node / Emacs RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,008 sparse | 1,014 / 284 | 664 | 44.8 → 53.6 | 41.8–55.5 | 0.12 / 6.05 | 39 / 138 |
+| 1,008 linked | 1,014 / 1,150 | 1,008 | 42.1 → 45.8 | 33.5–53.7 | 0.16 / 9.48 | 40 / 153 |
+| 2,008 in six groups | 2,014 / 4,092 | 2,008 | 36.9 → 42.1 | 35.1–47.6 | 0.39 / 10.20 | 42 / 166 |
+
+In three XTest drags per connected overview the pin travelled exactly
+118 px right and 83 px down while other nodes moved. The camera and
+KNOT input signature stayed unchanged. Median drag paints took
+14 and 22 ms.
+The longest gap between 20 ms timer callbacks during motion reached
+248 ms. The rate varies with scheduling, garbage collection and display
+costs. These measurements do not establish browser parity. Hardware
+displays, macOS, Retina, WSL, trackpad gestures, network filesystems
+and assertion-heavy datasets remain unverified.
+
+#### Larger viewer fixtures
+
+Separate display tests used KNOT's synthetic viewer fixtures. They bypassed
+on-disk ingestion. At 4,000 records and 13,000 links, 3,997 positions
+changed over 55 steps. At 15,000 records and 65,000 links the motion
+limit held and the solver stayed off. Emacs used about 232 and 447 MiB
+of resident memory respectively before motion. Both maps supported
+dragging and pointer-centred wheel zoom. Opening a lower pane during a
+second drag shortened the Canvas by 90 pixels. The grabbed record still
+landed at the exact release coordinates. These checks cover interaction
+and solver limits. They do not measure opening a 15,000-record dataset.
 
 ## Rollback
 
@@ -439,8 +530,8 @@ then the KNOT patch in KNOT.
 git apply --check -R /path/to/emacs-workbench-knot.patch
 git apply -R /path/to/emacs-workbench-knot.patch
 # In the KNOT checkout
-git apply --check -R /path/to/knot-text-snapshot.patch
-git apply -R /path/to/knot-text-snapshot.patch
+git apply --check -R /path/to/knot-snapshot-performance.patch
+git apply -R /path/to/knot-snapshot-performance.patch
 ```
 
 See [ADR 0077](../design_decisions/0077-native-knot-workspace.md) for

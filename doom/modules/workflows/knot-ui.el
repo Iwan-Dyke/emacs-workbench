@@ -40,7 +40,7 @@
            (format "    Cached upstream  %s ahead  %s behind"
                    (plist-get repo :ahead) (plist-get repo :behind))))))
 
-(dolist (name '("knot-tabs" "knot-library" "knot-questions" "knot-mouse"))
+(dolist (name '("knot-tabs" "knot-library" "knot-context" "knot-questions" "knot-mouse"))
   (load (expand-file-name name workbench-knot--directory) nil t))
 
 (defun workbench-knot--header ()
@@ -52,8 +52,12 @@
                  (workbench-knot--right-gap 11) (workbench-knot--header-button "‹ Hide" 'sidebar))
          (list "  " (workbench-knot--header-button "‹ Back" 'sidebar)
                "   " (workbench-knot--status s))))
-      ('library (list "  " (workbench-knot--header-button "‹ Library" '(graph pane ?b))
-                      "  " (or (workbench-knot--filter s) "All")))
+      ('context (list "   Note details" (workbench-knot--right-gap 11)
+                      (workbench-knot--header-button "‹ Hide" 'reading)))
+      ('library (list "   " (if (workbench-knot--filter s)
+                                  (workbench-knot--one-line (workbench-knot--filter s) 16)
+                                "All knowledge")
+                      (workbench-knot--right-gap 11) (workbench-knot--header-button "‹ Hide" '(graph pane ?b))))
       ('inspector (list "  " (workbench-knot--header-button "Close inspector" '(graph pane ?i))))
       (_ (workbench-knot--tabs)))))
 
@@ -61,15 +65,23 @@
   (let ((s workbench-knot--owner))
     (cond
      ((workbench-knot--stale s) (workbench-knot--status s))
+     ((and (eq workbench-knot--role 'graph) workbench-knot--hover-text)
+      (propertize workbench-knot--hover-text 'face 'font-lock-function-name-face))
      (t
       (pcase workbench-knot--role
-        ('library "t  Themes")
+        ('context "Open a link to explore")
+        ('library "Select a record    /  Find")
         ('inspector "p  Pin    q  Graph")
         ((or 'shelf 'presets) "Browse")
         ('catalogue "Click a title to open    /  Search    n  New note")
-        ('questions "Click a claim to inspect    Acceptance records a review decision")
-        (_ (format "%d records    %s    %s%s"
-                   (if-let* ((nodes (workbench-knot--get s "nodes"))) (hash-table-count nodes) 0)
+        ('questions "Click a row for evidence    Acceptance records a review decision")
+        (_ (format "%s records    %s    %s%s"
+                   (let* ((nodes (workbench-knot--get s "nodes"))
+                          (total (if nodes (hash-table-count nodes) 0)))
+                     (if (and workbench-knot--image workbench-knot--scope-size
+                              (< workbench-knot--scope-size total))
+                         (format "%d of %d" workbench-knot--scope-size total)
+                       total))
                    (if workbench-knot--image "●  Entity    ▣  Note" "Text")
                    "→  Claim    ┄  Navigation"
                    (cond ((workbench-knot--simulation s) "    Moving")
@@ -85,7 +97,7 @@
         (with-current-buffer b
           (pcase role
             ('graph (workbench-knot-graph-mode))
-            ((or 'shelf 'catalogue 'questions 'presets) (workbench-knot-page-mode))
+            ((or 'shelf 'catalogue 'questions 'presets 'context) (workbench-knot-page-mode))
             (_ (workbench-knot-panel-mode)))
           (when (fboundp 'display-line-numbers-mode) (display-line-numbers-mode -1))
           (when (bound-and-true-p hl-line-mode) (hl-line-mode -1))
@@ -109,12 +121,20 @@
 (defun workbench-knot--title (s id)
   (when id (gethash "title" (workbench-knot--node s id))))
 
-(defun workbench-knot--verb (edge)
+(defun workbench-knot--readable (label)
   "Space camel-case vocabulary for reading. The inspector retains the IRI."
   (let ((case-fold-search nil))
     (replace-regexp-in-string
      "[a-z][A-Z]" (lambda (pair) (concat (substring pair 0 1) " " (downcase (substring pair 1))))
-     (gethash "label" edge) t t)))
+     label t t)))
+
+(defun workbench-knot--verb (edge)
+  (workbench-knot--readable (gethash "label" edge)))
+
+(defun workbench-knot--verification (source)
+  (string-join
+   (list (workbench-knot--readable (or (gethash "verification" source) "Verification unknown"))
+         (concat "Independence " (downcase (or (gethash "independence" source) "unknown")))) "  ·  "))
 
 (defun workbench-knot--label (s edge)
   (let ((literal (gethash "literal" edge)))
@@ -136,35 +156,111 @@
     (insert "\n")
     (add-text-properties start (point) (list 'workbench-knot-key key 'wrap-prefix "    "))))
 
-(defun workbench-knot--library-text (s)
-  (let ((filter (workbench-knot--filter s)))
-    (insert "\n  ")
-    (workbench-knot--link "Find" '(graph find))
-    (insert "    ")
-    (workbench-knot--link "Filter" '(graph pane ?t))
+(defun workbench-knot--map-entry (s id active)
+  "Select a record from the map's list without entering an editor."
+  (let* ((node (workbench-knot--node s id))
+         (width (max 10 (- (window-body-width) 6)))
+         (title (gethash "title" node))
+         (kind (or (gethash "kind" node) (car (gethash "types" node))
+                   (if (gethash "revision" node) "Note" "Subject")))
+         (start (point)))
+    (insert "  " (propertize (if active "› " "  ") 'face 'font-lock-function-name-face)
+            (propertize (workbench-knot--one-line title width t)
+                        'face (if active '(:inherit font-lock-function-name-face :weight bold)
+                                '(:inherit variable-pitch :weight bold :height 1.05)))
+            (workbench-knot--right-gap 2) "\n    "
+            (propertize (workbench-knot--one-line
+                         (format "%s  ·  %d links" kind (length (gethash "edges" node))) width)
+                        'face '(:inherit shadow :height .86))
+            (workbench-knot--right-gap 2))
+    (workbench-knot--row-button start (list 'graph 'row id) title)
+    (when (and active (display-graphic-p))
+      (add-face-text-property start (point)
+                              (list :background (workbench-knot--tone 'font-lock-function-name-face .12))))
     (insert "\n")
-    (dolist (kind '("note" "entity"))
-      (workbench-knot--heading (if (equal kind "note") "NOTES" "SUBJECTS"))
-      (let ((count 0))
-        (dolist (id (workbench-knot--get s "order"))
-          (let ((node (workbench-knot--node s id)) (active (equal (workbench-knot--selected s) id)))
-            (when (and (equal kind (gethash "type" node))
-                       (or (not filter) (member filter (gethash "themes" node)))
-                       (or (<= (cl-incf count) 18) active))
-              (workbench-knot--row (gethash "title" node) id active))))
-        (when (> count 18)
-          (insert "    ")
-          (workbench-knot--link "Find more…" '(graph find))
-          (insert "\n"))))
-    (workbench-knot--heading "THEMES")
-    (dolist (theme (workbench-knot--get s "themes"))
-      (workbench-knot--row theme (cons 'theme theme) (equal theme filter)))))
+    (put-text-property start (point) 'workbench-knot-key id)))
+
+(defvar-local workbench-knot--list-pages nil)
+
+(defun workbench-knot--list-scope (s group)
+  (pcase group
+    ('edges (workbench-knot--selected s))
+    ('map (list (workbench-knot--anchor s) (workbench-knot--depth s) (workbench-knot--overview s)))
+    (_ (workbench-knot--filter s))))
+
+(defun workbench-knot--list-page (s group rows limit &optional silent)
+  "Return a bounded slice and offer mouse paging near the section heading."
+  (let* ((scope (workbench-knot--list-scope s group))
+         (saved (alist-get group workbench-knot--list-pages))
+         (total (length rows))
+         (first (if (equal (car saved) scope)
+                    (min (or (cdr saved) 0) (* limit (/ (max 0 (1- total)) limit))) 0)))
+    (when (and (> total limit) (not silent))
+      (let ((start (point)))
+        (insert "  ")
+        (if (> first 0)
+            (workbench-knot--link "‹ Prev" (list 'graph 'page group (- first limit)))
+          (insert "      "))
+        (insert (format "  %d–%d  " (1+ first) (min total (+ first limit))))
+        (when (< (+ first limit) total)
+          (workbench-knot--link "Next ›" (list 'graph 'page group (+ first limit))))
+        (insert "\n\n")
+        (put-text-property start (point) 'workbench-knot-list group)))
+    (seq-take (nthcdr first rows) limit)))
+
+(defun workbench-knot--turn-page (s group first)
+  ;; A mouse button may make its buffer current while focus stays on the
+  ;; Canvas. Only repaint the window that actually owns this list.
+  (when-let* ((window (get-buffer-window (current-buffer))))
+    (with-selected-window window
+      (setf (alist-get group workbench-knot--list-pages)
+            (cons (workbench-knot--list-scope s group) first))
+      (workbench-knot--render s window)
+      (setq workbench-knot--panel-key (workbench-knot--panel-version s))
+      (when-let* ((pos (text-property-any 1 (point-max) 'workbench-knot-list group)))
+        (goto-char pos)
+        (recenter 2)))))
+
+(defun workbench-knot--library-text (s)
+  (let ((filter (workbench-knot--filter s)) (folders (workbench-knot--folders-for s)))
+    (insert "\n  ")
+    (workbench-knot--chip "Find" '(graph find))
+    (insert "   ")
+    (workbench-knot--chip (if filter "Clear filter" "Filter") (if filter '(graph clear) '(graph pane ?t))
+                          filter)
+    (insert "\n")
+    (dolist (facet '(all subjects))
+      (let* ((ids (gethash facet folders))
+             (records (if filter
+                          (seq-filter (lambda (id)
+                                        (member filter (gethash "themes" (workbench-knot--node s id)))) ids)
+                        ids))
+             (limit (if (display-graphic-p) 10 18))
+             (chosen (workbench-knot--selected s)))
+        (workbench-knot--heading (format "%s    %d" (if (eq facet 'all) "NOTES" "SUBJECTS")
+                                         (length records)))
+        (dolist (id (workbench-knot--list-page s facet records limit))
+          (if (display-graphic-p)
+              (workbench-knot--map-entry s id (equal chosen id))
+            (workbench-knot--row (workbench-knot--title s id) id (equal chosen id))))))
+    (when-let* ((themes (workbench-knot--get s "themes")))
+      (workbench-knot--heading "THEMES")
+      (dolist (theme themes)
+        (workbench-knot--row theme (cons 'theme theme) (equal theme filter))))))
+
+(defconst workbench-knot--connection-limit 24)
 
 (defun workbench-knot--connections (s)
-  (workbench-knot--heading "CONNECTIONS")
-  (dolist (key (gethash "edges" (workbench-knot--node s)))
-    (workbench-knot--row (workbench-knot--label s (workbench-knot--relation s key))
-                         (cons 'edge key) (equal key (workbench-knot--edge s)))))
+  "Bound rendering and invalidation even when the selected record is a large hub."
+  (let ((keys (gethash "edges" (workbench-knot--node s))))
+    (workbench-knot--heading (format "CONNECTIONS    %d" (length keys)))
+    (dolist (key (workbench-knot--list-page s 'edges keys workbench-knot--connection-limit))
+      (workbench-knot--row (workbench-knot--label s (workbench-knot--relation s key))
+                           (cons 'edge key) (equal key (workbench-knot--edge s))))
+    (when (> (length keys) workbench-knot--connection-limit)
+      (insert "\n   ")
+      (workbench-knot--link (format "Find in all %d relationships…" (length keys)) '(graph edges))
+      (insert "\n"))))
 
 (defun workbench-knot--pins (s)
   (when-let* ((item (or (workbench-knot--relation s) (workbench-knot--node s))))
@@ -185,10 +281,12 @@
       (insert "\n\n  " (if (gethash "status" edge)
                             (concat (gethash "status" edge) "  ·  " (gethash "origin" edge))
                           "Navigation link") "\n")
-      (when-let* ((pred (gethash "predicate" edge))) (insert "  " (propertize pred 'face 'shadow) "\n\n"))
+      (when-let* ((pred (gethash "predicate" edge)))
+        (insert "  " (propertize pred 'face '(:inherit shadow :height 0.87)) "\n\n"))
       (when-let* ((lit (gethash "literal" edge)))
         (insert "  " (or (gethash "datatype" lit) "") " " (or (gethash "language" lit) "") "\n"))
-      (insert "  " (or (gethash "rationale" edge) (gethash "reason" edge) "") "\n")
+      (when-let* ((reason (or (gethash "rationale" edge) (gethash "reason" edge))))
+        (insert "  " (propertize reason 'face '(:inherit variable-pitch :height 1.08)) "\n"))
       (when-let* ((revision (gethash "revision" edge)))
         (insert "\n  ")
         (workbench-knot--link "Open declaring revision" (list 'pin edge))
@@ -197,7 +295,7 @@
         (insert "\n  " (propertize "Review records a decision. It does not establish truth."
                                     'face 'shadow) "\n"))
       (dolist (review (gethash "reviews" edge))
-        (insert "\n  " (gethash "action" review) " · " (substring (gethash "time" review) 0 10) "\n  "
+        (insert "\n  " (capitalize (gethash "action" review)) " · " (substring (gethash "time" review) 0 10) "\n  "
                 (or (gethash "reason" review) "") "\n"))
       (dolist (account (gethash "evidence_accounts" edge))
         (insert "\n  " (gethash "relationship" account) " · " (gethash "qualification" account) "\n")))
@@ -234,17 +332,26 @@
           (insert "  " (propertize (format "%d claims · one passage" shared) 'face 'warning)
                   "\n  No independent corroboration implied.\n\n"))
         (insert "  " (propertize (gethash "quote" pin) 'face '(:inherit variable-pitch :slant italic :height 1.1)) "\n\n  "
-                (gethash "title" source) "\n  " rev "\n\n  "
-                (or (gethash "verification" source) "") " · Independence "
-                (or (gethash "independence" source) "unknown") "\n")
+                (workbench-knot--source-caption s source rev) "\n\n  "
+                (propertize rev 'face '(:inherit shadow :height 0.85)) "\n\n  "
+                (workbench-knot--verification source) "\n")
         (dolist (warning (gethash "warnings" source)) (insert (format "\n  %s\n" warning)))
         (when-let* ((derivation (gethash "derivation" source)))
           (insert "\n  " (gethash "qualification" derivation) "\n"))))))
 
 (defun workbench-knot--measure (s window)
-  (setf (workbench-knot--width s) (max 1 (- (window-body-width window t) 5))
-        (workbench-knot--height s) (max 1 (- (window-body-height window t)
-                                             (* 4 (frame-char-height (window-frame window))) 6))))
+  (let ((width (max 1 (- (window-body-width window t) 5)))
+        (height (max 1 (- (window-body-height window t)
+                          (* 4 (frame-char-height (window-frame window))) 6))))
+    ;; A popup can shrink the image between mouse-down and release. Keep
+    ;; the top-left world coordinate stable until the pointer lets go.
+    (when (eq window workbench-knot--drag-window)
+      (let ((zoom (workbench-knot--zoom s)))
+        (unless (= width (workbench-knot--width s))
+          (cl-incf (workbench-knot--x s) (/ (- (/ width 2) (/ (workbench-knot--width s) 2)) zoom)))
+        (unless (= height (workbench-knot--height s))
+          (cl-incf (workbench-knot--y s) (/ (- (/ height 2) (/ (workbench-knot--height s) 2)) zoom)))))
+    (setf (workbench-knot--width s) width (workbench-knot--height s) height)))
 
 (defun workbench-knot--graph-text (s window)
   (workbench-knot--measure s window)
@@ -252,16 +359,18 @@
    ((not (workbench-knot--model s)) (insert "\n   Reading verified Library…    r  Retry"))
    ((not (workbench-knot--selected s)) (insert "\n   Empty Library    n  New note"))
    (t
+    (setq workbench-knot--hover-text nil)
     (workbench-knot--graph-tools s)
     (unless (and (workbench-knot--canvas-p)
                  (condition-case nil (progn (workbench-knot--canvas s) t)
                    (error (setq workbench-knot--canvas-failed t) nil)))
       (kill-local-variable 'evil-normal-state-cursor)
+      (kill-local-variable 'track-mouse)
       (setq cursor-type t workbench-knot--image nil workbench-knot--moving-scene nil)
       (visual-line-mode 1)
       (workbench-knot--connections s)
       (workbench-knot--heading "ON MAP")
-      (dolist (id (workbench-knot--visible s))
+      (dolist (id (workbench-knot--list-page s 'map (workbench-knot--visible s) 48))
         (workbench-knot--row (workbench-knot--title s id) id (equal (workbench-knot--selected s) id))))
     (workbench-knot--graph-footer s))))
 
@@ -274,6 +383,7 @@
       (let ((desk (workbench-knot--desk-for s)))
         (pcase workbench-knot--role
           ('shelf (workbench-knot--shelf-text s desk))
+          ('context (workbench-knot--context-text s desk))
           ('catalogue (workbench-knot--catalogue-text s desk))
           ('questions (workbench-knot--questions-text s desk))
           ('presets (workbench-knot--presets-text s desk))
@@ -296,11 +406,14 @@
          (node (workbench-knot--node s)) (edge (workbench-knot--relation s)))
     (when model
       (pcase workbench-knot--role
+        ('context (workbench-knot--context-version s))
         ((or 'shelf 'catalogue)
          (let ((desk (workbench-knot--desk-for s workbench-knot--frame)))
            (list (gethash "library_stamp" model) (workbench-knot--desk-facet desk)
                  (workbench-knot--desk-search desk) (workbench-knot--desk-sort desk)
                  (workbench-knot--desk-page desk) (workbench-knot--desk-sidebar desk)
+                 (when (eq workbench-knot--role 'shelf)
+                   (list (workbench-knot--desk-visits desk) (workbench-knot--desk-expanded desk)))
                  workbench-knot--size)))
         ((or 'questions 'presets)
          (let ((desk (workbench-knot--desk-for s workbench-knot--frame)))
@@ -308,7 +421,11 @@
                  (workbench-knot--desk-query desk) (workbench-knot--desk-picker desk)
                  (workbench-knot--desk-needle desk) (workbench-knot--desk-offset desk)
                  (workbench-knot--desk-sidebar desk) (workbench-knot--desk-problem desk)
-                 (and (workbench-knot--desk-answer desk) t) workbench-knot--size)))
+                 (workbench-knot--desk-disclosures desk)
+                 (when-let* ((answer (workbench-knot--desk-answer desk)))
+                   (cons t (mapcar (lambda (row)
+                                     (gethash "stamp" (workbench-knot--relation s (gethash "id" row))))
+                                   (gethash "rows" answer)))) workbench-knot--size)))
         ('library (list selected (workbench-knot--filter s) (gethash "library_stamp" model)))
         ('inspector
          (list selected (and node (gethash "stamp" node)) (workbench-knot--edge s)
@@ -316,14 +433,16 @@
                          (let ((item (workbench-knot--relation s id)))
                            (cons (gethash "stamp" item)
                                  (workbench-knot--title s (workbench-knot--other item selected)))))
-                       (cond (edge (list (workbench-knot--edge s))) (node (gethash "edges" node))))
+                       (cond (edge (list (workbench-knot--edge s)))
+                             (node (workbench-knot--list-page
+                                    s 'edges (gethash "edges" node) workbench-knot--connection-limit t))))
                (mapcar (lambda (pin)
                          (gethash "stamp" (workbench-knot--get s "sources" (gethash "revision" pin))))
                        (workbench-knot--pins s))))))))
 
 (defun workbench-knot--same-map-p (s old)
   "Skip repainting a focused map after unrelated changes elsewhere."
-  (and old (not (workbench-knot--overview s))
+  (and old (not workbench-knot--moving-scene) (not (workbench-knot--overview s))
        (cl-every
         (lambda (id)
           (let ((node (workbench-knot--node s id)))
@@ -342,9 +461,11 @@
             (let ((key (workbench-knot--panel-version s)))
               (unless (if (eq workbench-knot--role 'graph)
                           (workbench-knot--same-map-p s old)
-                        (and key (equal workbench-knot--panel-key key)))
+                        (and key (equal workbench-knot--panel-key key)
+                             (equal workbench-knot--size
+                                    (cons (window-body-width w t) (window-body-height w t)))))
                 (workbench-knot--render s w)
-                (setq workbench-knot--panel-key key))))))))
+                (setq workbench-knot--panel-key (workbench-knot--panel-version s)))))))))
   (force-mode-line-update t))
 
 (defun workbench-knot--layout (s &optional focus keep-camera)
@@ -352,7 +473,8 @@
   (workbench-knot--save-place s)
   (let ((desk (workbench-knot--desk-for s)))
     (workbench-knot--cancel-question desk)
-    (setf (workbench-knot--desk-tab desk) 'graph (workbench-knot--desk-graph-seen desk) t))
+    (setf (workbench-knot--desk-tab desk) 'graph (workbench-knot--desk-graph-seen desk) t
+          (workbench-knot--desk-trail desk) nil (workbench-knot--desk-reading desk) nil))
   (workbench-knot--freeze s)
   (delete-other-windows)
   (let* ((previous (workbench-knot--width s)) (main (selected-window)) (wide (>= (window-total-width main) 106))
@@ -392,11 +514,15 @@
                           (cons (string-join (append (list title (gethash "type" node))
                                                      (remove title (gethash "aliases" node))) "  ·  ") id)))
                       (workbench-knot--get s "order")))))
-    (workbench-knot--select s id t)
+    (workbench-knot--select s id t t)
     (workbench-knot--layout s)))
 
 (defun workbench-knot--inspect-edge (s key)
   (workbench-knot--remember s)
+  (unless (member key (gethash "edges" (workbench-knot--node s)))
+    (setf (workbench-knot--selected s) (gethash "from" (workbench-knot--relation s key))))
+  (unless (workbench-knot--layer-p s (workbench-knot--relation s key))
+    (setf (workbench-knot--layer s) nil))
   (setf (workbench-knot--edge s) key (workbench-knot--inspector s) t)
   (workbench-knot--layout s 'inspector))
 
@@ -428,6 +554,8 @@
   (let* ((s workbench-knot--current) (key (get-text-property (line-beginning-position) 'workbench-knot-key))
          (edge (workbench-knot--relation s)))
     (pcase key
+      ((guard (and (get-text-property (point) 'workbench-knot-list) (button-at (point))))
+       (push-button))
       (`(theme . ,theme) (setf (workbench-knot--filter s) theme) (workbench-knot--redraw s))
       (`(edge . ,id) (workbench-knot--inspect-edge s id))
       ((pred stringp) (workbench-knot--select s key t)
@@ -466,7 +594,7 @@
 
 (defun workbench-knot-help ()
   (interactive)
-  (message "hjkl move · Shift pan · arrows nudge · m motion · +/- zoom · 0 fit · c centre · x/z depth · f focus · o overview · [ ] history · b/i panes · Tab cycle · q map · n new · D drafts · r refresh"))
+  (message "hjkl move · Shift pan · arrows nudge · m motion · +/- zoom · 0 fit · c centre · x/z depth · f focus · o overview · a links · [ ] history · b/i panes · Tab cycle · q map · n new · D drafts · r refresh"))
 
 (defun workbench-knot--bind (map keys command)
   (dolist (key keys)
@@ -543,6 +671,7 @@
   (when-let* ((s workbench-knot--current))
     (dolist (window (window-list frame 'no-minibuffer))
       (with-current-buffer (window-buffer window)
+        (when workbench-knot-reader-mode (workbench-knot--resize-reader s window))
         (when (and (memq workbench-knot--role '(graph catalogue questions))
                    (not (equal (cons (window-body-width window t) (window-body-height window t))
                                workbench-knot--size)))
@@ -553,6 +682,8 @@
                                (lambda ()
                                  (when (and (workbench-knot--active-p s) (window-live-p window)
                                             (eq b (window-buffer window))
+                                            ;; Release redraws at the final size without auto-fit.
+                                            (not (eq window workbench-knot--drag-window))
                                             (not (equal (cons (window-body-width window t)
                                                               (window-body-height window t))
                                                         (buffer-local-value 'workbench-knot--size b))))
@@ -592,6 +723,15 @@
       (when (and (buffer-live-p b) (eq frame (buffer-local-value 'workbench-knot--frame b)))
         (kill-buffer b)))
     (setf (workbench-knot--views s) (seq-filter #'buffer-live-p (workbench-knot--views s)))))
+
+;; Doom loads private Lisp from source. Compiling only the per-record loops
+;; keeps collection work out of the event loop on multi-thousand-note reads.
+(dolist (fn '(workbench-knot--get workbench-knot--node workbench-knot--relation workbench-knot--point
+              workbench-knot--layer-p workbench-knot--neighbours workbench-knot--other
+              workbench-knot--assemble workbench-knot--index workbench-knot--visible
+              workbench-knot--title workbench-knot--screen workbench-knot--folders-for
+              workbench-knot--head-text workbench-knot--search-meta workbench-knot--catalogue-ids))
+  (unless (byte-code-function-p (symbol-function fn)) (byte-compile fn)))
 
 (add-hook 'persp-activated-functions #'workbench-knot--activated)
 (add-hook 'window-size-change-functions #'workbench-knot--resized)

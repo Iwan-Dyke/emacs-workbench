@@ -9,6 +9,11 @@ from pathlib import Path
 
 VERSION = 1
 
+# Drain the pipe before loading KNOT. Large stamp maps or drafts can fill
+# the OS pipe while the Emacs caller is still sending its request.
+if __name__ == "__main__":
+    request_text = sys.stdin.read()
+
 try:
     from knot.presentation import library_snapshot
     from knot.presentation.library_snapshot import build_snapshot, input_signature
@@ -20,7 +25,6 @@ try:
 except ImportError:
     if __name__ != "__main__":
         raise
-    sys.stdin.read()
     json.dump(
         {"version": VERSION, "error": "KNOT unavailable in configured Python"},
         sys.stdout,
@@ -101,6 +105,7 @@ def project(model):
             nodes[key] = {
                 "id": key,
                 "type": name,
+                "priority": model.get("graph_priorities", {}).get("records", {}).get(key),
                 "title": item["title"],
                 "edges": [],
                 "aliases": item.get("aliases", []),
@@ -120,6 +125,15 @@ def project(model):
             }
             if name == "note":
                 nodes[key].update(
+                    author=item.get("author"),
+                    history=[
+                        {
+                            "revision": row["revision"],
+                            "modified": row["modified_at"],
+                            "author": row.get("author"),
+                        }
+                        for row in item["history"]
+                    ],
                     entities=item["entities"],
                     theme_ids=[theme["id"] for theme in item["navigation"]["themes"]],
                     modified=item["modified_at"],
@@ -132,6 +146,8 @@ def project(model):
             field: source.get(field)
             for field in (
                 "title",
+                "author",
+                "note",
                 "format",
                 "body",
                 "verification",
@@ -220,6 +236,8 @@ def project(model):
             nodes[k].get("kind"),
             nodes[k].get("revision"),
             nodes[k]["aliases"],
+            nodes[k]["types"],
+            len(nodes[k]["edges"]),
         )
         for k in order
     ]
@@ -238,6 +256,14 @@ def project(model):
         sources=sources,
         bodies=bodies,
         order=order,
+        # Screen label priority only. Keep the exported record order intact.
+        guides=sorted(
+            (key for key in order if nodes[key]["priority"] or len(nodes[key]["edges"]) >= 2),
+            key=lambda k: (
+                {"landmark": 0, "important": 1}.get(nodes[k]["priority"], 2),
+                -len(nodes[k]["edges"]),
+            ),
+        )[:64],
         themes=themes,
         shelf=shelf,
         library_stamp=digest(json.dumps([shelf, library]).encode()),
@@ -260,6 +286,37 @@ def passage(pin, sources, bodies):
     return revision, int(offset), quote
 
 
+# 48 complete digests keep the return trip below 4 KiB on ordinary paths.
+# A changed block costs a few extra rows. Emacs retains rows with the same
+# individual stamp even when their neighbour in the block has changed.
+BLOCK_COUNT = 48
+
+
+def delta(data, known):
+    """Bound the request size without relying on timestamps or an on-disk cache."""
+    if known.get("question_stamp") == data["question_stamp"]:
+        data["question_input"] = None
+    blocks = [[] for _ in range(BLOCK_COUNT)]
+    for table in ("nodes", "edges", "sources", "bodies"):
+        for key, row in data[table].items():
+            stamp = key
+            if table != "bodies":
+                stamp = digest(json.dumps(row, sort_keys=True).encode())
+                row["stamp"] = stamp
+            bucket = int(digest(key.encode())[:8], 16) % BLOCK_COUNT
+            blocks[bucket].append((table, key, stamp))
+    previous = known.get("blocks") or []
+    stamps = data["blocks"] = []
+    for index, block in enumerate(blocks):
+        fingerprint = digest(json.dumps(sorted(block)).encode())
+        stamps.append(fingerprint)
+        same = len(previous) == BLOCK_COUNT and previous[index] == fingerprint
+        for table, key, stamp in block:
+            # Keep accepting the original per-row v1 request.
+            if same or known.get(table, {}).get(key) == stamp:
+                data[table][key] = None
+
+
 def snapshot(root, request):
     before = input_signature(root)
     if before == request.get("signature"):
@@ -270,18 +327,7 @@ def snapshot(root, request):
     data = project(model)
     # A complete key set, with null for identical records in the named base.
     # Never persist a second copy of the dataset.
-    known = request.get("known", {})
-    if known.get("question_stamp") == data["question_stamp"]:
-        data["question_input"] = None
-    for table in ("nodes", "edges", "sources", "bodies"):
-        old = known.get(table, {})
-        for key, row in data[table].items():
-            stamp = key
-            if table != "bodies":
-                stamp = digest(json.dumps(row, sort_keys=True).encode())
-                row["stamp"] = stamp
-            if old.get(key) == stamp:
-                data[table][key] = None
+    delta(data, request.get("known", {}))
     directories = [
         *DATASET_DIRECTORIES,
         "notes/revisions",
@@ -384,7 +430,7 @@ def run(request):
 
 if __name__ == "__main__":
     try:
-        result = run(json.load(sys.stdin))
+        result = run(json.loads(request_text))
     except json.JSONDecodeError:
         result = {"error": "Incomplete or invalid dataset JSON"}
     except OSError:
@@ -392,4 +438,6 @@ if __name__ == "__main__":
     except Exception:
         # Parser/validation exceptions can contain source text and paths.
         result = {"error": "KNOT validation failed or incompatible API"}
-    json.dump(dict(version=VERSION, **result), sys.stdout, ensure_ascii=False)
+    sys.stdout.write(
+        json.dumps(dict(version=VERSION, **result), ensure_ascii=False, separators=(",", ":"))
+    )

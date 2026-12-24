@@ -4,8 +4,9 @@
 
 (cl-defstruct (workbench-knot--desk (:conc-name workbench-knot--desk-))
   tab graph-seen (sidebar t) (facet 'all) (search "") (sort 'title) (page 0)
+  expanded results visits reading full trail
   (query "{\"ask\":\"claims\"}") builder picker (needle "") (offset 0)
-  job answer problem stamp)
+  job answer problem stamp cache cache-stamp disclosures)
 
 (defun workbench-knot--desk-for (s &optional frame)
   (let ((key (or frame (selected-frame))))
@@ -21,7 +22,7 @@
               cursor-in-non-selected-windows nil line-spacing 0.26))
 
 (defun workbench-knot--page-p ()
-  (memq workbench-knot--role '(catalogue shelf questions presets)))
+  (memq workbench-knot--role '(catalogue shelf questions presets context)))
 
 (defvar-local workbench-knot--place nil)
 
@@ -101,20 +102,59 @@
             (list "  " (workbench-knot--header-button (if compact "↻" "Refresh") 'refresh)
                   (workbench-knot--tracking s))))))
 
+(defvar workbench-knot--button-map
+  (let ((map (make-sparse-keymap)))
+    (set-keymap-parent map button-map)
+    ;; Two different panes can place successive targets at the same pixels.
+    ;; Even when Emacs reports a double click, follow the current target.
+    (dolist (event '([double-down-mouse-1] [triple-down-mouse-1]))
+      (define-key map event #'ignore))
+    (dolist (event '([double-mouse-1] [triple-mouse-1]))
+      (define-key map event #'push-button))
+    map))
+
 (defun workbench-knot--link (label action &optional face hint)
   "Use real text buttons. The payload is data, never a Lisp form to evaluate."
   (insert-text-button
-   label 'face (or face 'font-lock-function-name-face)
+   label 'face (or face 'font-lock-function-name-face) 'keymap workbench-knot--button-map
    'workbench-knot-action action 'help-echo (or hint label) 'follow-link t
    'action (lambda (button)
              (workbench-knot--act (button-get button 'workbench-knot-action)))))
 
+(defun workbench-knot--row-button (start action hint)
+  "Turn the styled text after START into one continuous mouse and TAB target."
+  (add-face-text-property start (point) 'default t)
+  (make-text-button start (point) 'workbench-knot-action action 'keymap workbench-knot--button-map
+                    'mouse-face 'highlight 'pointer 'hand 'follow-link t 'help-echo hint
+                    'action (lambda (button)
+                              (workbench-knot--act (button-get button 'workbench-knot-action)))))
+
+(defun workbench-knot--rule ()
+  "Keep rows separate without imposing a colour scheme or fixed pixel width."
+  (when (display-graphic-p)
+    (insert "   " (propertize " " 'display '(space :align-to (- right 3))
+                                'face (list :strike-through (workbench-knot--tone 'default .14)))))
+  (insert "\n"))
+
 (defun workbench-knot--chip (label action &optional active hint)
   (workbench-knot--link (concat " " label " ") action (workbench-knot--chip-face active) hint))
 
-(defun workbench-knot--one-line (text width)
-  (truncate-string-to-width (replace-regexp-in-string "[ \t\n\r]+" " " text)
-                            (max 3 width) nil nil "…"))
+(defun workbench-knot--one-line (text width &optional keep-end)
+  "Fit TEXT on one line. KEEP-END distinguishes long titles with a shared prefix."
+  (let* ((flat (replace-regexp-in-string "[ \t\n\r]+" " " text))
+         (room (max 3 width))
+         (size (and keep-end (string-width flat))))
+    (if (and keep-end (>= room 8) (> size room))
+        (let* ((tail (min 14 (max 3 (/ room 3))))
+               (start (if (and (string-match " [^ ]+\\'" flat)
+                               (<= (string-width (match-string 0 flat)) tail))
+                          (- size (string-width (match-string 0 flat)))
+                        (- size tail)))
+               (end (truncate-string-to-width flat size start)))
+          (concat (string-trim-right
+                   (truncate-string-to-width flat (- room (string-width end) (string-width "…"))))
+                  "…" end))
+      (truncate-string-to-width flat room nil nil "…"))))
 
 (defun workbench-knot--right-gap (width)
   (propertize " " 'display (list 'space :align-to (list '- 'right width))))
@@ -127,7 +167,7 @@
 (defun workbench-knot--side-link (label action active &optional indent)
   (let* ((left (+ 2 (or indent 0)))
          (width (max 10 (- (window-body-width) left 4)))
-         (title (workbench-knot--one-line label width)))
+         (title (workbench-knot--one-line label width t)))
     (insert (make-string left ?\s))
     (workbench-knot--link
      (concat (if active "› " "  ") title (make-string (max 0 (- width (string-width title))) ?\s))
@@ -144,13 +184,14 @@
 
 (defun workbench-knot--page-layout (s desk &optional sidebar)
   (workbench-knot--save-place s)
+  (setf (workbench-knot--desk-trail desk) nil (workbench-knot--desk-reading desk) nil)
   (delete-other-windows)
   (let* ((main (selected-window)) (wide (>= (window-total-width main) 94))
          (browse (eq 'library (workbench-knot--desk-tab desk)))
          (role (if browse 'catalogue 'questions)) (side (if browse 'shelf 'presets)))
     (switch-to-buffer (workbench-knot--view s (if (and sidebar (not wide)) side role)))
     (when (and wide (workbench-knot--desk-sidebar desk))
-      (set-window-buffer (split-window main (- (min 34 (/ (window-total-width main) 3))) 'left)
+      (set-window-buffer (split-window main (- (min (if browse 38 34) (/ (window-total-width main) 3))) 'left)
                          (workbench-knot--view s side)))
     (dolist (window (window-list nil 'no-minibuffer))
       (workbench-knot--restore-place window))
@@ -181,18 +222,29 @@
         (setq workbench-knot--panel-key (workbench-knot--panel-version s))))))
 
 (defun workbench-knot--show (s id &optional edge)
-  (workbench-knot--select s id t)
+  (workbench-knot--select s id t t)
+  (when (and edge (not (workbench-knot--layer-p s (workbench-knot--relation s edge))))
+    (setf (workbench-knot--layer s) nil))
   (setf (workbench-knot--edge s) edge
         (workbench-knot--inspector s) (and edge t))
   (workbench-knot--layout s (when edge 'inspector)))
 
+(defvar workbench-knot--finish-filter nil)
+
 (defun workbench-knot--act (action)
+  (when (and workbench-knot--finish-filter (active-minibuffer-window))
+    (funcall workbench-knot--finish-filter action))
   (let ((s workbench-knot--owner))
     (unless (workbench-knot--active-p s) (user-error "Reopen KNOT for this profile"))
     (let ((desk (workbench-knot--desk-for s)))
       (pcase action
         (`(tab ,key) (workbench-knot--arrange s key))
         ('return (workbench-knot-return))
+        ('reading (workbench-knot--toggle-reading s))
+        (`(connections ,id)
+         (workbench-knot--select s id t t)
+         (setf (workbench-knot--inspector s) t)
+         (workbench-knot--layout s 'inspector))
         ('refresh (workbench-knot-refresh))
         ('new (workbench-knot-new))
         ('drafts (workbench-knot-drafts))
@@ -213,6 +265,7 @@
         (`(show ,id) (workbench-knot--show s id))
         (`(claim ,key)
          (workbench-knot--show s (gethash "from" (workbench-knot--relation s key)) key))
+        (`(disclose ,key) (workbench-knot--disclose s desk key))
         (`(ask . ,args) (workbench-knot--ask s desk args))
         (`(browse . ,args) (workbench-knot--browse s desk args))
         (`(graph . ,args) (workbench-knot--graph-action s args))))))

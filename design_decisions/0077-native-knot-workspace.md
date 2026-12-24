@@ -2,7 +2,7 @@
 
 Date 2026-12-23 · Proposed · Builds on [0073](0073-draw-the-whole-jira-board-on-the-canvas.md)
 [0074](0074-keep-jira-board-navigation-independent-of-the-viewport.md)
-and [0075](https://github.com/Iwan-Dyke/emacs-workbench/blob/d6e5f9d0de4d582a3070ac743b8d70ba4aa30a3a/design_decisions/0075-separate-jira-zoom-from-display-density.md)
+and [0075](0075-separate-jira-zoom-from-display-density.md)
 
 ## Context
 
@@ -36,6 +36,14 @@ rectangles, so two relationships between the same entities can be opened
 separately. Reuse a moving frame's numeric geometry during drag. Zoom
 around the pointer and preserve the drop location as the physics pin.
 Keep the image at `:scale 1` and measure in the graph window's own pixels.
+
+Keep Library queries, folder expansion, answers, reader history and
+scroll positions local to a frame. Cache memberships by Library stamp
+and sort order. Rank matches against the current verified note bodies
+and metadata. A click in the results first finishes the minibuffer.
+The reading column and sidebar are presentation only. The same Markdown
+or Org buffer owns text, point, undo, conflicts and pending saves. History
+metadata alone cannot enable a link to a historical body.
 
 ### Renderer
 
@@ -75,6 +83,19 @@ Emacs and restore the detailed routing and labels at rest. This preserves
 native input, theme and text fallback without hosting a DOM, browser or
 HTTP service. Zooming and dragging do not write to the knowledge system.
 
+Keep the input path proportional to what is actually on screen. Use the
+last drawn coordinates and caption bounds for hit testing. Reserve a
+target at the bend of each parallel claim even if its caption would overlap
+another. Hover updates the mode line. Filters change which links are drawn
+without changing the force inputs or the neighbourhood. Wheel events on
+larger maps reuse the visible strokes. A drag or zoom alone never constructs
+the solver graph. A final paint restores detail once the wheel rests. If
+a popup changes the size during a drag, keep the world coordinate at the
+image origin fixed so the grab stays under the pointer. Cache a bounded
+set of theme-specific label tiles, rasterise repeated marker styles once
+per scene and skip gaps in dashed links. Request one step at a time so
+no queue builds up during a pause.
+
 ### Questions
 
 KNOT's Questions engine already implements its active claim policy, joins,
@@ -90,9 +111,11 @@ Only KNOT's declared query types qualify an endpoint for a type filter.
 Derive the input projection in the Python bridge while constructing the
 same verified snapshot. Retain it as opaque bytes identified by a stamp.
 Use claim IDs and pin indices to resolve results against the live Emacs
-snapshot. Drop superseded jobs, invalidate stale inputs and reject unknown
-references. JS receives citation text and identifiers, so the executable
-and installed package must be trusted. No note bodies or dataset directory
+snapshot. Cache at most twelve replies per frame and model stamp. Invalidate
+hidden pages as well as visible ones. Drop superseded jobs and reject unknown
+references. Use the engine's passage identity for exact counts. Display no
+count for ambiguous locations or incomplete results. JS receives citation
+text and identifiers, so the executable and installed package must be trusted. No note bodies or dataset directory
 are sent to the query worker. Generated SELECT text is available for review.
 Raw query execution, assertion writes and web-only curation are outside this
 decision. Failure to locate Node leaves Library and Graph available.
@@ -106,8 +129,13 @@ duplicate identity binding, source verification and curation rules. The MCP
 surface has its own access model. No MCP setting changes. Experimental
 retrievers and ranked results have no role in constructing the map.
 
-The only KNOT change is the optional `render_html=False` argument to
-`build_snapshot`. Its default preserves the viewer. The adapter uses the
+Use KNOT's existing `build_snapshot(render_html=False)` API. Its default
+preserves the viewer. The optional companion optimisation collects history
+metadata while KNOT verifies each revision chain and shares a source reader
+within that snapshot. Only reuse the note projection for the historical
+store when its identity bindings match. Hash inputs through open directory
+descriptors, rejecting redirects and retaining path order and exact bytes.
+There is no cross-snapshot verification cache. The adapter uses the
 same verified text, entities, notes, active claims, relations, evidence
 accounts and review events, without converting markup. A local authorisation
 covers the full selected dataset. The adapter takes a canonical absolute root,
@@ -117,9 +145,14 @@ extra database.
 
 Compare KNOT input signatures around construction. Reuse an unchanged
 fingerprint only when it covers the sources. Send the complete row key sets
-with references to unchanged records. Validate references before publishing
-the new model. Debounce directory events and invalidate in-flight reads on
-the first change. Poll as a safety net. Keep the last good display and mark
+with references to unchanged records. Return 48 block digests instead of
+sending a per-row stamp map back through the pipe on every change. This
+bounds the request while allowing a few unchanged rows to be resent.
+Reuse those objects by their individual stamps. Validate references before
+publishing the new model. Debounce directory events and invalidate in-flight
+reads on the first change. Recheck the identity of watched directories even
+when their contents are unchanged. Ignore retired callbacks. Poll as a safety
+net. Keep the last good display and mark
 it stale after a failure. An external Git change becomes visible after the
 owner synchronises local files. No Git operation runs from this workspace.
 

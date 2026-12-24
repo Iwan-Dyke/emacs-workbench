@@ -38,6 +38,9 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
 (load (expand-file-name "knot-live" workbench-knot--directory) nil t)
 
 (defun workbench-knot--freeze (s)
+  (when-let* ((timer (workbench-knot--wheel s)))
+    (cancel-timer timer)
+    (setf (workbench-knot--wheel s) nil))
   (when-let* ((job (workbench-knot--simulation s)))
     (setf (workbench-knot--simulation s) nil)
     (force-mode-line-update t)
@@ -93,7 +96,8 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
                             (eq (buffer-local-value 'workbench-knot--role (window-buffer window)) 'graph)
                             (buffer-local-value 'workbench-knot--image (window-buffer window))
                             (equal selected (workbench-knot--selected s)))
-                   (let ((speed (workbench-knot--relax positions links velocities fixed)))
+                   (let* ((start (float-time))
+                          (speed (workbench-knot--relax positions links velocities fixed)))
                      (with-selected-window window
                        (let ((image workbench-knot--image))
                          (setf (workbench-knot--width s) (plist-get (cdr image) :data-width)
@@ -104,7 +108,7 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
                              (plist-get (cdr image) :data)))
                          (canvas-refresh image t)))
                      (if (and (> (cl-decf remaining) 0) (> speed 0.16))
-                         (setf (workbench-knot--simulation s) (run-at-time 0.035 nil #'tick))
+                         (setf (workbench-knot--simulation s) (run-at-time (max .004 (- .020 (- (float-time) start))) nil #'tick))
                        (unless (or explicit arrivals) (workbench-knot--fit s))
                        (workbench-knot--redraw s))))))
             (setf (workbench-knot--simulation s) (run-at-time 0.04 nil #'tick))

@@ -78,6 +78,37 @@ class Bridge(unittest.TestCase):
         self.assertEqual([fresh["note"]], [k for k, v in delta["nodes"].items() if v])
         self.assertFalse(any(delta["edges"].values()))
 
+    def test_bounded_requests_reconstruct_only_current_rows(self):
+        # A full read with known blocks is necessary even on roots that
+        # cannot safely use the fast, signature-only path.
+        base = self.send()["data"]
+        known = {key: base[key] for key in ("blocks", "question_stamp")}
+        self.assertLess(len(json.dumps(known)), 4096)
+        same = self.send(known=known)["data"]
+        tables = ("nodes", "edges", "sources", "bodies")
+        for table in tables:
+            self.assertEqual(base[table].keys(), same[table].keys())
+            self.assertTrue(all(row is None for row in same[table].values()))
+        self.assertIsNone(same["question_input"])
+
+        key = self.ids["garden"]
+        head = base["nodes"][key]["revision"]
+        body = base["bodies"][base["sources"][head]["body"]]
+        saved = self.send("save", note=key, body=body + "\nPostscript.", expected=head)
+        self.assertEqual("saved", saved["state"])
+        change = self.send(known=known)["data"]
+        full = self.send()["data"]
+        self.assertEqual(full["blocks"], change["blocks"])
+        self.assertNotEqual(base["blocks"], change["blocks"])
+        self.assertEqual(saved["revision"], change["nodes"][key]["revision"])
+        self.assertIn(self.ids["cited_revision"], change["sources"])
+        for table in tables:
+            merged = {
+                k: base[table][k] if row is None else row
+                for k, row in change[table].items()
+            }
+            self.assertEqual(full[table], merged)
+
     def test_bad_json_does_not_echo_content_or_paths(self):
         result = subprocess.run(
             [sys.executable, "-I", BRIDGE],

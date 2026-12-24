@@ -1,6 +1,9 @@
 ;;; knot-mouse.el --- Pointer interaction for the native KNOT map -*- lexical-binding: t; -*-
 
 (defvar-local workbench-knot--pinch-start nil)
+(defvar-local workbench-knot--last-zoom-paint 0.0)
+(defvar workbench-knot--drag-window nil
+  "Dynamically bound while dragging a node or the background.")
 
 (defun workbench-knot--routes ()
   "Return hit targets from the last frame actually displayed."
@@ -17,22 +20,71 @@
                collect (list (aref path 5) from from to))
     workbench-knot--hit-lines))
 
+(defvar-local workbench-knot--hover-text nil)
+
+(defun workbench-knot--hover-name (s hit)
+  (cond ((stringp hit)
+         (when-let* ((node (workbench-knot--node s hit)))
+           (string-join
+            (delq nil (list (gethash "title" node)
+                            (if (gethash "revision" node) "Note" "Entity")
+                            (or (gethash "kind" node) (car (gethash "types" node)))
+                            (format "%d connections" (length (gethash "edges" node))))) "   ·   ")))
+        ((eq 'edge (car-safe hit))
+         (when-let* ((edge (workbench-knot--relation s (cdr hit))))
+           (workbench-knot--label s edge)))))
+
+(defun workbench-knot-map-hover (event)
+  "Use the graph's existing mode line for pointer information. Never repaint it."
+  (interactive "e")
+  (let* ((pos (event-start event)) (window (posn-window pos)))
+    (when (and (window-live-p window) (eq (selected-window) window)
+               (eq workbench-knot--role 'graph))
+      (let* ((s workbench-knot--owner)
+             (label (and (workbench-knot--active-p s) (posn-image pos)
+                         (not (or workbench-knot--moving-scene (workbench-knot--simulation s)))
+                         (workbench-knot--hover-name s (workbench-knot--hit s (posn-object-x-y pos))))))
+        (unless (equal label workbench-knot--hover-text)
+          (setq workbench-knot--hover-text label)
+          (force-mode-line-update))))))
+
+(defun workbench-knot-layer ()
+  "Cycle visible strokes. Keep the same camera, graph and physical layout."
+  (interactive)
+  (let ((s workbench-knot--owner))
+    (workbench-knot--remember s)
+    (setf (workbench-knot--layer s) (pcase (workbench-knot--layer s)
+                                     ('claims 'navigation) ('navigation nil) (_ 'claims)))
+    (when-let* ((edge (workbench-knot--relation s))
+                ((not (workbench-knot--layer-p s edge))))
+      (setf (workbench-knot--edge s) nil))
+    (workbench-knot--redraw s)))
+
 (defun workbench-knot--graph-tools (s)
-  (insert "  ")
-  (let ((wide (>= (window-body-width) 90)) (overview (workbench-knot--overview s)))
-    (workbench-knot--link "‹" '(graph pane ?\[) nil "Back")
+  (let* ((room (window-body-width)) (wide (>= room 97))
+         (overview (workbench-knot--overview s))
+         (layer (workbench-knot--layer s)))
     (insert "  ")
-    (workbench-knot--link "›" '(graph pane ?\]) nil "Forward")
+    (workbench-knot--link "‹ " '(graph pane ?\[) (when (not (workbench-knot--back s)) 'shadow) "Back")
+    (insert " ")
+    (workbench-knot--link " ›" '(graph pane ?\]) (when (not (workbench-knot--forward s)) 'shadow) "Forward")
     (insert "   ")
     (workbench-knot--link "Find" '(graph find))
     (insert "   ")
-    (workbench-knot--link (if overview "Focus" "Overview") '(graph motion ?o))
+    (workbench-knot--link (if overview "Focus" "Overview") '(graph motion ?o) 'bold)
     (insert "   ")
-    (when wide
+    (when (>= room 66)
+      (workbench-knot--link (pcase layer ('claims "Claims") ('navigation "Navigation") (_ "All links"))
+                            '(graph layer) (when layer 'warning)
+                            "Cycle all links, claims and navigation. Geometry stays fixed.")
+      (insert "   "))
+    (when (and wide (not overview))
       (workbench-knot--link "Less" '(graph motion ?z) nil "Collapse one hop around this record")
-      (insert (format "  %d  " (workbench-knot--depth s)))
+      (let ((depth (workbench-knot--depth s)))
+        (insert (format " %d hop%s " depth (if (= depth 1) "" "s"))))
       (workbench-knot--link "More" '(graph motion ?x) nil "Expand one hop around this record")
       (insert "   "))
+    (when wide (insert (make-string (max 1 (- room (current-column) 43)) ?\s)))
     (workbench-knot--link "−" '(graph motion ?-) nil "Zoom out")
     (insert (format " %d%% " (round (* (workbench-knot--zoom s) 100))))
     (workbench-knot--link "+" '(graph motion ?+) nil "Zoom in")
@@ -40,28 +92,63 @@
     (workbench-knot--link "Fit" '(graph motion ?0))
     (insert "   ")
     (when wide (workbench-knot--link "Centre" '(graph motion ?c)) (insert "   "))
-    (workbench-knot--link "Motion" '(graph physics) nil "Start or pause physics")
-    (when wide (insert "   ") (workbench-knot--link "List" '(graph pane ?b) nil "Toggle the Library pane"))
+    (workbench-knot--link (if (workbench-knot--paused s) "Resume" "Motion")
+                          '(graph physics) nil "Start or pause physics")
+    (when (>= room 73) (insert "   ") (workbench-knot--link "List" '(graph pane ?b) nil "Toggle record list"))
     (insert "\n\n")))
+
+(defun workbench-knot--selection-detail (node edge)
+  "One line of context while browsing without the inspector."
+  (if edge
+      (let ((pin (car (gethash "pins" edge))))
+        (string-join (delq nil (list (gethash "status" edge) (gethash "origin" edge)
+                                     (or (and pin (gethash "quote" pin)) (gethash "reason" edge)
+                                         (gethash "kind" edge)))) "   ·   "))
+    (let ((links (length (gethash "edges" node))))
+      (string-join
+       (delq nil (list (or (gethash "kind" node) (car (gethash "types" node))
+                           (if (gethash "revision" node) "Note" "Subject"))
+                       (format "%d connection%s" links (if (= links 1) "" "s"))
+                       (or (gethash "preview" node)
+                           (when-let* ((themes (gethash "themes" node))) (string-join themes ", ")))))
+       "   ·   "))))
 
 (defun workbench-knot--graph-footer (s)
   (let* ((edge (workbench-knot--relation s))
-         (label (if edge (workbench-knot--label s edge) (gethash "title" (workbench-knot--node s)))))
+         (node (workbench-knot--node s))
+         (note (and (not edge) (gethash "revision" node)))
+         (focus (and (not edge) (> (window-body-width) 78)
+                     (not (equal (workbench-knot--anchor s) (workbench-knot--selected s)))))
+         (label (if edge (workbench-knot--label s edge) (gethash "title" node))))
     (insert "\n  ")
-    (workbench-knot--link (workbench-knot--one-line label (- (window-body-width) 38))
+    (workbench-knot--link (workbench-knot--one-line label (- (window-body-width) (if focus 53 43)))
                           '(graph open) 'bold label)
     (insert "    ")
+    (when note
+      (workbench-knot--link "Read" (list 'read (workbench-knot--selected s)))
+      (insert "   "))
+    (when focus
+      (workbench-knot--link "Focus" '(graph motion ?f) nil "Show this record and its immediate neighbours")
+      (insert "   "))
     (workbench-knot--link "Inspect" '(graph pane ?i))
     (insert "   ")
     (workbench-knot--link "Edges" '(graph edges))
+    (insert "   ")
     (if (workbench-knot--pins s)
-        (progn (insert "   ") (workbench-knot--link "Evidence" '(graph pin)))
-      (insert "   ")
-      (workbench-knot--link "Ask" (list 'ask 'record (workbench-knot--selected s))))))
+        (workbench-knot--link "Evidence" '(graph pin))
+      (workbench-knot--link "Ask" (list 'ask 'record (workbench-knot--selected s))))
+    (when (and workbench-knot--image (> (window-body-height) 17))
+      (insert "\n  " (propertize
+                      (workbench-knot--one-line (workbench-knot--selection-detail node edge)
+                                                (- (window-body-width) 5))
+                      'face '(:inherit shadow :height .88))))))
 
 (defun workbench-knot--graph-action (s args)
   (pcase args
     ('(find) (workbench-knot-search))
+    (`(page ,group ,first) (workbench-knot--turn-page s group first))
+    ('(layer) (workbench-knot-layer))
+    ('(clear) (setf (workbench-knot--filter s) nil) (workbench-knot--redraw s))
     ('(edges) (workbench-knot-edges))
     ('(open) (workbench-knot-open))
     ('(pin) (workbench-knot-pin))
@@ -72,8 +159,16 @@
     (`(row (theme . ,theme))
      (setf (workbench-knot--filter s) theme) (workbench-knot--redraw s))
     (`(row ,id)
-     (if (gethash "revision" (workbench-knot--node s id))
-         (progn (workbench-knot--select s id t) (workbench-knot--read s id))
+     (if (and (get-buffer-window (workbench-knot--view s 'graph))
+              (member id (workbench-knot--visible s)))
+         (progn
+           (workbench-knot--select s id nil t)
+           (let ((pos (workbench-knot--screen s id)))
+             (unless (and (<= 24 (car pos) (- (workbench-knot--width s) 24))
+                          (<= 24 (cdr pos) (- (workbench-knot--height s) 24)))
+               (workbench-knot--centre s)))
+           (workbench-knot--redraw s)
+           (select-window (get-buffer-window (workbench-knot--view s 'graph))))
        (workbench-knot--show s id)))))
 
 (defun workbench-knot--line-distance (point a b)
@@ -84,27 +179,50 @@
          (u (max 0.0 (min 1.0 (/ (+ (* x dx) (* y dy)) d)))))
     (+ (expt (- x (* dx u)) 2) (expt (- y (* dy u)) 2))))
 
+(defun workbench-knot--nearest (points selected small x y)
+  "Use the screen coordinates that were actually painted."
+  (let ((limit (if small 65 197)) (best 401) hit)
+    (dolist (item points hit)
+      (let* ((p (cdr item)) (dx (- x (car p))) (dy (- y (cdr p))))
+        (when (and (<= -20 dx 20) (<= -20 dy 20))
+          (let ((d (+ (* dx dx) (* dy dy))))
+            (when (and (< d best) (or (< d limit) (equal (car item) selected)))
+              (setq hit (car item) best d))))))))
+
+(defun workbench-knot--nearest-route (lines point)
+  (let ((x (car point)) (y (cdr point)) (best 37) hit)
+    (dolist (line lines hit)
+      (let ((a (nth 1 line)) (mid (nth 2 line)) (b (nth 3 line)))
+        (when (and (<= (- (min (car a) (car mid) (car b)) 6) x (+ (max (car a) (car mid) (car b)) 6))
+                   (<= (- (min (cdr a) (cdr mid) (cdr b)) 6) y (+ (max (cdr a) (cdr mid) (cdr b)) 6)))
+          (let ((d (min (workbench-knot--line-distance point a mid)
+                        (workbench-knot--line-distance point mid b))))
+            (when (< d best) (setq hit (cons 'edge (car line)) best d))))))))
+
+(dolist (fn '(workbench-knot--nearest workbench-knot--nearest-route workbench-knot--line-distance))
+  (unless (byte-code-function-p (symbol-function fn)) (byte-compile fn)))
+
 (defun workbench-knot--hit (s point)
   "Prefer visible text and markers over nearby relationship strokes."
   (or (cl-loop for (key . box) in workbench-knot--hit-labels
                when (and (<= (aref box 0) (car point) (aref box 2))
                          (<= (aref box 1) (cdr point) (aref box 3)))
                return key)
-      (let ((best 401) hit)
-        (dolist (id (workbench-knot--visible s))
-          (let* ((p (workbench-knot--screen s id))
-                 (d (+ (expt (- (car point) (car p)) 2) (expt (- (cdr point) (cdr p)) 2))))
-            (when (and (< d best)
-                       (< d (cond ((equal id (workbench-knot--selected s)) 401)
-                                  ((< (workbench-knot--zoom s) 0.49) 65) (t 197))))
-              (setq hit id best d))))
-        hit)
-      (let ((best 37) hit)
-        (pcase-dolist (`(,key ,a ,mid ,b) (workbench-knot--routes))
-          (let ((d (min (workbench-knot--line-distance point a mid)
-                        (workbench-knot--line-distance point mid b))))
-            (when (< d best) (setq hit (cons 'edge key) best d))))
-        hit)))
+      (let* ((scene workbench-knot--moving-scene)
+             (points (cond
+                      (scene
+                       (let ((pixels (workbench-knot--scene-screen scene)))
+                         (cl-loop for id across (workbench-knot--scene-ids scene)
+                                  for i from 0 by 2
+                                  collect (cons id (cons (aref pixels i) (aref pixels (1+ i)))))))
+                      (workbench-knot--image workbench-knot--hit-points)
+                      (t (mapcar (lambda (id) (cons id (workbench-knot--screen s id)))
+                                 (workbench-knot--visible s))))))
+        (workbench-knot--nearest points (workbench-knot--selected s)
+                                 (if scene (workbench-knot--scene-small scene)
+                                   (< (workbench-knot--zoom s) .49))
+                                 (car point) (cdr point)))
+      (workbench-knot--nearest-route (workbench-knot--routes) point)))
 
 (defun workbench-knot--point-at (s hit double)
   (cond
@@ -117,10 +235,7 @@
         (setf (workbench-knot--inspector s) t)
         (workbench-knot--layout s 'inspector))))
    ((eq (car-safe hit) 'edge)
-    (let ((edge (workbench-knot--relation s (cdr hit))))
-      (unless (member (cdr hit) (gethash "edges" (workbench-knot--node s)))
-        (workbench-knot--select s (gethash "from" edge)))
-      (workbench-knot--inspect-edge s (cdr hit))))
+    (workbench-knot--inspect-edge s (cdr hit)))
    (t (workbench-knot--redraw s))))
 
 (defun workbench-knot--drag-scene (s window)
@@ -129,9 +244,10 @@ No external solver is required for this fast path."
   (or workbench-knot--moving-scene
       (let* ((ids (workbench-knot--visible s))
              (selected (workbench-knot--selected s)))
-        (when (<= 65 (length ids) 4096)
+        ;; Display-only geometry is independent of the Node solver budget.
+        (when (>= (length ids) 65)
           (ignore-errors
-            (workbench-knot--scene s (cons selected (remove selected ids)) window))))))
+            (workbench-knot--scene s (cons selected (remove selected ids)) window t))))))
 
 (defun workbench-knot--drag (s hit event)
   "Track mouse movement in image coordinates. Mutate only disposable geometry."
@@ -139,7 +255,8 @@ No external solver is required for this fast path."
          (zoom (workbench-knot--zoom s)) (model (workbench-knot--model s))
          (p (and (stringp hit) (workbench-knot--point s hit)))
          (x (if p (car p) (workbench-knot--x s))) (y (if p (cdr p) (workbench-knot--y s)))
-         (next nil) (dragged nil) (last 0) scene)
+         (cx (/ (workbench-knot--width s) 2)) (cy (/ (workbench-knot--height s) 2))
+         (next nil) (workbench-knot--drag-window nil) (last 0) scene)
     (track-mouse
       (while (progn
                (setq next (read-event))
@@ -148,13 +265,15 @@ No external solver is required for this fast path."
                           (eq window (posn-window (event-end next))))
                  (let* ((at (posn-x-y (event-end next)))
                         (dx (- (car at) (car start))) (dy (- (cdr at) (cdr start))))
-                   (when (or dragged (> (+ (abs dx) (abs dy)) 4))
-                     (unless dragged
-                       (setq scene (workbench-knot--drag-scene s window) dragged t))
+                   (when (or workbench-knot--drag-window (> (+ (abs dx) (abs dy)) 4))
+                     (unless workbench-knot--drag-window
+                       (setq workbench-knot--drag-window window
+                             scene (workbench-knot--drag-scene s window)))
                      (if p
                          (setf (car p) (+ x (/ dx zoom)) (cdr p) (+ y (/ dy zoom)))
-                       (setf (workbench-knot--x s) (- x (/ dx zoom))
-                             (workbench-knot--y s) (- y (/ dy zoom))))
+                       ;; The origin stays put if a popup reduces the canvas.
+                       (setf (workbench-knot--x s) (+ x (/ (- (/ (workbench-knot--width s) 2) cx dx) zoom))
+                             (workbench-knot--y s) (+ y (/ (- (/ (workbench-knot--height s) 2) cy dy) zoom))))
                      (when (> (- (float-time) last) (if scene 0.016 0.025))
                        (setq last (float-time))
                        (if (and scene (eq workbench-knot--image (workbench-knot--scene-image scene)))
@@ -166,7 +285,7 @@ No external solver is required for this fast path."
            (workbench-knot--redraw s)
            (push next unread-command-events))
           ((not (eq model (workbench-knot--model s))) (workbench-knot--redraw s))
-          (dragged
+          (workbench-knot--drag-window
            (if (not p) (workbench-knot--redraw s)
              (workbench-knot--select s hit)
              ;; The grabbed record is now the pin. Use the explicit gesture
@@ -188,14 +307,35 @@ No external solver is required for this fast path."
           (workbench-knot--freeze s)
           (workbench-knot--drag s hit event))))))
 
-(defun workbench-knot--zoom-at (s xy scale)
+(defun workbench-knot--zoom-preview (s)
+  "Reuse one geometry pass per wheel burst. Render the final view once at rest."
+  (let* ((window (selected-window)) (image workbench-knot--image)
+         (model (workbench-knot--model s)) (buffer (current-buffer))
+         (scene (and image (workbench-knot--drag-scene s window))))
+    (if (not (and scene (eq image (workbench-knot--scene-image scene))))
+        (workbench-knot--redraw s)
+      (when (or (not workbench-knot--moving-scene)
+                (> (- (float-time) workbench-knot--last-zoom-paint) 0.016))
+        (setq workbench-knot--last-zoom-paint (float-time))
+        (workbench-knot--live-apply s scene nil))
+      (setf (workbench-knot--wheel s)
+            (run-at-time
+             0.10 nil
+             (lambda ()
+               (setf (workbench-knot--wheel s) nil)
+               (when (and (workbench-knot--active-p s) (eq model (workbench-knot--model s))
+                          (window-live-p window) (eq buffer (window-buffer window))
+                          (eq image (buffer-local-value 'workbench-knot--image buffer)))
+                 (workbench-knot--redraw s))))))))
+
+(defun workbench-knot--zoom-at (s xy scale &optional gesture)
   (let* ((before (workbench-knot--zoom s)) (after (min 5.0 (max 0.001 scale)))
          (delta (- (/ 1.0 before) (/ 1.0 after))))
     (workbench-knot--freeze s)
     (cl-incf (workbench-knot--x s) (* delta (- (car xy) (/ (workbench-knot--width s) 2))))
     (cl-incf (workbench-knot--y s) (* delta (- (cdr xy) (/ (workbench-knot--height s) 2))))
     (setf (workbench-knot--zoom s) after)
-    (workbench-knot--redraw s)))
+    (if gesture (workbench-knot--zoom-preview s) (workbench-knot--redraw s))))
 
 (defun workbench-knot-map-wheel (event)
   (interactive "e")
@@ -213,11 +353,13 @@ No external solver is required for this fast path."
                     (setq workbench-knot--pinch-start z))
                   (* workbench-knot--pinch-start (nth 4 event)))
                  ((or 'mouse-4 'wheel-up) (* z 1.16))
-                 (_ (/ z 1.16)))))
+                 (_ (/ z 1.16))) t))
           (unless (eq (event-basic-type event) 'pinch) (mwheel-scroll event)))))))
 
 (defun workbench-knot--mouse-keys ()
   (let ((map workbench-knot-graph-mode-map))
+    (workbench-knot--bind map '("<mouse-movement>") #'workbench-knot-map-hover)
+    (workbench-knot--bind map '("a") #'workbench-knot-layer)
     (workbench-knot--bind map '("<down-mouse-1>" "<double-down-mouse-1>") #'workbench-knot-map-down)
     (workbench-knot--bind map '("<wheel-up>" "<wheel-down>" "<mouse-4>" "<mouse-5>" "<pinch>")
                           #'workbench-knot-map-wheel)))

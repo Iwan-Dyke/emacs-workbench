@@ -88,6 +88,12 @@ class Questions(unittest.TestCase):
         self.assertIsNone(unchanged["data"]["question_input"])
         note = self.snapshot["nodes"][self.ids["garden"]]
         self.assertIn("projects", note["theme_ids"])
+        earlier = self.ids["cited_revision"]
+        self.assertEqual(
+            [earlier, note["revision"]], [h["revision"] for h in note["history"]]
+        )
+        self.assertEqual(self.ids["garden"], self.snapshot["sources"][earlier]["note"])
+        self.assertIn("author", self.snapshot["sources"][earlier])
         self.assertIn(self.ids["project"], note["entities"])
         self.assertTrue(note["preview"].startswith("The community garden project"))
 
@@ -95,6 +101,7 @@ class Questions(unittest.TestCase):
         earlier = self.send({"ask": "earlier"})
         shared = self.send({"ask": "shared"})
         self.assertEqual(2, shared["total"])
+        self.assertEqual(1, shared["passages"])
         self.assertEqual(2, len({row["id"] for row in shared["rows"]}))
         self.assertEqual({1}, {row["group"] for row in shared["rows"]})
         self.assertEqual(
@@ -116,6 +123,16 @@ class Questions(unittest.TestCase):
         self.assertTrue(
             self.send(dict(ask="about", record=self.ids["project"]))["total"]
         )
+
+    def test_unlocated_quote_cannot_inflate_or_collapse_passage_count(self):
+        model = json.loads(self.snapshot["question_input"])
+        for claim in model["claims"].values():
+            for pin in claim["evidence"]:
+                pin.pop("locator", None)
+                pin.pop("character_offset", None)
+        answer = self.send({"ask": "claims"}, model=model)
+        self.assertGreater(answer["total"], 0)
+        self.assertNotIn("passages", answer)
 
     def test_branch_reverse_and_removal(self):
         spec = self.choose(None, "subject", "Any Project")

@@ -6,6 +6,13 @@
 (defun workbench-knot--other (edge id)
   (if (equal id (gethash "from" edge)) (gethash "to" edge) (gethash "from" edge)))
 
+(defun workbench-knot--layer-p (s edge)
+  "A drawing filter, never part of traversal, layout, evidence or writes."
+  (pcase (workbench-knot--layer s)
+    ('claims (equal "claim" (gethash "kind" edge)))
+    ('navigation (member (gethash "kind" edge) '("link" "association")))
+    (_ t)))
+
 (defun workbench-knot--neighbours (s id)
   (delete-dups
    (delq nil (mapcar (lambda (key) (workbench-knot--other (workbench-knot--relation s key) id))
@@ -111,7 +118,8 @@
 (defun workbench-knot--camera (s)
   (list (workbench-knot--selected s) (workbench-knot--edge s) (workbench-knot--anchor s)
         (workbench-knot--depth s) (workbench-knot--overview s) (workbench-knot--x s)
-        (workbench-knot--y s) (workbench-knot--zoom s) (workbench-knot--inspector s)))
+        (workbench-knot--y s) (workbench-knot--zoom s) (workbench-knot--inspector s)
+        (workbench-knot--layer s)))
 
 (defun workbench-knot--remember (s)
   (workbench-knot--freeze s)
@@ -127,18 +135,18 @@
           (workbench-knot--anchor s) (nth 2 next) (workbench-knot--depth s) (nth 3 next)
           (workbench-knot--overview s) (nth 4 next) (workbench-knot--x s) (nth 5 next)
           (workbench-knot--y s) (nth 6 next) (workbench-knot--zoom s) (nth 7 next)
-          (workbench-knot--inspector s) (nth 8 next))
+          (workbench-knot--inspector s) (nth 8 next) (workbench-knot--layer s) (nth 9 next))
     (workbench-knot--index s)
     (workbench-knot--layout s nil t)))
 
-(defun workbench-knot--select (s id &optional focus)
+(defun workbench-knot--select (s id &optional focus defer)
   (unless (and id (workbench-knot--node s id)) (user-error "Choose a record"))
   (workbench-knot--remember s)
   (setf (workbench-knot--selected s) id (workbench-knot--edge s) nil)
   (when focus
     (setf (workbench-knot--anchor s) id (workbench-knot--overview s) nil)
     (workbench-knot--fit s))
-  (workbench-knot--redraw s))
+  (unless defer (workbench-knot--redraw s)))
 
 (defun workbench-knot--spatial (s dx dy)
   (let* ((pos (workbench-knot--point s (workbench-knot--selected s)))
@@ -157,10 +165,11 @@
           (workbench-knot--centre s)
           (workbench-knot--redraw s))))))
 
-(defun workbench-knot--screen (s id)
-  (let ((p (workbench-knot--point s id)) (z (workbench-knot--zoom s)))
-    (cons (+ (/ (workbench-knot--width s) 2) (round (* z (- (car p) (workbench-knot--x s)))))
-          (+ (/ (workbench-knot--height s) 2) (round (* z (- (cdr p) (workbench-knot--y s))))))))
+(defun workbench-knot--screen (s id &optional units)
+  "Project ID with the same world units per pixel used by moving geometry."
+  (let ((p (workbench-knot--point s id)) (scale (or units (/ 1.0 (workbench-knot--zoom s)))))
+    (cons (+ (/ (workbench-knot--width s) 2) (round (- (car p) (workbench-knot--x s)) scale))
+          (+ (/ (workbench-knot--height s) 2) (round (- (cdr p) (workbench-knot--y s)) scale)))))
 
 (defun workbench-knot-motion ()
   (interactive)
@@ -187,7 +196,12 @@
       ((or ?o ?x ?z ?f)
        (workbench-knot--remember s)
        (if (= key ?o)
-           (setf (workbench-knot--overview s) (not (workbench-knot--overview s)))
+           (progn
+             (setf (workbench-knot--overview s) (not (workbench-knot--overview s)))
+             (when (and (not (workbench-knot--overview s))
+                        (not (member (workbench-knot--selected s) (workbench-knot--visible s))))
+               ;; An overview selection may be outside the former neighbourhood.
+               (setf (workbench-knot--anchor s) (workbench-knot--selected s))))
          (setf (workbench-knot--anchor s) (workbench-knot--selected s)
                (workbench-knot--overview s) nil
                (workbench-knot--depth s)

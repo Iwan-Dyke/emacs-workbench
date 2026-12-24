@@ -30,6 +30,9 @@ def main():
 
     move(start_x, start_y)
     time.sleep(0.025)
+    if action == "hover":
+        x.XCloseDisplay(conn)
+        return
     for _ in range(2 if action == "double" else 1):
         button(1)
         if action == "drag":

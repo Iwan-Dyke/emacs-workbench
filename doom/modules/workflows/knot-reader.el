@@ -221,9 +221,10 @@
     (list (if (workbench-knot--active-p s)
               (workbench-knot--tabs t)
             (list "  KNOT   " (workbench-knot--status s)))
-          (when (and (> (window-body-width) 92) (workbench-knot--active-p s)
-                     (workbench-knot--node s workbench-knot--note-id))
-            (workbench-knot--header-button "Show in graph" (list 'show workbench-knot--note-id)))
+          (when (and (> (window-total-width) 83) (workbench-knot--active-p s)
+                     workbench-knot--revision (not workbench-knot--conflict))
+            (workbench-knot--header-button
+             (if workbench-knot--reading-faces "Full width" "Reading view") 'reading))
           (cond (workbench-knot--historical "   PINNED   ")
                 (workbench-knot--missing (propertize "   MISSING HEAD   " 'face 'error))
                 (workbench-knot--conflict (workbench-knot--header-button "Conflict · Reconcile" 'reconcile))
@@ -232,7 +233,14 @@
                 (workbench-knot--editable (workbench-knot--header-button
                                           (if (buffer-modified-p) "Save changes" "Save") 'save t))
                 (t "   CURATED   "))
-          "  " (propertize (or workbench-knot--revision "") 'face 'shadow))))
+          (when (and (workbench-knot--active-p s)
+                     (not (or workbench-knot--historical workbench-knot--conflict))
+                     (workbench-knot--node s workbench-knot--note-id)
+                     (not (seq-some (lambda (w) (eq (buffer-local-value 'workbench-knot--role
+                                                                       (window-buffer w)) 'context))
+                                    (window-list nil 'no-minibuffer))))
+            (workbench-knot--header-button "Show in graph" (list 'show workbench-knot--note-id)))
+          "  " (workbench-knot--short-revision workbench-knot--revision))))
 
 (defun workbench-knot--sync-readers (s)
   (dolist (b (buffer-list))
@@ -259,8 +267,7 @@
         (workbench-knot--populate s b key revision (and pin t)))
       (workbench-knot--freeze s)
       (workbench-knot--save-place s)
-      (delete-other-windows)
-      (switch-to-buffer b)
+      (workbench-knot--reader-layout s b)
       (when pin
         (widen)
         (let* ((locator (gethash "locator" pin))
@@ -285,4 +292,4 @@
   (let ((s workbench-knot--owner))
     (unless (workbench-knot--active-p s) (user-error "Reopen KNOT for this profile"))
     (+workspace-switch (workbench-knot--name s) t)
-    (workbench-knot--arrange s)))
+    (workbench-knot--reader-back s)))

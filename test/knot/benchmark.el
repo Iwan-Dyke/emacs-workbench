@@ -1,5 +1,30 @@
 ;;; benchmark.el --- Measure real owner-local reads in a live Doom frame -*- lexical-binding: t; -*-
 
+(defun knot-test-wheel-burst (s)
+  "Dispatch a repeatable gesture at the actual Canvas centre, including redisplay."
+  (load (expand-file-name "mouse.el" knot-test-dir) nil t)
+  (let* ((xy (knot-test-map-xy (cons (/ (workbench-knot--width s) 2)
+                                    (/ (workbench-knot--height s) 2))))
+         (pos (posn-at-x-y (car xy) (cdr xy) (selected-frame)))
+         (zoom (workbench-knot--zoom s)) (selected (workbench-knot--selected s))
+         (start (float-time)) ticks)
+    (should (posn-image pos))
+    (dotimes (i 24)
+      (let ((tick (float-time)))
+        (workbench-knot-map-wheel (list (if (< i 12) 'wheel-up 'wheel-down) pos))
+        (redisplay)
+        (push (- (float-time) tick) ticks)
+        (sit-for 0.008)))
+    (let ((elapsed (- (float-time) start)))
+      (knot-test-wait (lambda () (not (workbench-knot--wheel s))))
+      (redisplay t)
+      (should (equal selected (workbench-knot--selected s)))
+      (should (< (abs (- zoom (workbench-knot--zoom s))) 0.00001))
+      (should (and workbench-knot--image (not workbench-knot--moving-scene)))
+      (knot-test-report "Wheel 24 steps %.3fs, median event %.1fms, worst %.1fms, settled %.3fs"
+                        elapsed (* 1000 (nth 12 (sort ticks #'<))) (* 1000 (apply #'max ticks))
+                        (- (float-time) start)))))
+
 (defun knot-test-benchmark ()
   (setq workbench-knot-poll-seconds nil workbench-knot-motion-enabled nil
         workbench-knot-start-tab 'library)
@@ -60,7 +85,8 @@
                               (+ 8 extra) (mapcar (lambda (v) (format "%.3f" v)) (reverse times))
                               peak (alist-get 'rss (process-attributes (emacs-pid))) max-lag
                               (if query (format "%.3fs" query) "disabled")
-                              focused focus (- (float-time) before))))
+                              focused focus (- (float-time) before))
+            (when (= extra 1000) (knot-test-wheel-burst s))))
         (+workspace-switch previous)
         (+workspace-kill "KNOT" t)
         (delete-directory knot-test-root t)))))

@@ -28,7 +28,7 @@ No npm packages, HTML, sockets, web browser or persistent service are involved."
       (list node solver))))
 
 (cl-defstruct (workbench-knot--scene (:conc-name workbench-knot--scene-))
-  points edges bounds image surface bg markers paths screen)
+  points edges bounds image surface bg markers paths screen ids small)
 
 (defun workbench-knot--live-bounds (s ids)
   "Retain a stable solver scale over pauses, nudges, zoom and changes of selection.
@@ -50,20 +50,25 @@ Re-normalising every run to its last positions would repeatedly shrink a hub."
     (setf (workbench-knot--stages s) (cons saved (seq-take (delq saved stages) 15)))
     (cdr saved)))
 
-(defun workbench-knot--live-stamp (width note active colour bg small)
-  "Rasterise each marker style once. Store pixel offsets relative to its centre."
-  (let* ((tile (workbench-canvas-make-surface 40 40 bg))
-         (pixels (workbench-canvas-surface-vec tile))
-         stamp)
-    (workbench-knot--dot tile '(20 . 20) note active colour bg small)
-    (dotimes (i 1600)
-      (unless (= (aref pixels i) bg)
-        (push (aref pixels i) stamp)
-        (push (+ (- (% i 40) 20) (* width (- (/ i 40) 20))) stamp)))
-    (cons (if active 20 (if small 3 9)) (vconcat stamp))))
+(defun workbench-knot--gesture-paths (s index bg ink note typed accent)
+  "Keep the last visible routes during a gesture. No solver input is needed."
+  (let ((nav (workbench-canvas-mix bg note .64))
+        (quiet (workbench-canvas-mix bg ink .30)) paths)
+    ;; Hit targets are front to back. Paint in the opposite order.
+    (dolist (line (seq-take workbench-knot--hit-lines 650))
+      (when-let* ((key (car line)) (edge (workbench-knot--relation s key))
+                  (a (gethash (gethash "from" edge) index))
+                  (b (gethash (gethash "to" edge) index))
+                  ((workbench-knot--layer-p s edge)))
+        (let* ((claim (equal "claim" (gethash "kind" edge)))
+               (chosen (equal key (workbench-knot--edge s)))
+               (colour (cond (chosen accent) (claim typed)
+                             ((or (zerop a) (zerop b)) nav) (t quiet))))
+          (push (vector (* a 2) (* b 2) colour (not claim) (or claim chosen) key) paths))))
+    (vconcat paths)))
 
-(defun workbench-knot--scene (s ids window)
-  "Keep positions by reference. Only numeric graph data crosses the pipe."
+(defun workbench-knot--scene (s ids window &optional gesture)
+  "Keep positions by reference. GESTURE omits the solver topology and bounds."
   (with-selected-window window
     (let* ((image workbench-knot--image) (spec (cdr image))
            (width (plist-get spec :data-width)) (height (plist-get spec :data-height))
@@ -74,22 +79,21 @@ Re-normalising every run to its last positions would repeatedly shrink a hub."
            (entity-colour (workbench-knot--colour 'font-lock-function-name-face))
            (note-colour (workbench-knot--colour 'font-lock-string-face))
            (accent (workbench-knot--colour 'font-lock-constant-face))
-           (entity (workbench-knot--live-stamp width nil nil entity-colour bg small))
-           (note (workbench-knot--live-stamp width t nil note-colour bg small))
+           (entity (workbench-knot--marker width nil nil entity-colour bg small))
+           (note (workbench-knot--marker width t nil note-colour bg small))
            (nav (workbench-canvas-mix bg ink 0.42))
            (dim (workbench-canvas-mix bg ink 0.26))
            (typed (workbench-canvas-mix bg entity-colour 0.78))
            (i 0) (n 0) links markers claims near other active)
       (dolist (id ids)
         (let ((paper (equal "note" (gethash "type" (workbench-knot--node s id)))))
-          (push (cond ((zerop i) (workbench-knot--live-stamp
-                                 width paper t (if paper note-colour entity-colour) bg small))
+          (push (cond ((zerop i) (workbench-knot--marker width paper t accent bg small))
                       (paper note)
                       (t entity))
                 markers))
         (puthash id i index)
         (cl-incf i))
-      (dolist (id ids)
+      (dolist (id (unless gesture ids))
         (dolist (key (gethash "edges" (workbench-knot--node s id)))
           (let* ((edge (workbench-knot--relation s key)) (a (gethash id index))
                  (b (gethash (gethash "to" edge) index)))
@@ -103,15 +107,19 @@ Re-normalising every run to its last positions would repeatedly shrink a hub."
                      (incident (or (zerop a) (zerop b)))
                      (colour (cond (chosen accent) (claim typed) (incident nav) (t dim)))
                      (path (vector (* a 2) (* b 2) colour (not claim) (or claim chosen) key)))
-                (cond (chosen (push path active)) (claim (push path claims))
-                      (incident (push path near)) (t (push path other))))))))
+                (when (workbench-knot--layer-p s edge)
+                  (cond (chosen (push path active)) (claim (push path claims))
+                        (incident (push path near)) (t (push path other)))))))))
       (make-workbench-knot--scene
+       :ids (vconcat ids) :small small
        :points (vconcat (mapcar (lambda (id) (workbench-knot--point s id)) ids))
-       :edges (vconcat (nreverse links)) :bounds (workbench-knot--live-bounds s ids)
+       :edges (vconcat (nreverse links)) :bounds (unless gesture (workbench-knot--live-bounds s ids))
        :image image :bg bg
        :surface (workbench-canvas-make-surface width height nil (plist-get spec :data))
        :markers (vconcat (nreverse markers)) :screen (make-vector (* 2 i) 0)
-       :paths (vconcat (nreverse (seq-take (nconc active claims near other) 650)))))))
+       :paths (if gesture
+                  (workbench-knot--gesture-paths s index bg ink note-colour typed accent)
+                (vconcat (nreverse (seq-take (nconc active claims near other) 650))))))))
 
 (defun workbench-knot--live-request (scene solver)
   (let* ((ps (workbench-knot--scene-points scene))
@@ -153,7 +161,9 @@ Full captions and routing return at rest."
          (pixels (workbench-canvas-surface-vec surface))
          (w (workbench-canvas-surface-width surface))
          (h (workbench-canvas-surface-height surface))
-         (z (workbench-knot--zoom s))
+         ;; ROUND's divisor avoids allocating a temporary float per axis
+         ;; and node on every frame. Share this scale with the resting map.
+         (units (/ 1.0 (workbench-knot--zoom s)))
          (cx (workbench-knot--x s)) (cy (workbench-knot--y s)))
     (fillarray pixels (workbench-knot--scene-bg scene))
     (dotimes (i (length ps))
@@ -161,8 +171,8 @@ Full captions and routing return at rest."
         (when (and data (not (zerop i)))
           (setcar p (aref data (1+ a)))
           (setcdr p (aref data (+ 2 a))))
-        (aset screen a (+ (/ w 2) (round (* z (- (car p) cx)))))
-        (aset screen (1+ a) (+ (/ h 2) (round (* z (- (cdr p) cy)))))))
+        (aset screen a (+ (/ w 2) (round (- (car p) cx) units)))
+        (aset screen (1+ a) (+ (/ h 2) (round (- (cdr p) cy) units)))))
     (dotimes (i (length paths))
       (let* ((path (aref paths i)) (a (aref path 0)) (b (aref path 1))
              (x (aref screen a)) (y (aref screen (1+ a)))
@@ -176,16 +186,13 @@ Full captions and routing return at rest."
     (let ((i (length ps)))
       (while (> i 0)
         (cl-decf i)
-        (let* ((x (aref screen (* 2 i))) (y (aref screen (1+ (* 2 i))))
-               (stamp (aref markers i)) (r (car stamp)) (bytes (cdr stamp)))
-          (when (and (<= r x (- w r)) (<= r y (- h r)))
-            (let ((base (+ x (* w y))) (j 0))
-              (while (< j (length bytes))
-                (aset pixels (+ base (aref bytes j)) (aref bytes (1+ j)))
-                (cl-incf j 2)))))))
+        (workbench-knot--stamp-at (aref markers i) pixels w h
+                                  (aref screen (* 2 i)) (aref screen (1+ (* 2 i))))))
     (canvas-refresh (workbench-knot--scene-image scene) t)))
 
-(dolist (fn '(workbench-knot--live-valid-p workbench-knot--live-apply))
+(dolist (fn '(workbench-knot--live-valid-p workbench-knot--live-apply
+              workbench-knot--live-bounds workbench-knot--live-request
+              workbench-knot--gesture-paths workbench-knot--scene))
   (unless (byte-code-function-p (symbol-function fn))
     (byte-compile fn)))
 
@@ -195,7 +202,7 @@ Full captions and routing return at rest."
          (process-environment '("LANG=C.UTF-8"))
          (script (expand-file-name "../../../tools/knot_motion.cjs" workbench-knot--directory))
          (buffer (window-buffer window)) (model (workbench-knot--model s))
-         (selected (workbench-knot--selected s)) (number 0) (chunk "")
+         (selected (workbench-knot--selected s)) (number 0) chunks (received 0)
          (limit (* 24 (length ids)))
          (scene nil) proc)
     (cl-labels
@@ -225,21 +232,24 @@ Full captions and routing return at rest."
              (condition-case nil
                  (cond
                   ((not (current)) (stop p))
-                  ((> (+ (length chunk) (length text)) limit) (stop p t))
+                  ((> (cl-incf received (length text)) limit) (stop p t))
+                  ((not (string-suffix-p "\n" text)) (push text chunks))
                   (t
-                   (setq chunk (concat chunk text))
-                   (when (string-suffix-p "\n" chunk)
-                     (let* ((started (float-time)) (frame (json-parse-string chunk)))
-                       (setq chunk "")
-                       (unless (workbench-knot--live-valid-p scene frame (cl-incf number))
-                         (error "Invalid KNOT geometry"))
-                       (with-selected-window window (workbench-knot--live-apply s scene frame))
-                       (when (ours p)
-                         (if (zerop (aref frame 2))
-                             (progn (unless explicit (workbench-knot--fit s)) (stop p))
-                           (process-put p 'tick
-                                        (run-at-time (max 0.001 (- 0.016 (- (float-time) started)))
-                                                     nil #'request p))))))))
+                   ;; Most frames need no copy. Join fragmented replies only
+                   ;; once, instead of copying each prefix on every read.
+                   (let* ((started (float-time))
+                          (line (if chunks (apply #'concat (nreverse (cons text chunks))) text))
+                          (frame (json-parse-string line)))
+                     (setq chunks nil received 0)
+                     (unless (workbench-knot--live-valid-p scene frame (cl-incf number))
+                       (error "Invalid KNOT geometry"))
+                     (with-selected-window window (workbench-knot--live-apply s scene frame))
+                     (when (ours p)
+                       (if (zerop (aref frame 2))
+                           (progn (unless explicit (workbench-knot--fit s)) (stop p))
+                         (process-put p 'tick
+                                      (run-at-time (max 0.001 (- 0.016 (- (float-time) started)))
+                                                   nil #'request p)))))))
                (error (stop p t))))))
       (condition-case nil
           (progn

@@ -17,11 +17,11 @@
 
 ;; One data owner per daemon. Frames own their actual windows and pixel buffers.
 (cl-defstruct (workbench-knot--session (:conc-name workbench-knot--))
-  config model signature last stale reader writer debounce poll watches
-  (generation 0) pending simulation paused stages (name "KNOT") views
+  config model folders signature last stale reader writer debounce poll watches watch-ids
+  (generation 0) pending simulation wheel paused stages (name "KNOT") views
   (desks (make-hash-table :test 'eq))
   (positions (make-hash-table :test 'equal))
-  (library t) inspector selected edge anchor overview filter back forward
+  (library t) inspector selected edge anchor overview filter layer back forward
   (depth 1) (zoom 1.0) (x 0) (y 0) (width 800) (height 600))
 
 (defvar workbench-knot--current nil)
@@ -45,16 +45,11 @@
     (workbench-knot--get s "edges" key)))
 
 (defun workbench-knot--known (s)
-  "Send stamps only. An unchanged row stays the same Lisp object."
+  "Send a bounded map of block digests. Avoid a pipe stall on large Libraries."
   (let ((known (make-hash-table :test 'equal)))
     (puthash "question_stamp" (workbench-knot--get s "question_stamp") known)
-    (dolist (name '("nodes" "edges" "sources" "bodies") known)
-      (let ((table (make-hash-table :test 'equal)))
-        (when-let* ((rows (workbench-knot--get s name)))
-          (maphash (lambda (id row)
-                     (puthash id (if (stringp row) id (gethash "stamp" row)) table))
-                   rows))
-        (puthash name table known)))))
+    (puthash "blocks" (vconcat (workbench-knot--get s "blocks")) known)
+    known))
 
 (defun workbench-knot--assemble (s data)
   "Resolve references in private DATA before publishing it."
@@ -68,9 +63,15 @@
   (dolist (name '("nodes" "edges" "sources" "bodies"))
     (let ((table (gethash name data)))
       (maphash (lambda (id row)
-                 (unless row
-                   (puthash id (or (workbench-knot--get s name id)
-                                   (error "Unknown base")) table)))
+                 (let ((old (workbench-knot--get s name id)))
+                   (cond ((null row) (puthash id (or old (error "Unknown base")) table))
+                         ;; A changed block includes unchanged neighbours.
+                         ;; Retain their object identity for incremental redraw.
+                         ((and old
+                               (if (stringp row) (equal row old)
+                                 (and (stringp (gethash "stamp" row))
+                                      (equal (gethash "stamp" row) (gethash "stamp" old)))))
+                          (puthash id old table)))))
                table)))
   (let ((nodes (gethash "nodes" data)) (order (gethash "order" data 'missing))
         (edges (gethash "edges" data)) (sources (gethash "sources" data))
@@ -191,11 +192,60 @@
                    "Worker failed, timed out or returned invalid data"))))
       (force-mode-line-update t))))
 
+(defconst workbench-knot--directories
+  '("graph" "notes" "notes/revisions" "sources" "sources/revisions"
+    "reviews" "reviews/events" "organisation" "curation" "migration"))
+
+(defun workbench-knot--watch-event (s dir event)
+  "Ignore callbacks from a replaced directory and ordinary lock activity."
+  (when (and (workbench-knot--active-p s)
+             (equal (car event) (cdr (assoc dir (workbench-knot--watches s)))))
+    (cond
+     ((eq (nth 1 event) 'stopped)
+      (setf (workbench-knot--watches s) (assoc-delete-all dir (workbench-knot--watches s))
+            (workbench-knot--watch-ids s) (assoc-delete-all dir (workbench-knot--watch-ids s)))
+      (workbench-knot--changed s))
+     ((or (not (string-suffix-p ".lock" (or (nth 2 event) "")))
+          (and (eq (nth 1 event) 'renamed) (nth 3 event)
+               (not (string-suffix-p ".lock" (nth 3 event)))))
+      (workbench-knot--changed s)))))
+
+(defun workbench-knot--watch (s paths)
+  "Track directories by identity. A checkout can replace a tree with identical bytes."
+  (when-let* ((root (nth 1 (workbench-knot--config s))))
+    (dolist (name (and workbench-knot-watch-enabled (cons "." paths)))
+      (when (or (equal name ".") (member name workbench-knot--directories))
+        (let* ((dir (expand-file-name name root))
+               (old (cdr (assoc dir (workbench-knot--watches s))))
+               (identity (ignore-errors
+                           (when-let* ((attrs (file-attributes dir))
+                                       ((eq t (file-attribute-type attrs)))
+                                       ((equal dir (file-truename dir))))
+                             (file-attribute-file-identifier attrs)))))
+          (unless (and old identity (file-notify-valid-p old)
+                       (equal identity (cdr (assoc dir (workbench-knot--watch-ids s)))))
+            (when old
+              ;; Retire the descriptor before removing it. A stopped callback
+              ;; can run synchronously and must not invalidate the new watch.
+              (setf (workbench-knot--watches s) (assoc-delete-all dir (workbench-knot--watches s))
+                    (workbench-knot--watch-ids s) (assoc-delete-all dir (workbench-knot--watch-ids s)))
+              (ignore-errors (file-notify-rm-watch old)))
+            (when-let* ((descriptor
+                         (and identity
+                              (ignore-errors
+                                (file-notify-add-watch
+                                 dir '(change attribute-change)
+                                 (lambda (event) (workbench-knot--watch-event s dir event)))))))
+              (push (cons dir descriptor) (workbench-knot--watches s))
+              (push (cons dir identity) (workbench-knot--watch-ids s)))))))))
+
 (defun workbench-knot--refresh (s &optional force)
   (when (workbench-knot--active-p s)
     (if (workbench-knot--reader s)
         (setf (workbench-knot--pending s) t)
       (setf (workbench-knot--pending s) nil)
+      ;; Re-arm even when the next read is unchanged or fails validation.
+      (workbench-knot--watch s workbench-knot--directories)
       (let ((generation (workbench-knot--generation s)))
         (condition-case nil
             (setf (workbench-knot--reader s)
@@ -227,35 +277,6 @@
                          (setf (workbench-knot--debounce s) nil)
                          (workbench-knot--refresh s))))))
 
-(defconst workbench-knot--directories
-  '("graph" "notes" "notes/revisions" "sources" "sources/revisions"
-    "reviews" "reviews/events" "organisation" "curation" "migration"))
-
-(defun workbench-knot--watch (s paths)
-  "Watch parents, including the dataset itself, across atomic replacement."
-  (let ((root (nth 1 (workbench-knot--config s))))
-    (setf (workbench-knot--watches s)
-          (seq-filter (lambda (entry) (file-notify-valid-p (cdr entry)))
-                      (workbench-knot--watches s)))
-    (dolist (name (and workbench-knot-watch-enabled (cons "." paths)))
-      (let ((dir (expand-file-name name root)))
-        (when (and (or (equal name ".") (member name workbench-knot--directories))
-                   (not (assoc dir (workbench-knot--watches s)))
-                   (file-directory-p dir) (equal dir (file-truename dir)))
-          (when-let* ((descriptor
-                       (ignore-errors
-                         (file-notify-add-watch
-                          dir '(change attribute-change)
-                          (lambda (event)
-                            (when (and (workbench-knot--active-p s)
-                                       (not (string-suffix-p ".lock" (or (nth 2 event) ""))))
-                              (when (and (eq (nth 1 event) 'stopped)
-                                         (equal (car event) (cdr (assoc dir (workbench-knot--watches s)))))
-                                (setf (workbench-knot--watches s)
-                                      (assoc-delete-all dir (workbench-knot--watches s))))
-                              (workbench-knot--changed s)))))))
-            (push (cons dir descriptor) (workbench-knot--watches s))))))))
-
 (defun workbench-knot--monitor (s)
   (workbench-knot--watch s workbench-knot--directories)
   (when (and workbench-knot-poll-seconds (not (workbench-knot--poll s)))
@@ -266,7 +287,6 @@
                            (when (and (workbench-knot--active-p s)
                                       (not (workbench-knot--reader s))
                                       (not (workbench-knot--debounce s)))
-                             (workbench-knot--watch s workbench-knot--directories)
                              (workbench-knot--refresh s))))))))
 
 (defun workbench-knot--stop (s)

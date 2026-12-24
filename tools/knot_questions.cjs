@@ -150,7 +150,10 @@ function present(directory, {version, model, spec: encoded, picker, search = '',
   const {rows, partial, width = 1} = data.run(spec);
   const total = rows.length / width;
   const offset = Math.min(page * 12, Math.max(0, Math.floor((total - 1) / 12) * 12));
-  return {...reply, total, offset, partial, width,
+  // Use KNOT's exact locator identity. Missing offsets cannot establish a count.
+  const locations = new Set(rows.flatMap(row => row.pins.map(Q.passage)));
+  const passages = locations.has(null) ? undefined : locations.size;
+  return {...reply, total, offset, partial, width, passages,
     rows: rows.slice(offset * width, (offset + 12) * width).map(({claim, pins, path, step, group}) => ({
       id: claim.id, verb: Q.verb(claim.predicate),
       pins: pins.map(pin => claim.evidence.indexOf(pin)), path, step, group
