@@ -64,7 +64,10 @@
   (when workbench-slides--geometry
     (condition-case err
         (pcase-let* ((`(,w ,h . ,rest) workbench-slides--geometry)
-                     (image (if file (create-image file nil nil :scale 1 :max-width w :max-height h
+                     (image (if file (create-image file
+                                                   (if (equal "png" (downcase (file-name-extension file)))
+                                                       'png 'jpeg)
+                                                   nil :scale 1 :max-width w :max-height h
                                                    :transform-smoothing t)
                               (workbench-slides--canvas w h (car rest)))))
           (when image
@@ -286,19 +289,33 @@ slides already loaded in the viewer, never source buffers or speaker notes."
             target)
         (when stage (delete-directory stage t))))))
 
+(defun workbench-slides--hint (key action)
+  "Style the shortcut separately from the action in the control strip."
+  (concat "   " (propertize key 'face 'font-lock-keyword-face) " " action))
+
 (defun workbench-slides--header ()
-  "Keep the return key visible in narrow windows."
+  "Prioritize navigation and reserve space for the return key on narrow screens."
   (let* ((pages (workbench-slides--pages))
          (choices (and pages (plist-get (aref pages workbench-slides--index) :choices)))
-         (header (if pages (format "  Slides  %d/%d" (1+ workbench-slides--index) (length pages))
-                   "  Slides"))
-         (quit "   q return")
+         (header (concat (propertize "  Slides" 'face 'bold)
+                         (if pages (format "  %d/%d" (1+ workbench-slides--index) (length pages)) "")
+                         (if (and pages (not workbench-slides--image)) "  Text" "")))
+         (quit (workbench-slides--hint "q" "return"))
          (room (- (window-body-width) (string-width quit) 2)))
-    (dolist (hint (list (cond ((cdr choices) (format "   1-%d choose" (length choices)))
-                              (choices "   1 choose") (t ""))
-                        "   ? help" "   ← → move" "   / jump" "   f hide" "   b blank"
-                        "   o open" "   d demos" "   e source" "   g reload"
-                        (if workbench-slides--text "   v auto" "   v text")))
+    (dolist (hint (list (if choices
+                            (workbench-slides--hint
+                             (if (cdr choices) (format "1-%d" (length choices)) "1") "choose")
+                          "")
+                        (workbench-slides--hint "?" "help")
+                        (workbench-slides--hint "j/k" "move")
+                        (workbench-slides--hint "/" "jump")
+                        (workbench-slides--hint "f" "hide bar")
+                        (workbench-slides--hint "b" "blank")
+                        (workbench-slides--hint "o" "open")
+                        (workbench-slides--hint "d" "examples")
+                        (workbench-slides--hint "e" "source")
+                        (workbench-slides--hint "g" "reload")
+                        (workbench-slides--hint "v" (if workbench-slides--text "auto" "text"))))
       (when (<= (+ (string-width header) (string-width hint)) room)
         (setq header (concat header hint))))
     (concat header quit)))
@@ -366,6 +383,7 @@ The first visit outside a deck shows the example. Use a prefix to choose a file.
       (+workspace-switch "slides" t)
       (set-frame-parameter nil 'workbench-slides-return previous))
     (switch-to-buffer buffer)
+    (message nil)
     (unless (derived-mode-p 'workbench-slides-mode) (workbench-slides-mode))
     (when deck
       (setq workbench-slides--deck deck workbench-slides--text nil workbench-slides--panel nil

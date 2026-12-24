@@ -781,6 +781,39 @@ test_slides() {
                   (progn (call-interactively (key-binding "q"))
                          (and (equal home (+workspace-current-name))
                               (eq editor (window-buffer)))))))'
+    if command -v python3 >/dev/null; then
+        mkdir -p "$HOME/.config/tools"
+        cp "$REPO_ROOT/tools/canvas_png.py" "$HOME/.config/tools/" || die "Cannot stage PNG encoder"
+        local TIMEOUT=30
+        assert_true "E exports the Org example, o reopens its PNGs, and q restores the editor" \
+            '(with-selected-frame (seq-find (lambda (frame)
+                                             (and (display-graphic-p frame) (frame-visible-p frame)
+                                                  (not (frame-parent frame))))
+                                           (frame-list))
+               (let ((home (+workspace-current-name)) (editor (window-buffer))
+                     (target (expand-file-name "slides-hd" (getenv "HOME"))))
+                 (workbench/open-slides workbench-slides--example)
+                 (call-interactively (key-binding "j"))
+                 (cl-letf (((symbol-function (quote completing-read)) (lambda (&rest _) "HD   1920 × 1080"))
+                           ((symbol-function (quote read-file-name)) (lambda (&rest _) target)))
+                   (call-interactively (key-binding "E")))
+                 (and (= 1 workbench-slides--index)
+                      (file-regular-p (expand-file-name "004.png" target))
+                      (progn (funcall (key-binding "o") target)
+                             (call-interactively (key-binding "j"))
+                             (call-interactively (key-binding "g"))
+                             (redisplay t)
+                             (and (= 4 (length (workbench-slides--pages)))
+                                  (= 1 workbench-slides--index)
+                                  (string-search "002.png" (buffer-string))
+                                  (or (not (image-type-available-p (quote png)))
+                                      (and (eq (plist-get (cdr workbench-slides--image) :type) (quote png))
+                                           (<= (car (image-size workbench-slides--image t))
+                                               (window-body-width nil t))))))
+                      (progn (call-interactively (key-binding "q"))
+                             (and (equal home (+workspace-current-name))
+                                  (eq editor (window-buffer)))))))'
+    fi
 }
 
 test_keybindings() {
