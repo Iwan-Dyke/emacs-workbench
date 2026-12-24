@@ -1,7 +1,8 @@
 Workbench Mono
 
 regular.json.gz contains modified, subsetted outlines made from the
-regular monospace face of the Debian fonts-liberation 2.1.5-3 package.
+regular monospace face of the Debian fonts-liberation 2.1.5-3 package,
+with original check marks and boxes from Workbench where needed.
 Source available at https://github.com/liberationfonts/liberation-fonts
 
 Digitized data copyright (c) 2010 Google Corporation with Reserved Font

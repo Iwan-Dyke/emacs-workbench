@@ -14,7 +14,8 @@ The regular.json.gz and bold.json.gz files are modified, subsetted outlines
 of the same Regular and Bold fonts for Canvas at presentation sizes. Run
 python3 tools/build-canvas-outlines.py with fontTools and the Debian fonts
 installed to rebuild them. The generator resolves compound glyphs and
-converts coordinates to a top-left origin.
+converts coordinates to a top-left origin. Workbench adds original arrow,
+check mark and checkbox outlines where the source lacks them.
 
 Workbench only loads the generated fonts. No system font or Python is
 required for display.

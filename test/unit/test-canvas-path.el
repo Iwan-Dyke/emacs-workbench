@@ -63,6 +63,18 @@
         (should (> (workbench-canvas-measure (workbench-canvas-outline-face 48 style) "Hello") 0)))
       (should-not workbench-canvas--sizes))))
 
+(ert-deftest canvas-type/diagram-symbols-paint-in-every-face ()
+  (skip-unless (and (fboundp 'zlib-available-p) (zlib-available-p)))
+  (dolist (style '(regular bold mono))
+    (let* ((font (car (workbench-canvas-outline-face 48 style)))
+           (glyphs (plist-get font :glyphs)))
+      (mapc (lambda (ch)
+              (let ((g (gethash ch glyphs)))
+                (should g)
+                (should (> (length (workbench-canvas--rasterize-glyph font g)) 0))
+                (when (eq style 'mono) (should (= (aref g 0) (aref (gethash ?i glyphs) 0))))))
+            "→←↑↓↔✓☑☐"))))
+
 (ert-deftest canvas-path/scaled-primitives-share-coordinates-and-clip-to-surface ()
   (let* ((s (workbench-canvas-make-surface 16 16 #xff000000))
          (v (workbench-canvas-surface-vec s))
