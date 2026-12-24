@@ -2758,11 +2758,28 @@ test_repos_workspace() {
                (unless found (forward-line 1)))
              (when found (workbench-repos--path-at-point))))'
 
-    assert_equal "pull-selected reports an up-to-date local checkout" \
+    assert_equal "pull-selected describes the local comparison and offers a fetch" \
         '(with-current-buffer "*repos*"
            (setq workbench-repos--current-filter (quote clean))
            (workbench-repos--redraw)
-           (workbench-repos-pull-selected))' '"Already up to date"'
+           (call-interactively (key-binding "p")))' \
+        '"No incoming commits in local tracking data. Press [U] to fetch"'
+
+    assert_true "F queues the filtered view and x cancels pending starts without losing selection" \
+        '(with-selected-window (get-buffer-window "*repos*" t)
+           (let ((workbench-repos--next-start (+ (float-time) 60))
+                 (path (workbench-repos--path-at-point))
+                 (deadline (+ (float-time) 4))
+                 pending)
+             (call-interactively (key-binding "F"))
+             (setq pending (and header-line-format
+                                (string-match-p "x stop queue" (workbench-repos--progress-line))))
+             (call-interactively (key-binding "x"))
+             (while (and workbench-repos--fetch-in-progress (< (float-time) deadline))
+               (accept-process-output nil 0.05))
+             (and pending (not workbench-repos--fetch-in-progress)
+                  (string-match-p "fetched 0.*not started.*Stopped" workbench-repos--last-operation)
+                  (equal path (workbench-repos--path-at-point)))))'
 
     git -C "$RUN_DIR/upstream" -c user.name="Workbench Test" -c user.email=test@example.invalid \
         commit --quiet --allow-empty -m "Test incoming update" || die "Cannot advance upstream"

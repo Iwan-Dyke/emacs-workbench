@@ -48,6 +48,20 @@
                             (apply fn args))))))
          ,@body))))
 
+(ert-deftest repos-queue/pull-distinguishes-unknown-comparison-from-no-incoming-commits ()
+  (workbench-test--paced 1
+    (let ((row (append '(:path "/example/0")
+                       (workbench-repos--parse-status "# branch.head main\n# branch.upstream origin/main\n"))))
+      (setq workbench-repos--statuses (list row))
+      (should (string-search "comparison unavailable"
+                             (error-message-string
+                              (should-error (workbench-repos-pull-selected) :type 'user-error))))
+      (setf (plist-get row :compared) t)
+      (should (string-search "local tracking data" (workbench-repos-pull-selected)))
+      (should-not starts)
+      (should-not scheduled)
+      (should (zerop checks)))))
+
 (ert-deftest repos-queue/127-fetches-and-pulls-are-paced-even-after-idle ()
   (workbench-test--paced 127
     (setq workbench-repos-fetch-concurrency 4)
