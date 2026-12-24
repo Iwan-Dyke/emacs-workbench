@@ -11,7 +11,8 @@ Use Doom’s `SPC` leader in Evil normal mode. Capital letters matter.
 | `SPC w h` | Return to PACE on work or the main workspace on personal |
 | `SPC w d`, `SPC w n` | Reopen the project dashboard or visit this week’s note in its own workspace |
 | `SPC w s`, `SPC w g` | Prepare missing startup workspaces or open Repos |
-| `SPC w v` | [Present a saved Org or Slidev slide at point, or resume Slides](slides.md). Use `d` for demos, `o` to open and `?` for help |
+| `SPC w l` | [Find a local PowerPoint](slides.md#local-powerpoints). `a` adds a folder, `/` searches, `f` narrows by folder and `RET` presents |
+| `SPC w v` | [Present a PowerPoint in Dired, a saved Org or Slidev slide at point, or resume Slides](slides.md). Use `L` for the library, `d` for demos, `o` to open and `?` for help |
 | `SPC w p`, `SPC w a` | Show profile or default agent |
 | `SPC w t` | Switch theme |
 | `SPC w r` | Resize with `h l` for width, `j k` for height, `=` to balance, `Esc` to exit |

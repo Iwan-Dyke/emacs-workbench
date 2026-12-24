@@ -16,6 +16,13 @@ the other panes and agent. `SPC w h` returns to team delivery on work.
 
 ## Present a deck
 
+Use `SPC w l` to search local PowerPoints. Press `a` to add an existing
+folder to this profile. Search file and folder names with `/` or pick
+a folder with `f`. Move with `j/k` and press `RET`. The deck opens in
+the same `slides` workspace. `q` returns to your results and `q` again
+restores your previous workspace. See [viewing options](slides.md#viewing-options)
+for graphical previews and the built-in text reader.
+
 Press `SPC w v` in a saved Org or Slidev Markdown file to preview the slide
 at point. Use `d` for the illustrated demos and `o` to open a deck or folder
 of exported images. Press `F11` then `f` to present, `b` to blank the slide

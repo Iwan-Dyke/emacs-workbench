@@ -70,8 +70,8 @@ Jira code root. The fetch timeout applies per checkout. The interval is
 the minimum number of seconds between starts across fetch and pull commands
 in one daemon. Raising fetch concurrency still respects that interval.
 Pulls always run one at a time. Leave the interval positive for remote Git.
-Use `(setq workbench-dashboard-canvas nil)` for text-only Project and Repos
-buffers. The delivery dashboard has its own layout setting.
+Use `(setq workbench-dashboard-canvas nil)` for text-only Project, Repos
+and Slide library headers. The delivery dashboard has its own layout setting.
 
 ## Startup order
 
@@ -87,7 +87,10 @@ on demand, put this in `doom/profiles/local.el`.
   (setq workbench-startup-workspaces '(agenda weeknote repos files)))
 ```
 
-Add `slides` to the list to open the [slide viewer](slides.md) at startup.
+Add `slide-library` to the list for [local PowerPoints](slides.md#local-powerpoints)
+or `slides` for the viewer. Both use the same `slides` workspace.
+`SPC w l` opens the library on demand. Folders added with `a` belong to
+the current profile.
 `SPC w n` opens the current ISO week in `weeknote` at any time. `SPC n w`
 visits the same note in place. `SPC w s` retries failed destinations and
 opens missing ones without reordering existing tabs or restarting agents.

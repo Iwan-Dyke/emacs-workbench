@@ -86,7 +86,8 @@ Used by terminals (fallback root), repos workspace, and command centre.")
 
 (defconst workbench--workspace-destinations
   '((agenda . "agenda") (weeknote . "weeknote") (knot . "KNOT")
-    (repos . "repos") (files . "files") (ai . "ai") (slides . "slides"))
+    (repos . "repos") (files . "files") (ai . "ai")
+    (slides . "slides") (slide-library . "slides"))
   "Reserve tool workspace names even when the profile opens them on demand.")
 
 (defun workbench--workspace-directory ()

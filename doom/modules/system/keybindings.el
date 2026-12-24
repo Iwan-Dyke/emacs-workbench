@@ -17,6 +17,7 @@
        :desc "Resize windows" "r" #'workbench/resize-mode
        :desc "Switch theme" "t" #'workbench/switch-theme
        :desc "View slides" "v" #'workbench/open-slides
+       :desc "PowerPoint library" "l" #'workbench/open-slide-library
        :desc "Repos dashboard" "g" #'workbench/open-repos)
 
       (:prefix-map ("n" . "notes")

@@ -20,10 +20,7 @@
 (declare-function workbench-panel-hit "dashboard-canvas")
 (declare-function workbench-canvas-label-at "../tools/canvas-ui")
 (declare-function workbench-canvas-box "../tools/canvas-ui")
-(declare-function workbench-canvas-palette "../tools/canvas-ui")
-(declare-function workbench-canvas-mix "../tools/canvas-draw")
-(declare-function face-remap-add-relative "face-remap")
-(declare-function face-remap-remove-relative "face-remap")
+(declare-function workbench-panel-style-selection "dashboard-canvas")
 (declare-function workbench-repos--search "repos-data")
 (declare-function workbench-repos--filter "repos-data")
 (declare-function workbench-repos--pullable "repos-data")
@@ -39,22 +36,6 @@
 (defvar workbench-repos--current-sort)
 (defvar workbench-repos--current-search)
 (defvar workbench-repos--rendered-width)
-(defvar-local workbench-repos--selection-remap nil)
-
-(defun workbench-repos--style-selection (graphic)
-  "Keep the selected row distinct from warnings in the GRAPHIC view."
-  (when workbench-repos--selection-remap
-    (face-remap-remove-relative workbench-repos--selection-remap)
-    (setq workbench-repos--selection-remap nil))
-  (when graphic
-    (let* ((palette (workbench-canvas-palette))
-           (colour (workbench-canvas-mix (plist-get palette :bg) (plist-get palette :accent) 0.24)))
-      (setq workbench-repos--selection-remap
-            (face-remap-add-relative
-             'workbench-selected-row
-             :background (format "#%06x" (logand colour #xffffff))
-             :foreground (format "#%06x" (logand (plist-get palette :fg) #xffffff))
-             :extend t)))))
 
 ;;; ── Faces ──────────────────────────────────────────────────────────────────
 
@@ -126,7 +107,7 @@
            workbench-repos--rendered-width))
         (let ((graphic (and workbench-repos--statuses (workbench-repos--summary-panel))))
           (setq-local line-spacing (when graphic 0.16))
-          (workbench-repos--style-selection graphic)
+          (workbench-panel-style-selection graphic)
           (unless graphic
             (when repos (workbench-repos--render-header repos))
             (when (or repos workbench-repos--statuses) (workbench-repos--render-toolbar)))

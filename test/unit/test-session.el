@@ -186,6 +186,15 @@
       (workbench/open-startup-workspaces)
       (should opened))))
 
+(ert-deftest session/startup-workspaces/library-shares-slides-and-leaves-live-decks-alone ()
+  (let ((workbench-startup-workspaces '(slide-library))
+        (workbench-test--workspaces nil) (visits 0))
+    (cl-letf (((symbol-function 'workbench/open-slide-library) (lambda () (cl-incf visits))))
+      (workbench/open-startup-workspaces)
+      (setq workbench-test--workspaces '("slides"))
+      (workbench/open-startup-workspaces)
+      (should (= visits 1)))))
+
 (defvar workbench-knot-startup)
 (defvar +workspaces-main)
 (defvar workbench-cc--buffer-name)

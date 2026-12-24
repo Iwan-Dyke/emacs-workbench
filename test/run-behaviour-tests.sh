@@ -151,6 +151,9 @@ prepare_environment() {
         die "Cannot create test directories"
     cp -R "$REPO_ROOT/doom/"{init.el,config.el,packages.el,modules,fonts,themes,examples} "$DOOMDIR/" ||
         die "Cannot copy workbench configuration"
+    mkdir -p "$HOME/.config/tools"
+    cp "$REPO_ROOT/tools/"{canvas_png.py,slide_library.py,slide_powerpoint.py} "$HOME/.config/tools/" ||
+        die "Cannot stage local presentation readers"
     cp "$REPO_ROOT/doom/profiles/"{personal.el,work.el} "$DOOMDIR/profiles/" ||
         die "Cannot copy workbench profiles"
     rsync -a --exclude=/.local/ --exclude=/eln-cache/ --exclude=/server/ "$doom_source/" "$EMACSDIR/" ||
@@ -713,6 +716,8 @@ test_slides() {
 
     assert_equal "SPC w v → slide viewer" \
         '(lookup-key doom-leader-map "wv")' "workbench/open-slides"
+    assert_equal "SPC w l → PowerPoint library" \
+        '(lookup-key doom-leader-map "wl")' "workbench/open-slide-library"
     assert_true "open the sample, turn a page, read it as text and return" \
         '(with-selected-frame (seq-find (lambda (frame)
                                          (and (display-graphic-p frame) (frame-visible-p frame)
@@ -782,8 +787,6 @@ test_slides() {
                          (and (equal home (+workspace-current-name))
                               (eq editor (window-buffer)))))))'
     if command -v python3 >/dev/null; then
-        mkdir -p "$HOME/.config/tools"
-        cp "$REPO_ROOT/tools/canvas_png.py" "$HOME/.config/tools/" || die "Cannot stage PNG encoder"
         local TIMEOUT=30
         assert_true "E exports the Org example, o reopens its PNGs, and q restores the editor" \
             '(with-selected-frame (seq-find (lambda (frame)
@@ -813,6 +816,80 @@ test_slides() {
                       (progn (call-interactively (key-binding "q"))
                              (and (equal home (+workspace-current-name))
                                   (eq editor (window-buffer)))))))'
+        python3 -IS "$REPO_ROOT/test/test-slide-library.py" --fixture "$HOME/slide-fixture" ||
+            die "Cannot create synthetic PowerPoints"
+        assert_true "search local folders, read visible slides, resume and return via the library" \
+            '(with-selected-frame (seq-find (lambda (frame)
+                                             (and (display-graphic-p frame) (frame-visible-p frame)
+                                                  (not (frame-parent frame))))
+                                           (frame-list))
+               (let ((home (+workspace-current-name)) (editor (window-buffer))
+                     (workbench-slides-powerpoint-graphics nil)
+                     (root (expand-file-name "~/slide-fixture")))
+                 (workbench/open-slide-library)
+                 (funcall (key-binding "a") root)
+                 (let ((end (+ (float-time) 5)))
+                   (while (and workbench-slide-library--scan (< (float-time) end)) (sit-for 0.03)))
+                 (and (equal (+workspace-current-name) "slides")
+                      (derived-mode-p (quote workbench-slide-library-mode))
+                      (= workbench-slide-library--matches 2)
+                      (progn (execute-kbd-macro (kbd "/ r e v i e w s RET"))
+                             (= workbench-slide-library--matches 1))
+                      (let ((path (workbench-slide-library--path)))
+                        (execute-kbd-macro (kbd "RET"))
+                        (let ((end (+ (float-time) 5)))
+                          (while (and workbench-slides--opening (< (float-time) end)) (sit-for 0.03)))
+                        (and (derived-mode-p (quote workbench-slides-mode))
+                             (string-suffix-p "/Reviews/Evening service.pptx" path)
+                             (equal path (plist-get workbench-slides--deck :file))
+                             (= (length (workbench-slides--pages)) 2)
+                             (string-search "Station" (buffer-string))
+                             (not (string-search "Private" (buffer-string)))
+                             (progn (execute-kbd-macro "j")
+                                    (string-search "Platform" (buffer-string)))
+                             (progn (execute-kbd-macro "q")
+                                    (and (equal "reviews" workbench-slide-library--query)
+                                         (equal path (workbench-slide-library--path))))
+                             (progn (execute-kbd-macro (kbd "RET"))
+                                    (and (= workbench-slides--index 1)
+                                         (not workbench-slides--opening)))
+                             (progn (execute-kbd-macro "L")
+                                    (execute-kbd-macro "q")
+                                    (and (equal home (+workspace-current-name))
+                                         (eq editor (window-buffer)))))))))'
+        if command -v pdftoppm >/dev/null && command -v pdfinfo >/dev/null &&
+           { command -v soffice >/dev/null || command -v libreoffice >/dev/null ||
+             [[ -x /Applications/LibreOffice.app/Contents/MacOS/soffice ]]; }; then
+            TIMEOUT=125
+            assert_true "Impress and Poppler fit a local PowerPoint, reuse the page and release previews" \
+                '(with-selected-frame (seq-find (lambda (frame)
+                                                 (and (display-graphic-p frame) (frame-visible-p frame)
+                                                      (not (frame-parent frame))))
+                                               (frame-list))
+                   (let ((home (+workspace-current-name))
+                         (workbench-slides-powerpoint-graphics t))
+                     (workbench/open-slides (expand-file-name "~/slide-fixture/Planning/Evening service.pptx"))
+                     (let ((end (+ (float-time) 115)))
+                       (while (and (or workbench-slides--opening workbench-slides--rendering)
+                                   (< (float-time) end))
+                         (sit-for 0.05)))
+                     (redisplay t)
+                     (let ((cache workbench-slides--cache)
+                           (viewer (current-buffer))
+                           (file (plist-get (workbench-slides--page) :image)))
+                       (and cache file (file-regular-p file)
+                            (= (length (workbench-slides--pages)) 2)
+                            (eq (plist-get (cdr workbench-slides--image) :type) (quote png))
+                            (<= (car (image-size workbench-slides--image t)) (window-body-width nil t))
+                            (<= (cdr (image-size workbench-slides--image t)) (window-body-height nil t))
+                            (progn (workbench-slides--render)
+                                   (and (not workbench-slides--rendering)
+                                        (equal file (plist-get (workbench-slides--page) :image))))
+                            (progn (execute-kbd-macro "q")
+                                   (kill-buffer viewer)
+                                   (and (equal home (+workspace-current-name))
+                                        (not (file-exists-p cache))))))))'
+        fi
     fi
 }
 

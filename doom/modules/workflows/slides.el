@@ -6,6 +6,27 @@
 (load! "slides-canvas")
 (load! "slides-markdown")
 (load! "slides-source")
+(load! "slides-powerpoint")
+(load! "slides-library")
+(declare-function workbench/open-slide-library "slides-library")
+(declare-function workbench-slides--powerpoint-p "slides-powerpoint")
+(declare-function workbench-slides--import "slides-powerpoint")
+(declare-function workbench-slides--resume-p "slides-powerpoint")
+(declare-function workbench-slides--release "slides-powerpoint")
+(declare-function workbench-slides--explain "slides-powerpoint")
+(declare-function workbench-slides--cancel-open "slides-powerpoint")
+(declare-function workbench-slides--waiting-p "slides-powerpoint")
+(defvar workbench-slides--cache)
+(defvar workbench-slides--failure)
+(defvar workbench-slides--opening)
+(defvar workbench-slides--rendering)
+(declare-function workbench-slides--paint "slides-canvas")
+(declare-function workbench-canvas-watch "../tools/canvas-ui")
+(declare-function workbench-canvas-make-surface "../tools/canvas-draw")
+(declare-function workbench-canvas-image-surface "../tools/canvas-ui")
+(declare-function workbench-canvas-image "../tools/canvas-ui")
+(declare-function workbench-canvas-pixel-scale "../tools/canvas-ui")
+(declare-function workbench-canvas-available-p "../tools/canvas-ui")
 (declare-function workbench-slides--read "slides-source")
 (declare-function workbench-slides--markdown-p "slides-source")
 (declare-function workbench-canvas-write-png "../tools/canvas-png")
@@ -33,10 +54,19 @@
 (defun workbench-slides--pages ()
   (plist-get workbench-slides--deck :slides))
 
+(defun workbench-slides--page ()
+  (when-let* ((pages (workbench-slides--pages)))
+    (aref pages workbench-slides--index)))
+
+(defun workbench-slides--ready ()
+  (when (or workbench-slides--opening workbench-slides--failure (not workbench-slides--deck))
+    (user-error "Wait for the presentation or press q to return")))
+
 (defun workbench-slides--fit ()
   "Return common logical width, height and safe backing density, or nil."
   (when-let* ((workbench-slides--deck)
-              ((not (or workbench-slides--text workbench-slides--panel)))
+              ((not (or workbench-slides--text workbench-slides--panel
+                        workbench-slides--opening workbench-slides--failure)))
               (windows (get-buffer-window-list (current-buffer) nil 'visible))
               (supported (if (plist-get (aref (workbench-slides--pages) workbench-slides--index)
                                         :image)
@@ -81,13 +111,14 @@
                   (if file (insert (propertize text 'display image 'rear-nonsticky t))
                     (workbench-canvas-insert image text 'pointer 'arrow)))
                 image))))
-      (error (when workbench-slides--controls
+      (error (when (and workbench-slides--controls (not (plist-get workbench-slides--deck :powerpoint)))
                (message "Slides using text (%s)" (error-message-string err)))
              nil))))
 
 (defun workbench-slides--help ()
   "Describe viewer actions without showing a file path or speaker notes."
-  (let ((spec (cdr workbench-slides--image)))
+  (let ((spec (cdr workbench-slides--image))
+        (office (plist-get workbench-slides--deck :powerpoint)))
     (concat
      (propertize "  Slides" 'face '(:weight bold :height 1.5))
      (cond ((eq (plist-get spec :type) 'canvas)
@@ -98,32 +129,48 @@
      "\n\n"
      "  Move      j / l / RET   Next        k / h   Previous\n"
      "            ← / →         Change slide     Home / End   First / last\n"
-     "            /             Jump by title    1–4          Follow choice\n\n"
+     (if office "            /             Jump by title or number\n\n"
+       "            /             Jump by title    1–4          Follow choice\n\n")
      "  Present   f             Controls          F11          Full screen\n"
      "            b             Blank / resume    v            Text / auto\n\n"
-     "  Prepare   o             Open deck         d            Example decks\n"
-     "            e             Edit source       g            Reload saved deck\n"
-     "            SPC w v       Preview source    E            Export PNGs\n\n"
-     "  Return    ? / q         Close this guide. Press q on a slide to leave.")))
+     "  Browse    L             Slide library     o            Open deck\n"
+     "            d             Example decks     g            Reload saved deck\n"
+     (if office "            PowerPoint previews are read-only.\n\n"
+       "            e             Edit source       E            Export PNGs\n\n")
+     "  Return    ? / q         Close this guide. Press q on a slide to leave."
+     (when-let* ((reason (or (plist-get workbench-slides--deck :fallback)
+                             (and (plist-get (workbench-slides--page) :raster-failed) "render"))))
+       (concat "\n\n  PowerPoint text    " (workbench-slides--explain reason))))))
 
 (defun workbench-slides--render ()
   "Redraw the selected slide entirely from the in-memory deck."
+  (unless (derived-mode-p 'workbench-slides-mode)
+    (user-error "Open Slides with SPC w v first"))
   (let* ((inhibit-read-only t)
-         (page (aref (workbench-slides--pages) workbench-slides--index))
-         (text (concat (propertize (plist-get page :title) 'face '(:height 1.5 :weight bold))
+         (page (workbench-slides--page))
+         (text (concat (propertize (or (plist-get page :title) "") 'face '(:height 1.5 :weight bold))
                        "\n\n" (plist-get page :body))))
     (erase-buffer)
     (setq header-line-format (and workbench-slides--controls (not workbench-slides--panel)
                                   '(:eval (workbench-slides--header)))
           truncate-lines nil
           workbench-slides--geometry (workbench-slides--fit))
-    (pcase workbench-slides--panel
-      ('blank nil)
-      ('guide (insert (workbench-slides--help)))
-      (_
-       (setq workbench-slides--image (workbench-slides--show (plist-get page :image) text)
-             truncate-lines (and workbench-slides--image t))
-       (unless workbench-slides--image (insert text))))
+    (cond
+     ((eq workbench-slides--panel 'blank))
+     ((eq workbench-slides--panel 'guide) (insert (workbench-slides--help)))
+     (workbench-slides--opening
+      (insert "\n  Opening PowerPoint…    q cancel"))
+     (workbench-slides--failure
+      (insert "\n  " (propertize "PowerPoint unavailable" 'face 'warning)
+              "\n\n  " (cdr workbench-slides--failure) "\n\n  g retry    L library    q return"))
+     ((null page) (insert "\n  L library    o open    d examples"))
+     ((workbench-slides--waiting-p page)
+      (setq workbench-slides--image nil)
+      (insert (format "\n  Rendering slide %d…    v text" (1+ workbench-slides--index))))
+     (t
+      (setq workbench-slides--image (workbench-slides--show (plist-get page :image) text)
+            truncate-lines (and workbench-slides--image t))
+      (unless workbench-slides--image (insert text))))
     (goto-char (point-min))
     (dolist (window (get-buffer-window-list nil nil 'visible))
       (set-window-start window (point-min))
@@ -131,6 +178,7 @@
     (set-buffer-modified-p nil)))
 
 (defun workbench-slides--go (index)
+  (workbench-slides--ready)
   (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
   (setq workbench-slides--index (max 0 (min index (1- (length (workbench-slides--pages))))))
   (workbench-slides--render))
@@ -158,9 +206,10 @@
 (defun workbench-slides-jump ()
   "Choose a slide by number or title."
   (interactive)
+  (workbench-slides--ready)
   (let ((choices (cl-loop for slide across (workbench-slides--pages) for i from 0
                           collect (cons (format "%02d  %s" (1+ i) (plist-get slide :title)) i))))
-    (when-let* ((choice (assoc (completing-read "Slide: " choices nil t) choices)))
+    (when-let* ((choice (assoc (completing-read "Slide: " choices nil t nil t) choices)))
       (workbench-slides--go (cdr choice)))))
 
 (defun workbench-slides-choose (number)
@@ -168,6 +217,7 @@
   (interactive (list (if (memq last-command-event '(?1 ?2 ?3 ?4))
                          (- last-command-event ?0)
                        (read-number "Choice: "))))
+  (workbench-slides--ready)
   (let* ((pages (workbench-slides--pages))
          (choices (plist-get (aref pages workbench-slides--index) :choices))
          (title (and (integerp number) (<= 1 number (length choices))
@@ -178,26 +228,52 @@
     (unless (length= matches 1) (user-error "Expected one slide named %s" title))
     (workbench-slides--go (car matches))))
 
+(defun workbench-slides--install (deck &optional pos reload cache)
+  "Adopt a verified DECK at source POS. Preserve location for RELOAD."
+  (let ((pages (plist-get deck :slides))
+        (title (plist-get (workbench-slides--page) :title))
+        (index workbench-slides--index))
+    (workbench-slides--release)
+    ;; An asynchronous load must never undo an intentional blackout.
+    (unless reload (setq workbench-slides--text nil))
+    (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
+    (setq workbench-slides--deck deck workbench-slides--cache cache
+          workbench-slides--image nil
+          workbench-slides--index
+          (cond
+           (reload
+            (or (and (< index (length pages))
+                     (equal title (plist-get (aref pages index) :title)) index)
+                (cl-position title pages :key (lambda (s) (plist-get s :title)) :test #'equal)
+                (min index (1- (length pages)))))
+           (pos (or (cl-position-if (lambda (s) (<= (or (plist-get s :start)
+                                                         (plist-get s :begin)) pos))
+                                   pages :from-end t) 0))
+           (t 0)))))
+
 (defun workbench-slides-reload ()
   "Reload the saved deck, keeping the current slide when possible."
   (interactive)
-  (let ((title (plist-get (aref (workbench-slides--pages) workbench-slides--index) :title))
-        (index workbench-slides--index))
-    (setq workbench-slides--deck (workbench-slides--read (plist-get workbench-slides--deck :file)))
-    ;; The exporter can replace every PNG, including pages already visited
-    ;; at different sizes. Invalidate only files belonging to this deck.
-    (cl-loop for page across (workbench-slides--pages)
-             for file = (plist-get page :image) when file do (clear-image-cache file))
-    (let ((pages (workbench-slides--pages)))
-      (workbench-slides--go
-       (or (and (< index (length pages)) (equal title (plist-get (aref pages index) :title)) index)
-           (cl-position title pages :key (lambda (s) (plist-get s :title)) :test #'equal)
-           index)))))
+  (when workbench-slides--opening (user-error "Already opening a presentation"))
+  (let ((file (or (car workbench-slides--failure) (plist-get workbench-slides--deck :file))))
+    (cond
+     ((null file) (user-error "Open a deck first"))
+     ((or workbench-slides--failure (plist-get workbench-slides--deck :powerpoint))
+      (workbench-slides--import file (equal file (plist-get workbench-slides--deck :file))))
+     (t
+      (let ((deck (workbench-slides--read file)))
+        (cl-loop for page across (plist-get deck :slides)
+                 for path = (plist-get page :image) when path do (clear-image-cache path))
+        (workbench-slides--install deck nil t)
+        (workbench-slides--render))))))
 
 (defun workbench-slides-source ()
   "Visit the current slide’s source heading or image."
   (interactive)
-  (let ((page (aref (workbench-slides--pages) workbench-slides--index)))
+  (workbench-slides--ready)
+  (when (plist-get workbench-slides--deck :powerpoint)
+    (user-error "PowerPoint is read-only. Use L for the library or g to reload"))
+  (let ((page (workbench-slides--page)))
     (if (not (plist-get page :begin))
         (find-file (plist-get page :image))
       (find-file (plist-get workbench-slides--deck :file))
@@ -212,19 +288,42 @@
   (workbench-slides--render))
 
 (defun workbench-slides-open-file (file)
-  "Open an Org or Slidev FILE or a directory of exported slides."
-  (interactive "fOrg, Slidev Markdown or image folder: ")
+  "Open a PowerPoint, Org or Slidev FILE or a directory of exported slides."
+  (interactive "fPowerPoint, Org, Slidev or image folder: ")
   (workbench/open-slides file))
+
+(defun workbench-slides--enter ()
+  "Enter Slides while remembering the original workspace per frame."
+  (let ((previous (+workspace-current-name)))
+    (unless (equal previous "slides")
+      (+workspace-switch "slides" t)
+      (set-frame-parameter nil 'workbench-slides-return previous)
+      (set-frame-parameter nil 'workbench-slides-from-library nil))))
+
+(defun workbench-slides--leave ()
+  (let ((previous (frame-parameter nil 'workbench-slides-return)))
+    (set-frame-parameter nil 'workbench-slides-from-library nil)
+    (if (and previous (+workspace-exists-p previous))
+        (+workspace-switch previous)
+      (workbench/open-home))))
+
+(defun workbench-slides--dismiss-import ()
+  "Dismiss a pending or failed import and restore the last verified deck."
+  (when (or workbench-slides--opening workbench-slides--failure)
+    (workbench-slides--cancel-open)
+    (setq workbench-slides--failure nil)
+    (workbench-slides--render)
+    t))
 
 (defun workbench-slides-quit ()
   "Dismiss the guide or blank screen, then return to the previous workspace."
   (interactive)
-  (if workbench-slides--panel
-      (progn (setq workbench-slides--panel nil) (workbench-slides--render))
-    (let ((previous (frame-parameter nil 'workbench-slides-return)))
-      (if (and previous (+workspace-exists-p previous))
-          (+workspace-switch previous)
-        (workbench/open-home)))))
+  (cond (workbench-slides--panel
+         (setq workbench-slides--panel nil)
+         (workbench-slides--render))
+        ((frame-parameter nil 'workbench-slides-from-library) (workbench/open-slide-library))
+        ((and (workbench-slides--dismiss-import) workbench-slides--deck))
+        (t (workbench-slides--leave))))
 
 (defun workbench-slides-guide ()
   "Toggle the local key reference and current display information."
@@ -260,7 +359,9 @@ slides already loaded in the viewer, never source buffers or speaker notes."
      (list (read-file-name "New local PNG folder: " nil nil nil
                            (if ultra "slides-4k" "slides-hd"))
            ultra)))
-  (unless workbench-slides--deck (user-error "Open a deck in Slides first"))
+  (workbench-slides--ready)
+  (when (plist-get workbench-slides--deck :powerpoint)
+    (user-error "Use PowerPoint to export the original presentation"))
   (let* ((target (directory-file-name (expand-file-name directory)))
          (parent (file-name-directory target))
          (deck workbench-slides--deck)
@@ -296,10 +397,18 @@ slides already loaded in the viewer, never source buffers or speaker notes."
 (defun workbench-slides--header ()
   "Prioritize navigation and reserve space for the return key on narrow screens."
   (let* ((pages (workbench-slides--pages))
-         (choices (and pages (plist-get (aref pages workbench-slides--index) :choices)))
+         (choices (plist-get (workbench-slides--page) :choices))
          (header (concat (propertize "  Slides" 'face 'bold)
-                         (if pages (format "  %d/%d" (1+ workbench-slides--index) (length pages)) "")
-                         (if (and pages (not workbench-slides--image)) "  Text" "")))
+                         (cond (workbench-slides--opening "  Opening")
+                               (workbench-slides--failure "  Error")
+                               (pages (format "  %d/%d" (1+ workbench-slides--index) (length pages))))
+                         (cond ((or workbench-slides--opening workbench-slides--failure) "")
+                               ((plist-get workbench-slides--deck :powerpoint)
+                                (if (or workbench-slides--text
+                                        (and (not workbench-slides--rendering)
+                                             (not (eq 'png (plist-get (cdr workbench-slides--image) :type)))))
+                                    "  PPT text" "  PPT"))
+                               ((and pages (not workbench-slides--image)) "  Text"))))
          (quit (workbench-slides--hint "q" "return"))
          (room (- (window-body-width) (string-width quit) 2)))
     (dolist (hint (list (if choices
@@ -309,14 +418,16 @@ slides already loaded in the viewer, never source buffers or speaker notes."
                         (workbench-slides--hint "?" "help")
                         (workbench-slides--hint "j/k" "move")
                         (workbench-slides--hint "/" "jump")
+                        (workbench-slides--hint "L" "library")
                         (workbench-slides--hint "f" "hide bar")
                         (workbench-slides--hint "b" "blank")
                         (workbench-slides--hint "o" "open")
                         (workbench-slides--hint "d" "examples")
-                        (workbench-slides--hint "e" "source")
+                        (unless (plist-get workbench-slides--deck :powerpoint)
+                          (workbench-slides--hint "e" "source"))
                         (workbench-slides--hint "g" "reload")
                         (workbench-slides--hint "v" (if workbench-slides--text "auto" "text"))))
-      (when (<= (+ (string-width header) (string-width hint)) room)
+      (when (and hint (<= (+ (string-width header) (string-width hint)) room))
         (setq header (concat header hint))))
     (concat header quit)))
 
@@ -337,6 +448,7 @@ slides already loaded in the viewer, never source buffers or speaker notes."
     (workbench-slides-source "e") (workbench-slides-present "f")
     (workbench-slides-guide "?") (workbench-slides-blank "b") (workbench-slides-demo "d")
     (workbench-slides-export "E")
+    (workbench/open-slide-library "L")
     (workbench-slides-toggle-text "v") (workbench-slides-open-file "o")
     (workbench-slides-quit "q")))
 
@@ -350,6 +462,8 @@ slides already loaded in the viewer, never source buffers or speaker notes."
 (define-derived-mode workbench-slides-mode special-mode "Slides"
   "Read a deck one slide at a time."
   (buffer-disable-undo)
+  (add-hook 'kill-buffer-hook #'workbench-slides--release nil t)
+  (add-hook 'change-major-mode-hook #'workbench-slides--release nil t)
   (setq-local cursor-type nil cursor-in-non-selected-windows nil
               evil-normal-state-cursor '(nil) line-spacing nil word-wrap t
               mode-line-format nil header-line-format '(:eval (workbench-slides--header)))
@@ -365,34 +479,40 @@ slides already loaded in the viewer, never source buffers or speaker notes."
       (evil-define-key 'normal workbench-slides-mode-map (kbd key) (car entry)))))
 
 (defun workbench/open-slides (&optional file)
-  "View FILE, a saved Org or Markdown buffer, or the last deck in Slides.
+  "View a PowerPoint FILE, a saved Org or Markdown buffer, or the last deck.
 The first visit outside a deck shows the example. Use a prefix to choose a file."
   (interactive
-   (list (cond (current-prefix-arg (read-file-name "Org, Slidev Markdown or image folder: " nil nil t))
+   (list (cond (current-prefix-arg (read-file-name "PowerPoint, Org, Slidev or image folder: " nil nil t))
+               ((and (derived-mode-p 'dired-mode) (fboundp 'dired-get-filename)
+                     (when-let* ((name (dired-get-filename nil t)))
+                       (and (workbench-slides--powerpoint-p name) name))))
                ((and buffer-file-name (or (derived-mode-p 'org-mode)
+                                          (workbench-slides--powerpoint-p buffer-file-name)
                                           (workbench-slides--markdown-p buffer-file-name)))
                 (when (buffer-modified-p) (user-error "Save the deck before presenting"))
                 buffer-file-name))))
-  (let* ((previous (+workspace-current-name))
+  (let* ((library (derived-mode-p 'workbench-slide-library-mode))
          (buffer (workbench-view-buffer workbench-slides--name 'workbench-slides-mode))
-         (source (or file (unless (buffer-local-value 'workbench-slides--deck buffer)
-                            workbench-slides--example)))
-         (deck (when source (workbench-slides--read (expand-file-name source))))
+         (source (or (and file (expand-file-name file))
+                     (unless (or (buffer-local-value 'workbench-slides--deck buffer)
+                                 (buffer-local-value 'workbench-slides--opening buffer))
+                       workbench-slides--example)))
+         (office (and source (workbench-slides--powerpoint-p source)
+                      (or (file-remote-p source) (not (file-directory-p source)))))
+         (deck (when (and source (not office)) (workbench-slides--read source)))
          (pos (and file (equal buffer-file-name file) (point))))
-    (unless (equal previous "slides")
-      (+workspace-switch "slides" t)
-      (set-frame-parameter nil 'workbench-slides-return previous))
+    (when (and office (or (file-remote-p source) (file-symlink-p source)
+                          (not (file-regular-p source)) (not (file-readable-p source))))
+      (user-error "Choose an available local PowerPoint file"))
+    (workbench-slides--enter)
+    (when library (set-frame-parameter nil 'workbench-slides-from-library t))
     (switch-to-buffer buffer)
     (message nil)
     (unless (derived-mode-p 'workbench-slides-mode) (workbench-slides-mode))
-    (when deck
-      (setq workbench-slides--deck deck workbench-slides--text nil workbench-slides--panel nil
-            workbench-slides--index
-            (or (and pos (cl-position-if (lambda (s) (<= (or (plist-get s :start)
-                                                            (plist-get s :begin)) pos))
-                                         (workbench-slides--pages) :from-end t))
-                0)))
-    (workbench-slides--render)))
+    (if (and office (not (and library (workbench-slides--resume-p source))))
+        (workbench-slides--import source)
+      (when deck (workbench-slides--install deck pos))
+      (workbench-slides--render))))
 
 (provide 'workbench-slides)
 ;;; slides.el ends here

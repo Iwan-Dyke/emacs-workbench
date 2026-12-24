@@ -1,0 +1,251 @@
+"""Open one local presentation in a private working directory for Workbench.
+
+The library never calls this reader when indexing files. Do not print Office
+diagnostics, paths or extracted document data outside the result envelope.
+"""
+import json
+import os
+from pathlib import Path
+import posixpath
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from xml.etree import ElementTree as ET
+from zipfile import BadZipFile, ZipFile
+
+MAX_PAGES = 1500
+MAX_XML = 64 * 1024 * 1024
+MAX_INPUT = 512 * 1024 * 1024
+SECURITY = """<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting">
+ <prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop>
+ <prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop>
+ <prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>true</value></prop>
+</item>
+</oor:items>"""
+
+
+class DeckError(Exception):
+    """Fixed public error code, never a fragment of a private slide."""
+
+
+def clean(text):
+    return " ".join(text.split())
+
+
+def paragraph_text(paragraph):
+    """Join styled runs without creating spaces inside words."""
+    parts = []
+    for element in paragraph.iter():
+        tag = element.tag.rsplit("}", 1)[-1]
+        if tag == "t" and element.text:
+            parts.append(element.text)
+        elif tag == "br":
+            parts.append(" ")
+    return clean("".join(parts))
+
+
+def slide_text(slide, number):
+    """Take text from visible shapes and tables, never from notes or comments."""
+    title = ""
+    lines = []
+
+    def visit(node):
+        nonlocal title
+        for shape in node:
+            name = shape.tag.rsplit("}", 1)[-1]
+            if name not in ("grpSp", "sp", "graphicFrame", "cxnSp"):
+                continue
+            properties = shape.find("./*/{*}cNvPr")
+            if properties is not None and properties.get("hidden", "").lower() in ("1", "true", "on"):
+                continue
+            if name == "grpSp":
+                visit(shape)
+                continue
+            parts = []
+            for paragraph in shape.iterfind(".//{*}p"):
+                text = paragraph_text(paragraph)
+                if text:
+                    parts.append(text)
+            ph = shape.find("./{*}nvSpPr/{*}nvPr/{*}ph")
+            if not title and ph is not None and ph.get("type") in ("title", "ctrTitle"):
+                title = " ".join(parts)
+            else:
+                lines.extend(parts)
+
+    tree = slide.find("./{*}cSld/{*}spTree")
+    if tree is not None:
+        visit(tree)
+    if not title and lines and len(lines[0]) <= 100:
+        title = lines.pop(0)
+    if not title and not lines:
+        lines.append("No readable slide text. Use a rendered preview for this page.")
+    return {"title": title or f"Slide {number}", "body": "\n".join(lines)}
+
+
+def read_package(path):
+    """Follow the presentation relationships in order, including re-ordered slides."""
+    with ZipFile(path) as archive:
+        entries = archive.infolist()
+        if (len(entries) > 50000 or sum(i.file_size for i in entries) > 3 * MAX_INPUT
+                or len(entries) != len(set(archive.namelist()))):
+            raise DeckError("limits")
+        budget = MAX_XML
+
+        def xml(name):
+            nonlocal budget
+            size = archive.getinfo(name).file_size
+            budget -= size
+            if size > 8 * 1024 * 1024 or budget < 0:
+                raise DeckError("limits")
+            data = archive.read(name)
+            # Also detect UTF-16/32 declarations before parsing Office XML.
+            declarations = data.replace(b"\0", b"").upper()
+            if b"<!DOCTYPE" in declarations or b"<!ENTITY" in declarations:
+                raise DeckError("invalid")
+            return ET.fromstring(data)
+
+        # Ignore ordinary clickable web links. Skip Office conversion for
+        # documents with active content or relationships to external media.
+        safe = True
+        targets = {}
+        for name in archive.namelist():
+            if name.lower().endswith("vbaproject.bin"):
+                safe = False
+            if not name.lower().endswith(".rels"):
+                continue
+            for rel in xml(name):
+                kind = rel.get("Type", "").rsplit("/", 1)[-1]
+                target = rel.get("Target", "")
+                if (rel.get("TargetMode", "").lower() == "external"
+                        or re.match(r"^([a-zA-Z][\w+.-]*:|//|\\)", target)):
+                    if kind != "hyperlink":
+                        safe = False
+                elif name == "ppt/_rels/presentation.xml.rels" and kind == "slide":
+                    targets[rel.attrib["Id"]] = posixpath.normpath(
+                        posixpath.join("/ppt", target)).lstrip("/")
+
+        pages = []
+        order = xml("ppt/presentation.xml").findall("./{*}sldIdLst/{*}sldId")
+        if not order or len(order) > MAX_PAGES:
+            raise DeckError("limits" if order else "invalid")
+        for entry in order:
+            # The plain id is numeric. Only r:id names a relationship.
+            rid = next((v for k, v in entry.items() if k.endswith("}id")), None)
+            name = targets.get(rid, "")
+            if not re.fullmatch(r"ppt/slides/[^/]+\.xml", name):
+                raise DeckError("invalid")
+            slide = xml(name)
+            if slide.get("show", "1").lower() not in ("1", "true", "on"):
+                continue
+            pages.append(slide_text(slide, len(pages) + 1))
+        if not pages:
+            raise DeckError("hidden")
+        return pages, safe
+
+
+def executable(name):
+    tool = shutil.which(name)
+    if tool:
+        return tool
+    if name == "soffice":
+        for folder in (Path("/Applications"), Path.home() / "Applications"):
+            app = folder / "LibreOffice.app/Contents/MacOS/soffice"
+            if os.access(app, os.X_OK):
+                return str(app)
+    return None
+
+
+def render(source, folder):
+    """Create an Impress PDF with a disposable profile and no presenter notes."""
+    office = executable("soffice") or executable("libreoffice")
+    info = executable("pdfinfo")
+    if not (office and info):
+        raise DeckError("tools")
+    user = folder / "profile" / "user"
+    user.mkdir(parents=True)
+    (user / "registrymodifications.xcu").write_text(SECURITY, encoding="utf-8")
+    # Keep an Office process out of the user's existing session. It sees only
+    # a fixed, private filename. Do not run it in the presentation's directory.
+    options = {key: {"type": "boolean", "value": "false"}
+               for key in ("ExportNotesPages", "ExportHiddenSlides", "ExportNotes")}
+    env = dict(os.environ, LC_ALL="C", TMPDIR=str(folder))
+    subprocess.run([office, "-env:UserInstallation=" + user.parent.as_uri(),
+                    "--headless", "--norestore", "--nodefault", "--nofirststartwizard",
+                    "--convert-to", "pdf:impress_pdf_Export:" + json.dumps(options),
+                    "--outdir", str(folder), str(source)],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, check=True, timeout=75, env=env)
+    pdf = source.with_suffix(".pdf")
+    count = subprocess.check_output([info, str(pdf)], env=env, timeout=10,
+                                    stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    match = re.search(rb"^Pages:\s+([0-9]+)", count, re.M)
+    if not match or not 1 <= int(match[1]) <= MAX_PAGES:
+        raise DeckError("render")
+    return int(match[1]), pdf
+
+
+def prepare(file, output, graphics=True):
+    path = Path(file)
+    ext = path.suffix.lower()
+    if (not path.is_absolute() or not path.is_file() or path.is_symlink()
+            or ext not in (".pptx", ".ppsx", ".ppt", ".pps")):
+        raise DeckError("missing")
+    before = path.stat()
+    if before.st_size > MAX_INPUT:
+        raise DeckError("limits")
+
+    def verify_source():
+        after = path.lstat()
+        if (not os.path.samestat(before, after) or before.st_size != after.st_size
+                or before.st_mtime_ns != after.st_mtime_ns):
+            raise DeckError("changed")
+
+    pages, safe = None, True
+    if ext in (".pptx", ".ppsx"):
+        pages, safe = read_package(path)
+    else:
+        with path.open("rb") as source:
+            if source.read(8) != bytes.fromhex("d0cf11e0a1b11ae1"):
+                raise DeckError("invalid")
+
+    fallback = "tools" if safe else "linked"
+    if graphics and safe:
+        try:
+            with tempfile.TemporaryDirectory(dir=output) as scratch:
+                folder = Path(scratch).resolve()
+                source = folder / ("deck" + ext)
+                shutil.copyfile(path, source)
+                verify_source()
+                count, pdf = render(source, folder)
+                if pages and count != len(pages):
+                    raise DeckError("mismatch")
+                if pages is None:
+                    pages = [dict(title=f"Slide {i+1}", body="Legacy PowerPoint preview.")
+                             for i in range(count)]
+                pdf.rename(output / "deck.pdf")
+                fallback = None
+        except DeckError as exc:
+            if str(exc) == "changed":
+                raise
+            fallback = str(exc)
+        except (OSError, subprocess.SubprocessError):
+            fallback = "render"
+    if not pages:
+        raise DeckError(fallback)
+    verify_source()
+    return {"slides": pages, "fallback": fallback}
+
+
+if __name__ == "__main__":
+    try:
+        request = json.load(sys.stdin)
+        result = prepare(request["file"], Path.cwd(), request["graphics"])
+    except DeckError as exc:
+        result = {"error": str(exc)}
+    except (BadZipFile, ET.ParseError, ValueError, RuntimeError, LookupError, OSError):
+        result = {"error": "invalid"}
+    json.dump(result, sys.stdout, separators=(",", ":"))

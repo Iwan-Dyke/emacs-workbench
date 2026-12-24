@@ -10,6 +10,9 @@
 (declare-function workbench-canvas-pixel-scale "../tools/canvas-ui")
 (declare-function workbench-canvas-fonts "../tools/canvas-ui")
 (declare-function workbench-canvas-palette "../tools/canvas-ui")
+(declare-function workbench-canvas-mix "../tools/canvas-draw")
+(declare-function face-remap-add-relative "face-remap")
+(declare-function face-remap-remove-relative "face-remap")
 (declare-function workbench-canvas-make-brush "../tools/canvas-ui" (&rest args) t)
 (declare-function workbench-canvas-image "../tools/canvas-ui")
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
@@ -22,12 +25,29 @@
 (defvar text-scale-mode-step)
 
 (defcustom workbench-dashboard-canvas t
-  "Use Emacs 32 Canvas summaries in Repos and project buffers when they fit."
+  "Use Emacs 32 Canvas in Repos, projects and the slide library when it fits."
   :group 'workbench :type 'boolean)
 
 (defvar-local workbench-panel--image nil)
 (defvar-local workbench-panel--layout nil)
 (defvar-local workbench-panel--hits nil)
+
+(defvar-local workbench-panel--selection-remap nil)
+
+(defun workbench-panel-style-selection (graphic)
+  "Keep the selected row distinct from warnings in the GRAPHIC view."
+  (when workbench-panel--selection-remap
+    (face-remap-remove-relative workbench-panel--selection-remap)
+    (setq workbench-panel--selection-remap nil))
+  (when graphic
+    (let* ((palette (workbench-canvas-palette))
+           (colour (workbench-canvas-mix (plist-get palette :bg) (plist-get palette :accent) 0.24)))
+      (setq workbench-panel--selection-remap
+            (face-remap-add-relative
+             'workbench-selected-row
+             :background (format "#%06x" (logand colour #xffffff))
+             :foreground (format "#%06x" (logand (plist-get palette :fg) #xffffff))
+             :extend t)))))
 
 (defun workbench-panel-scale-reset ()
   "Return this dashboard to the frame's normal text size."
@@ -37,7 +57,7 @@
 (defconst workbench-panel-keys
   '(("+" text-scale-increase) ("-" text-scale-decrease)
     ("0" workbench-panel-scale-reset) ("C-c v" workbench-panel-toggle))
-  "Shortcuts shared by the project and repository dashboards.")
+  "Shortcuts shared by Workbench dashboards.")
 
 (defun workbench-panel--zoom (frame)
   "Follow FRAME's type size and the buffer's native text scaling."

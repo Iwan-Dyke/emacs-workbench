@@ -7,6 +7,7 @@
 (declare-function workbench/open-default-ai-workspace "ai")
 (declare-function workbench/open-knot "knot")
 (declare-function workbench/open-slides "slides")
+(declare-function workbench/open-slide-library "slides-library")
 (declare-function workbench-org/open-weeknote "../workflows/org")
 (declare-function workbench-org/open-agenda "../workflows/org")
 (declare-function workbench-cc-open "command-centre")
@@ -78,8 +79,8 @@ names without killing those buffers or their terminal processes."
 
 (defvar workbench-startup-workspaces '(agenda knot repos files ai)
   "Ordered startup destinations after the profile home.
-Supported entries are agenda, weeknote, knot, repos, files, ai and slides.
-KNOT still needs the personal startup grant.  Weeknote and Slides are opt-in.")
+Supported entries are agenda, weeknote, knot, repos, files, ai and either
+slides or slide-library.  KNOT still needs the personal startup grant.")
 
 (defun workbench/open-home ()
   "Return to the profile home.  Reuse the live PACE overview on work."
@@ -108,6 +109,7 @@ KNOT still needs the personal startup grant.  Weeknote and Slides are opt-in.")
      (workbench-org/open-agenda))
     ('weeknote (workbench/open-weeknote-workspace))
     ('slides (workbench/open-slides))
+    ('slide-library (workbench/open-slide-library))
     ('knot (workbench/open-knot))
     ('repos (workbench/open-repos))
     ('files

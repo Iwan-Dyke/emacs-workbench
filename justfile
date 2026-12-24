@@ -25,6 +25,7 @@ test:
     bash ./test/test-install-tools.sh
     bash ./test/test-workbench.sh
     python3 -I test/test-context.py WorkbenchCLI
+    python3 -IS test/test-slide-library.py
     bash ./test/test-upgrade-emacs.sh
     emacs -Q --batch -L test -l ert -l test-helper \
       -l test/unit/test-core.el \
@@ -55,6 +56,7 @@ test:
       -l test/unit/test-canvas-path.el \
       -l test/unit/test-slides.el \
       -l test/unit/test-slides-markdown.el \
+      -l test/unit/test-slide-library.el \
       -l test/unit/test-command-centre-canvas.el \
       -l test/unit/test-delivery.el \
       -l test/unit/test-delivery-api.el \

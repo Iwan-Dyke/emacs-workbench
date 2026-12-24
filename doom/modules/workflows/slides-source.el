@@ -110,7 +110,8 @@
                                      :body (file-name-nondirectory file)))
                              (sort files #'string-version-lessp))))))
    ((workbench-slides--markdown-p source) (workbench-slides--read-markdown source))
-   ((member (downcase (or (file-name-extension source) "")) '("pdf" "ppt" "pptx" "key" "odp"))
+   ((member (downcase (or (file-name-extension source) ""))
+            '("pdf" "ppt" "pptx" "pps" "ppsx" "pptm" "ppsm" "key" "odp"))
     (user-error "Export the slides to PNG or JPEG and choose the image folder"))
    (t (workbench-slides--read-org source))))
 

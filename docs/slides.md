@@ -1,8 +1,9 @@
 # Slides
 
-Press **`SPC w v`** in a saved Org or Slidev Markdown file to present from
-the slide at point. In another buffer, the first visit opens an example.
-Further visits resume the last deck in the profile's `slides` workspace.
+Press **`SPC w l`** to [find a local PowerPoint](#local-powerpoints) in
+the `slides` workspace. Press **`SPC w v`** on a PowerPoint in Dired or in
+a saved Org or Slidev Markdown file to present from the slide at point.
+Elsewhere, `SPC w v` resumes the last deck or opens an example on first use.
 
 **Try it in a minute.** Press `d` for [After hours](../doom/examples/after-hours.org)
 or [The 7am feed](../doom/examples/pipeline.md). Step through with `j` and `k`.
@@ -19,6 +20,90 @@ and press `SPC w v` again. Both examples use fictional data.
 
 These are full HD exports from the same Canvas painter used in Emacs.
 
+## Local PowerPoints
+
+1. Press `SPC w l`, then `a`. Choose an existing folder. Repeat for other
+   folders in this profile. A single `~/Documents/Slides/` works too.
+2. Press `/`, type a few words and press `RET` to keep the filter. For
+   example, `planning evening` matches `Delivery/Planning/Evening service.pptx`.
+   `C-g` cancels a search and restores the old selection.
+3. Use `j` or `k` and `RET` to view a result. In a deck, `/` jumps to a
+   slide. `q` returns to the same filtered list and `q` again takes you
+   back to your original workspace. Reopen the same unchanged file to
+   resume the last page. `Home` goes to the start.
+
+| Find a deck | Present it in the same workspace |
+| --- | --- |
+| ![An Emacs library with folder paths and dates](images/slides-library.png) | ![A fictional local PowerPoint shown in Emacs](images/slides-powerpoint.png) |
+
+The library searches **file names and paths**. Each word matches literally,
+in any order and without regard to case. Searching never opens a deck to
+look inside. Only folders you choose are scanned. Keep synced files locally
+available if you need to present offline.
+
+| Library key | Action |
+| --- | --- |
+| `/`, `f`, `c` | Search, narrow to a folder and its subfolders, clear both filters |
+| `j`, `k`, `[`, `]` | Move by row or page. Search covers all results, even when paged |
+| `RET`, `o` | View the selection, or open any supported deck directly |
+| `s`, `i`, `r` | Cycle newest first, name and folder. Inspect the path. Rescan |
+| `a`, `D` | Remember or forget a folder. The files stay in place |
+| `+`, `-`, `0`, `C-c v` | Zoom in, zoom out, reset text size, toggle the Canvas header |
+| `?`, `q` | Show shortcuts, dismiss help or leave the library |
+
+### Viewing options
+
+The scanner and text reader use Python 3.8+ and its standard library.
+For a static preview with the original graphics, install **LibreOffice**
+and **Poppler** where permitted. On a Mac with Homebrew, the optional
+commands are `brew install --cask libreoffice` and `brew install poppler`.
+Workbench checks the usual Mac application folders for LibreOffice and
+looks for `soffice` or `libreoffice`, `pdfinfo` and `pdftoppm` on the
+daemon's PATH. Restart that profile after changing its environment.
+
+- `.pptx` and `.ppsx` have a local text reader. **PPT text** means the
+  viewer is showing extracted words in slide order. It skips hidden slides,
+  speaker notes and comments. It cannot reconstruct visuals, arrangements
+  or text embedded in pictures. Press `?` for the fallback reason.
+- Older `.ppt` and `.pps` files require the graphics tools. Use graphical
+  Emacs with PNG support. Slides are static. Fonts, diagrams and spacing
+  can differ from Microsoft PowerPoint. Check the deck before presenting.
+- Previews are read-only. Use `g` after saving changes in PowerPoint.
+  Press `q` to cancel a pending import. If you need a precise reproduction,
+  open a folder of exported PNGs with `o`.
+
+### Folders, privacy and limits
+
+`a` saves folder paths in
+`$XDG_STATE_HOME/emacs-workbench/<profile>/slide-folders.json`, with
+`~/.local/state` as the default state directory. The index stays in memory.
+To configure additional roots in `doom/profiles/local.el`, use a profile
+guard. Remove those roots in the same file. `D` only forgets interactive
+additions. Both settings below are optional.
+
+```elisp
+(when (equal workbench/profile "work")
+  (setq workbench-slide-library-roots '("~/Documents/Delivery/" "~/Talks/"))
+  ;; Optional. Open the library at startup in the existing slides workspace.
+  (setq workbench-startup-workspaces '(agenda repos files slide-library ai)))
+```
+
+Scans skip hidden entries, Office lock files, nested symbolic links and
+common build and dependency directories. Overlapping roots share results.
+The library reports inaccessible locations and stops at 20,000 files.
+If a folder is too large, choose smaller branches. The reader limits input
+to 512 MiB and 1,500 slides, with separate XML and process output limits.
+
+Open trusted decks only. Workbench runs the converter locally with a
+temporary LibreOffice profile and macros disabled. It skips Office conversion
+for detected active content and external media in modern decks. This is
+not a sandbox. To avoid launching Office, set
+`(setq workbench-slides-powerpoint-graphics nil)` in your profile.
+No cloud account or upload is required. The current preview keeps a
+private temporary PDF and up to six page images for quick navigation.
+`q` leaves the deck available to resume. Replacing the deck, killing
+`*Workbench Slides*` or a normal daemon exit releases these files.
+
 ## Present
 
 | Key | Action |
@@ -32,10 +117,10 @@ These are full HD exports from the same Canvas painter used in Emacs.
 | `b` | Blank the slide. Move with `j` or `k` and press `b` to resume |
 | `?` | Show the shortcuts and current rendering size |
 | `v` | Switch between public source text and automatic display |
-| `o`, `d` | Open a file or image folder, or choose a bundled example |
+| `L`, `o`, `d` | Browse the PowerPoint library, open a file or image folder, choose an example |
 | `e`, `g` | Visit the source, or reload the saved deck at the same slide |
 | `E` | Export the loaded Canvas deck to a new full HD or 4K PNG folder |
-| `q` | Dismiss the guide or blank screen. On a slide, return to the previous workspace |
+| `q` | Dismiss the guide or blank screen, then return to the library or previous workspace |
 
 For a projector, show Slides in one window and use `F11` then `f`. All copies
 of the viewer in a profile share the current page. `b` blanks the viewer
@@ -44,8 +129,8 @@ visible on a shared screen. Leave screen sharing before editing private notes.
 
 You can also use `M-x workbench/open-slides`. With a prefix argument it asks
 for a file or folder. A failed read leaves the previous deck available.
-Slides opens on demand in either profile. To start it with the daemon, add
-`slides` to the [startup order](profiles.md#startup-order).
+Slides opens on demand in either profile. Add `slide-library` for the
+browser or `slides` for the viewer to the [startup order](profiles.md#startup-order).
 
 ## Write an Org deck
 
@@ -228,7 +313,7 @@ its standard library locally. It renders the loaded public pages from
 scratch and publishes the numbered PNGs together. Press `g` first if
 the saved deck changed. A text-only page stops the export with its page
 number. For image decks or mixed decks, keep the originals or use the
-upstream exporter. No Python is needed to present a deck.
+upstream exporter. Org, Markdown and image folders work without Python.
 
 Small splits, terminals, very dense content and missing glyphs use normal
 Emacs text. Try a larger window, `v` or text scaling. Without zlib or JSON
@@ -240,7 +325,8 @@ native PNG and JPEG display and show filenames in text mode.
 On an existing Workbench installation, switch to the checkout containing
 these changes. Save any work and restart only the affected profile with
 `workbench restart personal` or `workbench restart work`. No Doom package
-change is needed. Verify `SPC w v`, `d` and `?`. To roll back, restore your
+change is needed. Verify `SPC w l`, `a` and `RET` with a trusted file.
+To roll back, remove any `slide-library` startup entry, restore your
 previous checkout and restart that profile. Deck files are unchanged.
 
 See [Canvas](canvas.md) for the drawing API and [the rendering decision](../design_decisions/0079-render-slide-outlines-at-display-size.md)

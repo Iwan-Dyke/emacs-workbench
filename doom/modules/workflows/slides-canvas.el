@@ -7,6 +7,27 @@
 (unless (featurep 'workbench-slides-charts) (load! "slides-charts"))
 (declare-function workbench-slides--art "slides-art")
 (declare-function workbench-canvas-outline-face "../tools/canvas-type")
+(declare-function workbench-canvas-path "../tools/canvas-path")
+(declare-function workbench-canvas-disc "../tools/canvas-path")
+(declare-function workbench-canvas-surface-vec "../tools/canvas-draw" (surface) t)
+(declare-function workbench-canvas-surface-width "../tools/canvas-draw" (surface) t)
+(declare-function workbench-canvas-wrap "../tools/canvas-draw")
+(declare-function workbench-canvas-make-brush "../tools/canvas-ui" (&rest args) t)
+(declare-function workbench-canvas-brush-surface "../tools/canvas-ui" (brush) t)
+(declare-function workbench-canvas-brush-scale "../tools/canvas-ui" (brush) t)
+(declare-function workbench-canvas-brush-fonts "../tools/canvas-ui" (brush) t)
+(declare-function workbench-canvas-measure "../tools/canvas-ui")
+(declare-function workbench-canvas-text-line "../tools/canvas-ui")
+(declare-function workbench-canvas-label-at "../tools/canvas-ui")
+(declare-function workbench-canvas-box "../tools/canvas-ui")
+(declare-function workbench-slides--table "slides-charts")
+(declare-function workbench-slides--bars "slides-charts")
+(declare-function workbench-slides--figures "slides-charts")
+(declare-function workbench-slides--chart "slides-charts")
+(declare-function workbench-slides--compare "slides-charts")
+(declare-function workbench-slides--totals "slides-charts")
+(declare-function workbench-slides--trend "slides-charts")
+(declare-function workbench-slides--timeline "slides-charts")
 (defconst workbench-slides--ink
   '(:bg #xff0b1729 :fg #xfffff6e6 :muted #xffb5c9de :line #xff2b405b
     :accent #xffff845c :blue #xff69d7cd))
@@ -192,6 +213,20 @@
       (workbench-canvas-label-at brush 1 line 160 (+ y 94) 960 :muted 'centre)
       (setq y (+ y leading)))))
 
+(defun workbench-slides--reading (brush title body compact)
+  "Typeset extracted text literally, preserving each paragraph and its order."
+  (when (> (+ (length title) (length body)) 1400) (throw 'text nil))
+  (workbench-slides--heading brush title compact)
+  (let* ((lines (cl-loop for paragraph in (split-string body "\n" t)
+                         append (workbench-slides--lines brush 1 paragraph 1084)))
+         (leading (if compact 42 54))
+         (height (* leading (length lines))))
+    (when (> height 420) (throw 'text nil))
+    (when lines
+      (workbench-canvas-box brush 80 223 4 height :blue 2)
+      (cl-loop for line in lines for y from (+ 223 (/ leading 2)) by leading
+               do (workbench-canvas-label-at brush 1 line 110 y 1084 :fg)))))
+
 (defun workbench-slides--paint-page (surface deck index compact)
   (catch 'text
     (let* ((pages (plist-get deck :slides))
@@ -208,22 +243,24 @@
                                 (workbench-canvas-outline-face (* unit (if compact 54 64)) 'bold)
                                 (workbench-canvas-outline-face (* unit (if compact 74 90)) 'bold)
                                 (workbench-canvas-outline-face (* unit (if compact 28 37)) 'bold))))
-           (table (workbench-slides--table body))
+           (office (plist-get deck :powerpoint))
+           (table (unless office (workbench-slides--table body)))
            (header (car table))
            (rows (if (= 2 (length header))
                      (mapcar (lambda (row) (cons (car row) (cadr row))) (cdr table))
-                   (workbench-slides--bars body)))
+                   (unless office (workbench-slides--bars body))))
            (comparison (and (= 3 (length header)) table))
-           (figures (workbench-slides--figures body)))
+           (figures (unless office (workbench-slides--figures body))))
       ;; Wrapping as prose would destroy indentation and column boundaries.
       (when (or (plist-get slide :plain)
-                (and (not rows) (not comparison) (not code)
+                (and (not office) (not rows) (not comparison) (not code)
                      (string-match-p (rx bol (* blank)
                                          (or "|" (seq "#+begin_" (or "src" "example") word-end)))
                                      body)))
         (throw 'text nil))
       (fillarray (workbench-canvas-surface-vec surface) (plist-get workbench-slides--ink :bg))
       (cond
+       (office (workbench-slides--reading brush title body compact))
        ((equal layout "two-cols")
         (if code (throw 'text nil) (workbench-slides--columns brush title body compact)))
        ((and (not rows) (not comparison) (not code)
@@ -254,7 +291,8 @@
       (workbench-canvas-path brush :accent
         [[80 73] [92 50] [101 50] [89 73]]
         [[95 73] [107 50] [116 50] [104 73]])
-      (let ((label (workbench-slides--balance brush 0 (upcase (plist-get deck :title)) 600)))
+      (let ((label (workbench-slides--balance
+                    brush 0 (if office "POWERPOINT   /   TEXT PREVIEW" (upcase (plist-get deck :title))) 600)))
         (when (> (length label) 2) (throw 'text nil))
         (cl-loop for line in label for y from (if (cdr label) 41 61) by 26
                  do (workbench-canvas-label-at brush 0 line 129 y 600 :muted)))

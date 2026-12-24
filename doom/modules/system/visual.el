@@ -10,9 +10,9 @@
 ;;; ── Lin (enhanced hl-line for list buffers) ────────────────────────────────
 
 (declare-function lin-mode "ext:lin")
-;; Configure the four modes directly. Setting lin-mode-hooks alone only
+;; Configure these modes directly. Setting lin-mode-hooks alone only
 ;; registers them when lin-global-mode is enabled.
-(dolist (hook '(workbench-repos-mode-hook workbench-cc-mode-hook
+(dolist (hook '(workbench-repos-mode-hook workbench-slide-library-mode-hook workbench-cc-mode-hook
                 org-agenda-mode-hook dired-mode-hook))
   (add-hook hook #'lin-mode))
 
