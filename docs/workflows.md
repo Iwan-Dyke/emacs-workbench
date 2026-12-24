@@ -68,8 +68,9 @@ change roots, timeouts or concurrency.
 - Startup and `r` read local Git state. Incoming and outgoing counts
   compare against the local tracking ref. Use `U` to fetch one checkout,
   `F` to fetch the full set matching your filter and search, or `u` to
-  fetch all, including hidden rows. Changing filters leaves a running
-  batch alone. A failed scan keeps the last rows with a warning.
+  fetch all, including hidden rows. The numbers beside batch shortcuts
+  show how many checkouts each command would consider. Changing filters
+  leaves a running batch alone. A failed scan keeps the last rows with a warning.
   A question mark means Git could not establish the working state.
 - `p` pulls the selected branch. `P` considers **every cached checkout**,
   including those hidden by the current filter. Both use fast-forward only.

@@ -632,6 +632,27 @@ This test verifies both are present and data appears after the footer."
       (when (get-buffer workbench-repos--buffer-name)
         (kill-buffer workbench-repos--buffer-name)))))
 
+(ert-deftest repos-render/network-hints-fit-and-show-scope-before-launch ()
+  (let ((workbench-repos--statuses
+         (append (make-list 12 '(:state clean :behind 1 :ahead 0 :upstream "origin/main"))
+                 (make-list 115 '(:state dirty :behind 0 :ahead 0)))))
+    (dolist (width '(38 55 68 80 106 121 140 160 184))
+      (with-temp-buffer
+        (setq workbench-repos--rendered-width width)
+        (workbench-repos--render-footer 18 t)
+        (should (= 1 (count-lines (point-min) (point-max))))
+        (should (<= (string-width (buffer-string)) width))
+        (should (string-search "[?] keys" (buffer-string)))
+        (when (>= width 55) (should (string-search "[F] fetch matches (18)" (buffer-string))))
+        (when (>= width 160)
+          (should (string-search "[u] fetch all (127)" (buffer-string)))
+          (should (string-search "[P] pull all (12)" (buffer-string))))))
+    (with-temp-buffer
+      (setq workbench-repos--rendered-width 80)
+      (workbench-repos--render-footer 1)
+      (should (string-search "[F] fetch matches (1)" (buffer-string)))
+      (should (string-search "[u] fetch all (127)" (buffer-string))))))
+
 (ert-deftest repos-render/every-advertised-command-is-bound ()
   (dolist (entry workbench-repos--commands)
     (let ((command (lookup-key workbench-repos-mode-map (kbd (car entry)))))

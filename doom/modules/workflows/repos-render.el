@@ -132,7 +132,7 @@
             (when (or repos workbench-repos--statuses) (workbench-repos--render-toolbar)))
           (if (null repos)
               (workbench-repos--render-empty)
-            (workbench-repos--render-footer graphic)
+            (workbench-repos--render-footer (length repos) graphic)
             (insert "\n")
             (workbench-repos--render-table repos)))
         (workbench-view-restore-selections selected #'workbench-repos--select-row)
@@ -417,19 +417,32 @@
                                  (when (> stash 0) (format "⚑%d" stash))))
                  " ")))
 
-(defun workbench-repos--render-footer (&optional graphic)
-  "Wrap commands, keeping the GRAPHIC variant to the most useful keys."
-  (workbench-repos--insert-groups
-   (mapcar (lambda (entry)
-             (concat (propertize (format "[%s]" (car entry)) 'face 'font-lock-keyword-face)
-                     " " (cadr entry)))
-           (if graphic
-               (mapcar (lambda (key) (assoc key workbench-repos--commands))
-                       (if (< workbench-repos--rendered-width 80)
-                           '("o" "/" "U" "F" "?")
-                         '("o" "/" "s" "r" "U" "F" "u" "p" "P" "?")))
-             workbench-repos--commands))
-   (if graphic 150 78)))
+(defun workbench-repos--render-footer (matches &optional graphic)
+  "Show remote scopes before a batch starts, including all MATCHES.
+Fit one GRAPHIC row by dropping less common hints before the help key.
+The commands themselves remain available in every layout."
+  (let* ((all workbench-repos--statuses)
+         (labels
+          (cl-loop for (key label) in workbench-repos--commands
+                   for count = (pcase key
+                                 ("F" matches)
+                                 ("u" (length all))
+                                 ("P" (length (workbench-repos--pullable all))))
+                   collect (cons key (concat (propertize (format "[%s]" key)
+                                                         'face 'font-lock-keyword-face)
+                                             " " label (when count (format " (%d)" count))))))
+         (groups
+          (if graphic
+              (cl-loop for keys in '(("o" "/" "s" "r" "U" "F" "u" "p" "P" "?")
+                                     ("o" "/" "s" "r" "U" "F" "p" "?")
+                                     ("o" "/" "U" "F" "?") ("/" "F" "?"))
+                       for row = (mapcar (lambda (key) (cdr (assoc key labels))) keys)
+                       when (<= (cl-loop for item in row sum (+ 2 (string-width item)))
+                                (- workbench-repos--rendered-width 2))
+                       return row
+                       finally return (list (cdr (assoc "?" labels))))
+            (mapcar #'cdr labels))))
+    (workbench-repos--insert-groups groups (if graphic 184 78))))
 
 (provide 'workbench-repos-render)
 ;;; repos-render.el ends here
