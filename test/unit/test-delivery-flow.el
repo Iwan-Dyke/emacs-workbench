@@ -635,6 +635,26 @@
     (should (= 11 (length (plist-get row :tickets))))
     (should-not (plist-member (car tickets) :completed-label))))
 
+(ert-deftest delivery-flow/hidden-completions-cannot-create-current-type-alerts-on-refresh-failure ()
+  (test-flow--scenario
+    (let* ((workbench-jira-status-done "Done")
+           (workbench-cc--data
+            (test-flow--data
+             '(:key "WB-51" :parent "WB-10" :type "Bug" :status "Done" :resolved "2020-01-01T10:00:00Z")
+             '(:key "WB-52" :parent "WB-10" :type "Bug" :status "Closed" :category "done")
+             '(:key "WB-53" :parent "WB-10" :type "Bug" :status "Done"))))
+      (setf (plist-get workbench-cc--data :workflow-week) '((:key "WB-53")))
+      (dolist (failed '(nil t))
+        (setf (plist-get workbench-cc--data :refresh-failed) failed)
+        (refresh-model)
+        (let* ((row (workbench-delivery--row))
+               (report (plist-get row :report)))
+          (should (= 1 (plist-get report :undated)))
+          (should (equal '("WB-51") (plist-get report :expired)))
+          (should (equal '("WB-53") (workbench-delivery--keys (plist-get row :type-violations))))
+          (should (equal '("WB-53") (workbench-delivery--keys (plist-get report :earlier))))
+          (when failed (should (eq (plist-get row :state) 'unknown))))))))
+
 (ert-deftest delivery-flow/cli-without-dates-needs-at-most-two-extra-key-only-queries ()
   (let ((workbench-jira-status-done "Done")
         (families (list :rows (cl-loop for n from 1 to 100
@@ -700,6 +720,7 @@
       (should (eq 'complete (plist-get family :state)))
       (setf (plist-get (workbench-delivery--flow workbench-delivery--plan "A") :items) nil)
       (setq workbench-cc--data (list :families family :tasks nil :assigned nil :next nil
+                                     :yesterday '((:key "WB-83"))
                                      :wip (list feature bug) :checked (float-time)))
       (refresh-model)
       (let ((row (workbench-delivery--row)))

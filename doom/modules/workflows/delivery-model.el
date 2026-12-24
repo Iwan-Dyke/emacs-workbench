@@ -104,13 +104,18 @@
           (criteria "Needs value")
           (t "Needs both"))))
 
+(defun workbench-delivery--done-status-p (issue)
+  "Return whether ISSUE's last observed Jira status was Done.
+This does not establish that the observation is still current."
+  (or (equal (plist-get issue :category) "done")
+      (and workbench-jira-status-done (equal (plist-get issue :status) workbench-jira-status-done))))
+
 (defun workbench-delivery--issue-state (issue)
   "Return the delivery stage of ISSUE based solely on the source."
   (let ((status (plist-get issue :status)))
     (cond
      ((plist-get issue :unknown) 'unknown)
-     ((or (equal (plist-get issue :category) "done")
-          (equal status workbench-jira-status-done)) 'done)
+     ((workbench-delivery--done-status-p issue) 'done)
      ((equal status workbench-jira-status-wip) 'active)
      ((equal status workbench-jira-status-backlog) 'backlog)
      ((workbench-delivery--todo-p issue) 'next)

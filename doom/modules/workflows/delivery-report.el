@@ -20,6 +20,7 @@
 (declare-function workbench-delivery--time "delivery-evidence")
 (declare-function workbench-delivery--issue "delivery-model")
 (declare-function workbench-delivery--issue-state "delivery-model")
+(declare-function workbench-delivery--done-status-p "delivery-model")
 (declare-function workbench-delivery--pace "delivery-pace")
 
 (defcustom workbench-delivery-extra-ticket-types nil
@@ -127,7 +128,10 @@ An edit, a comment and an undated Done status cannot date a completion."
       (let ((state (plist-get issue :state))
             (band (plist-get (plist-get issue :pace) :band)))
         (cond
-         ((eq state 'done)
+         ;; A failed refresh keeps state unknown. Still apply the date
+         ;; window to cached Done rows so they never return as open work.
+         ((or (eq state 'done)
+              (and (eq state 'unknown) (workbench-delivery--done-status-p issue)))
           (let* ((key (plist-get issue :key))
                  (time (or (workbench-delivery--time (plist-get issue :resolved))
                            ;; The first child search may omit the resolution
@@ -178,7 +182,7 @@ An edit, a comment and an undated Done status cannot date a completion."
        (delq nil (list (when (> n 0)
                          (if (member (plist-get row :id) workbench-delivery--week-flows)
                              "H  Fold past week" (format "H  +%d done in 7d" n)))
-                       (when (> missing 0) (format "%d done undated" missing))))
+                       (when (> missing 0) (format "%d older or undated" missing))))
        "  ·  "))))
 
 (defun workbench-delivery--report-rows (rows data index)
@@ -289,9 +293,8 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
           (setf (plist-get row :tickets) tickets
                 (plist-get row :report) report
                 (plist-get row :type-violations)
-                (seq-filter (lambda (i) (and (plist-get i :type-violation)
-                                              (not (member (plist-get i :key) (plist-get report :expired)))))
-                            tickets)))))
+                (seq-filter (lambda (i) (plist-get i :type-violation))
+                            (append (plist-get report :current) (plist-get report :earlier)))))))
     rows))
 
 (defun workbench-delivery--empty-report (row)
