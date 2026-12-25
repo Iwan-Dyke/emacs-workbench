@@ -1,5 +1,25 @@
 ;;; knot-physics.el --- Bounded spring layout for a live neighbourhood -*- lexical-binding: t; -*-
 
+(require 'workbench-knot-types
+         (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+(declare-function workbench-knot--motion-profile "knot-config")
+
+(declare-function workbench-canvas-image-surface "../tools/canvas-ui")
+(declare-function workbench-knot--paint "knot-canvas")
+(declare-function workbench-knot--active-p "knot-data")
+(declare-function workbench-knot--fit "knot-geometry")
+(declare-function workbench-knot--neighbours "knot-geometry")
+(declare-function workbench-knot--point "knot-geometry")
+(declare-function workbench-knot--visible "knot-geometry")
+(declare-function workbench-knot--live-config "knot-live")
+(declare-function workbench-knot--live-start "knot-live")
+(declare-function workbench-knot--redraw "knot-ui")
+
+(defvar workbench-knot--current)
+(defvar workbench-knot--directory)
+(defvar workbench-knot--image)
+(defvar workbench-knot--owner)
+
 (defvar workbench-knot-motion-enabled t
   "Animate small Canvas neighbourhoods on entry and expansion.
 Set nil for reduced motion. No timer is needed for a settled graph.")
@@ -51,6 +71,13 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
       (set-process-sentinel job #'ignore)
       (when (process-live-p job) (delete-process job)))))
 
+(defun workbench-knot--finish-live (session current failed)
+  "Release the worker before checking CURRENT and repainting stable geometry."
+  (workbench-knot--freeze session)
+  (when (funcall current)
+    (workbench-knot--redraw session)
+    (when failed (message "KNOT motion stopped. Check Node and the configured KNOT solver"))))
+
 (defun workbench-knot--animate (s &optional explicit arrivals)
   "Schedule one frame at a time. Only visible graphical buffers are repainted."
   (workbench-knot--freeze s)
@@ -71,9 +98,9 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
                                         (get-buffer-window b t))) (workbench-knot--views s)))))
       (cond
        ((and window (<= 65 n 4096) (not arrivals)
-             (assoc workbench/profile workbench-knot-live-profiles))
+             (workbench-knot--motion-profile))
         (if-let* ((config (workbench-knot--live-config s)))
-            (workbench-knot--live-start s ids window config explicit)
+            (workbench-knot--live-start s ids window config explicit #'workbench-knot--finish-live)
           (when explicit (message "Check Node and KNOT solver paths for this profile"))))
        ((or (not window) (> n 64) (< n 2))
         (when explicit

@@ -2,6 +2,31 @@
 
 (require 'test-helper)
 (workbench-test-load-module "modules/workflows/slides")
+;; This suite also tests private layout helpers directly.
+(workbench-test-load-module "modules/workflows/slides-canvas")
+
+(ert-deftest slides/readers-parse-both-decks-without-loading-the-stage ()
+  (workbench-test-fresh-emacs
+   '(progn
+      (workbench-test-load-module "modules/workflows/slides-source")
+      (dolist (file '("after-hours.org" "pipeline.md"))
+        (let ((deck (workbench-slides--read
+                     (expand-file-name (concat "examples/" file) doom-user-dir))))
+          (should (> (length (plist-get deck :slides)) 0))))
+      (should-not (featurep 'workbench-slides))
+      (should-not (featurep 'workbench-canvas-draw)))))
+
+(ert-deftest slides/library-needs-paths-but-stage-waits-for-first-paint ()
+  (workbench-test-fresh-emacs
+   '(progn
+      (workbench-test-load-module "modules/workflows/slides")
+      (should (fboundp 'workbench-canvas-disc))
+      (should-not (featurep 'workbench-slides-canvas))
+      (should-not (featurep 'workbench-slides-art))
+      (should (workbench-slides--paint
+               (workbench-canvas-make-surface 640 360)
+               (workbench-slides--read workbench-slides--example) 0))
+      (should (featurep 'workbench-slides-canvas)))))
 
 (ert-deftest slides/read-only-sections-and-keep-notes-off-screen ()
   (workbench-test-with-temp-file file
@@ -457,7 +482,7 @@
 (ert-deftest slides/open-navigate-reload-and-return-to-editor ()
   (workbench-test-with-temp-file file "* First\nBody\n* Last\nFin\n"
     (let ((workbench-slides--name "*slides-test*")
-          (previous (frame-parameter nil 'workbench-slides-return))
+          (previous (frame-parameter nil 'workbench-workspace-returns))
           (workspace "editor"))
       (unwind-protect
           (save-window-excursion
@@ -485,7 +510,7 @@
               (should (string-search "Updated" (buffer-string)))
               (call-interactively (key-binding (kbd "q")))
               (should (equal workspace "editor"))))
-        (set-frame-parameter nil 'workbench-slides-return previous)
+        (set-frame-parameter nil 'workbench-workspace-returns previous)
         (when (get-buffer workbench-slides--name) (kill-buffer workbench-slides--name))))))
 
 (provide 'test-slides)

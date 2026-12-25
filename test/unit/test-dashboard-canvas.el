@@ -209,7 +209,7 @@
             (should (= 1 (length workbench-panel--hits)))
             (should (seq-some (lambda (pixel) (/= bg pixel)) (workbench-canvas-surface-vec surface)))
             (setq workbench-panel--hits nil height (workbench-repos--panel-height width))
-            (workbench-repos--paint brush width counts)
+            (workbench-repos--paint brush width counts #'workbench-repos--apply-filter)
             (should (= 6 (length workbench-panel--hits)))
             (should-not (workbench-panel--target 0 0))
             (let (selected)

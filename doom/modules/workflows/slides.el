@@ -3,8 +3,9 @@
 (require 'cl-lib)
 (require 'subr-x)
 (unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
-(load! "slides-canvas")
-(load! "slides-markdown")
+;; Browsing files and viewing image decks do not require the stage renderer.
+(autoload 'workbench-slides--paint
+  (expand-file-name "slides-canvas" (file-name-directory load-file-name)))
 (load! "slides-source")
 (load! "slides-powerpoint")
 (load! "slides-library")
@@ -40,7 +41,9 @@
 (declare-function org-fold-show-context "org-fold")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-canvas-insert "../tools/canvas-ui")
-(declare-function workbench/open-home "session")
+(unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
+(declare-function workbench-workspace-enter "../tools/workspace-navigation")
+(declare-function workbench-workspace-return "../tools/workspace-navigation")
 
 (defconst workbench-slides--example
   (expand-file-name "../../examples/after-hours.org" (file-name-directory load-file-name)))
@@ -54,6 +57,13 @@
 (defvar-local workbench-slides--text nil)
 (defvar-local workbench-slides--controls t)
 (defvar-local workbench-slides--panel nil)
+(defvar-local workbench-slides-buffer-preview-function nil
+  "Command for previewing a verified fileless source in this buffer.")
+(put 'workbench-slides-buffer-preview-function 'risky-local-variable t)
+(defvar-local workbench-slides--preview-label nil)
+(defvar-local workbench-slides--preview-check nil)
+(defvar-local workbench-slides--replace-preview-hook nil
+  "Close a prior transient presentation owned by this source buffer.")
 
 (defun workbench-slides--pages ()
   (plist-get workbench-slides--deck :slides))
@@ -140,9 +150,12 @@
      "  Browse    TAB           Focus tree        L            Slide library\n"
      (when (workbench-slide-library--pair) "            T             Toggle thumbnails in the tree\n")
      "            o             Open deck\n"
-     "            d             Example decks     g            Reload saved deck\n"
-     (if office "            PowerPoint previews are read-only.\n\n"
-       "            e             Edit source       E            Export PNGs\n\n")
+     (if workbench-slides--preview-label
+         (concat "  Preview   " workbench-slides--preview-label
+                 "   e  Return to note   E  Export public PNGs\n\n")
+       (concat "            d             Example decks     g            Reload saved deck\n"
+               (if office "            PowerPoint previews are read-only.\n\n"
+                 "            e             Edit source       E            Export PNGs\n\n")))
      "  Return    ? / q         Close this guide. Press q on a slide to leave."
      (when-let* ((reason (or (plist-get workbench-slides--deck :fallback)
                              (and (plist-get (workbench-slides--page) :raster-failed) "render"))))
@@ -262,6 +275,8 @@
   "Reload the saved deck, keeping the current slide when possible."
   (interactive)
   (when workbench-slides--opening (user-error "Already opening a presentation"))
+  (when workbench-slides--preview-label
+    (user-error "Press q and preview the saved note again"))
   (let ((file (or (car workbench-slides--failure) (plist-get workbench-slides--deck :file))))
     (cond
      ((null file) (user-error "Open a deck first"))
@@ -281,11 +296,11 @@
   (when (plist-get workbench-slides--deck :powerpoint)
     (user-error "PowerPoint is read-only. Use L for the library or g to reload"))
   (let ((page (workbench-slides--page)))
-    (if (not (plist-get page :begin))
-        (find-file (plist-get page :image))
-      (find-file (plist-get workbench-slides--deck :file))
-      (goto-char (plist-get page :begin))
-      (when (derived-mode-p 'org-mode) (org-fold-show-context)))))
+    (cond (workbench-slides--preview-label (quit-window t))
+          ((not (plist-get page :begin)) (find-file (plist-get page :image)))
+          (t (find-file (plist-get workbench-slides--deck :file))
+             (goto-char (plist-get page :begin))
+             (when (derived-mode-p 'org-mode) (org-fold-show-context))))))
 
 (defun workbench-slides-toggle-text ()
   "Switch between native text and automatic Canvas display."
@@ -301,20 +316,12 @@
 
 (defun workbench-slides--enter ()
   "Enter Slides while remembering the original workspace per frame."
-  (let ((previous (+workspace-current-name)))
-    (unless (equal previous "slides")
-      (+workspace-switch "slides" t)
-      ;; The preceding startup tab is only a stop on the way to Slides.
-      (set-frame-parameter nil 'workbench-slides-return
-                           (or (bound-and-true-p workbench--startup-origin) previous))
-      (set-frame-parameter nil 'workbench-slides-from-library nil))))
+  (when (workbench-workspace-enter "slides")
+    (set-frame-parameter nil 'workbench-slides-from-library nil)))
 
 (defun workbench-slides--leave ()
-  (let ((previous (frame-parameter nil 'workbench-slides-return)))
-    (set-frame-parameter nil 'workbench-slides-from-library nil)
-    (if (and previous (+workspace-exists-p previous))
-        (+workspace-switch previous)
-      (workbench/open-home))))
+  (set-frame-parameter nil 'workbench-slides-from-library nil)
+  (workbench-workspace-return "slides"))
 
 (defun workbench-slides--dismiss-import ()
   "Dismiss a pending or failed import and restore the last verified deck."
@@ -330,6 +337,7 @@
   (cond (workbench-slides--panel
          (setq workbench-slides--panel nil)
          (workbench-slides--render))
+        (workbench-slides--preview-label (quit-window t))
         ((frame-parameter nil 'workbench-slides-from-library) (workbench/open-slide-library))
         ((and (workbench-slides--dismiss-import) workbench-slides--deck))
         (t (workbench-slides--leave))))
@@ -372,6 +380,11 @@ slides already loaded in the viewer, never source buffers or speaker notes."
   (workbench-slides--ready)
   (when (plist-get workbench-slides--deck :powerpoint)
     (user-error "Use PowerPoint to export the original presentation"))
+  (when workbench-slides--preview-check
+    (unless (yes-or-no-p (format "Write public slides from %s as local PNGs? "
+                                 workbench-slides--preview-label))
+      (user-error "Export cancelled"))
+    (funcall workbench-slides--preview-check))
   (let* ((target (directory-file-name (expand-file-name directory)))
          (parent (file-name-directory target))
          (deck workbench-slides--deck)
@@ -394,6 +407,8 @@ slides already loaded in the viewer, never source buffers or speaker notes."
               (unless (workbench-slides--paint surface deck i)
                 (user-error "Slide %d needs text fallback. Simplify it before exporting" (1+ i)))
               (workbench-canvas-write-png surface (expand-file-name (format "%03d.png" (1+ i)) stage)))
+            ;; Writing multiple PNGs can yield to the source's refresh worker.
+            (when workbench-slides--preview-check (funcall workbench-slides--preview-check))
             (rename-file stage target)
             (setq stage nil)
             (message "Exported %d slides at %d × %d" (length pages) width height)
@@ -425,18 +440,22 @@ slides already loaded in the viewer, never source buffers or speaker notes."
                             (workbench-slides--hint
                              (if (cdr choices) (format "1-%d" (length choices)) "1") "choose")
                           "")
+                        (when workbench-slides--preview-label
+                          (concat "   " workbench-slides--preview-label))
                         (workbench-slides--hint "?" "help")
                         (workbench-slides--hint "j/k" "move")
                         (when (workbench-slide-library--pair) (workbench-slides--hint "TAB" "tree"))
                         (workbench-slides--hint "/" "jump")
-                        (workbench-slides--hint "L" "library")
+                        (if workbench-slides--preview-label
+                            (workbench-slides--hint "E" "export PNGs")
+                          (workbench-slides--hint "L" "library"))
                         (workbench-slides--hint "f" (if (workbench-slide-library--pair) "present" "hide bar"))
                         (workbench-slides--hint "b" "blank")
-                        (workbench-slides--hint "o" "open")
-                        (workbench-slides--hint "d" "examples")
+                        (unless workbench-slides--preview-label (workbench-slides--hint "o" "open"))
+                        (unless workbench-slides--preview-label (workbench-slides--hint "d" "examples"))
                         (unless (plist-get workbench-slides--deck :powerpoint)
-                          (workbench-slides--hint "e" "source"))
-                        (workbench-slides--hint "g" "reload")
+                          (workbench-slides--hint "e" (if workbench-slides--preview-label "note" "source")))
+                        (unless workbench-slides--preview-label (workbench-slides--hint "g" "reload"))
                         (workbench-slides--hint "v" (if workbench-slides--text "auto" "text"))))
       (when (and hint (<= (+ (string-width header) (string-width hint)) room))
         (setq header (concat header hint))))
@@ -494,8 +513,40 @@ slides already loaded in the viewer, never source buffers or speaker notes."
     (dolist (key (cdr entry))
       (evil-define-key 'normal workbench-slides-mode-map (kbd key) (car entry)))))
 
+(defun workbench-slides-preview (deck label check &optional detach-hook)
+  "Preview DECK with source LABEL, revalidating with CHECK before export.
+DETACH-HOOK is an optional source hook for closing a detached preview.
+Keep the user's presentation and library selection in their own workspace."
+  (run-hooks 'workbench-slides--replace-preview-hook)
+  (let* ((source (current-buffer))
+         (buffer (generate-new-buffer "*Slide preview*"))
+         (hooks (delq nil (list 'kill-buffer-hook 'change-major-mode-hook
+                                'workbench-slides--replace-preview-hook detach-hook)))
+         (close (lambda ()
+                  (when (and (buffer-live-p buffer)
+                             (eq check (buffer-local-value 'workbench-slides--preview-check buffer)))
+                    (kill-buffer buffer))))
+         (release (lambda ()
+                    (when (buffer-live-p source)
+                      (with-current-buffer source
+                        (dolist (hook hooks) (remove-hook hook close t))))))
+         shown)
+    (unwind-protect
+        (progn
+          (with-current-buffer buffer
+            (workbench-slides-mode)
+            (add-hook 'kill-buffer-hook release nil t)
+            (add-hook 'change-major-mode-hook release nil t)
+            (setq workbench-slides--preview-label label workbench-slides--preview-check check)
+            (workbench-slides--install deck))
+          (dolist (hook hooks) (add-hook hook close nil t))
+          (pop-to-buffer-same-window buffer)
+          (workbench-slides--render)
+          (setq shown t))
+      (when (and (not shown) (buffer-live-p buffer)) (kill-buffer buffer)))))
+
 (defun workbench/open-slides (&optional file)
-  "View a PowerPoint FILE, a saved Org or Markdown buffer, or the last deck.
+  "View a PowerPoint FILE, saved Org, Markdown, KNOT revision or the last deck.
 The first visit outside a deck shows the example. Use a prefix to choose a file."
   (interactive
    (list (cond (current-prefix-arg (read-file-name "PowerPoint, Org, Slidev or image folder: " nil nil t))
@@ -507,6 +558,11 @@ The first visit outside a deck shows the example. Use a prefix to choose a file.
                                           (workbench-slides--markdown-p buffer-file-name)))
                 (when (buffer-modified-p) (user-error "Save the deck before presenting"))
                 buffer-file-name))))
+  (if (and (not file) workbench-slides-buffer-preview-function)
+      (funcall workbench-slides-buffer-preview-function)
+    (workbench-slides--open-file-or-resume file)))
+
+(defun workbench-slides--open-file-or-resume (file)
   (let* ((library (derived-mode-p 'workbench-slide-library-mode))
          (buffer (workbench-view-buffer workbench-slides--name 'workbench-slides-mode))
          (source (or (and file (expand-file-name file))

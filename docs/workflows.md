@@ -2,7 +2,8 @@
 
 Each profile has a separate daemon. Run `startup` for personal or
 `startup-work` for work. The first graphical frame opens **PACE** on work
-and `main` with the Doom dashboard on personal. Use `SPC w h` to return.
+and `main` with the Doom dashboard or [Resume](project-links.md#personal-home)
+on personal. Use `SPC w h` to return.
 Agenda, Repos, Files, Slides and the profile agent follow home in the tab list.
 Personal KNOT startup remains optional. [Set the order](profiles.md#startup-order)
 or add a weeknote. `SPC TAB TAB` switches workspaces and `SPC w s` retries
@@ -13,6 +14,12 @@ a decision in this week’s note. `SPC w g` shows the available checkouts.
 Select one and press `o` to start coding or `RET` for just the project.
 From an editor, `SPC w d` returns to the project dashboard while keeping
 the other panes and agent. `SPC w h` returns to team delivery on work.
+
+Press `C-c e` on a workflow or a Story with a confirmed parent to inspect
+[local Feature links](project-links.md#work-feature-links). On personal,
+`SPC w m` records a next step in a pinned project. `SPC w u` opens Resume.
+For an unrelated web query use [`SPC s w`](project-links.md#web-search).
+Work searches require a configured provider and explicit confirmation.
 
 ## Present a deck
 

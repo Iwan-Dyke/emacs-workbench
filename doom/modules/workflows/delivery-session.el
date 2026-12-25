@@ -3,8 +3,15 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(defvar workbench-delivery--detail-error)
+(defvar workbench-delivery--page)
+(defvar workbench-delivery--pending)
+(defvar workbench-delivery--ticket)
+(declare-function workbench-delivery--read-issue "delivery-data")
+(declare-function workbench-delivery--ink "delivery-text-core")
+(declare-function workbench-delivery--muted "delivery-text-core")
+(declare-function workbench-delivery--ticket-body "delivery-ticket")
 
-(defvar doom-user-dir)
 (defvar workbench-cc--data)
 (defvar workbench-cc--buffer-name)
 (defvar workbench-cc--latest-refresh)
@@ -26,7 +33,6 @@
 (defvar workbench/profile)
 (declare-function workbench-delivery--comment-page "delivery-evidence")
 (declare-function workbench-delivery-render "delivery")
-(declare-function workbench-delivery--by-id "delivery-plan")
 (declare-function workbench-delivery--scope "delivery-plan")
 (declare-function workbench-delivery--change "delivery-plan")
 (declare-function workbench-delivery--flows "delivery-plan")
@@ -50,26 +56,6 @@ Not the page return stack, which is `workbench-delivery--history'.")
 (defvar-local workbench-delivery--resolutions-pending nil)
 (defvar workbench-jira-refresh-interval)
 (defvar workbench-jira-project)
-(defvar-local workbench-delivery--page 'overview)
-(defvar-local workbench-delivery--selected nil "Selected workflow ID.")
-(defvar-local workbench-delivery--target nil "Selected person, choice or ticket key.")
-(defvar-local workbench-delivery--ticket nil "Ticket displayed in detail.")
-(defvar-local workbench-delivery--history nil)
-(defvar-local workbench-delivery--allocation nil)
-(defvar-local workbench-delivery--pending nil)
-(defvar-local workbench-delivery--detail-error nil)
-(defvar-local workbench-delivery--new-page nil)
-(defvar-local workbench-delivery--expanded nil "Show the selected workflow's people and assigned work.")
-(defvar-local workbench-delivery--open-flows nil
-  "Workflow IDs kept open in the report. Never written to the planning file.")
-(defvar-local workbench-delivery--week-flows nil
-  "Workflows showing the rest of their seven-day completion history.")
-(defvar-local workbench-delivery--ticket-offsets nil
-  "First visible ticket index per open workflow in this view.")
-(defvar-local workbench-delivery--layout-mode 'auto)
-(defvar-local workbench-delivery--canvas nil)
-(defvar-local workbench-delivery--zoom nil)
-
 (defun workbench-delivery--install (pair)
   "Publish a validated, durable plan and revision token from PAIR."
   (setq workbench-delivery--plan (car pair)
@@ -110,17 +96,6 @@ Not the page return stack, which is `workbench-delivery--history'.")
       (workbench-delivery--install (workbench-delivery--store nil nil t))
       (workbench-delivery-render)
       (workbench-cc-refresh))))
-
-(defun workbench-delivery--row ()
-  "Return the currently selected workflow row, or nil."
-  (workbench-delivery--by-id (plist-get workbench-delivery--model :rows)
-                             workbench-delivery--selected))
-
-(defun workbench-delivery--open-p (row)
-  "Return non-nil if ROW is pinned open or contains the current ticket."
-  (let ((id (plist-get row :id)))
-    (or (member id workbench-delivery--open-flows)
-        (and (consp workbench-delivery--target) (equal id (car workbench-delivery--target))))))
 
 (defun workbench-delivery--arguments ()
   "Pass only issue references and update stamps into the collection worker."
@@ -324,6 +299,41 @@ A different owner, account set, project or refresh invalidates the reply."
                                                 workbench-delivery--ticket)))
   (workbench-delivery--request-history)
   (message "%s" (plist-get workbench-delivery--model :freshness)))
+
+(defun workbench-delivery-read-board-ticket (key &optional more)
+  "Read KEY from the standalone Canvas board, optionally extending MORE.
+This older view does not own a delivery plan or its evidence cache."
+  (unless (equal workbench/profile "work") (user-error "Jira details require the work profile"))
+  (let ((owner (get-buffer workbench-cc--buffer-name)) (help-window-select t)
+        (request (list key)) buffer)
+    (with-help-window "*Jira ticket*"
+      (with-current-buffer standard-output
+        (setq buffer (current-buffer))
+        (setq-local word-wrap t truncate-lines nil truncate-partial-width-windows nil
+                    line-prefix "  " wrap-prefix "  " workbench-delivery--pending request)
+        (add-hook 'kill-buffer-hook #'workbench-delivery--cancel-detail nil t)
+        (add-hook 'quit-window-hook #'workbench-delivery--cancel-detail nil t)
+        (insert "\n" key "    Reading ticket…\n")))
+    (workbench-delivery--fetch-ticket
+     key
+     (lambda (issue waiting)
+       (when (and (buffer-live-p buffer) (workbench-cc--owner-p owner))
+         (with-current-buffer buffer
+           (when (eq request workbench-delivery--pending)
+             (let ((inhibit-read-only t)
+                   (ok (equal key (plist-get issue :key)))
+                   (saved (point)))
+               (unless waiting (setq workbench-delivery--pending nil))
+               (erase-buffer)
+               (insert "\n" (workbench-delivery--ink key 'font-lock-keyword-face)
+                       (workbench-delivery--muted "    ·    q back to board\n\n")
+                       (workbench-delivery--ink (or (plist-get issue :summary) "Ticket unavailable")
+                                                'workbench-delivery-title) "\n")
+               (when ok (workbench-delivery--ticket-body issue nil #'workbench-delivery-read-board-ticket))
+               (goto-char (min saved (point-max)))
+               (set-buffer-modified-p nil)
+               ok)))))
+     more)))
 
 (provide 'workbench-delivery-session)
 ;;; delivery-session.el ends here

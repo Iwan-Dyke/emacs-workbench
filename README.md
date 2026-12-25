@@ -52,6 +52,8 @@ Working:
 - profile-aware AI: full-window agent workspace and toggled project panes
 - [live editor context](docs/ai-context.md) for project agents, with an optional MCP tool
 - [Trace](docs/code-maps.md) for entry points, callers, hook registrations and tests
+- [Resume and Feature links](docs/project-links.md) for personal next steps and local code, decisions and tests from PACE
+- [Web search in EWW](docs/project-links.md#web-search) with an empty prompt and separate profile settings
 - org-roam knowledge graph, Jira-to-org sync, ADR discovery
 - optional [KNOT workspace](docs/knot.md) with Library, live Canvas graph, Questions and revision-safe editing
 - custom agenda views (today, stale, weeknotes, inbox)
@@ -82,7 +84,7 @@ or fetch all with `u`. `P` includes hidden eligible checkouts. See the
 
 The first graphical frame prepares these workspaces in order.
 
-1. `PACE` on work or `main` with the Doom dashboard on personal
+1. `PACE` on work or `main` with the Doom dashboard or [pinned projects](docs/project-links.md#personal-home) on personal
 2. `agenda` with today’s commitments
 3. `repos` with local Git status
 4. `files` with a full-frame Dirvish preview
@@ -187,11 +189,12 @@ just test                           # shell, Python launcher and ERT tests
 just test-mcp                       # optional, with the Python MCP SDK
 just test-trace                     # optional, after just setup-trace
 just test-isolated                  # fresh Emacs process per test file
+just test-architecture              # check boundaries and compile each Lisp module independently
 just test-daemon                    # real local daemon, no display needed
 just test-behaviour work            # synced Doom and a graphical display
 just test-behaviour personal
 just test-behaviour personal files-frames
-just test-all                       # test, test-daemon and the three graphical suites
+just test-all                       # unit, isolated, architecture, daemon and four graphical suites
 ```
 
 The [testing strategy](docs/testing-strategy.md) explains isolation and
@@ -236,6 +239,9 @@ just stop work
 | Action | Keys |
 | --- | --- |
 | Return home, reopen the project summary or visit the weeknote workspace | `SPC w h`, `SPC w d` or `SPC w n` |
+| Remember a personal next step or resume pinned projects | `SPC w m` or `SPC w u` |
+| Follow the selected PACE Feature to code, decisions and tests | `C-c e` |
+| Search the web with a typed query | `SPC s w` |
 | Open Files or toggle the tree | `SPC f m` or `SPC e` |
 | Open a full or lightweight project workspace | `SPC p o` or `SPC p O` |
 | Find a project file or search | `SPC p f` or `SPC p s` |

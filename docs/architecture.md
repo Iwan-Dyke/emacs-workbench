@@ -1,0 +1,119 @@
+# Workbench module boundaries
+
+`doom/config.el` composes the system, reusable tools, workflows and keymaps
+in that order. A tool has no direct call into a workflow. Add a callback
+or a hook at the point of composition when a shared mechanism needs a
+policy. Prefer a plain function or a buffer-local value when there is
+only one owner.
+
+## Who owns what
+
+| Concern | Owner | Boundary |
+| --- | --- | --- |
+| One response from a child process | `tools/async-eval.el` | Keyed cancellation, input, byte limit, deadline, output and cleanup. Use `:started` to register the owner before sending input and `:private t` for private replies. Adapters decode their own schemas. |
+| Small local state | `tools/profile-state.el` | Profile path, bounded literal bytes, cooperative writer lock and same-directory atomic replacement. Callers validate the complete document. |
+| Return location | `tools/workspace-navigation.el` | Each frame records destinations and origins. Session notifies it on rename or deletion and supplies the Home command. |
+| Local project context | `workflows/project-context.el` | Local checkout and editor eligibility. `tools/editor-context.el` reads an editor. `ai-context.el` alone handles agent consent. |
+| Files and projects | `tools/files.el`, `workflows/coding.el` | Files resolves the selected path. Coding owns workspace creation. `files-session.el` restores the listing in its client frame. |
+| Local Git snapshot | `workflows/repos-cache.el` | The owning generation publishes a scan or status result. Repos and visible Resume buffers receive notifications. A failed scan stays stale until successful discovery. |
+| Remote Git scheduling | `workflows/repos-queue.el` | A paced queue enforces the minimum start interval, cooldown and pull policy. Stopping a batch lets active pulls finish. |
+| Shared rendering | `tools/display.el`, `tools/canvas-*.el`, `workflows/dashboard-canvas.el` | Window recovery, logical coordinates, pixel scaling, theme colours, stable row identity and resize handling. Workflows choose labels and commands. |
+
+### Local state
+
+Resolve a fixed name with `workbench-state-file`. Enclose a read, validation
+and write in `workbench-state-call-with-lock`. Never hold the lock across
+a prompt or async operation. Files must be regular, local, below 1 MiB and
+outside linked profile paths. New directories use private permissions.
+Writes stage beside the destination with mode `0600`, then rename on
+success. This is a cooperative lock. It cannot stop unrelated programs
+from changing a file in place.
+
+Delivery validates the revision token and keeps its own backup and
+recovery copies. Slides merges folder edits against the latest list.
+Resume verifies the selected saved step before deletion. None of these
+formats is used for KNOT revisions. The KNOT adapter keeps its own
+dataset lock, revision test and write receipt.
+
+### KNOT
+
+`knot-config.el` resolves profile grants. Loading the command alone
+starts no worker. `knot-types.el` supplies records at macro expansion
+time, including the setters needed by individually compiled files.
+`knot-data.el` owns one monitor and the current snapshot per daemon.
+`knot-snapshot.el` validates and assembles a candidate before installation.
+`knot-workspace.el` reacts to an accepted model, manages frame attachment,
+resize, theme changes and teardown. Desks and buffers belong to frames.
+The camera, graph navigation and underlying dataset remain shared.
+
+`knot-geometry.el` handles traversal and projection. `knot-canvas.el`
+draws points, relationship paths and labels. `knot-live.el` streams
+solver frames and hands final cleanup back to the motion controller.
+`knot-ui.el` uses an atomic text change for one panel. A drawing failure
+keeps its previous text and exposes a retry with `r`. The verified model
+survives. A text transaction cannot roll back unrelated Canvas pixels.
+
+`tools/knot_bridge.py` builds the node, source, relationship and index
+projection. `tools/knot_questions.cjs` keeps formatting and picker
+choices separate from the official engine. `knot-reader.el` ties a
+fileless reader's undo history to the accepted save. `knot-slides.el`
+is the explicit saved-revision adapter.
+
+### Slides
+
+The Org and Markdown readers share `slides-content.el`. They can run
+without loading the presentation renderer. `slides-typeset.el` is shared
+by page layout and charts. `slides-powerpoint.el` owns a conversion stage
+and rejects an obsolete source before publication. The library borrows
+only the verified PDF for visible thumbnails. The ordinary deck and
+temporary [KNOT preview](slides.md#saved-knot-notes) have different
+buffers and lifetimes.
+
+### PACE
+
+`command-centre.el` retains the refresh owner. `delivery-data.el` passes
+a page reader to `delivery-stories.el`. A partial window keeps verified
+children without claiming completeness. `delivery-facts.el` normalises
+issue evidence and ages. `delivery-ownership.el` indexes direct plans,
+Features, parents and verified home accounts once. `delivery-tasks.el`
+and `delivery-report.el` use the same evidence with different admission
+rules. An account alone cannot import a Task from an unrelated Feature.
+
+`delivery-selection.el` owns selection and week disclosure. Keyboard,
+Canvas and text use the same ordered visible tickets. `delivery-text-core.el`
+provides shared rows to the text, ticket, list and People views.
+`command-centre-surface.el` shares board and overview display operations.
+See [delivery rules](delivery.md) for metric definitions.
+
+### Personal Home and local Feature links
+
+`project-links.el` registers settings and autoloads. `links-resume.el` and
+`links-feature.el` each supply a model and refresh function to
+`links-view.el`. `links-panel.el` redraws a snapshot without reading
+documents. `links-location.el` checks a destination both before switching
+workspaces and after visiting. `trace-view.el` delegates navigation to
+`trace.el` so path, buffer and window ownership can be rechecked at the
+last moment. See [setup and shortcuts](project-links.md).
+
+## Reproduce the boundary checks
+
+```sh
+just test-architecture
+out=$(mktemp -d)
+python3 -I test/architecture/map.py "$out"
+python3 -I test/architecture/boundaries.py "$out"
+```
+
+The map reads Lisp forms without starting Doom. `modules.csv` lists
+files and groups of mutually reachable modules. `edges.csv` counts
+cross-file calls. `calls.csv` gives the caller and the start line of
+its definition. `definitions.csv` lists size and distinct direct callers.
+A group shows coupling. The map omits shared state, generated accessors,
+quoted callbacks and runtime dispatch. Use [behaviour tests](testing-strategy.md)
+to check those paths. The guard enforces specific boundaries and permits
+interaction among the remaining view controllers.
+
+The strict compiler runs one batch process per module using the test
+helper. This catches missing declarations and macros before a combined
+load can mask them. `just test` also verifies declared sources.
+Use `just test-isolated` to catch test files that rely on earlier stubs.

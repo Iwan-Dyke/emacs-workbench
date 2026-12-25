@@ -233,5 +233,30 @@
           (should-not (string-search "PRIVATE" (concat (workbench-repos--progress-line)
                                                        (string-join messages)))))))))
 
+(ert-deftest repos-cache/reject-old-replies-and-publish-empty-scan-exactly-once ()
+  (let* ((workbench-repos--refresh-generation 8)
+         (workbench-repos--statuses (workbench-test--checkouts 1))
+         (workbench-repos--scan-time 100)
+         (workbench-repos--stale-reason nil)
+         (notifications 0)
+         (workbench-repos-snapshot-functions
+          (list (lambda (_) (error "One panel failed to draw"))
+                (lambda (_) (cl-incf notifications)))))
+    (should-not (workbench-repos--accept-snapshot 7 nil 'scan '(t)))
+    (should (zerop notifications))
+    (should (workbench-repos--accept-snapshot 8 nil 'scan nil))
+    (should (eq 'scan workbench-repos--stale-reason))
+    (should (= 100 workbench-repos--scan-time))
+    (should (= 1 (length workbench-repos--statuses)))
+    ;; An update of known repos cannot prove discovery succeeded.
+    (cl-incf workbench-repos--refresh-generation)
+    (workbench-repos--accept-snapshot 9 nil 'status (workbench-test--checkouts 1))
+    (should (eq 'scan workbench-repos--stale-reason))
+    (cl-incf workbench-repos--refresh-generation)
+    (workbench-repos--accept-snapshot 10 nil 'scan '(t))
+    (should-not workbench-repos--statuses)
+    (should-not workbench-repos--stale-reason)
+    (should (= 3 notifications))))
+
 (provide 'test-repos-queue)
 ;;; test-repos-queue.el ends here

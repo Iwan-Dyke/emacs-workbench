@@ -171,7 +171,7 @@
        (when (buffer-live-p owner)
          (with-current-buffer owner
            (workbench-slide-thumbnails--receive job pages status))))
-     :timeout 12 :limit 32768 :label "Slide thumbnails")))
+     :timeout 12 :limit 32768 :label "Slide thumbnails" :private t)))
 
 (defun workbench-slide-thumbnails--reserve (count visible)
   "Free COUNT slots, evicting only the oldest pages outside VISIBLE."

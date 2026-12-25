@@ -1,5 +1,12 @@
 ;;; tools/languages.el -*- lexical-binding: t; -*-
 
+(defvar lsp-auto-guess-root)
+(defvar lsp-enable-suggest-server-download)
+(defvar lsp-headerline-breadcrumb-enable)
+(defvar markdown-enable-wiki-links)
+(defvar markdown-fontify-code-blocks-natively)
+(declare-function lsp-deferred "ext:lsp-mode")
+
 (after! lsp-mode
   (setq lsp-headerline-breadcrumb-enable nil
         lsp-enable-suggest-server-download nil

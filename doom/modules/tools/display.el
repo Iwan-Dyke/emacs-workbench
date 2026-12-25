@@ -91,6 +91,10 @@ The event can come from a different frame, including a deleted frame."
 
 (defun workbench-view-highlight-rows (identify)
   "Highlight only actionable rows, where IDENTIFY returns a non-nil key."
+  ;; Repos or Slides can be the first list in a fresh daemon. Initialise
+  ;; the defaults before making them local, or Lin's first mode hook can
+  ;; leave the next buffer (e.g. Dired) without a default hl-line-face.
+  (require 'hl-line)
   ;; Solaire's remap takes precedence over Lin for the normal hl-line face.
   ;; Give Lin its own face here, and respect a non-default user choice.
   (setq-local hl-line-face 'workbench-dashboard-line

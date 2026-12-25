@@ -612,7 +612,9 @@
 
 (defun wb-delivery-setup ()
   "Start from an empty plan in another disposable directory, using real commands."
-  (setq-local workbench-delivery-state-directory (expand-file-name "~/first-use"))
+  ;; The profile owns the state root. A local variable in a buffer cannot
+  ;; redirect it. Use a fresh profile setting inside this disposable daemon.
+  (setq-default workbench-delivery-state-directory (expand-file-name "~/first-use"))
   (workbench-delivery--install (workbench-delivery--load))
   (workbench-delivery-overview)
   (let ((inputs (list "Imports" "WB-10" "Sam" "Settlement imports"))

@@ -2,8 +2,49 @@
 
 (require 'test-helper)
 (dolist (file '("tools/canvas-draw" "workflows/knot" "workflows/knot-data"
-                "workflows/knot-graph" "workflows/knot-reader" "workflows/knot-ui"))
+                "workflows/knot-graph" "workflows/knot-reader" "workflows/knot-ui"
+                "workflows/knot-workspace"))
   (workbench-test-load-module (concat "modules/" file)))
+
+(defun workbench-test-knot--compiled (name form)
+  "Exercise FORM after compiling NAME without any workspace definitions."
+  (workbench-test-fresh-emacs
+   `(progn
+      (require 'bytecomp)
+      (let* ((file (expand-file-name ,(concat "modules/workflows/" name ".el") doom-user-dir))
+             (out (expand-file-name ,(concat name ".elc") user-emacs-directory))
+             (byte-compile-dest-file-function (lambda (_) out)))
+        (should (byte-compile-file file))
+        (should-not (featurep 'workbench-knot-ui))
+        (should-not (boundp 'workbench-knot--current))
+        (dolist (module '("knot" "knot-data" "knot-tabs"))
+          (workbench-test-load-module (concat "modules/workflows/" module)))
+        (load out nil t))
+      ,form)))
+
+(ert-deftest knot/compiled-question-cache-has-real-setters ()
+  (workbench-test-knot--compiled
+   "knot-questions"
+   '(let ((desk (make-workbench-knot--desk))
+          (reply (json-parse-string "{\"ask\":\"claims\",\"offset\":12,\"spec\":\"demo\"}")))
+      (workbench-knot--use-answer desk reply)
+      (should (eq reply (workbench-knot--desk-answer desk)))
+      (should (= 1 (workbench-knot--desk-offset desk)))
+      (should (equal "demo" (workbench-knot--desk-builder desk)))
+      (workbench-knot--question-base desk "changed")
+      (should-not (workbench-knot--desk-answer desk))
+      (should-not (workbench-knot--desk-cache desk)))))
+
+(ert-deftest knot/compiled-library-keeps-the-filter-callback-dynamic ()
+  (workbench-test-knot--compiled
+   "knot-library"
+   '(cl-letf (((symbol-function 'workbench-knot--view) (lambda (&rest _) (current-buffer)))
+              ((symbol-function 'workbench-knot--active-p) #'ignore)
+              ((symbol-function 'workbench-knot--input)
+               (lambda (&rest _)
+                 (should (functionp workbench-knot--finish-filter)) "term")))
+      (workbench-knot--filter-library nil (make-workbench-knot--desk))
+      (should-not workbench-knot--finish-filter))))
 
 (defun workbench-test-knot ()
   (let* ((model (json-parse-string
@@ -28,6 +69,19 @@
     (let ((workbench/profile "personal"))
       (should (equal "personal" (car (workbench-knot--configuration)))))))
 
+(ert-deftest knot/daemon-settings-own-the-question-and-motion-programs ()
+  (let ((workbench/profile "personal")
+        (workbench-knot-node-program "/bin/sh")
+        (workbench-knot-live-profiles '(("personal" "/bin/sh"))))
+    (with-temp-buffer
+      (setq-local workbench-knot-node-program "/tmp/unused"
+                  workbench-knot-live-profiles '(("personal" "/tmp/unused")))
+      (should (equal "/bin/sh" (workbench-knot--question-node)))
+      (should (equal "/bin/sh" (cadr (workbench-knot--motion-profile))))
+      (setq-local workbench/profile "work")
+      (should-not (workbench-knot--question-node))
+      (should-not (workbench-knot--motion-profile)))))
+
 (ert-deftest knot/depth-and-spatial-selection ()
   (let ((s (workbench-test-knot)))
     (should (equal '("a" "b") (workbench-knot--visible s)))
@@ -46,7 +100,7 @@
          (camera (workbench-knot--camera s))
          (data (workbench-knot--model (workbench-test-knot))))
     (puthash "a" nil (gethash "nodes" data))
-    (setf (workbench-knot--model s) (workbench-knot--assemble s data))
+    (setf (workbench-knot--model s) (workbench-knot-snapshot-assemble (workbench-knot--model s) data))
     (workbench-knot--index s)
     (should (eq a (workbench-knot--node s)))
     (should (eq p (workbench-knot--point s "a")))
@@ -99,7 +153,7 @@
         ('missing-body (puthash "rev" (make-hash-table) (gethash "sources" model)))
         ('missing-pin (puthash "pins" (list (make-hash-table)) (gethash "ab" (gethash "edges" model))))
         ('missing-index (remhash "order" model)))
-      (should-error (workbench-knot--assemble s model))
+      (should-error (workbench-knot-snapshot-assemble (workbench-knot--model s) model))
       (should (eq old (workbench-knot--model s))))))
 
 (ert-deftest knot/positions-are-disposable-and-arrivals-move-alone ()
@@ -301,11 +355,11 @@
     (puthash "question_stamp" "one" snapshot)
     (puthash "question_input" "{}" snapshot)
     (puthash "question_stamp" "two" data)
-    (should-error (workbench-knot--assemble s data))
+    (should-error (workbench-knot-snapshot-assemble snapshot data))
     (puthash "question_stamp" "one" data)
     (should (eq (gethash "question_input" snapshot)
-                (gethash "question_input" (workbench-knot--assemble s data))))
-    (should (equal "one" (gethash "question_stamp" (workbench-knot--known s))))))
+                (gethash "question_input" (workbench-knot-snapshot-assemble snapshot data))))
+    (should (equal "one" (gethash "question_stamp" (workbench-knot-snapshot-known snapshot))))))
 
 (ert-deftest knot/questions-ignore-obsolete-jobs-check-pins-and-stop ()
   (let* ((s (workbench-test-knot)) (workbench-knot--current s)
@@ -415,15 +469,16 @@
 
 (ert-deftest knot/compact-delta-reuses-neighbours-and-rejects-foreign-base ()
   (let* ((s (workbench-test-knot)) (old (workbench-knot--node s "a"))
+         (base (workbench-knot--model s))
          (data (workbench-knot--model (workbench-test-knot))))
-    (puthash "blocks" '("first" "second") (workbench-knot--model s))
-    (should (equal ["first" "second"] (gethash "blocks" (workbench-knot--known s))))
-    (should-not (gethash "nodes" (workbench-knot--known s)))
+    (puthash "blocks" '("first" "second") base)
+    (should (equal ["first" "second"] (gethash "blocks" (workbench-knot-snapshot-known base))))
+    (should-not (gethash "nodes" (workbench-knot-snapshot-known base)))
     (puthash "stamp" "same" old)
     (puthash "stamp" "same" (gethash "a" (gethash "nodes" data)))
-    (should (eq old (gethash "a" (gethash "nodes" (workbench-knot--assemble s data)))))
+    (should (eq old (gethash "a" (gethash "nodes" (workbench-knot-snapshot-assemble base data)))))
     (puthash "unknown" nil (gethash "sources" data))
-    (should-error (workbench-knot--assemble s data))))
+    (should-error (workbench-knot-snapshot-assemble base data))))
 
 (ert-deftest knot/map-filters-only-affect-drawing ()
   (let* ((s (workbench-test-knot)) (workbench-knot--owner s)
@@ -635,3 +690,212 @@
           (should (equal [] (workbench-knot--scene-edges scene)))
           (should-not (workbench-knot--scene-bounds scene))
           (should-not (workbench-knot--simulation s)))))))
+
+(defmacro workbench-test-knot--with-receipt (&rest body)
+  "Exercise a non-file note save in BODY with a controllable reply."
+  (declare (indent 0))
+  `(with-temp-buffer
+     (let* ((s (workbench-test-knot))
+            (workbench-knot--current s)
+            (reply (json-parse-string
+                    "{\"state\":\"saved\",\"note\":\"a\",\"revision\":\"second\"}"))
+            (prompted nil)
+            send-reply)
+       (cl-letf (((symbol-function 'workbench-knot--configuration)
+                  (lambda () (workbench-knot--config s)))
+                 ((symbol-function 'workbench-knot--request)
+                  (lambda (_s _payload started callback)
+                    (funcall started 'writer)
+                    (setq send-reply callback)))
+                 ((symbol-function 'workbench-knot--changed) #'ignore)
+                 ((symbol-function 'yes-or-no-p) (lambda (&rest _) (setq prompted t) nil)))
+         (workbench-knot--editor s "a" "text")
+         (setq workbench-knot--revision "first" workbench-knot--editable t)
+         (insert "Base")
+         (set-buffer-modified-p nil)
+         (buffer-enable-undo)
+         (setq buffer-undo-list nil)
+         (insert " saved")
+         (undo-boundary)
+         (workbench-knot-save)
+         (unwind-protect (progn ,@body)
+           (setq workbench-knot--writing nil)
+           (set-buffer-modified-p nil))))))
+
+(ert-deftest knot/undo-past-receipt-protects-draft ()
+  (workbench-test-knot--with-receipt
+    (funcall send-reply 'writer reply)
+    (should-not (buffer-modified-p))
+    (should-not buffer-file-name)
+    (should (workbench-knot--guard-draft))
+    (should-not prompted)
+    (undo-only)
+    (should (equal (buffer-string) "Base"))
+    (should (buffer-modified-p))
+    (should-not (workbench-knot--guard-draft))
+    (should prompted)))
+
+(ert-deftest knot/undo-during-save-protects-draft ()
+  (workbench-test-knot--with-receipt
+    (undo-only)
+    (should-not (workbench-knot--guard-draft))
+    (should-not prompted)
+    (funcall send-reply 'writer reply)
+    (should (equal workbench-knot--revision "second"))
+    (should (equal (buffer-string) "Base"))
+    (should (buffer-modified-p))
+    (should-not (workbench-knot--guard-draft))
+    (should prompted)))
+
+(ert-deftest knot/undo-to-latest-save-can-close ()
+  (workbench-test-knot--with-receipt
+    (funcall send-reply 'writer reply)
+    (insert " extra")
+    (undo-boundary)
+    (undo-only)
+    (should (equal (buffer-string) "Base saved"))
+    (should-not (buffer-modified-p))
+    (should (workbench-knot--guard-draft))
+    (should-not prompted)))
+
+(ert-deftest knot/second-save-obsoletes-first-undo-checkpoint ()
+  (workbench-test-knot--with-receipt
+    (funcall send-reply 'writer reply)
+    (insert " more")
+    (undo-boundary)
+    (workbench-knot-save)
+    (puthash "revision" "third" reply)
+    (funcall send-reply 'writer reply)
+    (should-not (buffer-modified-p))
+    (undo-only)
+    (should (equal (buffer-string) "Base saved"))
+    (should (buffer-modified-p))
+    (should-not (workbench-knot--guard-draft))
+    (should prompted)))
+
+(ert-deftest knot/old-receipt-cannot-advance-or-clean ()
+  (workbench-test-knot--with-receipt
+    (insert " pending")
+    (funcall send-reply 'replaced reply)
+    (should workbench-knot--writing)
+    (should (equal workbench-knot--revision "first"))
+    (funcall send-reply 'writer reply)
+    (should (equal (buffer-string) "Base saved pending"))
+    (should (buffer-modified-p))
+    (should-not (workbench-knot--guard-draft))
+    (should prompted)))
+
+(defmacro workbench-test-knot--worker (program &rest body)
+  "Use a disposable Python PROGRAM instead of a KNOT dataset."
+  (declare (indent 1))
+  `(workbench-test-with-temp-file script ,program
+     (let* ((workbench-knot--script script)
+            (workbench-knot-watch-enabled nil)
+            (workbench-knot-timeout 5)
+            (s (workbench-test-knot))
+            (workbench-knot--current s))
+       (setf (workbench-knot--config s)
+             (list workbench/profile temporary-file-directory (executable-find "python3")))
+       (unwind-protect (progn ,@body) (workbench-knot--stop s)))))
+
+(ert-deftest knot/receipt-during-send-releases-the-reader ()
+  (workbench-test-knot--worker
+      "import sys\nsys.stdin.read()\nprint('{\"version\":1,\"state\":\"unchanged\"}')\n"
+    (let ((eof (symbol-function 'process-send-eof)) observed)
+      (cl-letf (((symbol-function 'process-send-eof)
+                 (lambda (proc)
+                   (funcall eof proc)
+                   ;; Force the sentinel to run before the call returns.
+                   (setq observed (workbench-test-wait-for
+                                   (lambda () (not (buffer-live-p (process-buffer proc)))) 4)))))
+        (workbench-knot--refresh s))
+      (should observed)
+      (should-not (workbench-knot--reader s))
+      (should (workbench-knot--last s))
+      (should-not (workbench-knot--stale s)))))
+
+(ert-deftest knot/quit-during-send-releases-worker-immediately ()
+  (workbench-test-knot--worker "import sys\nsys.stdin.read()\n"
+    (let (stopped process output)
+      (unwind-protect
+          (progn
+            (cl-letf (((symbol-function 'process-send-string)
+                       (lambda (p _)
+                         (setq process p output (process-buffer p))
+                         (signal 'quit nil))))
+              (condition-case nil (workbench-knot--refresh s) (quit (setq stopped t))))
+            (should stopped)
+            (should process)
+            (should-not (process-live-p process))
+            (should-not (buffer-live-p output))
+            (should-not (workbench-knot--reader s)))
+        (when (and process (process-live-p process)) (delete-process process))))))
+
+(ert-deftest knot/private-json-rejects-trailing-and-foreign-versions ()
+  (dolist (json '("{\"version\":1,\"state\":\"unchanged\"}extra"
+                  "{\"version\":2,\"state\":\"unchanged\"}" "[]" "null"))
+    (workbench-test-knot--worker
+        (format "import sys\nsys.stdin.read()\nprint('%s')\n" json)
+      (workbench-knot--refresh s)
+      (should (workbench-test-wait-for (lambda () (not (workbench-knot--reader s))) 4))
+      (should (workbench-knot--stale s))
+      (should-not (workbench-knot--last s)))))
+
+(ert-deftest knot/private-json-keeps-stderr-out-of-results ()
+  (workbench-test-knot--worker
+      "import sys\nsys.stdin.read()\nprint('test noise', file=sys.stderr)\nprint('{\"version\":1,\"state\":\"unchanged\"}')\n"
+    (workbench-knot--refresh s)
+    (should (workbench-test-wait-for (lambda () (not (workbench-knot--reader s))) 4))
+    (should (workbench-knot--last s))
+    (should-not (workbench-knot--stale s))))
+
+(ert-deftest knot/failed-view-keeps-text-and-retries-after-a-verified-read ()
+  (let* ((s (workbench-test-knot)) (workbench-knot--current s)
+         (reply (json-parse-string "{\"state\":\"snapshot\",\"signature\":\"snapshot-2\"}"))
+         (panel (generate-new-buffer " *knot-failed-view*")))
+    (save-window-excursion
+      (unwind-protect
+          (progn
+            (switch-to-buffer panel)
+            (insert (propertize "Prior text" 'face 'bold))
+            (goto-char 4)
+            (workbench-knot-panel-mode)
+            (set-buffer-modified-p nil)
+            (setq-local workbench-knot--role 'library workbench-knot--owner s
+                        workbench-knot--frame (selected-frame))
+            (setf (workbench-knot--views s) (list panel)
+                  (workbench-knot--reader s) 'reader)
+            (puthash "data" (workbench-knot--model (workbench-test-knot)) reply)
+            (cl-letf (((symbol-function 'workbench-knot--library-text)
+                       (lambda (_) (insert "Incomplete") (error "synthetic display failure"))))
+              (workbench-knot--finish s 0 'reader reply))
+            (should (equal (workbench-knot--signature s) "snapshot-2"))
+            (should (equal (buffer-string) "Prior text"))
+            (should (eq (get-text-property 1 'face) 'bold))
+            (should (= (point) 4))
+            (should-not (buffer-modified-p))
+            (should-not workbench-knot--panel-key)
+            (should (string-match-p "View.*retry" (workbench-knot--stale s)))
+            (should-not (workbench-knot--last s))
+            (setf (workbench-knot--reader s) 'retry)
+            (puthash "data" (workbench-knot--model (workbench-test-knot)) reply)
+            (cl-letf (((symbol-function 'workbench-knot--library-text)
+                       (lambda (_) (insert "Complete"))))
+              (workbench-knot--finish s 0 'retry reply))
+            (should (equal (buffer-string) "Complete"))
+            (should-not (workbench-knot--stale s))
+            (should (workbench-knot--last s)))
+        (kill-buffer panel)))))
+
+(ert-deftest knot/unchanged-map-must-repaint-on-display-retry ()
+  (let* ((s (workbench-test-knot)) (workbench-knot--current s)
+         (reply (json-parse-string "{\"state\":\"snapshot\"}"))
+         (render-base 'unexpected))
+    (setf (workbench-knot--reader s) 'retry
+          (workbench-knot--stale s) "View refresh failed")
+    (puthash "data" (workbench-knot--model (workbench-test-knot)) reply)
+    (cl-letf (((symbol-function 'workbench-knot--redraw)
+               (lambda (_s &optional base) (setq render-base base))))
+      (workbench-knot--finish s 0 'retry reply))
+    (should-not render-base)
+    (should-not (workbench-knot--stale s))))

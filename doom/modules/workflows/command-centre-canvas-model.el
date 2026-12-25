@@ -7,6 +7,7 @@
 (require 'seq)
 
 (declare-function workbench-jira-days-since-update "../tools/jira")
+(declare-function workbench-jira-queue-status "../tools/jira")
 (declare-function workbench-jira-error-p "../tools/jira")
 
 (defvar workbench-jira-project)
@@ -25,13 +26,6 @@
 
 (defconst workbench-cc-canvas--queues '(:backlog :next :wip :review :done)
   "Board columns, left to right.")
-
-(defun workbench-cc-canvas--column-name (queue)
-  "Return the configured Jira status name for QUEUE."
-  (pcase queue
-    (:backlog workbench-jira-status-backlog) (:next workbench-jira-status-next)
-    (:wip workbench-jira-status-wip) (:review workbench-jira-status-review)
-    (:done workbench-jira-status-done)))
 
 (defun workbench-cc-canvas--wip-state (count limit)
   "Classify COUNT work in progress against LIMIT.
@@ -93,7 +87,7 @@ Without `workbench-jira-team-id' the whole board is the only figure.  With
                       ((not (plist-member data queue)) "Not loaded")))
          (tickets (unless error (mapcar #'workbench-cc-canvas--ticket raw))))
     (list :queue queue :name (or (and (eq queue :next) (plist-get data :next-label))
-                                  (workbench-cc-canvas--column-name queue))
+                                  (workbench-jira-queue-status queue))
           :limited (and (memq queue (plist-get data :limited)) t)
           :error error :tickets tickets :count (unless error (length tickets)))))
 

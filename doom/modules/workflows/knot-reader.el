@@ -1,7 +1,35 @@
 ;;; knot-reader.el --- Native text and immutable evidence -*- lexical-binding: t; -*-
 
+(require 'workbench-knot-types
+         (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+(declare-function workbench-knot-preview-slides "knot-slides")
+
+(declare-function workbench-knot--configuration "knot-config")
+(declare-function workbench-knot--reader-back "knot-context")
+(declare-function workbench-knot--reader-layout "knot-context")
+(declare-function workbench-knot--short-revision "knot-context")
+(declare-function workbench-knot--active-p "knot-data")
+(declare-function workbench-knot--changed "knot-data")
+(declare-function workbench-knot--get "knot-data")
+(declare-function workbench-knot--node "knot-data")
+(declare-function workbench-knot--request "knot-data")
+(declare-function workbench-knot--freeze "knot-physics")
+(declare-function workbench-knot--header-button "knot-tabs")
+(declare-function workbench-knot--save-place "knot-tabs")
+(declare-function workbench-knot--tabs "knot-tabs")
+(declare-function workbench-knot--choose "knot-ui")
+(declare-function workbench-knot--status "knot-ui")
+(declare-function workbench-knot--title "knot-labels")
+
+(defvar workbench-knot--current)
+(defvar workbench-knot--owner)
+(defvar workbench-knot--reading-faces)
+
 (declare-function org-id-uuid "org-macs")
 (declare-function markdown-mode "ext:markdown-mode")
+(autoload 'workbench-knot-preview-slides
+  (expand-file-name "knot-slides" (file-name-directory load-file-name)) nil t)
+(defvar workbench-slides-buffer-preview-function)
 
 (defvar-local workbench-knot--note-id nil)
 (defvar-local workbench-knot--revision nil)
@@ -14,9 +42,12 @@
             (define-key map (kbd "C-c C-g") #'workbench-knot-return)
             (define-key map (kbd "C-c C-s") #'workbench-knot-save)
             (define-key map (kbd "C-c C-r") #'workbench-knot-reconcile)
+            (define-key map (kbd "C-c C-p") #'workbench-knot-preview-slides)
             (define-key map [remap save-buffer] #'workbench-knot-save)
             (define-key map [remap evil-write] #'workbench-knot-save)
-            map))
+            map)
+  (setq-local workbench-slides-buffer-preview-function
+              (and workbench-knot-reader-mode #'workbench-knot-preview-slides)))
 
 (defvar-local workbench-knot--title-draft nil)
 (defvar-local workbench-knot--format nil)
@@ -36,12 +67,18 @@
                  (equal workbench-knot--draft-config (workbench-knot--config s)))
         (setq workbench-knot--owner s)))))
 
+(defvar workbench-knot-reader-detach-hook nil
+  "Buffer-local cleanup for temporary views of a KNOT reader.")
+
 (defun workbench-knot--release-readers (s)
   (dolist (b (buffer-list))
-    (with-current-buffer b
-      (when (and workbench-knot-reader-mode (eq workbench-knot--owner s))
-        (setq workbench-knot--owner nil)
-        (unless (buffer-modified-p) (kill-buffer b))))))
+    ;; Detaching a reader can remove its preview from this same buffer list.
+    (when (buffer-live-p b)
+      (with-current-buffer b
+        (when (and workbench-knot-reader-mode (eq workbench-knot--owner s))
+          (setq workbench-knot--owner nil)
+          (run-hooks 'workbench-knot-reader-detach-hook)
+          (unless (buffer-modified-p) (kill-buffer b)))))))
 
 (defun workbench-knot--check-exit ()
   (or (not (seq-some
@@ -138,6 +175,17 @@
     (set-buffer-modified-p t)
     (message "Reconciled draft ready for explicit save")))
 
+(defun workbench-knot--record-save (tick)
+  "Make only this acknowledged edit a clean undo checkpoint.
+Emacs uses the visited time to recognise old clean entries during undo.
+These notes have no backing file, so give each receipt a distinct local
+time token.  Never touch the timestamp of a file the user has visited."
+  (unless buffer-file-name
+    (set-visited-file-modtime
+     (time-convert (time-add (visited-file-modtime) 1) 'list)))
+  ;; Undo can have returned to the old clean checkpoint during the save.
+  (set-buffer-modified-p (/= (buffer-chars-modified-tick) tick)))
+
 (defun workbench-knot--saved (s b tick proc reply)
   (when (eq proc (workbench-knot--writer s))
     (setf (workbench-knot--writer s) nil)
@@ -150,7 +198,7 @@
                (stringp (gethash "revision" reply)))
           (setq workbench-knot--revision (gethash "revision" reply))
           (when (string-prefix-p "*KNOT draft*" (buffer-name)) (rename-buffer "*KNOT note*" t))
-          (when (= (buffer-chars-modified-tick) tick) (set-buffer-modified-p nil))
+          (workbench-knot--record-save tick)
           (message "KNOT saved%s" (if (buffer-modified-p) " · further edits pending" "")))
          ((and reply (equal (gethash "state" reply) "conflict"))
           (workbench-knot--show-conflict s (gethash "current" reply)))
@@ -176,14 +224,15 @@
     (setq workbench-knot--save-error nil)
     (save-restriction
       (widen)
-      (setf (workbench-knot--writer s)
-            (workbench-knot--request
-             s (list :op (if workbench-knot--revision "save" "create")
-                     :note workbench-knot--note-id :expected workbench-knot--revision
-                     :title workbench-knot--title-draft :format workbench-knot--format
-                     :body (buffer-substring-no-properties (point-min) (point-max)))
-             (lambda (proc reply) (workbench-knot--saved s b tick proc reply)))))
-    (setq workbench-knot--writing t)
+      (workbench-knot--request
+       s (list :op (if workbench-knot--revision "save" "create")
+               :note workbench-knot--note-id :expected workbench-knot--revision
+               :title workbench-knot--title-draft :format workbench-knot--format
+               :body (buffer-substring-no-properties (point-min) (point-max)))
+       (lambda (proc)
+         (setf (workbench-knot--writer s) proc)
+         (with-current-buffer b (setq workbench-knot--writing t)))
+       (lambda (proc reply) (workbench-knot--saved s b tick proc reply))))
     (force-mode-line-update t)
     t))
 

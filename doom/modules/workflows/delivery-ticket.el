@@ -2,9 +2,7 @@
 
 (require 'subr-x)
 (require 'color)
-(defvar workbench/profile)
 (defvar workbench-cc--data)
-(defvar workbench-cc--buffer-name)
 (defvar workbench-delivery--page)
 (defvar workbench-delivery--pending)
 (defvar workbench-delivery--detail-error)
@@ -17,24 +15,21 @@
 (defvar-local workbench-delivery--sticky nil "Cons of the sticky header text and whether a graphic header exists.")
 (declare-function workbench-delivery--hero-image "delivery-paint")
 (declare-function workbench-delivery--feature "delivery-stories")
-(declare-function workbench-delivery--signal "delivery-model")
+(declare-function workbench-delivery--signal "delivery-facts")
 (declare-function workbench-delivery--type-violation-p "delivery-report")
 (declare-function workbench-delivery--approved-ticket-types "delivery-report")
-(declare-function workbench-cc--owner-p "command-centre")
-(declare-function workbench-delivery--fetch-ticket "delivery-session")
-(declare-function workbench-delivery--cancel-detail "delivery-session")
-(declare-function workbench-delivery--issue "delivery-model")
-(declare-function workbench-delivery--age-label "delivery-model")
+(declare-function workbench-delivery--issue "delivery-facts")
+(declare-function workbench-delivery--age-label "delivery-facts")
 (declare-function workbench-delivery--time "delivery-evidence")
 (declare-function workbench-delivery--pace-label "delivery-pace")
 (declare-function workbench-delivery--pace-tone "delivery-pace")
-(declare-function workbench-delivery--stale-p "delivery-model")
+(declare-function workbench-delivery--stale-p "delivery-facts")
 (declare-function workbench-delivery--comment-summary "delivery-model")
-(declare-function workbench-delivery--section "delivery-text")
-(declare-function workbench-delivery--ink "delivery-text")
-(declare-function workbench-delivery--muted "delivery-text")
-(declare-function workbench-delivery--field "delivery-text")
-(declare-function workbench-delivery--start-text "delivery-text")
+(declare-function workbench-delivery--section "delivery-text-core")
+(declare-function workbench-delivery--ink "delivery-text-core")
+(declare-function workbench-delivery--muted "delivery-text-core")
+(declare-function workbench-delivery--field "delivery-text-core")
+(declare-function workbench-delivery--start-text "delivery-text-core")
 
 (defun workbench-delivery--date (date)
   "Show DATE in local time with its independent elapsed age."
@@ -327,9 +322,9 @@ still shows its progress. Return nil when ISSUE has no children."
     (when (eq workbench-delivery--page 'source)
       (insert (workbench-delivery--muted "TAB next link    RET read in Emacs\n")))))
 
-(defun workbench-delivery--comments-text (issue failed &optional full)
+(defun workbench-delivery--comments-text (issue failed &optional full more)
   "Show recent excerpts or the FULL chronological thread for ISSUE.
-Keep the last recorded text visibly labelled if the read FAILED."
+Keep failed data labelled. Use MORE for the standalone board button."
   (let* ((state (plist-get issue :comment-state))
          (comments (plist-get issue :comments))
          (count (length comments))
@@ -352,11 +347,11 @@ Keep the last recorded text visibly labelled if the read FAILED."
                (format "Partial comments    ·    %s of %s%s\n" count (or total "unknown")
                        (if (plist-get issue :comment-error) "    ·    More unavailable" "")) 'warning))))
     (when (and full (plist-get issue :comment-offset))
-      (if (derived-mode-p 'help-mode)
+      (if more
           (progn
             (insert-text-button
              "Load older comments" 'follow-link t
-             'action (lambda (_) (workbench-delivery-read-board-ticket (plist-get issue :key) issue)))
+             'action (lambda (_) (funcall more (plist-get issue :key) issue)))
             (insert "\n"))
         (insert (workbench-delivery--ink "M" 'font-lock-keyword-face)
                 (workbench-delivery--muted "  Load older comments\n"))))
@@ -370,8 +365,9 @@ Keep the last recorded text visibly labelled if the read FAILED."
                   (truncate-string-to-width body 520 nil nil "…"))
                 "\n")))))
 
-(defun workbench-delivery--ticket-body (issue failed)
-  "Render ISSUE with its actual description and thread. Label FAILED reads."
+(defun workbench-delivery--ticket-body (issue failed &optional more)
+  "Render ISSUE with its description and thread. Label FAILED reads.
+Pass the optional MORE action to the comments view."
   (insert "\n")
   (workbench-delivery--metadata issue failed)
   (when (and (plist-get issue :full)
@@ -403,7 +399,7 @@ Keep the last recorded text visibly labelled if the read FAILED."
   (when (and workbench-delivery--hero-feature
              (> (or (plist-get workbench-delivery--hero-feature :total) 0) 0))
     (workbench-delivery--feature-stories-text workbench-delivery--hero-feature))
-  (workbench-delivery--comments-text issue failed t)
+  (workbench-delivery--comments-text issue failed t more)
   ;; A Feature's children are listed above with their state, so do not repeat them.
   (workbench-delivery--related-text
    (if (and workbench-delivery--hero-feature (> (or (plist-get workbench-delivery--hero-feature :total) 0) 0))
@@ -441,41 +437,6 @@ Keep the last recorded text visibly labelled if the read FAILED."
       (let ((workbench-delivery--hero-shown (and hero t))
             (workbench-delivery--hero-feature feature))
         (workbench-delivery--ticket-body issue (equal workbench-delivery--detail-error key))))))
-
-(defun workbench-delivery-read-board-ticket (key &optional more)
-  "Read KEY from the standalone Canvas board, optionally extending MORE.
-This older view does not own a delivery plan or its evidence cache."
-  (unless (equal workbench/profile "work") (user-error "Jira details require the work profile"))
-  (let ((owner (get-buffer workbench-cc--buffer-name)) (help-window-select t)
-        (request (list key)) buffer)
-    (with-help-window "*Jira ticket*"
-      (with-current-buffer standard-output
-        (setq buffer (current-buffer))
-        (setq-local word-wrap t truncate-lines nil truncate-partial-width-windows nil
-                    line-prefix "  " wrap-prefix "  " workbench-delivery--pending request)
-        (add-hook 'kill-buffer-hook #'workbench-delivery--cancel-detail nil t)
-        (add-hook 'quit-window-hook #'workbench-delivery--cancel-detail nil t)
-        (insert "\n" key "    Reading ticket…\n")))
-    (workbench-delivery--fetch-ticket
-     key
-     (lambda (issue waiting)
-       (when (and (buffer-live-p buffer) (workbench-cc--owner-p owner))
-         (with-current-buffer buffer
-           (when (eq request workbench-delivery--pending)
-             (let ((inhibit-read-only t)
-                   (ok (equal key (plist-get issue :key)))
-                   (saved (point)))
-               (unless waiting (setq workbench-delivery--pending nil))
-               (erase-buffer)
-               (insert "\n" (workbench-delivery--ink key 'font-lock-keyword-face)
-                       (workbench-delivery--muted "    ·    q back to board\n\n")
-                       (workbench-delivery--ink (or (plist-get issue :summary) "Ticket unavailable")
-                                                'workbench-delivery-title) "\n")
-               (when ok (workbench-delivery--ticket-body issue nil))
-               (goto-char (min saved (point-max)))
-               (set-buffer-modified-p nil)
-               ok)))))
-     more)))
 
 (provide 'workbench-delivery-ticket)
 ;;; delivery-ticket.el ends here

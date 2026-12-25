@@ -8,7 +8,8 @@ Do not weaken assertions to accommodate a regression.
 
 Run the shell, Python 3 launcher and ERT tests with `just test`. Run each
 unit file in a fresh Emacs process with `just test-isolated` to catch hidden
-dependencies on load order. Add new files to the explicit `test` recipe too.
+dependencies on load order. Both recipes discover `test/unit/test-*.el`.
+The combined run loads every matching file in sorted order.
 
 To focus on one file, load the shared helper first.
 
@@ -114,7 +115,8 @@ just test-behaviour personal files-frames
 just test-all
 ```
 
-`just test-all` runs `just test`, `just test-daemon` and all four graphical suites.
+`just test-all` runs `just test`, `just test-isolated`, `just test-architecture`,
+`just test-daemon` and all four graphical suites.
 The graphical checks exercise the profile home and workspace order,
 weeknote return, the visible Treemacs root, project and Repos controls,
 Canvas zoom and text fallback. Delivery tests exercise the weekly fold
@@ -204,18 +206,22 @@ relies on its directory or point.
 
 ```bash
 just check
+just test-architecture
 ```
 
-This runs shell syntax checks, shellcheck when installed, and read-only doctor.
+The first command runs shell syntax checks, shellcheck when installed,
+and read-only doctor. The graphical launcher sources the helpers under
+`test/behaviour/`. Keep fixture setup in `harness.sh` and exercises in
+their workflow file.
 Doctor checks the host installation and can fail in an unprovisioned
 development container. Report syntax/static checks
 separately from doctor, and report when optional shellcheck was unavailable.
 
-For changed Elisp, inspect byte-compilation warnings and compare them with the
-same check on the baseline. Doom macros and cross-module declarations may need
-an appropriate loading context. Compilation under test stubs cannot validate
-Doom's macro expansion. Compile temporary copies to avoid stale `.elc` files
-changing later source tests. Use `git diff --check` for whitespace errors.
+`just test-architecture` checks [module boundaries](architecture.md) and
+byte-compiles each module in a fresh Emacs with warnings treated as errors.
+The unit helper supplies Doom stubs and a temporary compilation directory.
+Run graphical checks too for actual Doom macro expansion, hooks and keys.
+Use `git diff --check` for whitespace errors.
 
 ## Validation boundaries
 

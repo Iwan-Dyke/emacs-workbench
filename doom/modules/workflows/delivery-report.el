@@ -5,23 +5,22 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
-(defvar workbench-jira-project)
 (defvar workbench-jira-status-backlog)
 (defvar workbench-delivery-feature-types)
 (defvar workbench-delivery-story-types)
-(defvar workbench-delivery--week-flows)
 (defvar workbench-delivery-time-zone)
-(declare-function workbench-jira-valid-key-p "../tools/jira")
-(declare-function workbench-delivery--date-of "delivery-model")
-(declare-function workbench-delivery--previous-date "delivery-model")
-(declare-function workbench-delivery--stale-p "delivery-model")
-(declare-function workbench-delivery--keys "delivery-model")
+(declare-function workbench-delivery--date-of "delivery-facts")
+(declare-function workbench-delivery--previous-date "delivery-facts")
+(declare-function workbench-delivery--stale-p "delivery-facts")
+(declare-function workbench-delivery--keys "delivery-facts")
 (declare-function workbench-delivery--rows "delivery-data")
 (declare-function workbench-delivery--time "delivery-evidence")
-(declare-function workbench-delivery--issue "delivery-model")
-(declare-function workbench-delivery--issue-state "delivery-model")
-(declare-function workbench-delivery--done-status-p "delivery-model")
+(declare-function workbench-delivery--issue "delivery-facts")
+(declare-function workbench-delivery--issue-state "delivery-facts")
+(declare-function workbench-delivery--done-status-p "delivery-facts")
 (declare-function workbench-delivery--pace "delivery-pace")
+(declare-function workbench-delivery--project-key-p "delivery-facts")
+(declare-function workbench-delivery--claim "delivery-ownership")
 
 (defcustom workbench-delivery-extra-ticket-types nil
   "Additional Jira issue type names approved in a workflow.
@@ -164,38 +163,17 @@ An edit, a comment and an undated Done status cannot date a completion."
                              (nreverse next) (dated finished) (dated previous))
             :earlier (dated earlier) :undated (length undated) :expired expired))))
 
-(defun workbench-delivery--visible-tickets (row)
-  "The single ordered list for ROW's keyboard, mouse, Canvas and text views."
-  (if-let* ((report (plist-get row :report)))
-      (if (member (plist-get row :id) workbench-delivery--week-flows)
-          (append (plist-get report :current) (plist-get report :earlier))
-        (plist-get report :current))
-    (plist-get row :tickets)))
-
-(defun workbench-delivery--week-hint (row)
-  "Explain ROW's folded completions and missing resolution dates."
-  (let* ((report (plist-get row :report))
-         (n (length (plist-get report :earlier)))
-         (missing (or (plist-get report :undated) 0)))
-    (when (or (> n 0) (> missing 0))
-      (string-join
-       (delq nil (list (when (> n 0)
-                         (if (member (plist-get row :id) workbench-delivery--week-flows)
-                             "H  Fold past week" (format "H  +%d done in 7d" n)))
-                       (when (> missing 0) (format "%d older or undated" missing))))
-       "  ·  "))))
-
-(defun workbench-delivery--report-rows (rows data index)
+(defun workbench-delivery--report-rows (rows data index ownership)
   "Populate ROWS with unique, scoped tickets from DATA and INDEX.
 An explicit local item takes precedence over a parent, then a verified
 home account. Supporting someone never imports their other assignments.
 A team queue or a linked issue alone cannot put a ticket in a workflow."
-  (let* ((owners (make-hash-table :test 'equal))
-         (features (make-hash-table :test 'equal))
-         (homes (make-hash-table :test 'equal))
+  (let* ((owners (copy-hash-table (plist-get ownership :direct)))
+         (features (plist-get ownership :features))
+         (homes (copy-hash-table (plist-get ownership :homes)))
          (seen (make-hash-table :test 'equal))
-         (families (plist-get (plist-get data :families) :rows))
-         (assigned (workbench-delivery--rows data :assigned))
+         (families (plist-get ownership :families))
+         (assigned (plist-get ownership :assigned))
          ;; A partial family search can still have verified children in a
          ;; successful queue or evidence read. Only a parent can admit them.
          (other (append (cl-loop for row in rows append (copy-sequence (plist-get row :tasks)))
@@ -207,17 +185,11 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
          (sources (append families assigned other))
          children)
     (cl-labels
-        ((valid (key)
-           (and (workbench-jira-valid-key-p key)
-                (or (not workbench-jira-project)
-                    (string-prefix-p (concat workbench-jira-project "-") key))))
-         (claim (key row)
-           (when (and row (valid key) (not (gethash key owners)))
-             (puthash key row owners)))
+        ((claim (key row) (workbench-delivery--claim owners key row))
          (add (source &optional home)
            (let* ((key (plist-get source :key))
                   (row (or (gethash key owners) (gethash key homes) home)))
-             (when (and row (valid key) (not (gethash key seen)))
+             (when (and row (workbench-delivery--project-key-p key) (not (gethash key seen)))
                (let* ((issue (workbench-delivery--report-issue source data index))
                       (state (plist-get issue :state))
                       (local (and (eq state 'next)
@@ -240,23 +212,14 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
              (when (or parent home)
                (dolist (ref (plist-get source :related))
                  (let ((child (plist-get ref :key)))
-                   (when (and (equal (plist-get ref :relation) "Child") (valid child))
+                   (when (and (equal (plist-get ref :relation) "Child") (workbench-delivery--project-key-p child))
                      (if parent (claim child parent)
                        (unless (gethash child homes) (puthash child home homes)))
                      (push (plist-put (copy-sequence ref) :parent key) children))))))))
-      ;; Claim every workflow before falling back to an assignee. Moving a
-      ;; person must not move an issue explicitly planned in another group.
-      (dolist (row rows)
-        (dolist (key (plist-get row :feature-keys))
-          (puthash key t features)
-          (claim key row))
-        (dolist (issue (plist-get row :items)) (claim (plist-get issue :key) row)))
+      ;; Extend direct planning with this report's own admission policy.
       (dolist (row rows)
         (dolist (task (plist-get row :tasks)) (claim (plist-get task :key) row))
-        (claim (plist-get (plist-get row :next) :key) row)
-        (dolist (person (plist-get row :assigned))
-          (dolist (issue (plist-get person :stories))
-            (puthash (plist-get issue :key) row homes))))
+        (claim (plist-get (plist-get row :next) :key) row))
       (dolist (issue sources)
         (claim (plist-get issue :key) (gethash (plist-get issue :parent) owners)))
       (dolist (issue sources) (references issue))
@@ -297,14 +260,34 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
                             (append (plist-get report :current) (plist-get report :earlier)))))))
     rows))
 
-(defun workbench-delivery--empty-report (row)
-  "Explain a ticket-free branch of ROW without giving a false all-clear."
-  (cond ((or (eq (plist-get row :state) 'unknown) (not (plist-get row :queue-known))
-             (and (plist-member row :tasks-known) (not (plist-get row :tasks-known))))
-         "Ticket data incomplete   ·   R to refresh")
-        ((workbench-delivery--week-hint row))
-        ((plist-get row :feature) "No tickets to show   ·   n for Next   ·   u for Backlog")
-        (t "No tickets linked   ·   F to link a Feature   ·   a to add work")))
+(defun workbench-delivery--delivery-day (row)
+  "Return the recorded previous-day result for ROW without inferring activity."
+  (let ((items (plist-get row :yesterday)) (event (car (plist-get row :events))))
+    (cond ((not (plist-get row :yesterday-known)) "Resolutions unavailable")
+          (items (concat (or (plist-get (car items) :summary) (plist-get (car items) :key))
+                         (when (cdr items) (format "  +%d" (1- (length items))))))
+          (event
+           (if-let* ((text (plist-get (cdr event) :body)))
+               (format "%s commented    %s" (or (plist-get (cdr event) :author) "Unknown author") text)
+             (format "%s updated in Jira" (car event))))
+          (t "No resolution recorded"))))
+
+(defun workbench-delivery--next-label (row)
+  "Identify an agreed pull or the first Jira candidate from ROW."
+  (let* ((choice (plist-get row :next))
+         (items (plist-get row :candidates))
+         (issue (or choice (car items))))
+    (cond ((not (plist-get row :queue-known)) "Next unavailable")
+          (issue (or (plist-get issue :summary) (plist-get issue :key)))
+          (t "Nothing queued"))))
+
+(defun workbench-delivery--next-preview (row)
+  "Label a team-wide suggestion distinctly from a plan or Feature child."
+  (let ((label (workbench-delivery--next-label row)))
+    (if (and (plist-get row :queue-known) (plist-get row :candidates)
+             (not (or (plist-get row :feature) (plist-get row :next))))
+        (concat "Team queue · " label)
+      label)))
 
 (provide 'workbench-delivery-report)
 ;;; delivery-report.el ends here

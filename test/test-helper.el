@@ -211,6 +211,15 @@ Override in individual tests to simulate workspace state.")
 
 ;;; ── Test Utilities ─────────────────────────────────────────────────────────
 
+(defun workbench-test-fresh-emacs (form)
+  "Evaluate FORM before any other suite can load a missing dependency."
+  (let ((default-directory workbench-test-root))
+    (with-temp-buffer
+      (unless (eq 0 (call-process (expand-file-name invocation-name invocation-directory)
+                                  nil t nil "-Q" "--batch" "-L" "test" "-l" "test-helper"
+                                  "--eval" (prin1-to-string form)))
+        (ert-fail (buffer-string))))))
+
 (defmacro workbench-test-with-temp-file (var content &rest body)
   "Create a temp file with CONTENT, bind path to VAR, execute BODY, clean up."
   (declare (indent 2))

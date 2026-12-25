@@ -4,22 +4,13 @@
 ;; relationship from a display name, a supporting allocation or a subtask.
 (require 'cl-lib)
 (require 'seq)
-(defvar workbench-jira-project)
-(declare-function workbench-jira-valid-key-p "../tools/jira")
 (declare-function workbench-delivery--rows "delivery-data")
-(declare-function workbench-delivery--same-status-version-p "delivery-data")
-(declare-function workbench-delivery--distinct "delivery-model")
-(declare-function workbench-delivery--issue "delivery-model")
-(declare-function workbench-delivery--known-p "delivery-model")
-(declare-function workbench-delivery--keys "delivery-model")
+(declare-function workbench-delivery--distinct "delivery-facts")
+(declare-function workbench-delivery--issue "delivery-facts")
+(declare-function workbench-delivery--known-p "delivery-facts")
 (declare-function workbench-delivery--pace-label "delivery-pace")
-
-(defun workbench-delivery--task-p (issue)
-  "Recognise only an exact Jira Task in the current project."
-  (and (equal (plist-get issue :type) "Task")
-       (workbench-jira-valid-key-p (plist-get issue :key))
-       (or (not workbench-jira-project)
-           (string-prefix-p (concat workbench-jira-project "-") (plist-get issue :key)))))
+(declare-function workbench-delivery--task-p "delivery-facts")
+(declare-function workbench-delivery--assigned-home "delivery-ownership")
 
 (defun workbench-delivery--task-count (tasks planned)
   "Count active TASKS including explicit local starts in PLANNED once."
@@ -38,38 +29,20 @@
       ('unknown 1)
       (_ (if (eq (plist-get issue :state) 'active) 2 3)))))
 
-(defun workbench-delivery--task-map (rows data index)
+(defun workbench-delivery--task-map (rows data index ownership)
   "Allocate open Tasks to ROWS once by explicit planning, parent, then owner.
 Read DATA via INDEX. Never claim a Task under an unrelated project or
 take a member's assigned Task away from a different Feature. Return
 a team summary including unallocated Tasks. Only ROWS is modified."
-  (let ((owners (make-hash-table :test 'equal))
-        (parents (make-hash-table :test 'equal))
-        (planned (make-hash-table :test 'equal))
-        (assigned (workbench-delivery--rows data :assigned))
-        (families (plist-get (plist-get data :families) :rows))
+  (let ((parents (plist-get ownership :parents))
+        (planned (plist-get ownership :planned))
+        (assigned (plist-get ownership :assigned))
+        (families (plist-get ownership :families))
         (known (and (workbench-delivery--known-p data :tasks)
                     (not (eq (plist-get (plist-get data :families) :state) 'partial))
                     (not (memq :assigned (plist-get data :failures)))
                     (not (memq :tasks (plist-get data :limited)))))
         all outside unknown violations excess)
-    (dolist (row rows)
-      (let ((feature (plist-get row :feature)))
-        (dolist (person (plist-get row :members))
-          (puthash (plist-get person :id) row owners))
-        (dolist (key (plist-get (plist-get row :flow) :items))
-          (puthash key row planned))
-        (dolist (key (append (plist-get row :feature-keys)
-                             (workbench-delivery--keys
-                              (append (plist-get row :items) (plist-get feature :doing)
-                                      (plist-get feature :done) (plist-get feature :left)
-                                      (plist-get feature :unknown)))))
-          (puthash key row parents))))
-    ;; A Task under another direct child (for example a Bug) still belongs
-    ;; to the Feature. An explicit local start on that parent takes priority.
-    (dolist (item families)
-      (when-let* ((owner (gethash (plist-get item :parent) parents)))
-        (puthash (plist-get item :key) owner parents)))
     ;; Even if the open-Task search failed, retain verified active work from
     ;; other reads. In this case every count is only a lower bound.
     (dolist (raw (workbench-delivery--distinct
@@ -85,11 +58,8 @@ a team summary including unallocated Tasks. Only ROWS is modified."
         (let* ((key (plist-get raw :key))
                (issue (workbench-delivery--issue data key index))
                (parent (plist-get issue :parent))
-               (held (seq-find (lambda (i) (workbench-delivery--same-status-version-p issue i))
-                               assigned))
-               (account (or (plist-get issue :account-id) (plist-get held :account-id)))
                (row (or (gethash key planned) (gethash parent planned) (gethash parent parents)
-                        (and (not parent) account (gethash (concat "jira:" account) owners)))))
+                        (and (not parent) (workbench-delivery--assigned-home issue ownership)))))
           (cond
            ((or (not (workbench-delivery--task-p issue)) (eq (plist-get issue :state) 'unknown))
             (setq known nil))

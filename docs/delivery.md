@@ -143,6 +143,7 @@ Keys are local to Command Centre, including Evil normal state.
 | Goal | Keys |
 | --- | --- |
 | Scan workflows | `j k` or arrows follow visible rows, `i` or `I` on a workflow reads the Feature |
+| Inspect [local code, decisions and tests](project-links.md#work-feature-links) | `C-c e` on a workflow or confirmed direct child, `t` traces a mapped symbol, `q` returns to PACE |
 | Open inline | `RET`, `l` or `O` on a heading enters tickets. On a ticket, `i` reads it and `RET` shows evidence. `h` or `q` goes up |
 | Build a report | `Tab` toggles one section, `Shift-Tab` toggles all, wheel or Page Up and Page Down scroll |
 | Explore | `T` workflow Tasks, `t` team signals, `y` yesterday, `f` Stories, `P` assignments |

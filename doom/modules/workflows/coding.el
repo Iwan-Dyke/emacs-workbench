@@ -4,14 +4,12 @@
 (declare-function workbench-call-with-window-recovery "../tools/display")
 (declare-function workbench--treemacs-window "../system/interface")
 (declare-function workbench--directory-name "../tools/files")
-(declare-function workbench--selected-path "../tools/files")
-(declare-function workbench--project-directory-for-path "../tools/files")
-(declare-function workbench/open-selected-path-as-project-workspace "../tools/files")
+(declare-function workbench-files-selected-directory "../tools/files")
 (declare-function workbench--treemacs-display "../tools/files")
 (declare-function workbench/open-project-dashboard "project-dashboard")
 (declare-function workbench--show-project-ai "ai")
 (declare-function workbench--project-ai-window "ai")
-(declare-function workbench-repos--selected-checkout "repos")
+(declare-function workbench-repos--selected-checkout "repos-render")
 (defvar workbench--workspace-destinations)
 
 (defun workbench--project-identity-name (directory)
@@ -30,6 +28,11 @@
         candidate))))
 
 (defvar workbench--workspace-directories) ; Shared with terminals and AI via system/core.
+
+(defun workbench/open-selected-path-as-project-workspace ()
+  "Open the selected Dired or Dirvish path as a project workspace."
+  (interactive)
+  (workbench/open-project-workspace (workbench-files-selected-directory)))
 
 (defvar workbench--suppress-initial-dashboard nil
   "When non-nil, `open-project-workspace' skips the initial dashboard.
@@ -82,7 +85,7 @@ directory registry (for when the buffer has been killed)."
   (cond ((derived-mode-p 'workbench-repos-mode)
          (workbench-repos--selected-checkout nil))
         ((derived-mode-p 'dired-mode)
-         (workbench--project-directory-for-path (workbench--selected-path)))
+         (workbench-files-selected-directory))
         (t (read-directory-name "Project directory: " nil nil t))))
 
 (defun workbench/open-project-workspace-dwim ()

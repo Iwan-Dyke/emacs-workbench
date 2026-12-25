@@ -1,0 +1,111 @@
+;;; delivery-selection.el --- Buffer-local navigation and report disclosure -*- lexical-binding: t; -*-
+
+(require 'seq)
+(require 'subr-x)
+(defvar workbench-delivery--model)
+(declare-function workbench-delivery--by-id "delivery-plan")
+
+(defvar-local workbench-delivery--page 'overview)
+(defvar-local workbench-delivery--selected nil "Selected workflow ID.")
+(defvar-local workbench-delivery--target nil "Selected person, choice or ticket key.")
+(defvar-local workbench-delivery--ticket nil "Ticket displayed in detail.")
+(defvar-local workbench-delivery--history nil)
+(defvar-local workbench-delivery--allocation nil)
+(defvar-local workbench-delivery--pending nil)
+(defvar-local workbench-delivery--detail-error nil)
+(defvar-local workbench-delivery--new-page nil)
+(defvar-local workbench-delivery--expanded nil "Show the selected workflow's people and assigned work.")
+(defvar-local workbench-delivery--open-flows nil
+  "Workflow IDs kept open in the report. Never written to the planning file.")
+(defvar-local workbench-delivery--week-flows nil
+  "Workflows showing the rest of their seven-day completion history.")
+(defvar-local workbench-delivery--ticket-offsets nil
+  "First visible ticket index per open workflow in this view.")
+(defvar-local workbench-delivery--layout-mode 'auto)
+(defvar-local workbench-delivery--canvas nil)
+(defvar-local workbench-delivery--zoom nil)
+
+(defun workbench-delivery--row ()
+  "Return the currently selected workflow row, or nil."
+  (workbench-delivery--by-id (plist-get workbench-delivery--model :rows)
+                             workbench-delivery--selected))
+
+(defun workbench-delivery--open-p (row)
+  "Return non-nil if ROW is pinned open or contains the current ticket."
+  (let ((id (plist-get row :id)))
+    (or (member id workbench-delivery--open-flows)
+        (and (consp workbench-delivery--target) (equal id (car workbench-delivery--target))))))
+
+(defun workbench-delivery--visible-tickets (row)
+  "The single ordered list for ROW's keyboard, mouse, Canvas and text views."
+  (if-let* ((report (plist-get row :report)))
+      (if (member (plist-get row :id) workbench-delivery--week-flows)
+          (append (plist-get report :current) (plist-get report :earlier))
+        (plist-get report :current))
+    (plist-get row :tickets)))
+
+(defun workbench-delivery--week-hint (row)
+  "Explain ROW's folded completions and missing resolution dates."
+  (let* ((report (plist-get row :report))
+         (n (length (plist-get report :earlier)))
+         (missing (or (plist-get report :undated) 0)))
+    (when (or (> n 0) (> missing 0))
+      (string-join
+       (delq nil (list (when (> n 0)
+                         (if (member (plist-get row :id) workbench-delivery--week-flows)
+                             "H  Fold past week" (format "H  +%d done in 7d" n)))
+                       (when (> missing 0) (format "%d older or undated" missing))))
+       "  ·  "))))
+
+(defun workbench-delivery--empty-report (row)
+  "Explain a ticket-free branch of ROW without giving a false all-clear."
+  (cond ((or (eq (plist-get row :state) 'unknown) (not (plist-get row :queue-known))
+             (and (plist-member row :tasks-known) (not (plist-get row :tasks-known))))
+         "Ticket data incomplete   ·   R to refresh")
+        ((workbench-delivery--week-hint row))
+        ((plist-get row :feature) "No tickets to show   ·   n for Next   ·   u for Backlog")
+        (t "No tickets linked   ·   F to link a Feature   ·   a to add work")))
+
+(defun workbench-delivery--branch (row)
+  "Group the same inline tickets for ROW's optional compact preview."
+  (seq-group-by
+   (lambda (ticket)
+     (cond ((plist-get ticket :local) "Local start")
+           ((eq (plist-get ticket :state) 'active) "In progress")
+           ((eq (plist-get ticket :state) 'next)
+            (if (plist-get row :queue-known) "Next" "Check Next"))
+           ((eq (plist-get ticket :state) 'done) "Done")
+           (t (or (plist-get ticket :status) "Unknown"))))
+   (workbench-delivery--visible-tickets row)))
+
+(defun workbench-delivery--selection ()
+  "Return the current selectable row or workflow ID."
+  (if (eq workbench-delivery--page 'overview)
+      (if (consp workbench-delivery--target) workbench-delivery--target
+        workbench-delivery--selected)
+    workbench-delivery--target))
+
+(defun workbench-delivery--select (id)
+  "Choose ID by stable identity so it survives a redraw."
+  (when (and (workbench-delivery--inside-p)
+             (not (equal workbench-delivery--selected (car-safe id)))
+             (not (member workbench-delivery--selected workbench-delivery--open-flows)))
+    ;; Leaving a temporary branch by k, by mouse or by h has one effect.
+    (setq workbench-delivery--week-flows (remove workbench-delivery--selected
+                                                  workbench-delivery--week-flows)))
+  (if (eq workbench-delivery--page 'overview)
+      (setq workbench-delivery--selected (if (consp id) (car id) id)
+            workbench-delivery--target (and (consp id) id))
+    (setq workbench-delivery--target id)))
+
+(defun workbench-delivery--inside-p ()
+  "Whether the overview is currently navigating one workflow's tickets."
+  (and (eq workbench-delivery--page 'overview) (consp workbench-delivery--target)))
+
+(defun workbench-delivery--children ()
+  "Return stable (WORKFLOW . KEY) selections for this ticket level."
+  (mapcar (lambda (ticket) (cons workbench-delivery--selected (plist-get ticket :key)))
+          (workbench-delivery--visible-tickets (workbench-delivery--row))))
+
+(provide 'workbench-delivery-selection)
+;;; delivery-selection.el ends here

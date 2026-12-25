@@ -1,6 +1,10 @@
 ;;; workflows/ai.el -*- lexical-binding: t; -*-
 
 (require 'seq)
+(defvar vterm-copy-mode)
+(declare-function evil-scroll-up "ext:evil-commands")
+(declare-function vterm-copy-mode "ext:vterm")
+(declare-function vterm-send-key "ext:vterm")
 (declare-function vterm-reset-cursor-point "ext:vterm")
 (declare-function workbench--vterm-resize "../tools/terminals")
 (declare-function workbench--sync-vterm-size "../tools/terminals")

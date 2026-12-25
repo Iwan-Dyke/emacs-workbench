@@ -5,6 +5,7 @@
 
 (require 'button)
 (require 'text-property-search)
+(declare-function workbench-cc--prepare-text "command-centre-surface")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-view-save-selections "../tools/display")
 (declare-function workbench-view-restore-selections "../tools/display")
@@ -13,7 +14,7 @@
 (declare-function workbench-jira-valid-key-p "../tools/jira")
 (declare-function workbench-cc-canvas-active-p "command-centre-canvas")
 (declare-function workbench-cc-canvas-open-selected "command-centre-canvas")
-(declare-function workbench-delivery-read-board-ticket "delivery-ticket")
+(declare-function workbench-delivery-read-board-ticket "delivery-session")
 (declare-function workbench-cc-canvas-move "command-centre-canvas")
 
 (defvar workbench-cc--buffer-name)
@@ -49,15 +50,6 @@
      ((plist-get ticket :logged-today) '("comment today" . success))
      ((null days) '("no comment" . shadow))
      (t (cons (format "comment %dd ago" days) (if (>= days 2) 'warning 'shadow))))))
-
-(defun workbench-cc--prepare-text (&optional margin)
-  "Wrap text, including in narrow side-by-side windows, with optional MARGIN."
-  (let ((indent (or margin 0)))
-    (setq-local truncate-lines nil
-                truncate-partial-width-windows nil
-                word-wrap t
-                line-prefix (and (> indent 0) (make-string indent ?\s))
-                wrap-prefix (make-string (+ indent 6) ?\s))))
 
 (defun workbench-cc--repo-sync (repo)
   "Describe the REPO comparison without suggesting an untracked branch is synced."

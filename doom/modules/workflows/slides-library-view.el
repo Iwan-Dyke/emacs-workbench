@@ -3,6 +3,8 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+;; The library header uses paths even before any slide has been drawn.
+(unless (featurep 'workbench-canvas-path) (load! "../tools/canvas-path"))
 (defvar workbench/profile)
 (defvar workbench-slide-library--rows)
 (defvar workbench-slide-library--roots)
@@ -11,6 +13,8 @@
 (defvar workbench-slide-library--scan)
 (defvar workbench-slide-library--sort)
 (defvar workbench-slide-library--status)
+(defvar workbench-slide-library--limited)
+(defvar workbench-slide-library--scan-root)
 (defvar workbench-slide-library--width)
 (defvar workbench-slide-library--help)
 (defvar workbench-slide-library--matches)
@@ -108,6 +112,12 @@
                                        (concat "Matching  " workbench-slide-library--query))))
                      "     ")
                     'face 'font-lock-keyword-face) "\n"))
+    (when workbench-slide-library--scan-root
+      (insert "  c all sources   "
+              (propertize (abbreviate-file-name workbench-slide-library--scan-root) 'face 'bold) "\n"))
+    (when workbench-slide-library--limited
+      (insert (propertize "  First 20,000 only   R scan one source   Newer files may be missing\n"
+                          'face 'warning)))
     (cond (workbench-slide-library--scan (insert "  Scanning local folders…\n"))
           (workbench-slide-library--status
            (insert "  " (propertize workbench-slide-library--status 'face 'warning) "\n")))
@@ -117,7 +127,7 @@
        '("RET  Open" "TAB  Expand or fold" "h/l  Parent or child" "j/k  Move"
          "t  Tree or all files" "T  Thumbnails" "/  Match name and path" "f  Filter folder" "c  Clear"
          "s  Sort files" "i  Details" "o  Open file" "a  Add folder" "D  Forget folder"
-         "r  Rescan" "[ / ]  Page" "C-c v  Toggle Canvas" "+/-/0  Zoom" "?  Hide help" "q  Return")
+         "r  Rescan" "R  Scan one source" "[ / ]  Page" "C-c v  Toggle Canvas" "+/-/0  Zoom" "?  Hide help" "q  Return")
        workbench-slide-library--width))
     (when workbench-slide-library--notice
       (insert "  " (propertize workbench-slide-library--notice 'face 'warning) "\n"))

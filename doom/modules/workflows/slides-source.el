@@ -2,26 +2,16 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(unless (featurep 'workbench-slides-content) (load! "slides-content"))
+(unless (featurep 'workbench-slides-markdown) (load! "slides-markdown"))
 
 (declare-function org-element-parse-buffer "org-element")
 (declare-function org-element-contents "org-element-ast")
 (declare-function org-element-property "org-element-ast" (property node &optional default force) t)
 (declare-function org-element-type "org-element-ast")
 (declare-function workbench-slides--read-markdown "slides-markdown")
-(declare-function workbench-slides--pairs "slides-canvas")
-
-(defun workbench-slides--picture (file ref)
-  "Resolve a single local PNG or JPEG reference REF within FILE's directory."
-  (unless (and (not (file-remote-p file)) (not (file-name-absolute-p ref))
-               (not (string-match-p (rx (or (any ":\\") (seq bos "~")
-                                           (seq (or bos "/") ".." (or "/" eos)))) ref))
-               (member (downcase (or (file-name-extension ref) "")) '("png" "jpg" "jpeg")))
-    (user-error "Use a relative PNG or JPEG inside the deck folder, or open a Slidev PNG export"))
-  (let* ((root (file-name-directory (expand-file-name file)))
-         (path (expand-file-name ref root)))
-    (unless (and (file-in-directory-p path root) (file-regular-p path) (file-readable-p path))
-      (user-error "Slide image missing or outside the deck folder"))
-    (file-truename path)))
+(declare-function workbench-slides--picture "slides-content")
+(declare-function workbench-slides--pairs "slides-content")
 
 (defun workbench-slides--content (heading file)
   "Read the public section of HEADING in FILE, leaving subheadings for notes."
@@ -62,14 +52,14 @@
                         (split-string (string-remove-suffix "\n" (org-element-property :value only))
                                       "\n"))))))
 
-(defun workbench-slides--read-org (file)
-  "Read saved FILE as data without visiting it or processing Org startup options."
+(defun workbench-slides--read-org (file &optional text)
+  "Parse FILE or fileless TEXT without visiting it or running Org startup."
   (require 'org-element)
   (with-temp-buffer
     ;; Org's element parser requires eight-column stops for lists. Doom
     ;; otherwise supplies the editor default and Org opens *Warnings*.
     (setq-local tab-width 8)
-    (insert-file-contents file)
+    (if file (insert-file-contents file) (insert text))
     (let (title slides art)
       (dolist (item (org-element-contents (org-element-parse-buffer 'element)))
         (pcase (org-element-type item)
@@ -87,8 +77,18 @@
                              (workbench-slides--content item file))
                    slides)))))
       (unless slides (user-error "No visible top-level Org headings in this deck"))
-      (list :file file :title (or title (file-name-base file)) :art art
+      (list :file file :title (or title (and file (file-name-base file))) :art art
             :slides (vconcat (nreverse slides))))))
+
+(defun workbench-slides-read-text (format text title)
+  "Read public pages of verified TEXT in FORMAT, using TITLE as fallback.
+There is no implicit asset directory, file visit, temporary file or export."
+  (let ((deck (pcase format
+                ("org" (workbench-slides--read-org nil text))
+                ("markdown" (workbench-slides--read-markdown nil text))
+                (_ (user-error "Choose an Org or Markdown note")))))
+    (unless (plist-get deck :title) (plist-put deck :title title))
+    deck))
 
 (defun workbench-slides--markdown-p (source)
   (member (downcase (or (file-name-extension source) "")) '("md" "markdown")))

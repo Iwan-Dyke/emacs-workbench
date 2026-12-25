@@ -5,6 +5,24 @@
 ;;   - org-modern: clean org headings, tags, timestamps in agenda
 ;;   - hl-line: enabled in custom dashboard/list modes
 
+(defvar dimmer-fraction)
+(defvar org-agenda-block-separator)
+(defvar org-agenda-time-grid)
+(defvar org-modern-block-fringe)
+(defvar org-modern-checkbox)
+(defvar org-modern-keyword)
+(defvar org-modern-list)
+(defvar org-modern-priority)
+(defvar org-modern-progress)
+(defvar org-modern-replace-stars)
+(defvar org-modern-star)
+(defvar org-modern-table)
+(defvar org-modern-tag)
+(defvar org-modern-timestamp)
+(defvar pulsar-delay)
+(defvar pulsar-face)
+(defvar pulsar-iterations)
+(defvar zone-programs)
 (defvar workbench/profile)  ; defined in system/core.el
 
 ;;; ── Lin (enhanced hl-line for list buffers) ────────────────────────────────

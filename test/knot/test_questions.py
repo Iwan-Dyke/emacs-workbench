@@ -228,6 +228,17 @@ class Questions(unittest.TestCase):
             ),
         )
 
+    def test_picker_and_answers_clamp_independent_pages(self):
+        answer = self.send(page=987)
+        self.assertEqual(max(0, (answer["total"] - 1) // 12 * 12), answer["offset"])
+        picker = self.send(picker="subject", page=987)
+        self.assertEqual(max(0, (picker["total"] - 1) // 20 * 20), picker["offset"])
+        self.assertNotIn("rows", picker)
+        self.assertNotIn("choices", answer)
+        empty = self.send(picker="subject", search="never-matches-wb-fixture", page=987)
+        self.assertEqual([], empty["choices"])
+        self.assertEqual(0, empty["offset"])
+
     def test_rejects_bad_requests_without_leaking_content(self):
         for result in [
             self.send(version=5),

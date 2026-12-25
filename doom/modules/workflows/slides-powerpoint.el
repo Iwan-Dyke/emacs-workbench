@@ -48,7 +48,7 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
                                                              :false-object nil :null-object nil)))
                       (list :error (pcase status ('timeout "timeout") ('limit "limits")
                                           (_ "worker"))))))
-       :input (json-serialize input) :label "Workbench Slides"
+       :input (json-serialize input) :label "Workbench Slides" :private t
        :limit (* 16 1024 1024) :timeout (if directory 100 45)))))
 
 (defun workbench-slides--explain (code)
@@ -103,17 +103,24 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
 
 (defun workbench-slides--stamp (file)
   "Identify the local FILE revision and preview preference without reading it."
-  (when-let* ((attrs (file-attributes file)))
+  (when-let* ((attrs (file-attributes file))
+              ((null (file-attribute-type attrs))))
     (list (file-attribute-file-identifier attrs)
           (file-attribute-size attrs) (file-attribute-modification-time attrs)
+          (file-attribute-status-change-time attrs)
           workbench-slides-powerpoint-graphics)))
+
+(defun workbench-slides--same-revision-p (file stamp)
+  "Return non-nil if the source and preview preference still match STAMP."
+  (and stamp (condition-case nil
+                 (equal (workbench-slides--stamp file) stamp)
+               (file-error nil))))
 
 (defun workbench-slides--resume-p (file)
   "Reuse only the last verified deck for the same unchanged FILE."
   (and (not (or workbench-slides--opening workbench-slides--failure))
        (equal file (plist-get workbench-slides--deck :file))
-       (plist-get workbench-slides--deck :stamp)
-       (equal (workbench-slides--stamp file) (plist-get workbench-slides--deck :stamp))
+       (workbench-slides--same-revision-p file (plist-get workbench-slides--deck :stamp))
        (or (not workbench-slides--cache)
            (file-exists-p (expand-file-name "deck.pdf" workbench-slides--cache)))))
 
@@ -123,8 +130,11 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
     (setq workbench-slides--opening nil workbench-slides--opening-file nil)
     (let* ((pages (plist-get result :slides))
            (fallback (plist-get result :fallback))
+           ;; The worker cannot see edits after its final check, or a change
+           ;; in preview policy while its reply waits in Emacs.
+           (changed (and pages (not (workbench-slides--same-revision-p file stamp))))
            (rendered (and (not fallback) (file-regular-p (expand-file-name "deck.pdf" stage)))))
-      (if (and (vectorp pages) (> (length pages) 0)
+      (if (and (not changed) (vectorp pages) (> (length pages) 0)
                (cl-every (lambda (p) (and (stringp (plist-get p :title))
                                           (stringp (plist-get p :body)))) pages)
                (or fallback rendered))
@@ -136,33 +146,43 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
              nil reload (and rendered stage)))
         (workbench-slides--discard stage)
         (setq workbench-slides--failure
-              (cons file (workbench-slides--explain (plist-get result :error))))))
+              (cons file (workbench-slides--explain (if changed "changed" (plist-get result :error)))))))
     (workbench-slides--render)))
 
 (defun workbench-slides--import (file &optional reload)
   "Open FILE asynchronously without leaving the viewer or changing other frames."
   (workbench-slides--cancel-open)
-  (let ((stage (make-temp-file "workbench-slides-" t))
-        (stamp (workbench-slides--stamp file))
+  (let ((stamp (workbench-slides--stamp file))
+        (stage (make-temp-file "workbench-slides-" t))
         (enabled workbench-slides-powerpoint-graphics)
-        (owner (current-buffer)))
+        (owner (current-buffer))
+        submitted)
     (push stage workbench-slides--temporary)
     (setq workbench-slides--opening stage workbench-slides--opening-file file
           workbench-slides--failure nil)
     (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
-    (workbench-slides--render)
-    (workbench-slides--worker
-     'slides-open "slide_powerpoint.py"
-     (list :file file :graphics (if (and enabled (executable-find "pdftoppm")) t :false))
-     (lambda (result)
-       (when (buffer-live-p owner)
-         (with-current-buffer owner
-           (unless enabled
-             (dolist (key '(:error :fallback))
-               (when (equal (plist-get result key) "tools")
-                 (setf (plist-get result key) "disabled"))))
-           (workbench-slides--finish-open file stage result reload stamp))))
-     stage)))
+    ;; A redraw or interrupted launch can unwind before any callback owns the
+    ;; stage. Never cancel a replacement that started during the redraw.
+    (unwind-protect
+        (progn
+          (workbench-slides--render)
+          (when (eq stage workbench-slides--opening)
+            (workbench-slides--worker
+             'slides-open "slide_powerpoint.py"
+             (list :file file :graphics (if (and enabled (executable-find "pdftoppm")) t :false))
+             (lambda (result)
+               (when (buffer-live-p owner)
+                 (with-current-buffer owner
+                   (unless enabled
+                     (dolist (key '(:error :fallback))
+                       (when (equal (plist-get result key) "tools")
+                         (setf (plist-get result key) "disabled"))))
+                   (workbench-slides--finish-open file stage result reload stamp))))
+             stage)
+            (setq submitted t)))
+      (when (and (not submitted) (eq stage workbench-slides--opening))
+        (workbench-slides--cancel-open)
+        (ignore-errors (workbench-slides--render))))))
 
 (defun workbench-slides--remember-image (index)
   "Keep only the last six page rasters of the open PDF."
@@ -207,7 +227,7 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
                      (plist-get (aref pages index) :raster-failed) t))
              (when (= index workbench-slides--index)
                (workbench-slides--render))))))
-     :timeout 20 :limit 32768 :label "Slide preview")))
+     :timeout 20 :limit 32768 :label "Slide preview" :private t)))
 
 (defun workbench-slides--waiting-p (page)
   "Ensure a graphical PowerPoint page is ready without blocking Emacs."

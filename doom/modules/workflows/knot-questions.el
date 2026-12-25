@@ -1,5 +1,38 @@
 ;;; knot-questions.el --- Guided native questions using KNOT's own engine -*- lexical-binding: t; -*-
 
+(require 'workbench-knot-types
+         (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+(declare-function workbench-knot--question-node "knot-config")
+
+(declare-function workbench-knot--short-revision "knot-context")
+(declare-function workbench-knot--active-p "knot-data")
+(declare-function workbench-knot--get "knot-data")
+(declare-function workbench-knot--node "knot-data")
+(declare-function workbench-knot--pipe "knot-data")
+(declare-function workbench-knot--relation "knot-data")
+(declare-function workbench-knot--input "knot-library")
+(declare-function workbench-knot--arrange "knot-tabs")
+(declare-function workbench-knot--chip "knot-tabs")
+(declare-function workbench-knot--desk-for "knot-tabs")
+(declare-function workbench-knot--link "knot-tabs")
+(declare-function workbench-knot--one-line "knot-tabs")
+(declare-function workbench-knot--page-title "knot-tabs")
+(declare-function workbench-knot--pager "knot-tabs")
+(declare-function workbench-knot--repage "knot-tabs")
+(declare-function workbench-knot--right-gap "knot-tabs")
+(declare-function workbench-knot--row-button "knot-tabs")
+(declare-function workbench-knot--rule "knot-tabs")
+(declare-function workbench-knot--side-link "knot-tabs")
+(declare-function workbench-knot--heading "knot-ui")
+(declare-function workbench-knot--panel-version "knot-ui")
+(declare-function workbench-knot--render "knot-ui")
+(declare-function workbench-knot--title "knot-labels")
+(declare-function workbench-knot--verification "knot-labels")
+(declare-function workbench-knot--view "knot-ui")
+
+(defvar workbench-knot--directory)
+(defvar workbench-knot--panel-key)
+
 (defconst workbench-knot--presets
   '(("claims" . "Query builder") ("dependencies" . "Dependencies")
     ("decisions" . "Decision paths") ("shared" . "Shared passages")
@@ -54,7 +87,7 @@
     (setf (workbench-knot--desk-builder desk) (gethash "spec" answer))))
 
 (defun workbench-knot--question-base (desk stamp)
-  "Discard cached references as soon as KNOT's model changes, including hidden tabs."
+  "Drop cached references when the model changes, even in a hidden tab."
   (unless (equal stamp (workbench-knot--desk-cache-stamp desk))
     ;; A hidden tab may skip a model that is subsequently reverted. Reset
     ;; the last request too, or returning to its old stamp skips the query.
@@ -75,14 +108,6 @@
       (setf (workbench-knot--desk-problem desk)
             (or (and answer (gethash "error" answer)) "Invalid response or query timed out.")))
     (with-selected-frame frame (workbench-knot--repage s))))
-
-(defun workbench-knot--question-node ()
-  (let* ((default-directory workbench-knot--directory)
-         (node (or workbench-knot-node-program
-                   (cadr (assoc workbench/profile workbench-knot-live-profiles))
-                   (executable-find "node"))))
-    (and node (file-name-absolute-p node) (not (file-remote-p node))
-         (file-regular-p node) (file-executable-p node) node)))
 
 (defun workbench-knot--ensure-question (s desk &optional force)
   "Resolve a question against the very snapshot displayed in Library and Graph."
@@ -108,12 +133,12 @@
                                      :search (workbench-knot--desk-needle desk)
                                      :page (workbench-knot--desk-offset desk))
                                :null-object nil)))
-                    (setf (workbench-knot--desk-job desk)
-                          (workbench-knot--pipe
-                           s (list node script engines)
-                           (concat (substring args 0 -1) ",\"model\":" (workbench-knot--get s "question_input") "}")
-                           (lambda (proc answer)
-                             (workbench-knot--question-finish s frame desk proc answer)))))
+                    (workbench-knot--pipe
+                     s (list node script engines)
+                     (concat (substring args 0 -1) ",\"model\":" (workbench-knot--get s "question_input") "}")
+                     (lambda (proc) (setf (workbench-knot--desk-job desk) proc))
+                     (lambda (proc answer)
+                       (workbench-knot--question-finish s frame desk proc answer))))
                 (setf (workbench-knot--desk-problem desk)
                       "Questions needs Node and KNOT's viewer modules. Set workbench-knot-node-program.")))
           (error (setf (workbench-knot--desk-problem desk) "Could not start Questions.")))))))

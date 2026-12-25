@@ -400,7 +400,8 @@ ACCOUNTS are the linked Jira account IDs whose active tickets are listed."
                     (cl-loop for story in assigned
                              when (member (plist-get story :type) workbench-delivery-feature-types)
                              collect (plist-get story :key))))
-         (families (workbench-delivery--families (delete-dups (append features held))))
+         (families (workbench-delivery--families (delete-dups (append features held))
+                                                 #'workbench-delivery--raw))
          (tasks (workbench-delivery--open-tasks families current assigned))
          (base (append (workbench-cc--collect-jira-canvas #'workbench-delivery--next-queue t)
                        (list :queues workbench-delivery--queues :next-label "Next for development"

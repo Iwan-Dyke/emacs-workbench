@@ -572,7 +572,8 @@
   (with-temp-buffer
     (workbench-slides-mode)
     (let (jobs)
-      (cl-letf (((symbol-function 'workbench-slides--worker)
+      (cl-letf (((symbol-function 'workbench-slides--stamp) #'identity)
+                ((symbol-function 'workbench-slides--worker)
                  (lambda (_key _script _input callback stage) (push (cons stage callback) jobs))))
         (workbench-slides--import "/first.pptx")
         (workbench-slides--import "/second.pptx")
@@ -591,6 +592,100 @@
         (should-not (file-exists-p (caar jobs)))
         (should (string-search "Current" (buffer-string)))
         (should-not workbench-slides--failure)))))
+
+(ert-deftest slide-library/interrupted-launch-cleans-stage-and-restores-deck ()
+  (with-temp-buffer
+    (workbench-slides-mode)
+    (workbench-slides--install '(:slides [(:title "Previous" :body "Saved")]))
+    (let ((paint (symbol-function 'workbench-slides--render)) stage)
+      (cl-letf (((symbol-function 'workbench-slides--render)
+                 (lambda ()
+                   (if workbench-slides--opening
+                       (progn (setq stage workbench-slides--opening) (error "Draw failed"))
+                     (funcall paint)))))
+        (should-error (workbench-slides--import "/first.pptx")))
+      (should-not (file-exists-p stage))
+      (should-not (memq stage workbench-slides--temporary))
+      (should-not workbench-slides--opening-file)
+      (cl-letf (((symbol-function 'workbench-slides--worker)
+                 (lambda (&rest _) (setq stage workbench-slides--opening) (signal 'quit nil))))
+        (should (eq 'quit (condition-case nil (workbench-slides--import "/second.pptx")
+                           (quit 'quit)))))
+      (should-not (file-exists-p stage))
+      (should-not (memq stage workbench-slides--temporary))
+      (should-not workbench-slides--opening)
+      (should (string-search "Previous" (buffer-string))))))
+
+(ert-deftest slide-library/redraw-replacement-owns-the-only-import ()
+  (with-temp-buffer
+    (workbench-slides-mode)
+    (let ((paint (symbol-function 'workbench-slides--render)) requests)
+      (cl-letf (((symbol-function 'workbench-slides--render)
+                 (lambda ()
+                   (if (equal workbench-slides--opening-file "/first.pptx")
+                       (workbench-slides--import "/second.pptx")
+                     (funcall paint))))
+                ((symbol-function 'workbench-slides--worker)
+                 (lambda (_key _script input _callback _stage)
+                   (push (plist-get input :file) requests))))
+        (workbench-slides--import "/first.pptx")
+        (should (equal '("/second.pptx") requests))
+        (should (equal workbench-slides--opening-file "/second.pptx"))))))
+
+(defun workbench-test-slide-library--race (change &optional graphical)
+  "Change a source between the worker's success and Emacs publication."
+  (workbench-test-with-temp-dir root
+    (let ((file (expand-file-name "brief.pptx" root))
+          (workbench-slides-powerpoint-graphics t)
+          (deck '(:file "/previous.pptx" :powerpoint t
+                  :slides [(:title "Previous" :body "OK")]))
+          callback stage)
+      (with-temp-file file (insert "first"))
+      (with-temp-buffer
+        (workbench-slides-mode)
+        (workbench-slides--install deck)
+        (cl-letf (((symbol-function 'workbench-slides--worker)
+                   (lambda (_key _script _input fn dir)
+                     (setq callback fn stage dir))))
+          (workbench-slides--import file))
+        (unwind-protect
+            (progn
+              (when graphical
+                (with-temp-file (expand-file-name "deck.pdf" stage) (insert "preview")))
+              (pcase change
+                ('edit (with-temp-file file (insert "edited source")))
+                ('replace
+                 (let ((next (expand-file-name "replacement.pptx" root)))
+                   (with-temp-file next (insert "other"))
+                   (set-file-times next (file-attribute-modification-time (file-attributes file)))
+                   (rename-file next file t)))
+                ('remove (delete-file file))
+                ('settings (setq workbench-slides-powerpoint-graphics nil)))
+              (funcall callback (list :slides [(:title "Stale" :body "Earlier version")]
+                                      :fallback (unless graphical "tools")))
+              (should (eq deck workbench-slides--deck))
+              (should-not workbench-slides--opening)
+              (should-not (file-exists-p stage))
+              (should-not (memq stage workbench-slides--temporary))
+              (should (equal (cdr workbench-slides--failure) (workbench-slides--explain "changed")))
+              (should-not (string-search "Stale" (buffer-string)))
+              (workbench-slides--dismiss-import)
+              (should (string-search "Previous" (buffer-string))))
+          (workbench-slides--release)
+          (workbench-slides--discard stage))))))
+
+(ert-deftest slide-library/recheck-edited-file-before-publishing-text ()
+  (workbench-test-slide-library--race 'edit))
+
+(ert-deftest slide-library/recheck-replaced-file-before-publishing-pdf ()
+  (workbench-test-slide-library--race 'replace t))
+
+(ert-deftest slide-library/recheck-removed-file-before-publishing-text ()
+  (workbench-test-slide-library--race 'remove))
+
+(ert-deftest slide-library/recheck-graphics-preference-before-publishing-pdf ()
+  (workbench-test-slide-library--race 'settings t))
+
 
 (ert-deftest slide-library/bad-reload-preserves-the-last-good-deck-and-disables-source-actions ()
   (with-temp-buffer
@@ -702,3 +797,39 @@
           (kill-buffer buffer))))))
 
 ;;; test-slide-library.el ends here
+
+(ert-deftest slide-library/forget-keeps-a-concurrent-addition ()
+  (workbench-test-with-library
+    (workbench-slide-library--save '("/first"))
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (&rest _)
+                 (workbench-slide-library--save '("/first" "/other"))
+                 "/first"))
+              ((symbol-function 'workbench-slide-library-refresh) #'ignore))
+      (workbench-slide-library-forget)
+      (should (equal (workbench-slide-library--saved) '("/other"))))))
+
+(ert-deftest slide-library/cap-follows-filter-and-one-source-scan-is-temporary ()
+  (workbench-test-with-library
+    (let ((workbench-slide-library-roots '("/library" "/other")) calls)
+      (cl-letf (((symbol-function 'workbench-slides--worker)
+                 (lambda (_ _ input callback)
+                   (let ((roots (plist-get input :roots)))
+                     (push roots calls)
+                     (funcall callback (list :rows (vector (workbench-test-deck "Demo.pptx"))
+                                             :unavailable 0 :limited (> (length roots) 1))))))
+                ((symbol-function 'completing-read) (lambda (&rest _) "/library")))
+        (workbench-slide-library-refresh)
+        (workbench-slide-library-search "demo")
+        (should (string-search "First 20,000 only" (buffer-string)))
+        (workbench-slide-library-scan-folder)
+        (should (equal (car calls) ["/library"]))
+        (should (string-search "c all sources" (buffer-string)))
+        (should-not (string-search "First 20,000" (buffer-string)))
+        (should (equal "demo" workbench-slide-library--query))
+        (workbench-slide-library-refresh)
+        (should (equal (car calls) ["/library"]))
+        (workbench-slide-library-clear)
+        (should (equal (car calls) ["/library" "/other"]))
+        (should (string-search "First 20,000 only" (buffer-string)))
+        (should-not (file-exists-p (workbench-slide-library--settings)))))))

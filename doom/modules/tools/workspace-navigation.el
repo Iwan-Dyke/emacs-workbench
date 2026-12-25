@@ -1,0 +1,46 @@
+;;; workspace-navigation.el --- Frame-local workspace return paths -*- lexical-binding: t; -*-
+
+(require 'cl-lib)
+(defvar +workspaces-main)
+(defvar workbench--startup-origin nil
+  "Workspace to return to from tools opened during startup preparation.")
+(defvar workbench-workspace-home-function nil
+  "Command installed by the session to return to this profile's home.")
+
+(defun workbench-workspace-enter (destination)
+  "Switch to DESTINATION and remember the caller on this frame.
+Return t when switching. Re-entering a workspace never records itself."
+  (let* ((frame (selected-frame))
+         (current (+workspace-current-name))
+         (origin (or workbench--startup-origin current)))
+    (unless (equal current destination)
+      (+workspace-switch destination t)
+      (let ((routes (frame-parameter frame 'workbench-workspace-returns)))
+        (set-frame-parameter
+         frame 'workbench-workspace-returns
+         (cons (cons destination origin)
+               (cl-remove destination routes :key #'car :test #'equal))))
+      t)))
+
+(defun workbench-workspace-return (destination)
+  "Return from DESTINATION to its last live caller on the selected frame."
+  (let ((origin (cdr (assoc destination (frame-parameter nil 'workbench-workspace-returns)))))
+    (cond ((and origin (not (equal origin destination)) (+workspace-exists-p origin))
+           (+workspace-switch origin))
+          (workbench-workspace-home-function (funcall workbench-workspace-home-function))
+          (t (+workspace-switch +workspaces-main t)))))
+
+(defun workbench-workspace-update-routes (old new)
+  "Update each frame after a rename from OLD to NEW or a deletion (nil NEW).
+A new workspace with the deleted name must not inherit an earlier route."
+  (dolist (frame (frame-list))
+    (when-let* ((routes (frame-parameter frame 'workbench-workspace-returns)))
+      (set-frame-parameter
+       frame 'workbench-workspace-returns
+       (cl-loop for (destination . origin) in routes
+                for target = (if (equal destination old) new destination)
+                for source = (if (equal origin old) new origin)
+                when (and target source) collect (cons target source))))))
+
+(provide 'workbench-workspace-navigation)
+;;; workspace-navigation.el ends here

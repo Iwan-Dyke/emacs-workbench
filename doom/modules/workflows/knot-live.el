@@ -1,18 +1,39 @@
 ;;; knot-live.el --- Optional large maps using KNOT's own solver -*- lexical-binding: t; -*-
 
+(require 'workbench-knot-types
+         (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+(declare-function workbench-knot--motion-profile "knot-config")
+
 (require 'cl-lib)
 (require 'json)
 
-(defvar workbench-knot-live-profiles nil
-  "Entries (PROFILE NODE [SOLVER]) enable KNOT Live network for 65..4096 nodes.
-Use an absolute path to a trusted Node executable. An optional absolute
-library_forces.js overrides the one in the configured KNOT package.
-No npm packages, HTML, sockets, web browser or persistent service are involved.")
+(declare-function workbench-canvas-mix "../tools/canvas-draw")
+(declare-function workbench-canvas-surface-height "../tools/canvas-draw" (surface) t)
+(declare-function workbench-canvas-surface-vec "../tools/canvas-draw" (surface) t)
+(declare-function workbench-canvas-surface-width "../tools/canvas-draw" (surface) t)
+(declare-function workbench-canvas-image-surface "../tools/canvas-ui")
+(declare-function workbench-knot--arrow "knot-canvas")
+(declare-function workbench-knot--colour "knot-canvas")
+(declare-function workbench-knot--line "knot-canvas")
+(declare-function workbench-knot--marker "knot-canvas")
+(declare-function workbench-knot--stamp-at "knot-canvas")
+(declare-function workbench-knot--active-p "knot-data")
+(declare-function workbench-knot--get "knot-data")
+(declare-function workbench-knot--node "knot-data")
+(declare-function workbench-knot--relation "knot-data")
+(declare-function workbench-knot--fit "knot-geometry")
+(declare-function workbench-knot--layer-p "knot-geometry")
+(declare-function workbench-knot--point "knot-geometry")
 
-(put 'workbench-knot-live-profiles 'risky-local-variable t)
+(defvar workbench-knot--directory)
+(defvar workbench-knot--hit-labels)
+(defvar workbench-knot--hit-lines)
+(defvar workbench-knot--image)
+(defvar workbench-knot--moving-scene)
+(defvar workbench-knot-motion-enabled)
 
 (defun workbench-knot--live-config (&optional session)
-  (let* ((entry (assoc workbench/profile workbench-knot-live-profiles))
+  (let* ((entry (workbench-knot--motion-profile))
          (node (nth 1 entry))
          (dir (and session (workbench-knot--get session "engines")))
          (solver (or (nth 2 entry)
@@ -26,9 +47,6 @@ No npm packages, HTML, sockets, web browser or persistent service are involved."
                (file-executable-p node)
                (equal (file-name-nondirectory solver) "library_forces.js"))
       (list node solver))))
-
-(cl-defstruct (workbench-knot--scene (:conc-name workbench-knot--scene-))
-  points edges bounds image surface bg markers paths screen ids small)
 
 (defun workbench-knot--live-bounds (s ids)
   "Retain a stable solver scale over pauses, nudges, zoom and changes of selection.
@@ -196,8 +214,9 @@ Full captions and routing return at rest."
   (unless (byte-code-function-p (symbol-function fn))
     (byte-compile fn)))
 
-(defun workbench-knot--live-start (s ids window config explicit)
-  "Ask for one frame at a time. A late child never draws over another view."
+(defun workbench-knot--live-start (s ids window config explicit finish)
+  "Ask for one frame at a time. FINISH owns cancellation and final repaint.
+A late child never draws over another view."
   (let* ((default-directory workbench-knot--directory)
          (process-environment '("LANG=C.UTF-8"))
          (script (expand-file-name "../../../tools/knot_motion.cjs" workbench-knot--directory))
@@ -217,10 +236,7 @@ Full captions and routing return at rest."
                     (buffer-local-value 'workbench-knot--image buffer))))
          (stop (p &optional failed)
            (when (ours p)
-             (workbench-knot--freeze s)
-             (when (current)
-               (workbench-knot--redraw s)
-               (when failed (message "KNOT motion stopped. Check Node and the configured KNOT solver")))))
+             (funcall finish s #'current failed)))
          (request (p)
            (when (ours p)
              (if (current)

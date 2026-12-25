@@ -7,6 +7,8 @@
 (require 'seq)
 (require 'json)
 (require 'subr-x)
+(unless (featurep 'workbench-profile-state) (load! "../tools/profile-state"))
+(declare-function workbench-state-file "../tools/profile-state")
 
 (defvar workbench/profile)
 (defvar workbench-jira-project)
@@ -21,27 +23,22 @@
   "Optional private directory for local workflow plans.
 Defaults to the emacs-workbench directory under $XDG_STATE_HOME,
 or ~/.local/state/emacs-workbench."
-  :type '(choice (const nil) directory) :group 'workbench)
+  :type '(choice (const nil) directory) :group 'workbench :risky t)
 
 (defun workbench-delivery--scope ()
   "Identify the local allocation independently of any Jira users."
-  (unless (equal workbench/profile "work")
+  (unless (and (equal (default-value 'workbench/profile) "work")
+               (equal workbench/profile "work"))
     (user-error "Delivery plans are only available in the work profile"))
   (secure-hash 'sha256
-               (prin1-to-string (list workbench/profile workbench-jira-project
-                                      workbench-jira-team-id))))
+               (prin1-to-string
+                (list workbench/profile (default-value 'workbench-jira-project)
+                      (default-value 'workbench-jira-team-id)))))
 
 (defun workbench-delivery--path ()
   "Return the local private path for this profile, project and team."
-  (let* ((xdg (getenv "XDG_STATE_HOME"))
-         (root (or workbench-delivery-state-directory
-                   (expand-file-name "emacs-workbench"
-                                     (if (and xdg (file-name-absolute-p xdg))
-                                         xdg "~/.local/state"))))
-         (path (expand-file-name (concat "work/delivery/" (workbench-delivery--scope) ".json")
-                                 root)))
-    (when (file-remote-p path) (user-error "Use a local delivery directory"))
-    path))
+  (workbench-state-file (concat "delivery/" (workbench-delivery--scope) ".json")
+                        (default-value 'workbench-delivery-state-directory)))
 
 (defun workbench-delivery--empty-plan ()
   "Start with no allocations.  Never infer people from display names."
@@ -64,6 +61,11 @@ or ~/.local/state/emacs-workbench."
   "Return person ID from PLAN, or refuse a stale edit."
   (or (workbench-delivery--by-id (plist-get plan :people) id)
       (user-error "Select a person")))
+
+(defun workbench-delivery--name-only (plan)
+  "Return name-only collaborators. Do not infer account matches from names."
+  (seq-filter (lambda (person) (string-prefix-p "local:" (plist-get person :id)))
+              (plist-get plan :people)))
 
 (defun workbench-delivery--display-name (plan person)
   "Use a stable identifier only to distinguish matching names in PLAN."

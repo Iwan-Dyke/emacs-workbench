@@ -1,0 +1,34 @@
+;;; knot-labels.el --- Shared graph, reader and evidence vocabulary -*- lexical-binding: t; -*-
+
+(require 'subr-x)
+(declare-function workbench-knot--node "knot-data")
+
+(defun workbench-knot--title (s id)
+  (when id (gethash "title" (workbench-knot--node s id))))
+
+(defun workbench-knot--readable (label)
+  "Space camel-case vocabulary for reading. The inspector retains the IRI."
+  (let ((case-fold-search nil))
+    (replace-regexp-in-string
+     "[a-z][A-Z]" (lambda (pair) (concat (substring pair 0 1) " " (downcase (substring pair 1))))
+     label t t)))
+
+(defun workbench-knot--verb (edge)
+  (workbench-knot--readable (gethash "label" edge)))
+
+(defun workbench-knot--verification (source)
+  (string-join
+   (list (workbench-knot--readable (or (gethash "verification" source) "Verification unknown"))
+         (concat "Independence " (downcase (or (gethash "independence" source) "unknown")))) "  ·  "))
+
+(defun workbench-knot--label (s edge)
+  (let ((literal (gethash "literal" edge)))
+    (format "%s  →  %s  →  %s   ·  %s"
+            (workbench-knot--title s (gethash "from" edge)) (workbench-knot--verb edge)
+            (if literal (gethash "value" literal) (workbench-knot--title s (gethash "to" edge)))
+            (if (gethash "status" edge)
+                (concat (gethash "status" edge) " / " (gethash "origin" edge))
+              (concat "navigation / " (gethash "kind" edge))))))
+
+(provide 'workbench-knot-labels)
+;;; knot-labels.el ends here

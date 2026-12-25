@@ -5,7 +5,17 @@
 ;; custom agenda views, ADR discovery, capture templates.
 
 (require 'cl-lib)
+(require 'subr-x)
 
+(defvar org-agenda-custom-commands)
+(defvar org-agenda-files)
+(defvar org-capture-templates)
+(defvar org-directory)
+(defvar org-roam-db-location)
+(defvar org-roam-directory)
+(declare-function org-roam-db-sync "ext:org-roam-db")
+(declare-function org-end-of-subtree "org")
+(declare-function org-entry-get "org")
 (declare-function workbench-jira-ensure-cache "../tools/jira")
 (declare-function workbench-jira-cache "../tools/jira")
 (declare-function workbench-jira-cache-tickets "../tools/jira")
@@ -17,6 +27,11 @@
 (defvar workbench-jira-status-wip)
 (defvar workbench-jira-stale-days)
 (defvar workbench-jira-after-refresh-hook)
+(defvar workbench-jira-project)
+(defvar workbench-jira-user)
+(defvar org-agenda-buffer-name)
+(defvar org-agenda-window-setup)
+(declare-function org-agenda-redo "org-agenda")
 
 ;;; ── Org Directory ──────────────────────────────────────────────────────────
 
@@ -29,11 +44,19 @@
   "Resolve the Jira export relative to the current Org directory."
   (or workbench-org--jira-file (expand-file-name "jira.org" org-directory)))
 
+(defun workbench-org--jira-enabled-p ()
+  "Only a profile configured for a personal queue may use its Jira export."
+  (cl-every (lambda (s) (and (stringp s) (not (string-blank-p s))))
+            (list workbench-jira-project workbench-jira-user)))
+
+(defun workbench-org--agenda-files ()
+  "Do not infer Jira access from a file left by a different daemon."
+  (append (when (workbench-org--jira-enabled-p) (list (workbench-org--jira-file)))
+          (mapcar (lambda (name) (expand-file-name name org-directory))
+                  '("inbox.org" "projects/" "weeknotes/"))))
+
 (after! org
-  (setq org-agenda-files (list (workbench-org--jira-file)
-                               (expand-file-name "inbox.org" org-directory)
-                               (expand-file-name "projects/" org-directory)
-                               (expand-file-name "weeknotes/" org-directory))))
+  (setq org-agenda-files (workbench-org--agenda-files)))
 
 ;;; ── Org-roam ───────────────────────────────────────────────────────────────
 
@@ -160,16 +183,66 @@ if it cannot safely regenerate the file.  Return written, edited or unchanged."
        (when (or (null existing) (workbench-org--jira-generated-p existing))
          (workbench-org--jira-content tickets))))))
 
+(defvar-local workbench-org--today nil
+  "Series that this buffer displayed when Workbench opened Today.")
+(defvar-local workbench-org--outdated nil
+  "Non-nil after a Jira export changed underneath Today.")
+
+(defun workbench-org--series ()
+  "Identify the displayed series even when point is between blocks."
+  (when (derived-mode-p 'org-agenda-mode)
+    (get-text-property (point-min) 'org-series-redo-cmd)))
+
+(defun workbench-org--on-display (window)
+  "Rebuild only our own outdated Today when WINDOW displays it again."
+  (when (and (window-live-p window) (eq (window-buffer window) (current-buffer))
+             workbench-org--outdated workbench-org--today
+             (equal workbench-org--today (workbench-org--series)))
+    (setq workbench-org--outdated nil)
+    (with-selected-window window
+      (let ((org-agenda-window-setup 'current-window)
+            (inhibit-message t))
+        (condition-case nil
+            (progn
+              (org-agenda-redo)
+              (workbench-org--watch-today))
+          (error
+           (setq workbench-org--outdated t)
+           (display-warning 'workbench "Today needs a refresh. Press r in Agenda." :warning)))))))
+
+(defun workbench-org--watch-today ()
+  "Watch the buffer created by our Today command, leaving other agendas alone."
+  (when-let* ((buffer (and (boundp 'org-agenda-buffer-name)
+                           (get-buffer org-agenda-buffer-name))))
+    (with-current-buffer buffer
+      (when-let* ((series (workbench-org--series)))
+        (setq workbench-org--today series workbench-org--outdated nil)
+        (add-hook 'window-buffer-change-functions #'workbench-org--on-display nil t)))))
+
+(defun workbench-org--mark-today ()
+  "Defer a redraw until Today is shown. Never steal the active window."
+  (when-let* ((buffer (and (boundp 'org-agenda-buffer-name)
+                           (get-buffer org-agenda-buffer-name))))
+    (with-current-buffer buffer
+      (when (and workbench-org--today (equal workbench-org--today (workbench-org--series)))
+        (setq workbench-org--outdated t)
+        (when (get-buffer-window buffer 'visible)
+          (message "Jira export changed. Press r in Today to refresh"))))))
+
 (defun workbench-org/sync-jira ()
   "Sync In Progress tickets from the shared Jira cache to jira.org.
 When called interactively, ensures the cache is populated first.
 When called from the refresh hook, the cache is already fresh."
   (interactive)
+  (when (and (called-interactively-p 'any) (not (workbench-org--jira-enabled-p)))
+    (user-error "Configure Jira for this profile first"))
   (when (called-interactively-p 'any)
     (workbench-jira-ensure-cache :tickets))
-  (when (plist-member (workbench-jira-cache) :tickets)
+  (when (and (workbench-org--jira-enabled-p)
+             (plist-member (workbench-jira-cache) :tickets))
     (condition-case err
-        (workbench-org--write-jira-file (workbench-jira-cache-tickets))
+        (when (eq 'written (workbench-org--write-jira-file (workbench-jira-cache-tickets)))
+          (workbench-org--mark-today))
       ;; A read-only agenda must not prevent other refresh hooks or the
       ;; command centre from receiving a successful Jira result.
       (file-error
@@ -192,25 +265,29 @@ Keep unparseable dates visible so the user can investigate."
 
 (defun workbench-org--agenda-commands ()
   "Build agenda views using the active profile's Jira settings."
-  `(("d" ,(format "Today — %s + scheduled" workbench-jira-status-wip)
-     ((todo "TODO"
-            ((org-agenda-overriding-header ,(format "%s (Jira)" workbench-jira-status-wip))
-             (org-agenda-files (list (workbench-org--jira-file)))))
-      (agenda ""
-              ((org-agenda-span 'day)
-               (org-agenda-overriding-header "Scheduled Today")))))
-    ("w" "Weeknotes" alltodo ""
-     ((org-agenda-overriding-header "Weeknotes")
-      (org-agenda-files (list (expand-file-name "weeknotes/" org-directory)))))
-    ("s" ,(format "Stale — no update in over %d days" workbench-jira-stale-days)
-     ((todo "TODO"
-            ((org-agenda-overriding-header ,(format "Stale Items (over %d days)" workbench-jira-stale-days))
-             (org-agenda-files (list (workbench-org--jira-file)))
-             (org-agenda-skip-function #'workbench-org--stale-skip)))))
-    ("i" "Inbox — uncategorised"
-     ((alltodo ""
-               ((org-agenda-overriding-header "Inbox")
-                (org-agenda-files (list (expand-file-name "inbox.org" org-directory)))))))))
+  (append
+   (if (workbench-org--jira-enabled-p)
+       `(("d" ,(format "Today — %s + scheduled" workbench-jira-status-wip)
+          ((todo "TODO"
+                 ((org-agenda-overriding-header ,(format "%s (Jira)" workbench-jira-status-wip))
+                  (org-agenda-files (list (workbench-org--jira-file)))))
+           (agenda ""
+                   ((org-agenda-span 'day)
+                    (org-agenda-overriding-header "Scheduled Today")))))
+         ("s" ,(format "Stale — no update in over %d days" workbench-jira-stale-days)
+          ((todo "TODO"
+                 ((org-agenda-overriding-header ,(format "Stale Items (over %d days)" workbench-jira-stale-days))
+                  (org-agenda-files (list (workbench-org--jira-file)))
+                  (org-agenda-skip-function #'workbench-org--stale-skip))))))
+     '(("d" "Today" agenda "" ((org-agenda-span 'day)
+                               (org-agenda-overriding-header "Scheduled Today")))))
+   '(("w" "Weeknotes" alltodo ""
+      ((org-agenda-overriding-header "Weeknotes")
+       (org-agenda-files (list (expand-file-name "weeknotes/" org-directory)))))
+     ("i" "Inbox — uncategorised"
+      ((alltodo ""
+                ((org-agenda-overriding-header "Inbox")
+                 (org-agenda-files (list (expand-file-name "inbox.org" org-directory))))))))))
 
 (after! org
   (setq org-agenda-custom-commands (workbench-org--agenda-commands)))
@@ -350,11 +427,14 @@ while their project's design_decisions directory remains present."
 (defun workbench-org/open-agenda ()
   "Open the org agenda dispatcher."
   (interactive)
-  (org-agenda nil "d"))
+  (org-agenda nil "d")
+  (when (workbench-org--jira-enabled-p) (workbench-org--watch-today)))
 
 (defun workbench-org/open-jira-file ()
   "Open jira.org directly."
   (interactive)
+  (unless (workbench-org--jira-enabled-p)
+    (user-error "Configure Jira for this profile first"))
   (find-file (workbench-org--jira-file)))
 
 (provide 'workbench-org)

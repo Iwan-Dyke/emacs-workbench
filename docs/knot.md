@@ -220,9 +220,14 @@ an actual evidence pin highlights a quotation.
 
 ## Editing and recovery
 
+Press `C-c C-p` or `SPC w v` on a saved current note for a private
+[slide preview](slides.md#saved-knot-notes). Confirm the revision and
+page count. Export is a separate action. `q` returns to your note.
+
 KNOT owns the files. Readers have no visited source filename. A save
 submits the complete text, including any narrowed-out portion, against
-the revision you opened. Only an acknowledged save of that edit clears
+the revision you opened. Undoing across a save marks the draft edited
+again. Only an acknowledged save of that edit clears
 the modified flag. You can keep typing during a save. An unmodified
 reader follows a changed head while retaining point and scroll where
 possible. A pinned reader always stays at its cited revision.

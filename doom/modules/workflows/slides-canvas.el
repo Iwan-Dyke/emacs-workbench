@@ -3,6 +3,7 @@
 ;; Measure in backing pixels on a 1280 by 720 design grid. Dense slides
 ;; and unsupported glyphs go to the native reader instead of disappearing.
 (unless (featurep 'workbench-canvas-type) (load! "../tools/canvas-type"))
+(unless (featurep 'workbench-slides-typeset) (load! "slides-typeset"))
 (unless (featurep 'workbench-slides-art) (load! "slides-art"))
 (unless (featurep 'workbench-slides-charts) (load! "slides-charts"))
 (declare-function workbench-slides--art "slides-art")
@@ -11,11 +12,12 @@
 (declare-function workbench-canvas-disc "../tools/canvas-path")
 (declare-function workbench-canvas-surface-vec "../tools/canvas-draw" (surface) t)
 (declare-function workbench-canvas-surface-width "../tools/canvas-draw" (surface) t)
-(declare-function workbench-canvas-wrap "../tools/canvas-draw")
+(declare-function workbench-slides--balance "slides-typeset")
+(declare-function workbench-slides--label "slides-typeset")
+(declare-function workbench-slides--lines "slides-typeset")
 (declare-function workbench-canvas-make-brush "../tools/canvas-ui" (&rest args) t)
 (declare-function workbench-canvas-brush-surface "../tools/canvas-ui" (brush) t)
 (declare-function workbench-canvas-brush-scale "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-brush-fonts "../tools/canvas-ui" (brush) t)
 (declare-function workbench-canvas-measure "../tools/canvas-ui")
 (declare-function workbench-canvas-text-line "../tools/canvas-ui")
 (declare-function workbench-canvas-label-at "../tools/canvas-ui")
@@ -31,48 +33,6 @@
 (defconst workbench-slides--ink
   '(:bg #xff0b1729 :fg #xfffff6e6 :muted #xffb5c9de :line #xff2b405b
     :accent #xffff845c :blue #xff69d7cd))
-
-(defun workbench-slides--pairs (body pattern)
-  "Return both captured fields per line only if all of BODY matches PATTERN."
-  (let (rows)
-    (when (cl-every
-           (lambda (line)
-             (when (string-match pattern line)
-               (push (cons (match-string 1 line) (match-string 2 line)) rows)))
-           (split-string body "\n"))
-      (nreverse rows))))
-
-(defun workbench-slides--lines (brush style text width)
-  "Wrap TEXT in STYLE at WIDTH or request native text for a missing glyph."
-  (let* ((face (nth style (workbench-canvas-brush-fonts brush)))
-         (font (car face))
-         (glyphs (plist-get font :glyphs))
-         (width (floor (* width (workbench-canvas-brush-scale brush)))))
-    (unless (cl-every (lambda (ch) (or (memq ch '(?\t ?\n)) (gethash ch glyphs))) text)
-      (throw 'text nil))
-    ;; Move a whole word to the following line or try smaller type. A
-    ;; word broken at an arbitrary letter is particularly hard to read.
-    (when (seq-some (lambda (word) (> (workbench-canvas-measure face word) width))
-                    (split-string text "[ \t\n]+" t))
-      (throw 'text nil))
-    (workbench-canvas-wrap font text width (1+ (length text)) (cdr face))))
-
-(defun workbench-slides--balance (brush style text width)
-  "Tighten a short paragraph until lines have similar visual weight."
-  (let* ((lines (workbench-slides--lines brush style text width))
-         (count (length lines)))
-    (when (<= 2 count 5)
-      (cl-loop for percent downfrom 96 to 64 by 4
-               for candidate = (catch 'text
-                                 (workbench-slides--lines brush style text (* width percent 0.01)))
-               while (= (length candidate) count)
-               do (setq lines candidate)))
-    lines))
-
-(defun workbench-slides--label (brush style text x y width colour &optional align)
-  (let ((lines (workbench-slides--lines brush style text width)))
-    (when (cdr lines) (throw 'text nil))
-    (workbench-canvas-label-at brush style (car lines) x y width colour align)))
 
 (defun workbench-slides--statement (brush title body compact motif dawn)
   "Set a statement opposite the selected illustration, or full width with none."

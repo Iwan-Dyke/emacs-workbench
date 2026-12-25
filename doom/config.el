@@ -11,7 +11,7 @@
 ;;   6. tools/jira MUST precede workflows/org and workflows/command-centre
 ;;   7. workflows/coding MUST precede workflows/session (workspace ops)
 ;;   8. tools/terminals → workflows/ai → workflows/coding (project AI pane)
-;;   9. tools/editor-context → workflows/ai-context → workflows/trace
+;;   9. tools/editor-context → shared project context → AI, Trace, project links
 ;;  10. workflows/repos supplies Git data to both dashboards
 ;;  11. system/keybindings MUST load last (references all other modules)
 ;;
@@ -28,6 +28,7 @@
 (load! "modules/tools/async-eval")
 (load! "modules/tools/files")
 (load! "modules/tools/editor-context")
+(load! "modules/tools/web")
 (load! "modules/tools/git")
 (load! "modules/tools/terminals")
 (load! "modules/tools/languages")
@@ -44,6 +45,7 @@
 (load! "modules/workflows/org")
 (load! "modules/workflows/slides")
 (load! "modules/workflows/knot")
+(load! "modules/workflows/project-links")
 (load! "modules/workflows/session")
 (load! "modules/workflows/command-centre")
 (load! "modules/system/keybindings")

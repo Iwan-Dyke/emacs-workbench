@@ -4,6 +4,8 @@
 ;; local workflow planning without changing the individual or legacy views.
 ;; ADR 0058.
 
+(defvar +dashboard-functions)
+(declare-function workbench-cc-canvas-available-p "command-centre-canvas")
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-view-highlight-rows "../tools/display")
@@ -61,6 +63,7 @@
 
 (load! "command-centre-data")
 (load! "command-centre-svg")
+(load! "command-centre-surface")
 (load! "command-centre-text")
 (load! "command-centre-team")
 (load! "command-centre-canvas")

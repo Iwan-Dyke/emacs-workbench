@@ -51,6 +51,13 @@ Defaults to `workbench-code-root'. Override in profiles/local.el if different.")
 (defvar workbench-jira-status-done "Done"
   "Status name for the team's completed column.")
 
+(defun workbench-jira-queue-status (queue)
+  "Return the configured Jira status name for QUEUE."
+  (pcase queue
+    (:backlog workbench-jira-status-backlog) (:next workbench-jira-status-next)
+    (:wip workbench-jira-status-wip) (:review workbench-jira-status-review)
+    (:done workbench-jira-status-done)))
+
 ;; Cache TTL
 (defvar workbench-jira-refresh-interval 300
   "Seconds between automatic Jira data refreshes (default 5 minutes).")

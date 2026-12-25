@@ -80,6 +80,9 @@ marker inside a result string is just data."
     (when (and entry (eq (car entry) process))
       (remhash key workbench-async--processes)
       (when (timerp (cdr entry)) (cancel-timer (cdr entry)))
+      (when-let* ((sink (process-get process 'workbench-async--stderr))
+                  ((process-live-p sink)))
+        (delete-process sink))
       t)))
 
 (defun workbench-async--cancel (key process)
@@ -94,7 +97,7 @@ marker inside a result string is just data."
 
 (defun workbench-async--finish (key process callback label)
   "Deliver output from a terminal PROCESS if it still owns KEY."
-  (when (memq (process-status process) '(exit signal))
+  (when (memq (process-status process) '(exit signal failed))
     (let ((buffer (process-buffer process)))
       (unwind-protect
           (when (workbench-async--release key process)
@@ -112,21 +115,32 @@ marker inside a result string is just data."
     (workbench-async--cancel key (car entry))))
 
 (cl-defun workbench-async-run (key command callback &key input (timeout 60)
-                                   (label "workbench") limit)
+                                   (label "workbench") limit started private)
   "Run COMMAND as an argument list without a shell in `default-directory'.
 Replace any existing job with the same KEY.  Send optional INPUT on stdin.
 CALLBACK receives the exit code and combined output, or a symbol and an
 empty string on startup failure, TIMEOUT in seconds or LIMIT in characters.
-LABEL identifies the process.  A cancelled job never delivers a result."
+LABEL identifies the process.  A cancelled job never delivers a result.
+When PRIVATE, discard stderr separately and omit raw error text from
+runner messages.  Call STARTED, if supplied, with the registered process
+before sending any input.  Even a send can run a completion sentinel."
   (workbench-async-cancel key)
-  (let ((output (generate-new-buffer (format " *%s-async*" label))) proc)
+  (let ((output (generate-new-buffer (format " *%s-async*" label)))
+        (callback (if (not private) callback
+                    (lambda (status text)
+                      (condition-case nil (funcall callback status text)
+                        (error (message "%s: callback failed" label))))))
+        proc sink)
     (condition-case err
         (progn
+          (when private
+            (setq sink (make-pipe-process :name "workbench-stderr" :noquery t
+                                          :filter #'ignore :sentinel #'ignore)))
           (setq proc
                 (make-process
                  :name (format "%s-async" label)
                  :buffer output :connection-type 'pipe :coding 'utf-8-unix :noquery t
-                 :command command
+                 :command command :stderr sink
                  :filter (when limit
                            (lambda (process chunk)
                              (when (buffer-live-p output)
@@ -139,6 +153,7 @@ LABEL identifies the process.  A cancelled job never delivers a result."
                              (workbench-async--finish key process callback label))))
           ;; Sending a large request can run timers and sentinels. Register
           ;; ownership first so a replacement cannot deliver the old result.
+          (when sink (process-put proc 'workbench-async--stderr sink))
           (let ((entry (cons proc nil)))
             (puthash key entry workbench-async--processes)
             (setcdr entry
@@ -146,12 +161,15 @@ LABEL identifies the process.  A cancelled job never delivers a result."
                                  (lambda ()
                                    (when (workbench-async--cancel key proc)
                                      (workbench-async--deliver callback 'timeout "" label))))))
-          (when input (process-send-string proc input))
+          (when started (funcall started proc))
+          (when (and input (process-live-p proc)) (process-send-string proc input))
           (when (process-live-p proc) (process-send-eof proc)))
       ((error quit)
        (when (or (not proc) (workbench-async--cancel key proc))
          (when (buffer-live-p output) (kill-buffer output))
-         (message "%s: failed to start request: %s" label (error-message-string err))
+         (when (and sink (process-live-p sink)) (delete-process sink))
+         (unless private
+           (message "%s: failed to start request: %s" label (error-message-string err)))
          (workbench-async--deliver callback 'failed "" label))
        (when (eq (car err) 'quit) (signal 'quit nil))))))
 

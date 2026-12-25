@@ -11,7 +11,7 @@
 (defvar workbench-delivery--allocation)
 (defvar workbench-delivery--people-page-size)
 (defvar workbench-jira-refresh-interval)
-(declare-function workbench-delivery--row "delivery-session")
+(declare-function workbench-delivery--row "delivery-selection")
 (declare-function workbench-delivery--scope "delivery-plan")
 (declare-function workbench-delivery--person "delivery-plan")
 (declare-function workbench-delivery--by-id "delivery-plan")
@@ -26,6 +26,7 @@
 (declare-function workbench-delivery-render "delivery")
 (declare-function workbench-cc--owner-p "command-centre")
 (declare-function workbench-async-cancel "../tools/async-eval")
+(declare-function workbench-delivery--name-only "delivery-plan")
 
 (defvar-local workbench-delivery--directory nil "One private page of project suggestions.")
 (defvar-local workbench-delivery--people-request nil)
@@ -154,11 +155,6 @@ Reuse a recent response for the same scope unless FORCE is non-nil."
     (workbench-delivery--save 'register id name)
     (workbench-delivery--show-person id)))
 
-(defun workbench-delivery--name-only ()
-  "Return name-only collaborators. Do not infer account matches from names."
-  (seq-filter (lambda (person) (string-prefix-p "local:" (plist-get person :id)))
-              (plist-get workbench-delivery--plan :people)))
-
 (defun workbench-delivery--directory-person ()
   "Resolve only the selected suggestion from this work scope."
   (when (eq workbench-delivery--page 'directory)
@@ -173,7 +169,7 @@ Reuse a recent response for the same scope unless FORCE is non-nil."
   (interactive)
   (let* ((account (workbench-delivery--directory-person))
          (id (plist-get account :id))
-         (locals (workbench-delivery--name-only))
+         (locals (workbench-delivery--name-only workbench-delivery--plan))
          (message-log-max nil))
     (unless (and account locals) (user-error "Choose a Jira account to link to a local name"))
     (when (workbench-delivery--by-id (plist-get workbench-delivery--plan :people) id)

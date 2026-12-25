@@ -12,7 +12,6 @@
 (defvar workbench-jira-status-done)
 (defvar workbench-delivery-queue-order)
 (declare-function workbench-jira-valid-key-p "../tools/jira")
-(declare-function workbench-delivery--raw "delivery-data")
 (declare-function workbench-delivery--time "delivery-evidence")
 
 (defcustom workbench-delivery-feature-types '("Feature")
@@ -73,8 +72,8 @@ Standard board status names are also used."
      (when latest (list :latest (list :author (plist-get latest :author)
                                       :created (plist-get latest :created)))))))
 
-(defun workbench-delivery--families (keys)
-  "Read KEYS and all direct children together, independent of Jira membership.
+(defun workbench-delivery--families (keys loader)
+  "Use LOADER to read KEYS and their direct children, regardless of membership.
 Preserve Jira rank. Some Cloud versions ignore a numeric offset.
 Never equate a missing parent, failed page or a hard cap with completion."
   (when keys
@@ -89,11 +88,11 @@ Never equate a missing parent, failed page or a hard cap with completion."
                              (string-match-p "\\`[[:alnum:]_.-]+\\'" workbench-delivery-queue-order)) 'reading))
            (pages 0) rows)
       (while (eq state 'reading)
-        (let ((page (workbench-delivery--raw
-                     (list "issue" "list" "-p" workbench-jira-project "--raw"
-                           "--jql" query "--order-by" workbench-delivery-queue-order
-                           "--reverse" "--paginate" (format "%s:100" (* 100 pages)))
-                     'page)))
+        (let ((page (funcall loader
+                             (list "issue" "list" "-p" workbench-jira-project "--raw"
+                                   "--jql" query "--order-by" workbench-delivery-queue-order
+                                   "--reverse" "--paginate" (format "%s:100" (* 100 pages)))
+                             'page)))
           (cl-incf pages)
           (if (not (vectorp page))
               (setq state 'partial)

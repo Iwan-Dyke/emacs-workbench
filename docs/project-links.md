@@ -1,0 +1,155 @@
+# Resume projects and follow a Feature
+
+These commands use the current Home workspace. They create no startup
+tabs, run no tests and grant no access to an assistant. The Canvas header
+summarises ordinary Emacs rows. The same rows work in a terminal.
+
+Keep the examples below in the ignored **`doom/profiles/local.el`** on
+your machine. Replace the fictional paths and IDs with values from the
+appropriate profile. Use independent code and Org directories if both
+daemons run on one machine. Follow [profile setup](profiles.md) before
+moving any notes. A daemon name alone does not isolate shared folders.
+
+## Personal Home
+
+```elisp
+(when (equal workbench/profile "personal")
+  (setq workbench-resume-projects
+        '("~/code/northstar" "~/code/studio/atlas" "~/code/tools/atlas")))
+```
+
+1. Pin individual, existing local Git checkouts. Without pins, startup
+   and `SPC w h` keep the ordinary personal Home. `SPC w u` opens Resume
+   explicitly.
+2. In a pinned project workspace, open a file already on disk. Press
+   `SPC w m` and type a short next step, up to 160 characters. For example,
+   “Test the route fallback when the network drops”. This replaces the
+   previous step for that checkout. File contents are never recorded.
+3. Return with `SPC w h`. Resume lists recent saved steps first, then the
+   other pins in your order. It disambiguates checkouts with the same name.
+   `RET` reuses the project and opens the saved file and line. An edited
+   buffer stays at its live position. Without a step the first eligible
+   unsaved file takes precedence over the project dashboard.
+4. Press `D` and confirm to remove the selected step. This leaves the
+   checkout, its files and its pin intact. If the file has moved you can
+   still remove the step. To unpin, edit the list in your profile.
+
+* **Projects** counts distinct configured local paths. Missing checkouts
+  remain visible. **Saved steps** counts those pins with a stored step.
+  **Unsaved files** counts distinct, eligible modified files in live
+  buffers. Those edits disappear from the count after a cold restart.
+* The branch, tree changes, stash, ahead and behind figures come from
+  the latest local [Repos snapshot](workflows.md#check-multiple-repositories).
+  Local tracking refs may lag the server. A failed refresh is marked stale.
+  A visible Home updates when a scan finishes. `r` rereads the snapshot
+  without launching Git. Use `SPC w g` then `r` to scan the roots again.
+* Resume stores up to 50 steps as versioned JSON at
+  `$XDG_STATE_HOME/emacs-workbench/personal/resume.json`, defaulting to
+  `~/.local/state/emacs-workbench/personal/resume.json`. Each record has
+  the checkout, relative filename, one-based line, save time and typed
+  text. Use ordinary project descriptions without secrets. Writes are
+  locked and replaced atomically with mode `0600`. Resume refuses corrupt
+  or newer-format files. A missing file on first use is normal.
+
+## Work Feature links
+
+Select a workflow on the PACE overview and press **`C-c e`**. If more than
+one Feature is linked, choose one. From a Story, the parent must be a
+linked Feature. A missing parent sends you back to the heading. `i` still
+opens Jira evidence inside Emacs. `q` returns to the selected PACE row.
+
+```elisp
+(when (equal workbench/profile "work")
+  (setq workbench-feature-links
+        '((:team "example-team" :key "WB-10" :root "~/code/ledger"
+           :scan-decisions t
+           :links ((source "src/settlement.py" 8 "Calculate the difference" "reconcile")
+                   (decision "design_decisions/004-units.md" 1 "Use minor units")
+                   (test "tests/test_settlement.py" 4 "Full refunds balance"))))))
+```
+
+Use the exact configured `workbench-jira-team-id` and issue key. Repeat
+the entry with another checkout to cover multiple repositories. A link
+contains its kind, relative path, one-based line and label. Only a
+`source` can have an optional final symbol. With the symbol under point
+in the saved source, `t` invokes [Trace](code-maps.md) on demand. Trace
+has its own optional prerequisites. `RET` works without it.
+
+**Code links, decisions and test links** count distinct mapped, available
+locations in each category. `Not run` means this view has no test result.
+A matching file or symbol does not prove behaviour. `Unavailable` means the
+path needs attention. An unmapped Feature shows an explicit empty state.
+
+`:scan-decisions t` optionally reads the first 500 bytes of up to 24 saved
+Markdown files in `design_decisions/` per checkout. It skips the index and
+mapped files. Exact, case-sensitive key mentions in headings appear under
+**Possible matches** and stay out of the counts. No repository-wide text
+search runs. Omit this option for explicit links only.
+
+The title, Story totals and refresh state come from the current PACE
+model. Partial data keeps its warning. `r` reads that model and local
+paths again. Use PACE's `R` to refresh Jira. Opening a location rechecks
+the mapping, project, team and Feature. Moving the Feature or closing
+PACE invalidates the link. This command never changes Jira or the plan.
+
+## Shared controls
+
+| Keys | Action |
+| --- | --- |
+| `j`, `k` or arrows | Move one logical row |
+| `RET` or click | Visit the selected location |
+| `t` | Trace a linked source symbol |
+| `D` | Remove a personal next step after confirmation |
+| `r` | Reread the local view |
+| `+`, `-`, `0` | Change or reset scale |
+| `C-c v` | Toggle Canvas and text |
+| `q` | Return to the original live buffer |
+
+Use absolute paths or `~/` for local checkouts. The resolver rejects
+remote paths, linked roots, linked files, paths through nested checkouts,
+hidden entries and sensitive filenames. The additional
+`workbench-context-exclude-regexp` also applies. File visits use normal
+Emacs hooks and project settings. Only open trusted projects.
+
+## Web search
+
+**`SPC s w`** opens an empty prompt and sends one typed line to a fresh
+EWW buffer. It uses DuckDuckGo's HTML endpoint on personal. It does not
+read a region, clipboard, note, ticket or code context. The prompt omits
+minibuffer history. `TAB` then `RET` follows a result, `H` goes back and
+`q` restores the editor. Existing `SPC s o` and `SPC s O` remain available.
+
+Work has **no provider by default**. Only configure an approved HTTPS
+HTML search service. The example uses a reserved, nonfunctional hostname.
+
+```elisp
+(when (equal workbench/profile "work")
+  (setq workbench-web-endpoints
+        '(("work" . "https://search.example.org/search?q="))))
+```
+
+The prefix must end with a single empty query parameter. Do not embed
+tokens. Work shows the exact query and destination and asks each time.
+Cancel with `C-g` or decline to leave the query local. Setting
+`workbench-web-endpoints` to `nil` disables this command in that daemon.
+
+This policy covers the new command only. EWW needs libxml2 and does not
+execute JavaScript. It starts with images suppressed. Providers can log
+queries, EWW can retain history and cookies, and links and redirects can
+leave the original domain. Treat the query and resulting URL as public
+to the chosen provider. See the [EWW manual](https://www.gnu.org/software/emacs/manual/html_mono/eww.html).
+
+## Try it or roll back
+
+After updating a linked checkout, save edits and restart only the target
+profile with `just restart personal` or `just restart work`. No new Doom
+package, account or service is required. If your installation copies the
+configuration, update that copy using the usual [installation procedure](../README.md).
+
+To turn off Resume or Feature links, remove the matching local setting
+and restart that profile. Remove the approved endpoint to disable work
+search. Removing the settings leaves local steps on disk. Use `D` before
+removing pins if you want to delete individual steps. To revert the
+implementation, restore the previous code revision after saving your
+local edits, then restart the same profile. No Jira plans, slide sources
+or KNOT revisions need migration.

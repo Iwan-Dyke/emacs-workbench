@@ -1,5 +1,37 @@
 ;;; knot-library.el --- Native catalogue of KNOT notes and subjects -*- lexical-binding: t; -*-
 
+(require 'workbench-knot-types
+         (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+
+(declare-function workbench-knot--active-p "knot-data")
+(declare-function workbench-knot--get "knot-data")
+(declare-function workbench-knot--node "knot-data")
+(declare-function workbench-knot--act "knot-tabs")
+(declare-function workbench-knot--arrange "knot-tabs")
+(declare-function workbench-knot--chip "knot-tabs")
+(declare-function workbench-knot--chip-face "knot-tabs")
+(declare-function workbench-knot--desk-for "knot-tabs")
+(declare-function workbench-knot--link "knot-tabs")
+(declare-function workbench-knot--one-line "knot-tabs")
+(declare-function workbench-knot--page-title "knot-tabs")
+(declare-function workbench-knot--pager "knot-tabs")
+(declare-function workbench-knot--repage "knot-tabs")
+(declare-function workbench-knot--right-gap "knot-tabs")
+(declare-function workbench-knot--row-button "knot-tabs")
+(declare-function workbench-knot--rule "knot-tabs")
+(declare-function workbench-knot--side-link "knot-tabs")
+(declare-function workbench-knot--tone "knot-tabs")
+(declare-function workbench-knot--panel-version "knot-ui")
+(declare-function workbench-knot--redraw "knot-ui")
+(declare-function workbench-knot--render "knot-ui")
+(declare-function workbench-knot--title "knot-labels")
+(declare-function workbench-knot--view "knot-ui")
+
+(defvar workbench-knot--panel-key)
+
+;; Bound during a live filter.  The tab handler calls through this binding.
+(defvar workbench-knot--finish-filter)
+
 (defconst workbench-knot--page-size 24)
 
 (defun workbench-knot--branches (theme folders &optional level)

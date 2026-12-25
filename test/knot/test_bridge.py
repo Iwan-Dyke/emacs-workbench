@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,7 @@ from uuid import uuid4
 from knot.curating.candidates import publish_candidate
 from knot.curating.provenance import source_pin
 from knot.graph.knowledge import rebuild
+from knot.presentation.library_snapshot import build_snapshot
 from knot.writing.examples import CONCEPT, build_examples
 from knot.writing.notes import create_note, list_notes, read_note
 
@@ -77,6 +79,37 @@ class Bridge(unittest.TestCase):
         delta = self.send(signature=initial["signature"], known=known)["data"]
         self.assertEqual([fresh["note"]], [k for k, v in delta["nodes"].items() if v])
         self.assertFalse(any(delta["edges"].values()))
+
+    def test_projection_preserves_snapshot_and_rejects_missing_heads_and_ids(self):
+        project = runpy.run_path(str(BRIDGE))["project"]
+        model = build_snapshot(self.root, render_html=False)
+        original = json.dumps(model, sort_keys=True)
+        view = project(model)
+        self.assertEqual(original, json.dumps(model, sort_keys=True))
+        self.assertEqual(self.send()["data"]["library_stamp"], view["library_stamp"])
+        key = self.ids["garden"]
+        head = model["notes"][key]["revision"]
+        source = model["sources"].pop(head)
+        with self.assertRaises((KeyError, ValueError)):
+            project(model)
+        model["sources"][head] = source
+        model["entities"][key] = dict(next(iter(model["entities"].values())), id=key)
+        with self.assertRaisesRegex(ValueError, "node"):
+            project(model)
+
+    def test_projection_checks_duplicate_edges_and_pin_locations(self):
+        project = runpy.run_path(str(BRIDGE))["project"]
+        model = build_snapshot(self.root, render_html=False)
+        model["relations"] = list(model["relations"])
+        model["relations"].append(model["relations"][0])
+        with self.assertRaisesRegex(ValueError, "duplicate relationship"):
+            project(model)
+        model["relations"].pop()
+        pin = next(p for claim in model["claims"].values() for p in claim["evidence"])
+        pin["quote"] = "No passage matches this synthetic quote."
+        pin["locator"]["characterOffset"] = 0
+        with self.assertRaisesRegex(ValueError, "passage"):
+            project(model)
 
     def test_bounded_requests_reconstruct_only_current_rows(self):
         # A full read with known blocks is necessary even on roots that

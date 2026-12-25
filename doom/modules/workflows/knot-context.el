@@ -1,6 +1,37 @@
 ;;; knot-context.el --- Native note navigation alongside the editor -*- lexical-binding: t; -*-
 
+(require 'workbench-knot-types
+         (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+
 (require 'face-remap)
+
+(declare-function workbench-knot--active-p "knot-data")
+(declare-function workbench-knot--get "knot-data")
+(declare-function workbench-knot--node "knot-data")
+(declare-function workbench-knot--relation "knot-data")
+(declare-function workbench-knot--other "knot-geometry")
+(declare-function workbench-knot--find-reader "knot-reader")
+(declare-function workbench-knot--arrange "knot-tabs")
+(declare-function workbench-knot--chip "knot-tabs")
+(declare-function workbench-knot--desk-for "knot-tabs")
+(declare-function workbench-knot--link "knot-tabs")
+(declare-function workbench-knot--one-line "knot-tabs")
+(declare-function workbench-knot--heading "knot-ui")
+(declare-function workbench-knot--render "knot-ui")
+(declare-function workbench-knot--title "knot-labels")
+(declare-function workbench-knot--verb "knot-labels")
+(declare-function workbench-knot--view "knot-ui")
+
+(defvar workbench-knot--conflict)
+(defvar workbench-knot--frame)
+(defvar workbench-knot--historical)
+(defvar workbench-knot--note-id)
+(defvar workbench-knot--owner)
+(defvar workbench-knot--panel-key)
+(defvar workbench-knot--resize)
+(defvar workbench-knot--role)
+(defvar workbench-knot--size)
+(defvar workbench-knot-reader-mode)
 
 (defvar-local workbench-knot--reading-faces nil)
 (defvar-local workbench-knot--reading-padding nil)

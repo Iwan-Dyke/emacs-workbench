@@ -3,7 +3,11 @@
 (require 'subr-x)
 (require 'cl-lib)
 (declare-function workbench/open-files "../tools/files")
-(declare-function workbench/open-files-full-frame "../tools/files")
+(unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
+(defvar workbench--startup-origin)
+(defvar workbench-workspace-home-function)
+(declare-function workbench-workspace-update-routes "../tools/workspace-navigation")
+(load! "files-session")
 (declare-function workbench/open-default-ai-workspace "ai")
 (declare-function workbench/open-knot "knot")
 (declare-function workbench/open-slides "slides")
@@ -18,6 +22,8 @@
 (defvar workbench/profile)
 (defvar workbench/command-centre-view)
 (defvar +workspaces-main)
+(defvar workbench-resume-projects)
+(declare-function workbench/resume "links-resume")
 
 (declare-function safe-persp-name "ext:persp-mode")
 (defvar workbench--workspace-directories)
@@ -50,6 +56,7 @@
 Only rename Workbench-owned buffers with their original generated names.
 A user can keep buffers alive when closing a workspace.  Release the old
 names without killing those buffers or their terminal processes."
+  (workbench-workspace-update-routes old new)
   (when (and new (boundp '+workspaces-main) (equal old +workspaces-main))
     (setq +workspaces-main new))
   (when-let* ((dir (gethash old workbench--workspace-directories)))
@@ -82,10 +89,18 @@ names without killing those buffers or their terminal processes."
 Supported entries are agenda, weeknote, knot, repos, files, ai and either
 slides or slide-library.  KNOT still needs the personal startup grant.")
 
+(defun workbench--resume-home-p ()
+  "Return non-nil only when the personal profile has opted in."
+  (and (equal workbench/profile "personal")
+       (equal (default-value 'workbench/profile) "personal")
+       (default-boundp 'workbench-resume-projects)
+       (default-value 'workbench-resume-projects)))
+
 (defun workbench/open-home ()
   "Return to the profile home.  Reuse the live PACE overview on work."
   (interactive)
   (+workspace-switch +workspaces-main t)
+  (when (workbench--resume-home-p) (workbench/resume))
   (when (equal workbench/profile "work")
     (let ((buffer (get-buffer workbench-cc--buffer-name)))
       (if (and buffer (with-current-buffer buffer (derived-mode-p 'workbench-cc-mode)))
@@ -121,8 +136,7 @@ slides or slide-library.  KNOT still needs the personal startup grant.")
 (defvar workbench--failed-startup-steps nil
   "Destinations to retry even if their workspace was partially created.")
 
-(defvar workbench--startup-origin nil
-  "Workspace to return to from tools opened during startup preparation.")
+(setq workbench-workspace-home-function #'workbench/open-home)
 
 (defun workbench/open-startup-workspaces ()
   "Prepare missing profile workspaces in order, then restore the caller.
@@ -164,6 +178,12 @@ Isolate failed openers and leave existing editors and terminals alone."
         (progn
           (workbench/open-startup-workspaces)
           (setq workbench--startup-workspaces-opened t)
+          (when (and (workbench--resume-home-p)
+                     (equal (+workspace-current-name) +workspaces-main)
+                     (not buffer-file-name) (not (buffer-modified-p)))
+            (condition-case nil
+                (workbench/resume)
+              (error (message "Workbench: check your Resume projects and local state"))))
           ;; Remove self from the hook — no longer needed.
           (remove-hook 'server-after-make-frame-hook
                        #'workbench--open-startup-workspaces-on-frame))
@@ -180,106 +200,3 @@ Isolate failed openers and leave existing editors and terminals alone."
         ;; Daemon started headless — wait for first frame.
         (add-hook 'server-after-make-frame-hook
                   #'workbench--open-startup-workspaces-on-frame)))))
-
-;; The files workspace shows full-frame Dirvish (listing + preview). Full-frame
-;; Dirvish cannot survive persp's window-config save/restore across a workspace
-;; switch — it returns as a blank buffer — so rebuild it fresh on every entry
-;; rather than persisting it. To make the rebuild seamless, return to the
-;; directory and file last browsed. Those are tracked live while you browse
-;; (below), not read when leaving: by switch time full-frame Dirvish has already
-;; collapsed and killed its index buffer, so the position is no longer readable
-;; from window or buffer state.
-
-(defun workbench--files-real-dired-p ()
-  "Non-nil if the current buffer is a browsable Dired index.
-Excludes Dirvish's parent and preview panes, which are also `dired-mode'."
-  (and (derived-mode-p 'dired-mode)
-       (let ((name (buffer-name)))
-         (and (not (string-prefix-p " " name))
-              (not (string-match-p "\\*dirvish-" name))))))
-
-(defun workbench--files-track-point-now ()
-  "Record the selected frame's Files directory and file at point."
-  (when (and (equal (+workspace-current-name) "files")
-             (workbench--files-real-dired-p))
-    (set-frame-parameter
-     nil 'workbench-files-position
-     (cons default-directory (ignore-errors (dired-get-filename nil t))))))
-
-(defun workbench--files-track-point ()
-  "Debounce recording the Files position in the originating window."
-  (when (and (fboundp '+workspace-current-name)
-             (equal (+workspace-current-name) "files")
-             (workbench--files-real-dired-p))
-    (let ((frame (selected-frame))
-          (window (selected-window))
-          (buffer (current-buffer)))
-      (when-let* ((timer (frame-parameter frame 'workbench-files-track-timer)))
-        (cancel-timer timer))
-      (set-frame-parameter
-       frame 'workbench-files-track-timer
-       (run-with-idle-timer
-        0.15 nil
-        (lambda ()
-          (when (frame-live-p frame)
-            (set-frame-parameter frame 'workbench-files-track-timer nil)
-            (when (and (window-live-p window)
-                       (eq (window-buffer window) buffer))
-              (with-selected-window window
-                (workbench--files-track-point-now))))))))))
-
-(defun workbench--files-install-tracker ()
-  "Install the Files position tracker in this Dired buffer."
-  (add-hook 'post-command-hook #'workbench--files-track-point nil t))
-
-(defun workbench--files-dirvish-layout-active-p ()
-  "Return non-nil when the current buffer has an active Dirvish layout."
-  (and (fboundp 'dirvish-curr)
-       (fboundp 'dv-curr-layout)
-       (when-let* ((dirvish (dirvish-curr)))
-         (dv-curr-layout dirvish))))
-
-(defun workbench--files-workspace-full-frame (&rest _)
-  "Rebuild Dirvish in the frame whose Files workspace was activated.
-Defer until persp has finished restoring the frame's windows."
-  (when (and (fboundp '+workspace-current-name)
-             (equal (+workspace-current-name) "files")
-             (display-graphic-p))
-    (let ((frame (selected-frame)))
-      (run-at-time
-       0 nil
-       (lambda ()
-         (when (frame-live-p frame)
-           (with-selected-frame frame
-             (set-buffer (window-buffer))
-             (when (and (equal (+workspace-current-name) "files")
-                        (not (workbench--files-dirvish-layout-active-p)))
-               (let ((position (frame-parameter frame 'workbench-files-position)))
-                 (workbench/open-files-full-frame (car position) (cdr position)))))))))))
-
-(defvar workbench--files-detached-position nil
-  "Files position from the last graphical frame, for daemon reattachment.")
-
-(defun workbench--files-client-frame-p (frame)
-  "Return non-nil for a top-level graphical FRAME."
-  (and (display-graphic-p frame) (not (frame-parent frame))))
-
-(defun workbench--files-save-detached-position (frame)
-  "Keep FRAME's history if it is the last graphical client frame."
-  (when (and (workbench--files-client-frame-p frame)
-             (not (seq-some #'workbench--files-client-frame-p
-                            (remq frame (frame-list)))))
-    (setq workbench--files-detached-position
-          (frame-parameter frame 'workbench-files-position))))
-
-(defun workbench--files-restore-detached-position (frame)
-  "Give the first graphical client FRAME the detached Files position."
-  (when (and workbench--files-detached-position
-             (workbench--files-client-frame-p frame))
-    (set-frame-parameter frame 'workbench-files-position workbench--files-detached-position)
-    (setq workbench--files-detached-position nil)))
-
-(add-hook 'dired-mode-hook #'workbench--files-install-tracker)
-(add-hook 'persp-activated-functions #'workbench--files-workspace-full-frame)
-(add-hook 'delete-frame-functions #'workbench--files-save-detached-position)
-(add-hook 'after-make-frame-functions #'workbench--files-restore-detached-position)

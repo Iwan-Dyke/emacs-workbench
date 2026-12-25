@@ -195,6 +195,26 @@
     (make-symbolic-link file entry)
     (should-error (workbench/trace-visit) :type 'user-error)))
 
+(ert-deftest trace/closed-or-reused-editor-cannot-be-replaced-by-a-preview ()
+  (workbench-test-with-trace
+    (workbench/trace)
+    (let ((view (current-buffer)))
+      (set-window-buffer editor (get-buffer-create "*scratch*"))
+      (should-error (workbench/trace-preview) :type 'user-error)
+      (should (eq (window-buffer editor) (get-buffer "*scratch*")))
+      (set-window-buffer editor source)
+      (split-window editor)
+      (delete-window editor)
+      (should-error (workbench/trace-visit) :type 'user-error)
+      (should (eq (current-buffer) view)))))
+
+(ert-deftest trace/recheck-after-visiting-file-hooks ()
+  (workbench-test-with-trace
+    (workbench/trace)
+    (let ((find-file-hook (list (lambda () (setq workspace (list 'other))))))
+      (should-error (workbench/trace-visit) :type 'user-error)
+      (should (eq (window-buffer editor) source)))))
+
 (ert-deftest trace/scope-loss-refuses-actions-and-releases-the-buffer ()
   (workbench-test-with-trace
     (workbench/trace)

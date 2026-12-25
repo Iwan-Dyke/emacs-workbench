@@ -97,7 +97,27 @@ def project(model):
     """Keep viewer identities, not labels, as keys. Only layout indexes live here."""
     if model["manifest"]["schema_version"] != 1:
         raise ValueError("schema")
-    nodes, edges, sources = {}, {}, {}
+    nodes = project_nodes(model)
+    sources = project_sources(model)
+    bodies = {sha: value["text"] for sha, value in model["bodies"].items()}
+    edges = project_edges(model, nodes, sources, bodies)
+    validate_passages(nodes, edges, sources, bodies)
+    payload = questions(model)
+    return dict(
+        nodes=nodes,
+        edges=edges,
+        sources=sources,
+        bodies=bodies,
+        **library_index(model, nodes, edges),
+        question_stamp=digest(payload.encode()),
+        question_input=payload,
+        engines=str(Path(library_snapshot.__file__).resolve().parent),
+    )
+
+
+def project_nodes(model):
+    """Separate display metadata from the exact saved bodies."""
+    nodes = {}
     for name, items in [("entity", model["entities"]), ("note", model["notes"])]:
         for key, item in items.items():
             if key in nodes or key != item["id"]:
@@ -141,6 +161,12 @@ def project(model):
                     format=item["format"],
                     preview=excerpt(model["bodies"][item["body"]]["text"]),
                 )
+    return nodes
+
+
+def project_sources(model):
+    """Project revision metadata, including historic evidence."""
+    sources = {}
     for revision, source in model["sources"].items():
         sources[revision] = {
             field: source.get(field)
@@ -162,7 +188,12 @@ def project(model):
             if derivation
             else None
         )
-    bodies = {sha: value["text"] for sha, value in model["bodies"].items()}
+    return sources
+
+
+def project_edges(model, nodes, sources, bodies):
+    """Join claims to reviews and evidence, indexing both endpoint nodes."""
+    edges = {}
     passages = defaultdict(set)
     reviews = defaultdict(list)
     for event in model["reviews"]:
@@ -207,6 +238,11 @@ def project(model):
             ]
         for endpoint in {edge["from"], edge.get("to")} - {None}:
             nodes[endpoint]["edges"].append(key)
+    return edges
+
+
+def validate_passages(nodes, edges, sources, bodies):
+    """Refuse missing revisions or pins that no longer match their text."""
     for item in [*nodes.values(), *edges.values()]:
         for pin in item.get("pins", []):
             text = bodies[sources[pin["revision"]]["body"]]
@@ -216,7 +252,12 @@ def project(model):
             if offset is not None and not text.startswith(pin["quote"], int(offset)):
                 raise ValueError("passage")
         if item.get("revision") and item.get("type") == "note":
-            bodies[sources[item["revision"]]["body"]]
+            if sources[item["revision"]]["body"] not in bodies:
+                raise ValueError("missing body")
+
+
+def library_index(model, nodes, edges):
+    """Order each adjacency list and build the shelf and screen label index."""
     for node in nodes.values():
         node["edges"].sort(
             key=lambda k: (edges[k]["kind"] != "claim", edges[k]["label"], k)
@@ -249,12 +290,7 @@ def project(model):
         )
         for t in model["themes"]
     ]
-    payload = questions(model)
     return dict(
-        nodes=nodes,
-        edges=edges,
-        sources=sources,
-        bodies=bodies,
         order=order,
         # Screen label priority only. Keep the exported record order intact.
         guides=sorted(
@@ -267,9 +303,6 @@ def project(model):
         themes=themes,
         shelf=shelf,
         library_stamp=digest(json.dumps([shelf, library]).encode()),
-        question_stamp=digest(payload.encode()),
-        question_input=payload,
-        engines=str(Path(library_snapshot.__file__).resolve().parent),
     )
 
 

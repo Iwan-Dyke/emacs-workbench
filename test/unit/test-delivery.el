@@ -431,7 +431,7 @@
           (calls 0) result)
       (cl-letf (((symbol-function 'workbench-delivery--raw)
                  (lambda (_args _kind) (cl-incf calls) page)))
-        (setq result (workbench-delivery--families '("WB-1"))))
+        (setq result (workbench-delivery--families '("WB-1") #'workbench-delivery--raw)))
       (should (= 2 calls))
       (should (= 100 (length (plist-get result :rows))))
       (should (eq 'partial (plist-get result :state)))
@@ -1341,4 +1341,14 @@
       (should (equal '(("WB-1  Current" . "WB-1")) (workbench-delivery--issue-options t))))))
 
 (provide 'test-delivery)
+(ert-deftest delivery/local-bindings-cannot-redirect-plan-or-switch-persona ()
+  (test-delivery--work
+    (let ((path (workbench-delivery--path)))
+      (with-temp-buffer
+        (setq-local workbench-jira-project "XX" workbench-jira-team-id "local"
+                    workbench-delivery-state-directory "/tmp/other-workbench-state")
+        (should (equal path (workbench-delivery--path)))
+        (setq-local workbench/profile "personal")
+        (should-error (workbench-delivery--path) :type 'user-error)))))
+
 ;;; test-delivery.el ends here

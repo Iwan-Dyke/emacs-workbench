@@ -7,6 +7,7 @@ stay closed until you choose one. Press **`SPC w l`** to
 
 Press **`SPC w v`** on a PowerPoint in Dired or in a saved Org or Slidev
 Markdown file to present from the slide at point.
+In a KNOT reader it previews the [verified saved note](#saved-knot-notes).
 Elsewhere, `SPC w v` resumes the last deck or opens an example on first use.
 
 **Try it in a minute.** Press `SPC w v` then `d` for [After hours](../doom/examples/after-hours.org)
@@ -73,6 +74,7 @@ read only metadata. Keep synced files locally available for offline use.
 | `T` | Show or hide thumbnails for this library session |
 | `t`, `o` | Switch between the tree and all files, open any supported deck directly |
 | `s`, `i`, `r` | Sort files by date, name or folder. Inspect a row. Rescan |
+| `R`, `c` | Temporarily rescan one configured source, then clear filters and return to all sources |
 | `a`, `D` | Remember or forget a folder. The files stay in place |
 | `+`, `-`, `0`, `C-c v` | Zoom in, zoom out, reset text size, toggle the Canvas header |
 | `?`, `q` | Show shortcuts, dismiss help, close the preview or leave the library |
@@ -119,8 +121,11 @@ additions.
 
 Scans skip hidden entries, Office lock files, nested symbolic links and
 common build and dependency directories. Overlapping roots share results.
-The library reports inaccessible locations and stops at 20,000 files.
-If a folder is too large, choose smaller branches. The reader limits input
+The library reports inaccessible locations and stops at the first 20,000
+matches in filesystem traversal order. Sorting and filtering that result
+can still miss a newer file. The warning stays visible. Use `R` to rescan
+one configured source, or add a smaller branch with `a`. `c` restores the
+full scope. The reader limits input
 to 512 MiB and 1,500 slides, with separate XML and process output limits.
 
 Open trusted decks only. Workbench runs the converter locally with a
@@ -135,6 +140,27 @@ the deck releases them. Temporary thumbnail files are removed after each
 batch. Searching folders never requests previews of unopened decks.
 `q` leaves the deck available to resume. Replacing the deck, killing
 `*Workbench Slides*` or a normal daemon exit releases these files.
+
+PowerPoint checks the file identifier, size, modification and status change
+times and graphics preference before publishing a conversion or resuming it.
+These are metadata checks. Filesystems with coarse timestamps may miss an
+in-place edit. Use `g` to reload after changing a file. If a conversion
+became stale, dismiss the warning to recover the previous good presentation.
+
+## Saved KNOT notes
+
+From the current KNOT reader press `C-c C-p` or `SPC w v`. Check the short
+revision and public slide count, then confirm. The note must be a clean,
+current Org or Markdown revision in the active, verified dataset. Wait
+for an outstanding save or refresh. Resolve conflicts or a stale snapshot
+before retrying. Historical notes and unsaved drafts never fall through
+to an unrelated presentation.
+
+The normal public slide rules apply. Fileless notes cannot resolve image
+paths. Preview uses a separate transient buffer and leaves the Slides
+workspace alone. `q` or `e` returns to the reader. `E` requires a separate
+confirmation to export to a new local directory. Workbench rechecks the
+revision before publishing the folder. A preview ends with its reader.
 
 ## Present
 

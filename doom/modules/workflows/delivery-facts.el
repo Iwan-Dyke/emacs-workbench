@@ -1,0 +1,158 @@
+;;; delivery-facts.el --- Issue evidence, dates, queues and status -*- lexical-binding: t; -*-
+
+(require 'cl-lib)
+(require 'seq)
+(require 'subr-x)
+(defvar workbench-jira-status-wip)
+(defvar workbench-jira-status-backlog)
+(defvar workbench-delivery-story-types)
+(defvar workbench-jira-project)
+(declare-function workbench-jira-valid-key-p "../tools/jira")
+(defvar workbench-jira-status-done)
+(defvar workbench-jira-refresh-interval)
+(defvar workbench-jira-stale-days)
+(declare-function workbench-jira-queue-status "../tools/jira")
+(declare-function workbench-delivery--time "delivery-evidence")
+(declare-function workbench-delivery--index "delivery-data")
+(declare-function workbench-jira-error-p "../tools/jira")
+
+(declare-function workbench-delivery--story-group "delivery-stories")
+(declare-function workbench-delivery--todo-p "delivery-stories")
+(declare-function workbench-delivery--pace "delivery-pace")
+(defvar workbench-delivery-time-zone)
+
+(defun workbench-delivery--project-key-p (key)
+  "Accept only a Jira KEY from the configured project."
+  (and (workbench-jira-valid-key-p key)
+       (or (not workbench-jira-project)
+           (string-prefix-p (concat workbench-jira-project "-") key))))
+
+(defun workbench-delivery--task-p (issue)
+  "Recognise only an exact Jira Task in the current project."
+  (and (equal (plist-get issue :type) "Task")
+       (workbench-delivery--project-key-p (plist-get issue :key))))
+
+(defun workbench-delivery--age (date)
+  "Return whole elapsed days since Jira DATE. Reject absent or future data."
+  (when-let* ((stamp (workbench-delivery--time date))
+              (elapsed (- (float-time) stamp))
+              ((>= elapsed 0)))
+    (floor elapsed 86400)))
+
+(defun workbench-delivery--age-label (date)
+  "Return an elapsed time for DATE without equating an unknown age with today."
+  (if-let* ((stamp (workbench-delivery--time date))
+            (elapsed (- (float-time) stamp))
+            ((>= elapsed 0)))
+      (cond ((< elapsed 60) "now")
+            ((< elapsed 3600) (format "%dm ago" (floor elapsed 60)))
+            ((< elapsed 86400) (format "%dh ago" (floor elapsed 3600)))
+            (t (format "%dd ago" (floor elapsed 86400))))
+    "unknown"))
+
+(defun workbench-delivery--stale-p (issue)
+  "Use the shared inactivity threshold for an open ISSUE."
+  (and (not (eq (plist-get issue :state) 'done))
+       (when-let* ((stamp (workbench-delivery--time (plist-get issue :updated))))
+         (> (- (float-time) stamp) (* 86400 workbench-jira-stale-days)))))
+
+(defun workbench-delivery--signal (evidence key)
+  "Return a direct statement in EVIDENCE under KEY, ignoring empty markers."
+  (when-let* ((value (plist-get evidence key)))
+    (unless (member (downcase (string-trim value))
+                    '("none" "none." "-" "no" "n/a" "not applicable" "tbd" "tbc"
+                      "no dependencies" "no decision needed" "none required"))
+      value)))
+
+(defun workbench-delivery--note (issue field)
+  "Return only an explicit FIELD on current ISSUE, without inferring a stage."
+  (and (not (plist-get issue :unavailable))
+       (memq (plist-get issue :state) '(active next))
+       (workbench-delivery--signal (plist-get issue :evidence) field)))
+
+(defun workbench-delivery--done-status-p (issue)
+  "Return whether ISSUE's last observed Jira status was Done.
+This does not establish that the observation is still current."
+  (or (equal (plist-get issue :category) "done")
+      (and workbench-jira-status-done (equal (plist-get issue :status) workbench-jira-status-done))))
+
+(defun workbench-delivery--issue-state (issue)
+  "Return the delivery stage of ISSUE based solely on the source."
+  (let ((status (plist-get issue :status)))
+    (cond
+     ((plist-get issue :unknown) 'unknown)
+     ((workbench-delivery--done-status-p issue) 'done)
+     ((equal status workbench-jira-status-wip) 'active)
+     ((equal status workbench-jira-status-backlog) 'backlog)
+     ((workbench-delivery--todo-p issue) 'next)
+     ((workbench-delivery--task-p issue)
+      (pcase (plist-get issue :category)
+        ("indeterminate" 'active) ("new" 'open) (_ 'unknown)))
+     ((member (plist-get issue :type) workbench-delivery-story-types)
+      (pcase (workbench-delivery--story-group issue)
+        ('doing 'active) ('done 'done) (_ 'unknown)))
+     ((equal (plist-get issue :category) "indeterminate") 'active)
+     (t 'unknown))))
+
+(defun workbench-delivery--issue (data key &optional index)
+  "Join Jira KEY in DATA to its fields without creating an assignment.
+INDEX is an optional index of the most recent queue observations."
+  (when key
+    (let* ((entry (gethash key (or index (workbench-delivery--index data))))
+           (row (cdr entry))
+           (queue (car entry))
+           (detail (cdr (assoc key (plist-get data :evidence))))
+           (fresh (and detail (not (plist-get detail :unavailable))))
+           (issue (copy-sequence (if fresh detail row))))
+      (setf (plist-get issue :key) key
+            (plist-get issue :queue) queue
+            (plist-get issue :unknown) (or (plist-get data :refresh-failed)
+                                           (not (or row fresh)))
+            (plist-get issue :unavailable) (not fresh)
+            (plist-get issue :status) (or (plist-get issue :status)
+                                          (and queue (workbench-jira-queue-status queue)))
+            (plist-get issue :summary) (or (plist-get issue :summary)
+                                           (plist-get row :summary) (plist-get detail :summary))
+            (plist-get issue :state) (workbench-delivery--issue-state issue))
+      (when (or (plist-get data :refresh-failed) (plist-get detail :unavailable))
+        (setf (plist-get issue :comment-state) 'unavailable
+              (plist-get issue :comments) (plist-get detail :comments)
+              (plist-get issue :latest) nil))
+      (let ((e (plist-get issue :evidence)))
+        (setf (plist-get issue :pace) (workbench-delivery--pace issue)
+              (plist-get issue :prepared)
+              (and fresh (memq queue '(:next :todo)) (eq (plist-get issue :state) 'next)
+                   (when-let* ((checked (plist-get data :checked)))
+                     (<= (- (float-time) checked) workbench-jira-refresh-interval))
+                   (workbench-delivery--signal e :value)
+                   (workbench-delivery--signal e :acceptance) t)))
+      issue)))
+
+(defun workbench-delivery--date-of (time)
+  "Return the calendar date of TIME in the configured zone as YYYY-MM-DD."
+  (format-time-string "%F" (seconds-to-time time) workbench-delivery-time-zone))
+
+(defun workbench-delivery--known-p (data queue)
+  "A successful empty read of QUEUE in DATA is distinct from a failure."
+  (and (plist-member data queue)
+       (not (workbench-jira-error-p (plist-get data queue)))
+       (not (plist-get data :refresh-failed))))
+
+(defun workbench-delivery--keys (items)
+  "Return the Jira keys of ITEMS in order."
+  (mapcar (lambda (item) (plist-get item :key)) items))
+
+(defun workbench-delivery--previous-date (checked)
+  "Return the previous local calendar date relative to CHECKED, including DST."
+  (let* ((zone workbench-delivery-time-zone)
+         (date (decode-time (and checked (seconds-to-time checked)) zone)))
+    (format-time-string "%F" (encode-time 0 0 12 (1- (nth 3 date)) (nth 4 date) (nth 5 date) zone)
+                        zone)))
+
+(defun workbench-delivery--distinct (rows)
+  "Count a returned key at most once, retaining the order of ROWS."
+  (cl-delete-duplicates (copy-sequence rows) :test #'equal
+                        :key (lambda (row) (plist-get row :key)) :from-end t))
+
+(provide 'workbench-delivery-facts)
+;;; delivery-facts.el ends here

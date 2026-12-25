@@ -14,6 +14,30 @@
 
 ;;; ── Lin configuration ──────────────────────────────────────────────────────
 
+(ert-deftest visual/first-dashboard-leaves-highlighting-usable-in-another-buffer ()
+  "Exercise the first dashboard before Agenda or another mode loads hl-line."
+  ;; This needs a cold Emacs. A previous test can have loaded hl-line already.
+  (let ((source (expand-file-name "modules/tools/display.el" doom-user-dir)))
+    (with-temp-buffer
+      (let ((status
+             (call-process
+              (expand-file-name invocation-name invocation-directory) nil t nil
+              "-Q" "--batch" "-l" source "--eval"
+              (prin1-to-string
+               '(progn
+                  (with-temp-buffer
+                    (workbench-view-highlight-rows #'ignore)
+                    ;; Lin normally loads hl-line from this buffer's mode hook.
+                    (require 'hl-line)
+                    (unless (eq hl-line-face 'workbench-dashboard-line)
+                      (error "Dashboard lost its local face")))
+                  (with-temp-buffer
+                    (hl-line-mode 1)
+                    (unless (and hl-line-mode (default-boundp 'hl-line-face)
+                                 (not (eq hl-line-face 'workbench-dashboard-line)))
+                      (error "No independent default for the next buffer"))))))))
+        (ert-info ((buffer-string)) (should (equal 0 status)))))))
+
 (ert-deftest visual/dashboard-highlight-keeps-custom-lin-faces-local ()
   (let ((original (bound-and-true-p lin-face)))
     (with-temp-buffer

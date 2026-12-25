@@ -12,7 +12,6 @@
 (declare-function treemacs-workspace->name "ext:treemacs-workspaces" (workspace) t)
 (declare-function treemacs-do-create-workspace "ext:treemacs-workspaces")
 (declare-function workbench-call-with-window-recovery "display")
-(declare-function workbench/open-project-workspace "../workflows/coding")
 (declare-function workbench--treemacs-window "../system/interface")
 
 (defun workbench--directory-name (directory)
@@ -95,11 +94,9 @@ Signal `user-error' when point is outside a file entry."
        path
      (file-name-directory path))))
 
-(defun workbench/open-selected-path-as-project-workspace ()
-  "Open the selected Dired or Dirvish path as a project workspace."
-  (interactive)
-  (workbench/open-project-workspace
-   (workbench--project-directory-for-path (workbench--selected-path))))
+(defun workbench-files-selected-directory ()
+  "Return the selected Dired or Dirvish folder, or a file's parent."
+  (workbench--project-directory-for-path (workbench--selected-path)))
 
 (defun workbench--treemacs-prepare-root (path name)
   "Prepare PATH as the only root named NAME before creating a tree buffer.

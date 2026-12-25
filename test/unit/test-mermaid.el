@@ -6,22 +6,26 @@
 
 ;; The test helper runs deferred configuration eagerly. Scope the Babel
 ;; stub to this load so it cannot replace Org in other tests.
-(defvar org-babel-load-languages '((emacs-lisp . t)))
+(defvar org-babel-load-languages)
+(defvar workbench-test--babel-languages nil)
 (defvar org-babel-default-header-args:mermaid '((:results . "file") (:exports . "results")))
 (defvar workbench-test--babel-load-called nil)
-(cl-letf (((symbol-function 'org-babel-do-load-languages)
-           (lambda (_sym _langs) (setq workbench-test--babel-load-called t))))
+(cl-letf ((org-babel-load-languages '((emacs-lisp . t)))
+          ((symbol-function 'org-babel-do-load-languages)
+           (lambda (_sym langs)
+             (setq workbench-test--babel-languages langs
+                   workbench-test--babel-load-called t))))
   (workbench-test-load-module "modules/tools/mermaid"))
 
 ;;; ── ob-mermaid Tests ───────────────────────────────────────────────────────
 
 (ert-deftest mermaid/babel-mermaid-language-registered ()
   "Mermaid should be registered in org-babel-load-languages."
-  (should (assoc 'mermaid org-babel-load-languages)))
+  (should (assoc 'mermaid workbench-test--babel-languages)))
 
 (ert-deftest mermaid/babel-mermaid-language-enabled ()
   "Mermaid language entry should be enabled (t)."
-  (should (eq t (cdr (assoc 'mermaid org-babel-load-languages)))))
+  (should (eq t (cdr (assoc 'mermaid workbench-test--babel-languages)))))
 
 (ert-deftest mermaid/babel-load-languages-called ()
   "org-babel-do-load-languages should be called to register mermaid."
@@ -29,7 +33,7 @@
 
 (ert-deftest mermaid/babel-existing-languages-preserved ()
   "Existing babel languages should not be removed when mermaid is added."
-  (should (assoc 'emacs-lisp org-babel-load-languages)))
+  (should (assoc 'emacs-lisp workbench-test--babel-languages)))
 
 (ert-deftest mermaid/ob-mermaid-cli-path-set ()
   "ob-mermaid-cli-path should be set (either found or fallback to \"mmdc\")."

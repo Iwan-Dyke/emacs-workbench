@@ -31,7 +31,9 @@
 
 (ert-deftest org-jira/custom-workflow-labels-and-edit-guard ()
   "Changes to the configured queue are legitimate, hand edits are not."
-  (let* ((workbench-jira-status-wip "Building")
+  (let* ((workbench-jira-project "WB")
+         (workbench-jira-user "agent@example.invalid")
+         (workbench-jira-status-wip "Building")
          (workbench-jira-stale-days 6)
          (tickets '((:key "WB-7" :summary "Custom workflow")))
          (generated (workbench-org--jira-content tickets)))
@@ -209,6 +211,8 @@
 (ert-deftest org-sync/failed-first-ticket-query-preserves-agenda ()
   (workbench-test-with-temp-dir dir
     (let ((workbench-org--jira-file (expand-file-name "jira.org" dir))
+          (workbench-jira-user "agent@example.invalid")
+          (workbench-jira-project "WB")
           (workbench-jira--cache nil)
           (workbench-jira--cache-time nil)
           (workbench-jira-after-refresh-hook '(workbench-org/sync-jira)))
@@ -321,7 +325,9 @@
                      (workbench-org--jira-generated-p (buffer-string))))))))
 
 (ert-deftest org-sync/read-only-export-keeps-other-cache-consumers-running ()
-  (let* ((workbench-jira--cache nil)
+  (let* ((workbench-jira-project "WB")
+         (workbench-jira-user "agent@example.invalid")
+         (workbench-jira--cache nil)
          (workbench-jira--cache-time nil)
          (other-ran nil)
          (workbench-jira-after-refresh-hook
@@ -418,5 +424,53 @@
       (should (equal (workbench-org--adr-repos) (list repo)))
       (should (equal (mapcar #'file-name-nondirectory (workbench-org--adr-files repo))
                      '("001.md" "002.md"))))))
+
+(ert-deftest org-agenda/no-jira-unless-both-personal-fields-are-set ()
+  (dolist (pair '((nil nil) ("WB" nil) (nil "sample") ("WB" "  ")))
+    (let ((workbench-jira-project (car pair))
+          (workbench-jira-user (cadr pair)))
+      (should-not (member (workbench-org--jira-file) (workbench-org--agenda-files)))
+      (let ((commands (workbench-org--agenda-commands)))
+        (should (assoc "d" commands))
+        (should-not (assoc "s" commands))
+        (should-not (string-match-p "jira" (prin1-to-string commands))))
+      (should-error (workbench-org/open-jira-file) :type 'user-error))))
+
+(ert-deftest org-agenda/disabled-profile-preserves-an-existing-export ()
+  (workbench-test-with-temp-dir root
+    (let* ((org-directory root)
+           (workbench-org--jira-file nil)
+           (workbench-jira-user nil)
+           (workbench-jira-project nil)
+           (workbench-jira--cache '(:tickets nil))
+           (export (workbench-org--jira-file)))
+      (with-temp-file export (insert "other profile"))
+      (workbench-org/sync-jira)
+      (should (equal "other profile" (workbench-org--export-text export))))))
+
+(ert-deftest org-agenda/only-new-export-marks-today ()
+  (workbench-test-with-temp-dir root
+    (let* ((org-directory root)
+           (workbench-jira-user "example")
+           (workbench-jira-project "WB")
+           (workbench-jira--cache '(:tickets nil))
+           (workbench-org--jira-file nil)
+           (count 0))
+      (cl-letf (((symbol-function 'workbench-org--mark-today)
+                 (lambda () (cl-incf count))))
+        (workbench-org/sync-jira)
+        (workbench-org/sync-jira)
+        (should (= 1 count))))))
+
+(ert-deftest org-agenda/another-view-is-never-rebuilt ()
+  (with-temp-buffer
+    (let ((workbench-org--today '(first-view))
+          (workbench-org--outdated t))
+      (save-window-excursion
+        (switch-to-buffer (current-buffer))
+        (cl-letf (((symbol-function 'workbench-org--series) (lambda () '(other-view)))
+                  ((symbol-function 'org-agenda-redo) (lambda () (ert-fail "Redrew another agenda"))))
+          (workbench-org--on-display (selected-window))
+          (should workbench-org--outdated))))))
 
 ;;; test-org.el ends here

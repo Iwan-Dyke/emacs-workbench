@@ -116,7 +116,9 @@
     (defun org-agenda (&rest _) nil))
   (unless (fboundp 'org-id-new)
     (defun org-id-new () "test-id"))
-  (workbench-test-load-module "modules/workflows/org")
+  (let ((workbench-jira-project "WB")
+        (workbench-jira-user "example"))
+    (workbench-test-load-module "modules/workflows/org"))
   ;; The second setq includes "w" (weeknotes) and uses #'workbench-org--stale-skip
   ;; The first does NOT include "w" and uses an inline skip function.
   ;; If the second won, "w" should be present.

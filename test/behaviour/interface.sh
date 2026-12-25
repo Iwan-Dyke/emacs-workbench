@@ -1,0 +1,352 @@
+# shellcheck shell=bash
+# Sourced by test/run-behaviour-tests.sh in the disposable test environment.
+
+test_keybindings() {
+    info "── Keybindings ──"
+
+    assert_equal "SPC n k → optional KNOT workspace" \
+        '(lookup-key doom-leader-map "nk")' "workbench/open-knot"
+    assert_true "KNOT needs an explicit profile dataset" \
+        '(condition-case nil (progn (workbench/open-knot) nil)
+           (user-error (not (member "KNOT" (+workspace-list-names)))))'
+
+    assert_equal "SPC e → open-project-tree" \
+        '(lookup-key doom-leader-map "e")' \
+        "workbench/open-project-tree"
+
+    assert_equal "SPC p o → full layout" \
+        '(lookup-key doom-leader-map "po")' \
+        "workbench/open-project-workspace-full-layout"
+
+    assert_equal "SPC w d → return to the current project dashboard" \
+        '(lookup-key doom-leader-map "wd")' \
+        "workbench/show-project-dashboard"
+
+    assert_equal "SPC w n → weeknote workspace" \
+        '(lookup-key doom-leader-map "wn")' \
+        "workbench/open-weeknote-workspace"
+
+    assert_equal "SPC g g → popup magit" \
+        '(lookup-key doom-leader-map "gg")' \
+        "workbench/toggle-popup-magit"
+
+    assert_equal "SPC t p → popup terminal" \
+        '(lookup-key doom-leader-map "tp")' \
+        "workbench/toggle-popup-terminal"
+
+    assert_equal "SPC t c → project claude" \
+        '(lookup-key doom-leader-map "tc")' \
+        "workbench/toggle-project-claude"
+
+    assert_equal "SPC t k → project kiro" \
+        '(lookup-key doom-leader-map "tk")' \
+        "workbench/toggle-project-kiro"
+
+    assert_equal "SPC a a → default AI workspace" \
+        '(lookup-key doom-leader-map "aa")' \
+        "workbench/open-default-ai-workspace"
+
+    assert_equal "SPC a p → toggle project AI" \
+        '(lookup-key doom-leader-map "ap")' \
+        "workbench/toggle-project-ai"
+
+    assert_equal "SPC n a → org agenda" \
+        '(lookup-key doom-leader-map "na")' \
+        "workbench-org/open-agenda"
+
+    assert_equal "SPC f m → file manager" \
+        '(lookup-key doom-leader-map "fm")' \
+        "workbench/open-files"
+}
+
+test_additional_keybindings() {
+    info "── Additional Keybindings ──"
+
+    assert_equal "SPC w s → startup workspaces" \
+        '(lookup-key doom-leader-map "ws")' \
+        "workbench/open-startup-workspaces"
+
+    assert_equal "SPC w p → show profile" \
+        '(lookup-key doom-leader-map "wp")' \
+        "workbench/show-profile"
+
+    assert_equal "SPC w t → switch theme" \
+        '(lookup-key doom-leader-map "wt")' \
+        "workbench/switch-theme"
+
+    assert_equal "SPC t t → terminal workspace" \
+        '(lookup-key doom-leader-map "tt")' \
+        "workbench/open-terminal-workspace"
+
+    assert_equal "SPC t x → project codex" \
+        '(lookup-key doom-leader-map "tx")' \
+        "workbench/toggle-project-codex"
+
+    assert_equal "SPC n w → weeknote" \
+        '(lookup-key doom-leader-map "nw")' \
+        "workbench-org/open-weeknote"
+
+    assert_equal "SPC n f → org-roam find" \
+        '(lookup-key doom-leader-map "nf")' \
+        "org-roam-node-find"
+
+    assert_equal "SPC n d → discover ADRs" \
+        '(lookup-key doom-leader-map "nd")' \
+        "workbench-org/discover-adrs"
+
+    assert_equal "SPC p O → project workspace dwim" \
+        '(lookup-key doom-leader-map "pO")' \
+        "workbench/open-project-workspace-dwim"
+}
+
+test_evil_states() {
+    info "── Evil States ──"
+
+    # Command centre should be in normal state
+    if [[ "$PROFILE" == "work" ]]; then
+        assert_equal "CC buffer evil state is normal" \
+            '(with-current-buffer "*command-centre*" evil-state)' \
+            "normal"
+    fi
+
+    assert_equal "C-t toggles the popup in normal state" \
+        '(with-temp-buffer
+           (evil-local-mode 1)
+           (evil-normal-state)
+           (key-binding (kbd "C-t")))' \
+        "workbench/toggle-popup-terminal"
+}
+
+test_vterm_bindings() {
+    info "── vterm TUI Bindings ──"
+
+    # Start in insert state for typing, with bare Escape reserved for Evil.
+    assert_equal "vterm-mode initial evil state is insert" \
+        '(evil-initial-state (quote vterm-mode))' \
+        "insert"
+
+    # C-<escape> sends a real Escape to the process (single chord)
+    assert_equal "C-<escape> → vterm-send-escape" \
+        '(lookup-key vterm-mode-map (kbd "C-<escape>"))' \
+        "vterm-send-escape"
+
+    # C-c <escape> is the prefix-style fallback for the same
+    assert_equal "C-c <escape> → vterm-send-escape" \
+        '(lookup-key vterm-mode-map (kbd "C-c <escape>"))' \
+        "vterm-send-escape"
+
+    # C-c C-c still sends SIGINT to the process
+    assert_equal "C-c C-c → vterm-send-C-c" \
+        '(lookup-key vterm-mode-map (kbd "C-c C-c"))' \
+        "vterm-send-C-c"
+
+    assert_true "vterm insert keys resolve to workbench navigation and paste" \
+        '(with-current-buffer (format "*%s*" workbench/default-ai-tool)
+           (and (eq evil-state (quote insert))
+                (equal (mapcar (lambda (key) (key-binding (kbd key)))
+                               (list "C-h" "C-j" "C-k" "C-l" "C-t" "C-y"))
+                       (quote (workbench/window-left evil-window-down evil-window-up
+                               workbench/window-right workbench/toggle-popup-terminal vterm-yank)))))'
+}
+
+test_window_navigation() {
+    info "── Window Navigation ──"
+
+    # C-h/j/k/l should be bound in normal and visual states
+    assert_equal "C-h bound in normal state" \
+        '(lookup-key evil-normal-state-map (kbd "C-h"))' \
+        "workbench/window-left"
+
+    assert_equal "C-l bound in normal state" \
+        '(lookup-key evil-normal-state-map (kbd "C-l"))' \
+        "workbench/window-right"
+
+    assert_equal "C-j bound in normal state" \
+        '(lookup-key evil-normal-state-map (kbd "C-j"))' \
+        "evil-window-down"
+
+    assert_equal "C-k bound in normal state" \
+        '(lookup-key evil-normal-state-map (kbd "C-k"))' \
+        "evil-window-up"
+
+    # C-t should be in emacs state too
+    assert_equal "C-t bound in emacs state" \
+        '(lookup-key evil-emacs-state-map (kbd "C-t"))' \
+        "workbench/toggle-popup-terminal"
+
+    # vterm should have C-h/j/k/l in exceptions
+    assert_not_nil "vterm-keymap-exceptions includes C-h" \
+        '(member "C-h" vterm-keymap-exceptions)'
+
+    assert_not_nil "vterm-keymap-exceptions includes C-t" \
+        '(member "C-t" vterm-keymap-exceptions)'
+}
+
+test_theme() {
+    info "── Theme ──"
+
+    assert_not_nil "a theme is loaded" \
+        '(car custom-enabled-themes)'
+
+    if [[ "$PROFILE" == "work" ]]; then
+        assert_equal "work profile uses wayne-tech theme" \
+            '(car custom-enabled-themes)' \
+            "workbench-wayne-tech"
+    fi
+
+    # Check the faces Doom actually resolves, including theme inheritance.
+    assert_true "both themes keep secondary text and selected rows legible" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let ((original workbench/default-theme))
+             (cl-labels
+                 ((linear (channel)
+                    (let ((x (/ channel 65535.0)))
+                      (if (<= x 0.04045) (/ x 12.92) (expt (/ (+ x 0.055) 1.055) 2.4))))
+                  (luminance (color)
+                    (apply (function +)
+                           (cl-mapcar (lambda (v weight) (* weight (linear v)))
+                                      (color-values color) (quote (0.2126 0.7152 0.0722)))))
+                  (select-theme (theme)
+                    (cl-letf (((symbol-function (quote completing-read))
+                               (lambda (&rest _) (symbol-name theme))))
+                      (workbench/switch-theme))))
+               (unwind-protect
+                   (seq-every-p
+                    (lambda (theme)
+                      (select-theme theme)
+                      (let ((background (luminance (face-background (quote default)))))
+                        (let* ((row (quote workbench-selected-row))
+                               (fill (luminance (face-background row nil t)))
+                               (text (luminance (face-foreground row nil t))))
+                          (and (>= (/ (+ 0.05 fill) (+ 0.05 background)) 3)
+                               (>= (/ (+ 0.05 fill) (+ 0.05 text)) 4.5)
+                               (seq-every-p
+                                (lambda (face)
+                                  (>= (/ (+ 0.05 (luminance (face-foreground face nil t)))
+                                         (+ 0.05 background)) 4.5))
+                                (quote (shadow font-lock-comment-face line-number)))))))
+                    (quote (workbench-wayne-tech workbench-matrix)))
+                 (select-theme original)))))'
+
+    if [[ $(timeout "$TIMEOUT" emacsclient --socket-name "$SOCKET" --eval \
+        '(image-type-available-p (quote svg))' 2>/dev/null) == nil ]]; then
+        info "This Emacs lacks SVG support. Exercising the text dashboard."
+    fi
+    assert_true "a theme switch preserves dashboard position, rendering and terminal spacing" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (with-temp-buffer
+             (workbench-cc-mode)
+             (let* ((original workbench/default-theme)
+                    (alternate (if (eq original (quote workbench-matrix))
+                                   (quote workbench-wayne-tech) (quote workbench-matrix)))
+                    (workbench-cc--buffer-name (buffer-name))
+                    (svg (image-type-available-p (quote svg)))
+                    (workbench/command-centre-view (quote ic))
+                    (workbench-cc--data (list :time "today" :infra
+                                              (list :containers (make-list 45 "test"))))
+                    (terminal (get-buffer (format "*%s*" workbench/default-ai-tool))))
+               (if svg
+                   (progn
+                     (setq workbench-cc--last-viewport (list 900 380 1))
+                     (apply (function workbench-cc--render-svg)
+                            workbench-cc--data workbench-cc--last-viewport))
+                 (workbench-cc--render workbench-cc--data))
+               (forward-line 6)
+               (let ((before (get-text-property (point-min) (quote display))))
+                 (unwind-protect
+                     (progn
+                       (workbench--load-theme alternate)
+                       (and (if svg
+                                (and before
+                                     (not (equal before (get-text-property (point-min) (quote display)))))
+                              (and (not before) (not (nth 2 workbench-cc--last-viewport))
+                                   (string-search "Docker" (buffer-string))))
+                            (= (line-number-at-pos) 7)
+                            (buffer-live-p terminal)
+                            (not (buffer-local-value (quote line-spacing) terminal))))
+                   (workbench--load-theme original))))))'
+}
+
+test_resize_mode() {
+    info "── Window Resize ──"
+
+    # Resize functions should exist
+    assert_true "resize-left is a command" \
+        '(commandp #'"'"'workbench/resize-left)'
+
+    assert_true "resize-right is a command" \
+        '(commandp #'"'"'workbench/resize-right)'
+
+    assert_true "resize-mode is a command" \
+        '(commandp #'"'"'workbench/resize-mode)'
+
+    # SPC w r should be bound
+    assert_equal "SPC w r → resize mode" \
+        '(lookup-key doom-leader-map "wr")' \
+        "workbench/resize-mode"
+
+    # Resize mode actually changes window width
+    assert_true "resize-mode changes window width" \
+        '(with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
+           (save-window-excursion
+             (delete-other-windows)
+             (split-window-horizontally)
+             (let ((before (window-total-width)))
+               (workbench/resize-mode)
+               (workbench/resize-left)
+               (workbench--resize-exit)
+               (not (= before (window-total-width))))))'
+
+    # Resize exit clears the overriding map
+    assert_equal "resize exit clears overriding map" \
+        '(progn
+           (workbench/resize-mode)
+           (workbench--resize-exit)
+           overriding-terminal-local-map)' \
+        "nil"
+
+    assert_true "escape exits resize mode through the command loop" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (workbench/resize-mode)
+           (execute-kbd-macro [escape])
+           (not (terminal-parameter nil (quote workbench-resize-cancel))))'
+}
+
+test_visual_enhancements() {
+    info "── Visual Enhancements ──"
+
+    # Lin is available
+    assert_true "lin-mode is a function" \
+        '(fboundp #'"'"'lin-mode)'
+
+    # org-modern is available
+    assert_true "org-modern is available" \
+        '(fboundp #'"'"'global-org-modern-mode)'
+
+    assert_true "Org displays Workbench heading markers, progress and checkboxes without editing text" \
+        '(with-temp-buffer
+           (rename-buffer "Workbench Org sample" t)
+           (let ((sample "***** Plant fruit [2/4]\n- [X] Order seeds\n- [ ] Choose pots\n"))
+             (insert sample)
+             (org-mode)
+             (font-lock-ensure)
+             (and (bound-and-true-p org-modern-mode)
+                  (equal (get-text-property 5 (quote display)) "▸")
+                  (get-text-property 19 (quote display))
+                  (equal (get-text-property 27 (quote display)) "☑")
+                  (equal sample (buffer-substring-no-properties (point-min) (point-max))))))'
+
+    assert_true "Lin highlights the current row in Dired and Agenda" \
+        '(and (with-temp-buffer (dired-mode default-directory)
+                                (bound-and-true-p lin-mode))
+              (with-temp-buffer (org-agenda-mode)
+                                (bound-and-true-p lin-mode)))'
+
+    # Agenda block separator is configured
+    assert_not_nil "agenda block separator configured" \
+        '(bound-and-true-p org-agenda-block-separator)'
+
+    # hl-line module is active (Doom :ui hl-line)
+    assert_true "global-hl-line-mode active" \
+        '(bound-and-true-p global-hl-line-mode)'
+}

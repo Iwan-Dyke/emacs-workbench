@@ -5,7 +5,8 @@
 ;; own theme and runtime, open a trusted Slidev PNG export instead.
 (require 'cl-lib)
 (require 'subr-x)
-(declare-function workbench-slides--picture "slides-source")
+(unless (featurep 'workbench-slides-content) (load! "slides-content"))
+(declare-function workbench-slides--picture "slides-content")
 
 (defun workbench-slides--export-needed ()
   (user-error "This Slidev deck needs a PNG export. Open the exported folder with o"))
@@ -111,10 +112,10 @@ Consume comment delimiters before interpreting any following separators."
           :layout layout :art (cdr (assoc "workbenchArt" meta)) :start start :begin (or begin start)
           :plain (and (not code) (string-match-p (rx bol (* blank) (or "```" "~~~")) body)))))
 
-(defun workbench-slides--read-markdown (file)
-  "Read a local, saved Slidev FILE. Keep notes and disabled pages off screen."
+(defun workbench-slides--read-markdown (file &optional text)
+  "Parse Slidev FILE or fileless TEXT, omitting notes and disabled pages."
   (with-temp-buffer
-    (insert-file-contents file)
+    (if file (insert-file-contents file) (insert text))
     (goto-char (point-min))
     (when (eq (char-after) #xfeff) (forward-char 1))
     (let ((start (point)) (number 0) meta begin fence hidden lines pages title art)
@@ -168,7 +169,7 @@ Consume comment delimiters before interpreting any following separators."
         (when (or fence hidden) (user-error "Unclosed code fence or speaker note in Slidev deck"))
         (finish))
       (unless pages (user-error "No visible Markdown slides in this deck"))
-      (list :file file :title (or title (file-name-base file)) :art art
+      (list :file file :title (or title (and file (file-name-base file))) :art art
             :slides (vconcat (nreverse pages))))))
 
 (provide 'workbench-slides-markdown)

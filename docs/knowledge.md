@@ -22,6 +22,16 @@ use your own tree, keep `jira.org` and `.org-roam.db` out of version control.
 
 ## Jira refresh
 
+Workbench includes Jira in Today and offers the stale view only when
+this profile has both a Jira user and a project. After the export changes,
+returning to a hidden Workbench Today view refreshes it. Use `r` to rebuild
+a visible agenda. Another custom agenda remains untouched.
+
+Both daemons still default to the same Org tree. If both use Jira, set
+distinct `org-directory` values in the ignored local profile settings
+before opening them. Separate directories also isolate the Org-roam
+databases and discovery indexes. Nothing migrates existing notes or exports.
+
 Configure Jira CLI separately and set your project and user in
 [local profile settings](profiles.md). Command Centre and Org share one
 cache per daemon. The dashboard owns periodic collection while its buffer

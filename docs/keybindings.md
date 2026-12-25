@@ -9,6 +9,9 @@ Use Doom’s `SPC` leader in Evil normal mode. Capital letters matter.
 | `SPC TAB TAB` | Switch workspace |
 | `SPC TAB n`, `SPC TAB r`, `SPC TAB d` | Create, rename or delete a workspace |
 | `SPC w h` | Return to PACE on work or the main workspace on personal |
+| `SPC w m`, `SPC w u` | Save a [personal next step](project-links.md#personal-home) in a pinned project or open Resume |
+| `C-c e` in the PACE overview | Follow the [selected Feature](project-links.md#work-feature-links) to local code, decisions and tests |
+| `SPC s w` | [Search in EWW](project-links.md#web-search) with a blank prompt. Work requires a configured provider and confirmation |
 | `SPC w d`, `SPC w n` | Reopen the project dashboard or visit this week’s note in its own workspace |
 | `SPC w s`, `SPC w g` | Prepare missing startup workspaces or open Repos |
 | `SPC w l` | [Browse local PowerPoints](slides.md#local-powerpoints). `a` adds a folder, `h/l` navigates the tree, `TAB` folds or expands, `T` toggles thumbnails, `/` searches and `RET` opens a deck or slide |
@@ -81,6 +84,7 @@ terminal input and agent escape keys.
 | Keys | Action |
 | --- | --- |
 | `SPC n k` | Open [KNOT](knot.md#keyboard-reference) for a configured profile |
+| `C-c C-p` or `SPC w v` in a KNOT reader | [Preview a saved note](slides.md#saved-knot-notes), `q` to return |
 | KNOT only · `C-c 1 / 2 / 3` | Library, Graph or Questions. The tab names are clickable |
 | `SPC n a`, `SPC n w` | Open Today or the current ISO weeknote |
 | `SPC n f`, `SPC n i`, `SPC n b` | Find a node, insert a link or toggle backlinks |

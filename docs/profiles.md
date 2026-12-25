@@ -20,7 +20,7 @@ frame leaves its daemon available for reconnection.
 
 | Profile | Daemon | Default agent | First view |
 | --- | --- | --- | --- |
-| Personal | `workbench-personal` | Codex | Doom dashboard |
+| Personal | `workbench-personal` | Codex | Doom dashboard or [pinned projects](project-links.md#personal-home) |
 | Work | `workbench-work` | Kiro via `kiro-cli` | PACE, the team Command Centre |
 
 Use `SPC w p` and `SPC w a` to check the active profile and agent. Both
@@ -75,6 +75,11 @@ and Slide library headers. The delivery dashboard has its own layout setting.
 
 ## Startup order
 
+Pin checkouts with `workbench-resume-projects` to use Resume in the existing
+personal Home. Leave it empty to keep Doom's dashboard. On work, configure
+`workbench-feature-links` to connect PACE to local code, decisions and
+tests. See [the setup examples](project-links.md). Both are optional.
+
 `SPC w h` returns to the named home. Work calls it `PACE` and personal keeps
 `main`. Both default to `(agenda knot repos files slide-library ai)`
 after home. The `knot` entry only runs with the [personal KNOT setup](knot.md)
@@ -92,6 +97,11 @@ Use `SPC w l` to switch to it. Folders added with `a` belong to the current
 profile. A custom startup list replaces the defaults. Include `slide-library`
 to keep this tab, substitute `slides` to start in the viewer, or omit both
 to open Slides only on demand.
+
+For a smaller start with the local agent on demand, set
+`(setq workbench-startup-workspaces '(repos files slide-library))`
+in the relevant profile. This keeps Home first. KNOT and Agenda remain
+accessible through the keyboard.
 
 `SPC w n` opens the current ISO week in `weeknote` at any time. `SPC n w`
 visits the same note in place. `SPC w s` retries failed destinations and

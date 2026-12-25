@@ -26,10 +26,15 @@
 (declare-function workbench-repos--path-at-point "repos-render")
 (declare-function workbench-repos--pull-refusal "repos-data")
 (declare-function workbench-repos--pullable "repos-data")
-(declare-function workbench-repos--render "repos-render")
+(declare-function workbench-repos--render-table-view "repos-render")
+(declare-function workbench-repos--selected-checkout "repos-render")
+(declare-function workbench-repos--accept-snapshot "repos-cache")
+(defvar workbench-repos--refresh-generation)
+(defvar workbench-repos--statuses)
+(defvar workbench-repos--stale-reason)
+(defvar workbench-repos-snapshot-functions)
 (declare-function workbench-repos--search "repos-data")
 (declare-function workbench-repos--select-row "repos-render")
-(declare-function workbench-repos--show-message "repos-render")
 (declare-function workbench-repos--sort "repos-data")
 (declare-function workbench-repos--sync-label "repos-render")
 (declare-function workbench-repos--width "repos-render")
@@ -52,18 +57,6 @@
 
 (defvar workbench-repos--buffer-name "*repos*"
   "Name of the repos dashboard buffer.")
-
-(defvar workbench-repos--statuses nil
-  "Cached list of repo status plists.")
-
-(defvar workbench-repos--scan-time nil
-  "Time of the latest successful local collection, not a network timestamp.")
-
-(defvar workbench-repos--refresh-generation 0
-  "Generation of the latest scan or nonempty fetch allowed to publish statuses.")
-
-(defvar workbench-repos--stale-reason nil
-  "Latest outstanding data failure, either `scan', `status', or nil.")
 
 (defvar-local workbench-repos--rendered-width nil
   "Usable width for the last table, capped at the full layout width.")
@@ -103,14 +96,6 @@
                   "  ")))
     (user-error "No repo at point")))
 
-(defun workbench-repos--selected-checkout (repo)
-  "Resolve a vtable REPO or the current row and reject stale paths."
-  (let ((path (or (plist-get repo :path) (workbench-repos--path-at-point))))
-    (unless path (user-error "No repo at point"))
-    (unless (workbench-repos--checkout-p path)
-      (user-error "Checkout is no longer available. Press [r] to refresh"))
-    path))
-
 (defconst workbench-repos--commands
   '(("r" "refresh" workbench-repos-refresh)
     ("f" "filter" workbench-repos-cycle-filter)
@@ -133,6 +118,7 @@
     ("q" "quit" quit-window))
   "Key, label and command shared by the footer and both keymaps.")
 
+(load! "repos-cache")
 (load! "repos-render")
 (load! "repos-queue")
 
@@ -213,9 +199,38 @@
          (sorted (workbench-repos--sort workbench-repos--current-sort searched)))
     sorted))
 
+(defun workbench-repos--view ()
+  "Claim or initialise the dashboard without stealing another buffer."
+  (with-current-buffer (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode)
+    (unless (derived-mode-p 'workbench-repos-mode) (workbench-repos-mode))
+    (current-buffer)))
+
+(defun workbench-repos--render (repos)
+  "Display REPOS in the dashboard, dispatching filters here."
+  (with-current-buffer (workbench-repos--view)
+    (workbench-repos--render-table-view repos #'workbench-repos--apply-filter)
+    (current-buffer)))
+
+(defun workbench-repos--show-message (text)
+  "Display TEXT in an actionable Repos buffer before a successful scan."
+  (with-current-buffer (workbench-repos--view)
+    (let ((inhibit-read-only t))
+      (erase-buffer)
+      (insert "\n  " text "\n")
+      (goto-char (point-min)))))
+
 (defun workbench-repos--redraw ()
   "Redraw the repos buffer from cached data."
   (workbench-repos--render (workbench-repos--filtered-view)))
+
+(defun workbench-repos--update-owner (owner)
+  "Repaint only the original, still-live OWNER after collection."
+  (when (and (buffer-live-p owner) (eq owner (get-buffer workbench-repos--buffer-name)))
+    (if (and (null workbench-repos--statuses) (eq 'scan workbench-repos--stale-reason))
+        (workbench-repos--show-message "Scan failed. Press [r] to retry.")
+      (workbench-repos--redraw))))
+
+(add-hook 'workbench-repos-snapshot-functions #'workbench-repos--update-owner)
 
 (defun workbench-repos--redraw-if-ready ()
   "Keep the scan placeholder or error until there is an actual table."
@@ -262,15 +277,7 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
     (workbench-async-eval
      'repos form
      (lambda (result)
-       (when (= generation workbench-repos--refresh-generation)
-         (setq workbench-repos--stale-reason (unless result 'scan))
-         (when result (setq workbench-repos--statuses (cdr result)
-                            workbench-repos--scan-time (current-time)))
-         ;; A scan can still populate the cache after the user closes Repos.
-         (when (eq owner (get-buffer workbench-repos--buffer-name))
-           (if (or result workbench-repos--statuses)
-               (workbench-repos--redraw)
-             (workbench-repos--show-message "Scan failed. Press [r] to retry.")))
+       (when (workbench-repos--accept-snapshot generation owner 'scan result)
          (if result
              (message "Repos: %d found" (length workbench-repos--statuses))
            (message "Repos: scan failed"))))
@@ -324,20 +331,6 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
   (interactive)
   (let ((default-directory (file-name-as-directory (workbench-repos--selected-checkout repo))))
     (workbench/toggle-popup-magit)))
-
-(defun workbench-repos--async-status-refresh (paths callback)
-  "Collect repo statuses for PATHS asynchronously, then call CALLBACK with result.
-Spawns a child Emacs to run `workbench-repos--get-all-statuses' without
-blocking the UI. CALLBACK receives the list of status plists, or nil on failure."
-  (let* ((shell-file (expand-file-name "modules/tools/shell.el" doom-user-dir))
-         (data-file (expand-file-name "modules/workflows/repos-data.el" doom-user-dir))
-         (form `(progn
-                  (require 'seq)
-                  (require 'cl-lib)
-                  (load ,shell-file nil t)
-                  (load ,data-file nil t)
-                  (workbench-repos--get-all-statuses ',paths))))
-    (workbench-async-eval 'repos-status form callback 30 "Repos status")))
 
 (defun workbench-repos--selected-row ()
   "Return the cached row at point, or fail before scheduling anything."

@@ -6,13 +6,11 @@
 (require 'cl-lib)
 (require 'seq)
 (declare-function workbench-view-window "../tools/display")
-(declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-view-save-selections "../tools/display")
 (declare-function workbench-view-restore-selections "../tools/display")
 (declare-function workbench-view-save-starts "../tools/display")
 (declare-function workbench-view-restore-starts "../tools/display")
 (declare-function make-vtable "vtable")
-(declare-function workbench-repos-mode "repos")
 (declare-function workbench-icon "../tools/display")
 (declare-function workbench-insert-groups "../tools/display")
 (declare-function workbench-panel-columns "dashboard-canvas")
@@ -24,11 +22,10 @@
 (declare-function workbench-repos--search "repos-data")
 (declare-function workbench-repos--filter "repos-data")
 (declare-function workbench-repos--pullable "repos-data")
-(declare-function workbench-repos--apply-filter "repos")
+(declare-function workbench-repos--checkout-p "repos-data")
 
 (defvar workbench-repos-filter-names)
 (defvar workbench-repos--scan-time)
-(defvar workbench-repos--buffer-name)
 (defvar workbench-repos--statuses)
 (defvar workbench-repos--stale-reason)
 (defvar workbench-repos--commands)
@@ -87,38 +84,41 @@
           (plist-get obj :path)))
       (get-text-property (line-beginning-position) 'workbench-repos-path)))
 
-(defun workbench-repos--render (repos)
-  "Render REPOS, keeping the selected checkout when it is still visible."
-  (let ((buf (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode)))
-    (with-current-buffer buf
-      (unless (derived-mode-p 'workbench-repos-mode)
-        (workbench-repos-mode))
-      (let ((inhibit-read-only t)
-            (selected (workbench-view-save-selections #'workbench-repos--path-at-point))
-            (starts (workbench-view-save-starts #'workbench-repos--path-at-point)))
-        (setq workbench-repos--rendered-width (workbench-repos--width))
-        (erase-buffer)
-        (when (and workbench-repos--statuses workbench-repos--stale-reason)
-          (workbench-insert-groups
-           (mapcar (lambda (label) (propertize label 'face 'warning))
-                   (list (if (eq workbench-repos--stale-reason 'scan)
-                             "Scan failed." "Status refresh failed.")
-                         "Showing cached rows." "Press [r] to retry."))
-           workbench-repos--rendered-width))
-        (let ((graphic (and workbench-repos--statuses (workbench-repos--summary-panel))))
-          (setq-local line-spacing (when graphic 0.16))
-          (workbench-panel-style-selection graphic)
-          (unless graphic
-            (when repos (workbench-repos--render-header repos))
-            (when (or repos workbench-repos--statuses) (workbench-repos--render-toolbar)))
-          (if (null repos)
-              (workbench-repos--render-empty)
-            (workbench-repos--render-footer (length repos) graphic)
-            (insert "\n")
-            (workbench-repos--render-table repos)))
-        (workbench-view-restore-selections selected #'workbench-repos--select-row)
-        (workbench-view-restore-starts starts (lambda (path) (workbench-repos--select-row path t)))))
-    buf))
+(defun workbench-repos--selected-checkout (repo)
+  "Resolve a vtable REPO or the current row and reject stale paths."
+  (let ((path (or (plist-get repo :path) (workbench-repos--path-at-point))))
+    (unless path (user-error "No repo at point"))
+    (unless (workbench-repos--checkout-p path)
+      (user-error "Checkout is no longer available. Press [r] to refresh"))
+    path))
+
+(defun workbench-repos--render-table-view (repos on-filter)
+  "Draw REPOS with ON-FILTER, retaining selection in each visible window."
+  (let ((inhibit-read-only t)
+        (selected (workbench-view-save-selections #'workbench-repos--path-at-point))
+        (starts (workbench-view-save-starts #'workbench-repos--path-at-point)))
+    (setq workbench-repos--rendered-width (workbench-repos--width))
+    (erase-buffer)
+    (when (and workbench-repos--statuses workbench-repos--stale-reason)
+      (workbench-insert-groups
+       (mapcar (lambda (label) (propertize label 'face 'warning))
+               (list (if (eq workbench-repos--stale-reason 'scan)
+                         "Scan failed." "Status refresh failed.")
+                     "Showing cached rows." "Press [r] to retry."))
+       workbench-repos--rendered-width))
+    (let ((graphic (and workbench-repos--statuses (workbench-repos--summary-panel on-filter))))
+      (setq-local line-spacing (when graphic 0.16))
+      (workbench-panel-style-selection graphic)
+      (unless graphic
+        (when repos (workbench-repos--render-header repos))
+        (when (or repos workbench-repos--statuses) (workbench-repos--render-toolbar)))
+      (if (null repos)
+          (workbench-repos--render-empty)
+        (workbench-repos--render-footer (length repos) graphic)
+        (insert "\n")
+        (workbench-repos--render-table repos)))
+    (workbench-view-restore-selections selected #'workbench-repos--select-row)
+    (workbench-view-restore-starts starts (lambda (path) (workbench-repos--select-row path t)))))
 
 (defun workbench-repos--select-row (&optional selected scroll)
   "Find SELECTED or the first row. When restoring SCROLL, keep headers visible."
@@ -132,16 +132,6 @@
             (setq match (point))))
         (forward-line 1))
       (goto-char (or match (unless scroll first) (point-min))))))
-
-(defun workbench-repos--show-message (text)
-  "Display TEXT in an actionable Repos buffer before a successful scan."
-  (with-current-buffer (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode)
-    (unless (derived-mode-p 'workbench-repos-mode)
-      (workbench-repos-mode))
-    (let ((inhibit-read-only t))
-      (erase-buffer)
-      (insert "\n  " text "\n")
-      (goto-char (point-min)))))
 
 (defun workbench-repos--render-empty ()
   "Distinguish a filtered view from a scan with no checkouts."
@@ -166,7 +156,7 @@
   "Return the height of the summary at logical WIDTH."
   (if (< width 660) 209 134))
 
-(defun workbench-repos--paint (brush width counts)
+(defun workbench-repos--paint (brush width counts on-filter)
   "Draw clickable status filters with BRUSH and COUNTS within WIDTH."
   (let* ((compact (< width 660))
          (columns (if compact 3 6))
@@ -205,14 +195,14 @@
              (workbench-canvas-label-at brush 2 (number-to-string n) (+ x 11) (+ y 37) (- w 21)
                                         (or tone (if active :accent :fg)))
              (let ((filter key))
-               (workbench-panel-hit x y w 55 (lambda () (workbench-repos--apply-filter filter)))))))
+               (workbench-panel-hit x y w 55 (lambda () (funcall on-filter filter)))))))
 
-(defun workbench-repos--summary-panel ()
+(defun workbench-repos--summary-panel (on-filter)
   "Insert the graphical Repos summary when there is room."
   (let ((counts (workbench-repos--counts)))
     (workbench-panel-insert
      #'workbench-repos--panel-height
-     (lambda (brush width) (workbench-repos--paint brush width counts))
+     (lambda (brush width) (workbench-repos--paint brush width counts on-filter))
      (concat "Repositories  " workbench-repos--current-search "  "
              (mapconcat (lambda (entry) (format "%d %s" (cdr entry) (car entry)))
                         (plist-get counts :filters) "  ")))))

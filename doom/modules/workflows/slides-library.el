@@ -4,6 +4,11 @@
 (require 'seq)
 (require 'subr-x)
 (require 'json)
+(unless (featurep 'workbench-profile-state) (load! "../tools/profile-state"))
+(declare-function workbench-state-file "../tools/profile-state")
+(declare-function workbench-state-read-bytes "../tools/profile-state")
+(declare-function workbench-state-write-bytes "../tools/profile-state")
+(declare-function workbench-state-call-with-lock "../tools/profile-state")
 (unless (featurep 'workbench-dashboard-canvas) (load! "dashboard-canvas"))
 (defvar workbench/profile)
 (defvar workbench-panel-keys)
@@ -25,10 +30,13 @@
 (defcustom workbench-slide-library-roots nil
   "Extra local folders to search recursively for PowerPoint files.
 The interactive folder list is separate and private to the active profile."
-  :type '(repeat directory) :group 'workbench)
+  :type '(repeat directory) :group 'workbench :risky t)
 
 (defvar workbench-slide-library--name "*Slide Library*")
 (defvar-local workbench-slide-library--roots nil)
+(defvar-local workbench-slide-library--scan-root nil
+  "One configured root selected for a temporary rescan, or nil for all.")
+(defvar-local workbench-slide-library--limited nil)
 (defvar-local workbench-slide-library--rows nil)
 (defvar-local workbench-slide-library--query "")
 (defvar-local workbench-slide-library--folder nil)
@@ -66,14 +74,7 @@ The interactive folder list is separate and private to the active profile."
 
 (defun workbench-slide-library--settings ()
   "Store only folder paths and keep work out of the personal profile."
-  (unless (member workbench/profile '("work" "personal"))
-    (user-error "Open a Workbench profile first"))
-  (let* ((state (getenv "XDG_STATE_HOME"))
-         (base (if (and state (file-name-absolute-p state)) state "~/.local/state"))
-         (path (expand-file-name (format "emacs-workbench/%s/slide-folders.json"
-                                          workbench/profile) base)))
-    (when (file-remote-p path) (user-error "Use a local state directory"))
-    path))
+  (workbench-state-file "slide-folders.json"))
 
 (defun workbench-slide-library--local (path)
   (unless (and (stringp path) (file-name-absolute-p path)
@@ -82,33 +83,40 @@ The interactive folder list is separate and private to the active profile."
   (directory-file-name (expand-file-name path)))
 
 (defun workbench-slide-library--saved ()
-  (let ((path (workbench-slide-library--settings)))
-    (when (file-exists-p path)
-      (condition-case nil
-          (with-temp-buffer
-            (insert-file-contents path)
-            (let ((roots (json-parse-buffer :array-type 'array)))
-              (skip-chars-forward " \t\n\r")
-              (unless (and (vectorp roots) (eobp)) (error "Invalid list"))
-              (mapcar #'workbench-slide-library--local roots)))
-        (error (user-error "Check your local slide-folders.json before editing folders"))))))
+  (when-let* ((bytes (workbench-state-read-bytes (workbench-slide-library--settings))))
+    (condition-case nil
+        (let ((roots (json-parse-string (decode-coding-string bytes 'utf-8-unix)
+                                        :array-type 'array)))
+          (unless (vectorp roots) (error "Invalid folder list"))
+          (mapcar #'workbench-slide-library--local roots))
+      (error (user-error "Check your local slide-folders.json before editing folders")))))
 
 (defun workbench-slide-library--save (roots)
   "Atomically save only the user's explicitly added ROOTS."
-  (let* ((file (workbench-slide-library--settings))
-         (directory (file-name-directory file))
-         (coding-system-for-write 'utf-8-unix))
-    (make-directory directory t)
-    (let ((stage (make-temp-file (expand-file-name ".slides-" directory))))
-      (unwind-protect
-          (progn
-            (write-region (json-serialize (vconcat roots)) nil stage nil 'silent)
-            (rename-file stage file t))
-        (when (file-exists-p stage) (delete-file stage))))))
+  (workbench-state-write-bytes
+   (workbench-slide-library--settings)
+   (encode-coding-string (json-serialize (vconcat roots)) 'utf-8-unix)))
+
+(defun workbench-slide-library--profile-roots ()
+  (mapcar #'workbench-slide-library--local
+          (default-value 'workbench-slide-library-roots)))
 
 (defun workbench-slide-library--configured ()
-  (delete-dups (append (mapcar #'workbench-slide-library--local workbench-slide-library-roots)
+  (delete-dups (append (workbench-slide-library--profile-roots)
                        (workbench-slide-library--saved))))
+
+(defun workbench-slide-library--change-root (root forget)
+  "Change ROOT under a short lock, merging other folder edits since the prompt."
+  (workbench-state-call-with-lock
+   (workbench-slide-library--settings)
+   (lambda ()
+     (let ((current (workbench-slide-library--saved)))
+       (cond (forget (unless (member root current)
+                       (user-error "Folder list changed. Press r to refresh"))
+                     (workbench-slide-library--save (delete root current)))
+             ((or (member root current) (member root (workbench-slide-library--profile-roots)))
+              (user-error "Folder already added. Press r to refresh"))
+             (t (workbench-slide-library--save (append current (list root)))))))))
 
 (defun workbench-slide-library-add (&optional directory)
   "Remember DIRECTORY in this profile and refresh the library."
@@ -117,10 +125,9 @@ The interactive folder list is separate and private to the active profile."
   (let* ((directory (or directory (read-directory-name "Add local slide folder: " "~/" nil t)))
          (root (workbench-slide-library--local directory)))
     (unless (file-accessible-directory-p root) (user-error "Folder unavailable"))
-    (when (member root (workbench-slide-library--configured))
-      (user-error "Folder already added. Press r to refresh"))
-    (workbench-slide-library--save (append (workbench-slide-library--saved) (list root)))
-    (setq workbench-slide-library--query "" workbench-slide-library--folder nil)
+    (workbench-slide-library--change-root root nil)
+    (setq workbench-slide-library--query "" workbench-slide-library--folder nil
+          workbench-slide-library--scan-root nil)
     (workbench-slide-library-refresh)))
 
 (defun workbench-slide-library-forget ()
@@ -132,8 +139,8 @@ The interactive folder list is separate and private to the active profile."
       (user-error "No added folders. Change configured roots in your local profile"))
     (let ((root (completing-read "Forget folder (keep files): " roots nil t nil t)))
       (when (member root roots)
-        (workbench-slide-library--save (delete root roots))
-        (setq workbench-slide-library--folder nil)
+        (workbench-slide-library--change-root root t)
+        (setq workbench-slide-library--folder nil workbench-slide-library--scan-root nil)
         (workbench-slide-library-refresh)))))
 
 (defun workbench-slide-library--cancel ()
@@ -162,27 +169,46 @@ The interactive folder list is separate and private to the active profile."
                 (concat (if workbench-slide-library--rows "Showing previous results. " "")
                         (workbench-slides--explain (plist-get result :error))))
         (setq workbench-slide-library--children nil
+              workbench-slide-library--limited (eq t (plist-get result :limited))
               workbench-slide-library--rows (workbench-slide-library--order (append rows nil))
               workbench-slide-library--status
-              (cond ((plist-get result :limited) "Showing the first 20,000 files. Choose smaller folders.")
-                    ((> missing 0) (format "Partial results. Could not read %d locations." missing))))
+              (when (> missing 0) (format "Partial results. Could not read %d locations." missing)))
         (when (and workbench-slide-library--deck
                    (not (seq-some (lambda (row) (equal workbench-slide-library--deck (plist-get row :path)))
                                   workbench-slide-library--rows)))
           (workbench-slide-library--forget-outline))))
     (workbench-slide-library--render)))
 
+(defun workbench-slide-library-scan-folder ()
+  "Scan one configured source without altering the saved folder list."
+  (interactive)
+  (workbench-slide-library--check-buffer)
+  (let* ((roots (workbench-slide-library--configured))
+         (root (and roots (completing-read "Rescan source: " roots nil t nil t))))
+    (unless (member root roots) (user-error "Add a source folder first"))
+    (setq workbench-slide-library--scan-root root
+          workbench-slide-library--folder nil)
+    (workbench-slide-library-refresh)))
+
+(defun workbench-slide-library--scan-roots ()
+  (let ((roots (workbench-slide-library--configured)))
+    (if (member workbench-slide-library--scan-root roots)
+        (list workbench-slide-library--scan-root)
+      (setq workbench-slide-library--scan-root nil)
+      roots)))
+
 (defun workbench-slide-library-refresh ()
   "Scan only configured roots, off the UI thread, without reading slide content."
   (interactive)
   (workbench-slide-library--check-buffer)
-  (let ((roots (workbench-slide-library--configured))
+  (let ((roots (workbench-slide-library--scan-roots))
         (owner (current-buffer)) (token (list 'scan)))
     (workbench-slide-library--cancel)
     (unless (equal roots workbench-slide-library--roots)
       (workbench-slide-library--forget-outline)
       (clrhash workbench-slide-library--expanded)
       (setq workbench-slide-library--rows nil workbench-slide-library--status nil
+            workbench-slide-library--limited nil
             workbench-slide-library--children nil
             workbench-slide-library--folder nil))
     (setq workbench-slide-library--roots roots
@@ -239,9 +265,13 @@ The interactive folder list is separate and private to the active profile."
 
 (defun workbench-slide-library-clear ()
   (interactive)
+  (workbench-slide-library--check-buffer)
   (setq workbench-slide-library--query "" workbench-slide-library--folder nil)
-  (workbench-slide-library--reveal (workbench-slide-library--selection))
-  (workbench-slide-library--render))
+  (if workbench-slide-library--scan-root
+      (progn (setq workbench-slide-library--scan-root nil)
+             (workbench-slide-library-refresh))
+    (workbench-slide-library--reveal (workbench-slide-library--selection))
+    (workbench-slide-library--render)))
 
 (load! "slides-library-view")
 (load! "slides-library-preview")
@@ -347,6 +377,7 @@ The interactive folder list is separate and private to the active profile."
             ("RET" workbench-slide-library-open) ("<mouse-1>" workbench-slide-library-click)
             ("o" workbench-slides-open-file) ("/" workbench-slide-library-search)
             ("f" workbench-slide-library-filter) ("s" workbench-slide-library-sort)
+            ("R" workbench-slide-library-scan-folder)
             ("c" workbench-slide-library-clear) ("a" workbench-slide-library-add)
             ("D" workbench-slide-library-forget) ("i" workbench-slide-library-info)
             ("r" workbench-slide-library-refresh) ("?" workbench-slide-library-help)
@@ -421,7 +452,7 @@ The interactive folder list is separate and private to the active profile."
     ;; Visiting the workspace during startup should not restart its scan.
     (if (and (or returning workbench-slide-library--scan)
              workbench-slide-library--width
-             (equal workbench-slide-library--roots (workbench-slide-library--configured)))
+             (equal workbench-slide-library--roots (workbench-slide-library--scan-roots)))
         (workbench-slide-library--render (and (not (eq origin t)) origin))
       (workbench-slide-library-refresh))))
 

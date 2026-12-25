@@ -4,6 +4,7 @@
 
 (require 'nerd-icons nil t)
 
+(declare-function workbench-cc--prepare-text "command-centre-surface")
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-view-save-selections "../tools/display")
@@ -16,7 +17,6 @@
 (declare-function workbench-cc--render-fetch-error "command-centre-text")
 (declare-function workbench-cc--restore-ticket "command-centre-text")
 (declare-function workbench-cc--selected-ticket "command-centre-text")
-(declare-function workbench-cc--prepare-text "command-centre-text")
 (declare-function workbench-cc--ticket-button "command-centre-text")
 (defvar workbench-cc--last-viewport)
 

@@ -6,23 +6,8 @@
 const path = require('node:path');
 const fs = require('node:fs');
 
-function present(directory, {version, model, spec: encoded, picker, search = '', page = 0}) {
-  if (version !== 1 || !path.isAbsolute(directory)) throw Error();
-  const Q = require(path.join(directory, 'library_question_model.js'));
-  const P = require(path.join(directory, 'library_question_pattern.js'));
-  const spec = JSON.parse(encoded);
-  const {ask, steps = []} = spec;
-  if (!['claims','dependencies','decisions','shared','earlier','citing','about'].includes(ask)
-      || (spec.steps && (ask !== 'claims' || !P.valid(steps)))
-      || !Number.isSafeInteger(page) || page < 0) throw Error();
-  const data = Q.create(model);
-  const update = (patch) => JSON.stringify({...spec, ...patch});
-  const replace = (i, patch) => {
-    const next = steps.slice();
-    next[i] = {...next[i], ...patch};
-    return update({steps: next});
-  };
-
+// Term identity and matching come from KNOT. Format display names independently.
+function labels(Q, model, ask) {
   function term(field, {claim}) {
     if (field === 'predicate') return {key: claim.predicate, name: Q.verb(claim.predicate)};
     const value = claim[field];
@@ -60,6 +45,11 @@ function present(directory, {version, model, spec: encoded, picker, search = '',
     return sorted(classes).concat(sorted(values));
   }
 
+  return {term, options};
+}
+
+function describe({Q, P, data, term, spec, encoded, update}) {
+  const {ask, steps = []} = spec;
   function name(field, key, fallback) {
     if (!key) return fallback;
     if (key.startsWith('@')) return 'Any ' + key.slice(1);
@@ -85,71 +75,77 @@ function present(directory, {version, model, spec: encoded, picker, search = '',
     edit: (ask === 'dependencies' || pathPreset) ? JSON.stringify(P.preset(spec)) : undefined
   };
 
-  // A picker enumerates bindings, never a sample of the first 500 completed paths.
-  if (picker && picker !== 'sparql') {
-    const [field, index, source] = picker.split('/');
-    const i = Number(index);
-    let items, chosen, change;
-    const set = key => update({[field]: key || undefined});
-    let clear = set('');
-    let heading = 'Choose ' + field;
-    if (field === 'review' || field === 'origin') {
-      items = (field === 'review' ? ['Accepted', 'Unreviewed'] : ['Explicit', 'Inferred'])
-        .map(key => ({key, name: key}));
-      change = set;
-      chosen = spec[field];
-    } else if (['subject', 'predicate', 'object'].includes(field)) {
-      const open = {...spec, [field]: ''};
-      const rows = pathPreset ? data.plan(P.preset(open)).choices().rows[field === 'subject' ? 0 : 2]
-        : steps.length ? data.plan(open).choices().rows[0] : data.run(open).rows;
-      items = options(field, rows);
-      chosen = spec[field];
-      change = set;
-      heading = {subject: 'Choose a subject', predicate: 'Choose a relationship', object: 'Choose a result'}[field];
-    } else if (field === 'target') {
-      const next = steps.slice();
-      next[i] = {...next[i], target: undefined};
-      items = options(fieldAt(i + 2), data.plan({...spec, steps: next}).choices().rows[i + 1]);
-      chosen = steps[i].target;
-      change = key => replace(i, {target: key || undefined});
-      clear = change('');
-      heading = 'Choose the result of step ' + (i + 2);
-    } else if (field === 'via' && i >= 0 && i <= steps.length && i + 2 <= P.maxSteps) {
-      const {nodes} = data.plan({...spec, steps: steps.slice(0, i)}).choices();
-      const from = Number(source ?? steps[i]?.from ?? i + 1);
-      const keys = nodes[from];
-      reply.slots = nodes.map((set, slot) => ({
-        label: start(slot) + (set.size === 1 ? ' · ' + name(fieldAt(slot), [...set][0]) : ''),
-        picker: 'via/' + i + '/' + slot, selected: slot === from
-      }));
-      items = [];
-      const filtered = data.all.filter(row => P.matchesReview(row, spec));
-      for (const reverse of [false, true]) {
-        const rows = filtered.filter(({claim}) =>
-          keys.has(reverse ? Q.objectKey(claim.object) : claim.subject.id));
-        for (const item of options('predicate', rows)) {
-          items.push({...item, key: (reverse ? '<' : '>') + item.key,
-            name: (reverse ? 'Incoming ← ' : 'Outgoing → ') + item.name});
-        }
+  return {reply, name, start, fieldAt, pathPreset};
+}
+
+function offsetFor(page, total, size) {
+  return Math.min(page * size, Math.max(0, Math.floor((total - 1) / size) * size));
+}
+
+// A picker enumerates bindings, never a sample of the first 500 completed paths.
+function choices({Q, P, data, spec, update, replace, options},
+                 {reply, name, start, fieldAt, pathPreset}, picker, search, page) {
+  const {steps = []} = spec;
+  const [field, index, source] = picker.split('/');
+  const i = Number(index);
+  let items, chosen, change;
+  const set = key => update({[field]: key || undefined});
+  let clear = set('');
+  let heading = 'Choose ' + field;
+  if (field === 'review' || field === 'origin') {
+    items = (field === 'review' ? ['Accepted', 'Unreviewed'] : ['Explicit', 'Inferred'])
+      .map(key => ({key, name: key}));
+    change = set;
+    chosen = spec[field];
+  } else if (['subject', 'predicate', 'object'].includes(field)) {
+    const open = {...spec, [field]: ''};
+    const rows = pathPreset ? data.plan(P.preset(open)).choices().rows[field === 'subject' ? 0 : 2]
+      : steps.length ? data.plan(open).choices().rows[0] : data.run(open).rows;
+    items = options(field, rows);
+    chosen = spec[field];
+    change = set;
+    heading = {subject: 'Choose a subject', predicate: 'Choose a relationship', object: 'Choose a result'}[field];
+  } else if (field === 'target') {
+    const next = steps.slice();
+    next[i] = {...next[i], target: undefined};
+    items = options(fieldAt(i + 2), data.plan({...spec, steps: next}).choices().rows[i + 1]);
+    chosen = steps[i].target;
+    change = key => replace(i, {target: key || undefined});
+    clear = change('');
+    heading = 'Choose the result of step ' + (i + 2);
+  } else if (field === 'via' && i >= 0 && i <= steps.length && i + 2 <= P.maxSteps) {
+    const {nodes} = data.plan({...spec, steps: steps.slice(0, i)}).choices();
+    const from = Number(source ?? steps[i]?.from ?? i + 1);
+    const keys = nodes[from];
+    reply.slots = nodes.map((set, slot) => ({
+      label: start(slot) + (set.size === 1 ? ' · ' + name(fieldAt(slot), [...set][0]) : ''),
+      picker: 'via/' + i + '/' + slot, selected: slot === from
+    }));
+    items = [];
+    const filtered = data.all.filter(row => P.matchesReview(row, spec));
+    for (const reverse of [false, true]) {
+      const rows = filtered.filter(({claim}) =>
+        keys.has(reverse ? Q.objectKey(claim.object) : claim.subject.id));
+      for (const item of options('predicate', rows)) {
+        items.push({...item, key: (reverse ? '<' : '>') + item.key,
+          name: (reverse ? 'Incoming ← ' : 'Outgoing → ') + item.name});
       }
-      change = key => replace(i, {from, predicate: key.slice(1), reverse: key.startsWith('<')});
-      chosen = steps[i] && (steps[i].reverse ? '<' : '>') + steps[i].predicate;
-      clear = undefined;
-      heading = steps[i] ? 'Edit condition' : 'Add a condition';
-    } else throw Error();
-    const found = Q.findChoices(items, search);
-    const offset = Math.min(page * 20, Math.max(0, Math.floor((found.length - 1) / 20) * 20));
-    return {...reply, heading, clear, total: found.length, offset,
-      choices: found.slice(offset, offset + 20).map(({key, name, count}) =>
-        ({name, key, count, selected: chosen === key, spec: change(key)}))};
-  }
-  if (picker === 'sparql') {
-    const sparql = require(path.join(directory, 'library_sparql.js'));
-    return {...reply, sparql: sparql.select(spec)};
-  }
-  const {rows, partial, width = 1} = data.run(spec);
+    }
+    change = key => replace(i, {from, predicate: key.slice(1), reverse: key.startsWith('<')});
+    chosen = steps[i] && (steps[i].reverse ? '<' : '>') + steps[i].predicate;
+    clear = undefined;
+    heading = steps[i] ? 'Edit condition' : 'Add a condition';
+  } else throw Error();
+  const found = Q.findChoices(items, search);
+  const offset = offsetFor(page, found.length, 20);
+  return {...reply, heading, clear, total: found.length, offset,
+    choices: found.slice(offset, offset + 20).map(({key, name, count}) =>
+      ({name, key, count, selected: chosen === key, spec: change(key)}))};
+}
+
+function answer(Q, reply, {rows, partial, width = 1}, page) {
   const total = rows.length / width;
-  const offset = Math.min(page * 12, Math.max(0, Math.floor((total - 1) / 12) * 12));
+  const offset = offsetFor(page, total, 12);
   // Use KNOT's exact locator identity. Missing offsets cannot establish a count.
   const locations = new Set(rows.flatMap(row => row.pins.map(Q.passage)));
   const passages = locations.has(null) ? undefined : locations.size;
@@ -158,6 +154,33 @@ function present(directory, {version, model, spec: encoded, picker, search = '',
       id: claim.id, verb: Q.verb(claim.predicate),
       pins: pins.map(pin => claim.evidence.indexOf(pin)), path, step, group
     }))};
+}
+
+function present(directory, {version, model, spec: encoded, picker, search = '', page = 0}) {
+  if (version !== 1 || !path.isAbsolute(directory)) throw Error();
+  const Q = require(path.join(directory, 'library_question_model.js'));
+  const P = require(path.join(directory, 'library_question_pattern.js'));
+  const spec = JSON.parse(encoded);
+  const {ask, steps = []} = spec;
+  if (!['claims','dependencies','decisions','shared','earlier','citing','about'].includes(ask)
+      || (spec.steps && (ask !== 'claims' || !P.valid(steps)))
+      || !Number.isSafeInteger(page) || page < 0) throw Error();
+  const data = Q.create(model);
+  const update = (patch) => JSON.stringify({...spec, ...patch});
+  const replace = (i, patch) => {
+    const next = steps.slice();
+    next[i] = {...next[i], ...patch};
+    return update({steps: next});
+  };
+
+  const context = {Q, P, data, spec, encoded, update, replace, ...labels(Q, model, ask)};
+  const view = describe(context);
+  if (picker === 'sparql') {
+    const sparql = require(path.join(directory, 'library_sparql.js'));
+    return {...view.reply, sparql: sparql.select(spec)};
+  }
+  if (picker) return choices(context, view, picker, search, page);
+  return answer(Q, view.reply, data.run(spec), page);
 }
 
 if (require.main === module) {

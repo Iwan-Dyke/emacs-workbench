@@ -7,12 +7,10 @@
 (require 'subr-x)
 (declare-function workbench-repos--git-environment "repos-data")
 (declare-function workbench-repos--pull-refusal "repos-data")
-(declare-function workbench-repos--async-status-refresh "repos")
-(declare-function workbench-repos--redraw "repos")
+(declare-function workbench-repos--async-status-refresh "repos-cache")
+(declare-function workbench-repos--accept-snapshot "repos-cache")
 (defvar workbench-repos--buffer-name)
 (defvar workbench-repos--statuses)
-(defvar workbench-repos--scan-time)
-(defvar workbench-repos--stale-reason)
 (defvar workbench-repos--refresh-generation)
 
 (defvar workbench-repos-network-interval 3
@@ -146,14 +144,8 @@ Never publish the remote, its output or credentials."
             (concat (format-time-string "%H:%M   ") summary
                     (unless current " · separate scan in use, r to check again")))
       (workbench-repos--update-header)
-      (when current
-        (unless (eq workbench-repos--stale-reason 'scan)
-          (setq workbench-repos--stale-reason (unless result 'status)))
-        (when result (setq workbench-repos--statuses result
-                           workbench-repos--scan-time (current-time)))
-        (when (and (workbench-queue-owner job)
-                   (eq (workbench-queue-owner job) (get-buffer workbench-repos--buffer-name)))
-          (workbench-repos--redraw)))
+      (workbench-repos--accept-snapshot
+       (workbench-queue-generation job) (workbench-queue-owner job) 'status result)
       (message "Repos: %s%s" summary
                (if result "" " — status refresh failed. Press [r] to retry.")))))
 

@@ -1,14 +1,48 @@
 ;;; system/keybindings.el -*- lexical-binding: t; -*-
 
+(defvar evil-emacs-state-map)
+(defvar evil-motion-state-map)
+(defvar evil-normal-state-map)
+(defvar evil-visual-state-map)
+(defvar org-agenda-mode-map)
+(defvar treemacs-mode-map)
+(defvar vterm-keymap-exceptions)
+(defvar vterm-mode-map)
+(defvar workbench-ai-terminal-tool)
+(declare-function workbench/ai-codex-transcript "../workflows/ai")
+(declare-function workbench/ai-scroll-up "../workflows/ai")
+(declare-function evil-window-down "ext:evil-commands")
+(declare-function evil-window-up "ext:evil-commands")
+(declare-function evil-local-set-key "ext:evil-core")
+(declare-function general-define-key "ext:general")
+(declare-function vterm-send-escape "ext:vterm")
+(declare-function vterm-yank "ext:vterm")
+(declare-function org-agenda-clock-in "org-agenda")
+(declare-function org-agenda-clock-out "org-agenda")
+(declare-function org-agenda-deadline "org-agenda")
+(declare-function org-agenda-earlier "org-agenda")
+(declare-function org-agenda-filter-by-tag "org-agenda")
+(declare-function org-agenda-later "org-agenda")
+(declare-function org-agenda-next-line "org-agenda")
+(declare-function org-agenda-open-link "org-agenda")
+(declare-function org-agenda-previous-line "org-agenda")
+(declare-function org-agenda-quit "org-agenda")
+(declare-function org-agenda-redo "org-agenda")
+(declare-function org-agenda-schedule "org-agenda")
+(declare-function org-agenda-switch-to "org-agenda")
+(declare-function org-agenda-todo "org-agenda")
 (declare-function workbench/toggle-popup-terminal "../tools/terminals")
 (declare-function workbench/window-left "interface")
 (declare-function workbench/window-right "interface")
 
 (map! :leader
       :desc "Toggle project tree" "e" #'workbench/open-project-tree
+      :desc "Search web in Emacs" "s w" #'workbench/web-search
 
       (:prefix-map ("w" . "workbench")
        :desc "Home (PACE at work)" "h" #'workbench/open-home
+       :desc "Resume personal projects" "u" #'workbench/resume
+       :desc "Remember personal next step" "m" #'workbench/remember-project
        :desc "Weeknote workspace" "n" #'workbench/open-weeknote-workspace
        :desc "Project dashboard" "d" #'workbench/show-project-dashboard
        :desc "Show profile" "p" #'workbench/show-profile
