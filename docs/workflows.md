@@ -4,7 +4,7 @@ Each profile has a separate daemon. Run `startup` for personal or
 `startup-work` for work. The first graphical frame opens **PACE** on work
 and `main` with the Doom dashboard or [Resume](project-links.md#personal-home)
 on personal. Use `SPC w h` to return.
-Agenda, Repos, Files, Slides and the profile agent follow home in the tab list.
+Agenda, Repos, Files, Slides, Web and the profile agent follow home in the tab list.
 Personal KNOT startup remains optional. [Set the order](profiles.md#startup-order)
 or add a weeknote. `SPC TAB TAB` switches workspaces and `SPC w s` retries
 missing destinations.
@@ -18,8 +18,14 @@ the other panes and agent. `SPC w h` returns to team delivery on work.
 Press `C-c e` on a workflow or a Story with a confirmed parent to inspect
 [local Feature links](project-links.md#work-feature-links). On personal,
 `SPC w m` records a next step in a pinned project. `SPC w u` opens Resume.
-For an unrelated web query use [`SPC s w`](project-links.md#web-search).
-Work searches require a configured provider and explicit confirmation.
+
+## Browse in Emacs
+
+`SPC w b` opens the [Web workspace](project-links.md#web-search).
+Press `o` to visit a full HTTPS address or `/` to search. `SPC s w` starts
+a search from an editor. Work asks before opening a typed address and
+requires a configured provider and confirmation for searches. Press `q`
+to return to your workspace and `SPC w b` to resume the same page.
 
 ## Present a deck
 

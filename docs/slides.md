@@ -1,6 +1,6 @@
 # Slides
 
-Both profiles prepare the `slides` workspace between Files and AI at
+Both profiles prepare the `slides` workspace between Files and Web at
 startup. The library scans only your configured folders. Presentations
 stay closed until you choose one. Press **`SPC w l`** to
 [find a local PowerPoint](#local-powerpoints).

@@ -43,7 +43,20 @@ test_startup_workspaces() {
     assert_true "the profile home leads the ordered startup workspaces" \
         '(let ((home (if (equal workbench/profile "work") "PACE" "main")))
            (and (equal +workspaces-main home)
-                (equal (+workspace-list-names) (list home "agenda" "repos" "files" "slides" "ai"))))'
+                (equal (+workspace-list-names) (list home "agenda" "repos" "files" "slides" "web" "ai"))))'
+
+    assert_true "Web starts locally, with no page request, and q returns home" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (and (equal (+workspace-current-name) +workspaces-main)
+                (null (get-buffer "*eww*"))
+                (progn
+                  (+workspace-switch "web")
+                  (set-buffer (window-buffer))
+                  (and (derived-mode-p (quote workbench-web-mode))
+                       (string-search "Open an HTTPS address" (buffer-string))
+                       (eq (key-binding (kbd "SPC w b")) (quote workbench/open-web))
+                       (progn (call-interactively (key-binding "q"))
+                              (equal (+workspace-current-name) +workspaces-main))))))'
 
     assert_true "Slides starts in the library without opening a deck and q returns home" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))

@@ -122,6 +122,12 @@ weeknote return, the visible Treemacs root, project and Repos controls,
 Canvas zoom and text fallback. Delivery tests exercise the weekly fold
 using synthetic Jira data, including an old ticket edited today.
 
+Both profiles check that Web starts on its local page and returns to the
+profile home. Synthetic EWW responses exercise search, following a link,
+returning to the editor, resuming without another request, and typing
+an address. A two-client check keeps pages and return paths separate.
+No public search service or live work account is used.
+
 The [optional KNOT suites](knot.md#verification) add real mouse and
 keyboard journeys for Library, Canvas, Questions, pinned evidence and note
 editing, plus terminal checks and benchmarks. Use the separate KNOT Python

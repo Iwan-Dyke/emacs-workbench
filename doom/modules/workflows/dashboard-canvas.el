@@ -25,7 +25,7 @@
 (defvar text-scale-mode-step)
 
 (defcustom workbench-dashboard-canvas t
-  "Use Emacs 32 Canvas in Repos, projects and the slide library when it fits."
+  "Use Emacs 32 Canvas for dashboard headers when the window fits."
   :group 'workbench :type 'boolean)
 
 (defvar-local workbench-panel--image nil)

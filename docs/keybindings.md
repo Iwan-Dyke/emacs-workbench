@@ -11,7 +11,8 @@ Use Doom’s `SPC` leader in Evil normal mode. Capital letters matter.
 | `SPC w h` | Return to PACE on work or the main workspace on personal |
 | `SPC w m`, `SPC w u` | Save a [personal next step](project-links.md#personal-home) in a pinned project or open Resume |
 | `C-c e` in the PACE overview | Follow the [selected Feature](project-links.md#work-feature-links) to local code, decisions and tests |
-| `SPC s w` | [Search in EWW](project-links.md#web-search) with a blank prompt. Work requires a configured provider and confirmation |
+| `SPC w b` | Open or resume [Web](project-links.md#web-search). Press it again for the start page. `o` opens an HTTPS address, `b` selects an open page and `q` returns to the previous workspace |
+| `SPC s w`, `/` on Web’s start page | Search in EWW with a blank prompt. Work requires a configured provider and confirmation |
 | `SPC w d`, `SPC w n` | Reopen the project dashboard or visit this week’s note in its own workspace |
 | `SPC w s`, `SPC w g` | Prepare missing startup workspaces or open Repos |
 | `SPC w l` | [Browse local PowerPoints](slides.md#local-powerpoints). `a` adds a folder, `h/l` navigates the tree, `TAB` folds or expands, `T` toggles thumbnails, `/` searches and `RET` opens a deck or slide |

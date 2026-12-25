@@ -165,6 +165,7 @@
                  (lambda () (opened 'ai)))
                 ((symbol-function 'workbench/open-files) (lambda () (opened 'files)))
                 ((symbol-function 'workbench/open-slide-library) (lambda () (opened 'slide-library)))
+                ((symbol-function 'workbench/open-web) (lambda () (opened 'web)))
                 ((symbol-function 'workbench-org/open-agenda) (lambda () (opened 'agenda)))
                 ((symbol-function 'workbench-repos-refresh) (lambda () (opened 'repos))))
         (unwind-protect
@@ -179,7 +180,30 @@
 
 (ert-deftest session/startup-workspaces/creates-correct-workspaces ()
   (should (equal (workbench-test--startup-events)
-                 '("agenda" agenda "repos" repos "files" files slide-library ai "main" display))))
+                 '("agenda" agenda "repos" repos "files" files slide-library web ai "main" display))))
+
+(ert-deftest session/startup-workspaces/web-respects-custom-order-failure-and-retry ()
+  (let ((workbench-startup-workspaces '(web web ai))
+        (workbench--failed-startup-steps nil)
+        (workbench-test--workspaces nil)
+        (workbench-test--current-workspace "my-code")
+        (visits 0))
+    (cl-letf (((symbol-function 'workbench/open-web)
+               (lambda ()
+                 (setq workbench-test--current-workspace "web")
+                 (push "web" workbench-test--workspaces)
+                 (when (= (cl-incf visits) 1) (error "Interrupted setup"))))
+              ((symbol-function 'workbench/open-default-ai-workspace) #'ignore)
+              ((symbol-function '+workspace-switch)
+               (lambda (name &optional _) (setq workbench-test--current-workspace name))))
+      (workbench/open-startup-workspaces)
+      (should (equal workbench--failed-startup-steps '(web)))
+      (should (equal workbench-test--current-workspace "my-code"))
+      (workbench/open-startup-workspaces)
+      (should-not workbench--failed-startup-steps)
+      (workbench/open-startup-workspaces)
+      (should (= visits 2))
+      (should (equal workbench-test--current-workspace "my-code")))))
 
 (ert-deftest session/startup-workspaces/viewer-can-replace-the-library ()
   (let ((workbench-startup-workspaces '(slides)) opened)
@@ -250,9 +274,9 @@
 
 (ert-deftest session/startup-workspaces/returns-to-original-on-error ()
   "A single failed opener must not prevent the other steps or final return."
-  (dolist (failure '(agenda ai files repos slide-library))
+  (dolist (failure '(agenda ai files repos slide-library web))
     (should (equal (workbench-test--startup-events failure)
-                   '("agenda" agenda "repos" repos "files" files slide-library ai "main" display)))))
+                   '("agenda" agenda "repos" repos "files" files slide-library web ai "main" display)))))
 
 ;;; ── Regression tests ────────────────────────────────────────────────────────
 
@@ -364,6 +388,7 @@
               ((symbol-function 'workbench-org/open-agenda) #'ignore)
               ((symbol-function 'workbench/open-default-ai-workspace) #'ignore)
               ((symbol-function 'workbench/open-slide-library) #'ignore)
+              ((symbol-function 'workbench/open-web) #'ignore)
               ((symbol-function 'workbench/open-files) #'ignore))
       (workbench/open-startup-workspaces)
       (should (equal workbench-test--current-workspace "original")))))

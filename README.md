@@ -53,7 +53,7 @@ Working:
 - [live editor context](docs/ai-context.md) for project agents, with an optional MCP tool
 - [Trace](docs/code-maps.md) for entry points, callers, hook registrations and tests
 - [Resume and Feature links](docs/project-links.md) for personal next steps and local code, decisions and tests from PACE
-- [Web search in EWW](docs/project-links.md#web-search) with an empty prompt and separate profile settings
+- [Web workspace](docs/project-links.md#web-search) with a local start page, HTTPS navigation and profile-specific EWW search
 - org-roam knowledge graph, Jira-to-org sync, ADR discovery
 - optional [KNOT workspace](docs/knot.md) with Library, live Canvas graph, Questions and revision-safe editing
 - custom agenda views (today, stale, weeknotes, inbox)
@@ -89,7 +89,8 @@ The first graphical frame prepares these workspaces in order.
 3. `repos` with local Git status
 4. `files` with a full-frame Dirvish preview
 5. `slides` with the [local PowerPoint library](docs/slides.md#local-powerpoints)
-6. `ai` with the profile’s default agent
+6. `web` with a local browser start page and no network request
+7. `ai` with the profile’s default agent
 
 [Configure the order](docs/profiles.md#startup-order) to include `weeknote`.
 Personal KNOT startup remains opt-in and follows Agenda by default.
@@ -241,7 +242,7 @@ just stop work
 | Return home, reopen the project summary or visit the weeknote workspace | `SPC w h`, `SPC w d` or `SPC w n` |
 | Remember a personal next step or resume pinned projects | `SPC w m` or `SPC w u` |
 | Follow the selected PACE Feature to code, decisions and tests | `C-c e` |
-| Search the web with a typed query | `SPC s w` |
+| Open or resume Web, or search from an editor | `SPC w b` or `SPC s w` |
 | Open Files or toggle the tree | `SPC f m` or `SPC e` |
 | Open a full or lightweight project workspace | `SPC p o` or `SPC p O` |
 | Find a project file or search | `SPC p f` or `SPC p s` |

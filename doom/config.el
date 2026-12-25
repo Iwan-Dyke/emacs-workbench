@@ -40,6 +40,8 @@
 (load! "modules/workflows/ai-context")
 (load! "modules/workflows/trace")
 (load! "modules/workflows/dashboard-canvas")
+(load! "modules/workflows/web-workspace")
+(setq workbench-web-display-function #'workbench-web-display-in-workspace)
 (load! "modules/workflows/repos")
 (load! "modules/workflows/project-dashboard")
 (load! "modules/workflows/org")

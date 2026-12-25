@@ -121,6 +121,9 @@ test_files_frames() {
     assert_true "Slides returns two clients to different workspaces in reverse order" \
         '(progn (load (expand-file-name "~/bin/links-steps.el") nil t)
                 (wb-links-two-frames (function wb-slides-frame-routes)))'
+    assert_true "Web keeps independent pages and returns each client to its own workspace" \
+        '(progn (load (expand-file-name "~/bin/web.el") nil t)
+                (wb-links-two-frames (function wb-web-frame-routes)))'
     if [[ "$PROFILE" == personal ]]; then
         assert_true "Resume keeps an independent selection and origin in each client" \
             '(wb-links-two-frames (function wb-links-frame-selections))'

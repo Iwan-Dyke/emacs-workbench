@@ -1,8 +1,9 @@
 # Resume projects and follow a Feature
 
-These commands use the current Home workspace. They create no startup
-tabs, run no tests and grant no access to an assistant. The Canvas header
-summarises ordinary Emacs rows. The same rows work in a terminal.
+Resume and Feature links use the current Home workspace. They run no tests
+and grant no access to an assistant. Their Canvas headers summarise ordinary
+Emacs rows that also work in a terminal. [Web](#web-search) has its own
+startup workspace.
 
 Keep the examples below in the ignored **`doom/profiles/local.el`** on
 your machine. Replace the fictional paths and IDs with values from the
@@ -113,11 +114,26 @@ Emacs hooks and project settings. Only open trusted projects.
 
 ## Web search
 
-**`SPC s w`** opens an empty prompt and sends one typed line to a fresh
-EWW buffer. It uses DuckDuckGo's HTML endpoint on personal. It does not
-read a region, clipboard, note, ticket or code context. The prompt omits
-minibuffer history. `TAB` then `RET` follows a result, `H` goes back and
-`q` restores the editor. Existing `SPC s o` and `SPC s O` remain available.
+Both profiles prepare `web` after Slides. Startup keeps Home selected
+and shows a local start page in Web without contacting a site. If you
+[customise the order](profiles.md#startup-order), include `web` to keep
+this tab. No new packages or browser process are required.
+
+| In Emacs | Action |
+| --- | --- |
+| `SPC w b` | Open Web or return to the page you left in this session. In Web, show the start page |
+| `j`, `k` and `RET` | Choose a start page action. You can also click it |
+| `o` | Type a full `https://` address. Work asks before opening it, even without a search provider |
+| `/` on the start page or `SPC s w` anywhere | Search with this profile's configured provider |
+| `b` on the start page | Choose an open EWW page without fetching it again |
+| `TAB`, `RET`, `H`, `L` on a page | Move to the next link, follow it, go back or forward |
+| `q` | Return to the workspace that opened Web on this frame, leaving the page open |
+
+The address and search prompts start empty and omit minibuffer history.
+Neither reads the region, clipboard, ticket, note or editor context.
+Search sends one typed line to a fresh EWW buffer. Personal uses DuckDuckGo's
+HTML endpoint. Addresses go directly to the requested site. Existing
+`SPC s o` and `SPC s O` remain available.
 
 Work has **no provider by default**. Only configure an approved HTTPS
 HTML search service. The example uses a reserved, nonfunctional hostname.
@@ -131,13 +147,14 @@ HTML search service. The example uses a reserved, nonfunctional hostname.
 The prefix must end with a single empty query parameter. Do not embed
 tokens. Work shows the exact query and destination and asks each time.
 Cancel with `C-g` or decline to leave the query local. Setting
-`workbench-web-endpoints` to `nil` disables this command in that daemon.
+`workbench-web-endpoints` to `nil` disables search in that daemon. You
+can still open an address directly.
 
-This policy covers the new command only. EWW needs libxml2 and does not
-execute JavaScript. It starts with images suppressed. Providers can log
-queries, EWW can retain history and cookies, and links and redirects can
-leave the original domain. Treat the query and resulting URL as public
-to the chosen provider. See the [EWW manual](https://www.gnu.org/software/emacs/manual/html_mono/eww.html).
+These checks apply to the Workbench prompts. Normal EWW navigation,
+including links and redirects, can leave the original domain. EWW needs
+libxml2 and does not execute JavaScript. Workbench opens pages with images
+suppressed. Providers can log requests and EWW can retain history and
+cookies. See the [EWW manual](https://www.gnu.org/software/emacs/manual/html_mono/eww.html).
 
 ## Try it or roll back
 

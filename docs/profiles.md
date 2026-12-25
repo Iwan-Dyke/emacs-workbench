@@ -81,7 +81,7 @@ personal Home. Leave it empty to keep Doom's dashboard. On work, configure
 tests. See [the setup examples](project-links.md). Both are optional.
 
 `SPC w h` returns to the named home. Work calls it `PACE` and personal keeps
-`main`. Both default to `(agenda knot repos files slide-library ai)`
+`main`. Both default to `(agenda knot repos files slide-library web ai)`
 after home. The `knot` entry only runs with the [personal KNOT setup](knot.md)
 and `workbench-knot-startup` enabled. Listing it grants no data access.
 For example, to prepare a weeknote on work and leave the full-window agent
@@ -89,7 +89,7 @@ on demand, put this in `doom/profiles/local.el`.
 
 ```elisp
 (when (equal workbench/profile "work")
-  (setq workbench-startup-workspaces '(agenda weeknote repos files slide-library)))
+  (setq workbench-startup-workspaces '(agenda weeknote repos files slide-library web)))
 ```
 
 The `slides` workspace opens to the [PowerPoint library](slides.md#local-powerpoints).
@@ -98,10 +98,14 @@ profile. A custom startup list replaces the defaults. Include `slide-library`
 to keep this tab, substitute `slides` to start in the viewer, or omit both
 to open Slides only on demand.
 
+Include `web` in an existing custom list to prepare the [browser](project-links.md#web-search).
+Its local start page makes no requests and needs no search provider.
+Omit `web` to keep the browser on demand through `SPC w b`.
+
 For a smaller start with the local agent on demand, set
 `(setq workbench-startup-workspaces '(repos files slide-library))`
-in the relevant profile. This keeps Home first. KNOT and Agenda remain
-accessible through the keyboard.
+in the relevant profile. This keeps Home first. KNOT, Agenda and Web
+remain accessible through the keyboard.
 
 `SPC w n` opens the current ISO week in `weeknote` at any time. `SPC n w`
 visits the same note in place. `SPC w s` retries failed destinations and

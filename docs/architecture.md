@@ -13,6 +13,7 @@ only one owner.
 | One response from a child process | `tools/async-eval.el` | Keyed cancellation, input, byte limit, deadline, output and cleanup. Use `:started` to register the owner before sending input and `:private t` for private replies. Adapters decode their own schemas. |
 | Small local state | `tools/profile-state.el` | Profile path, bounded literal bytes, cooperative writer lock and same-directory atomic replacement. Callers validate the complete document. |
 | Return location | `tools/workspace-navigation.el` | Each frame records destinations and origins. Session notifies it on rename or deletion and supplies the Home command. |
+| Web | `tools/web.el`, `workflows/web-workspace.el` | The tool validates explicit input and checks profile consent before calling the display function. The workflow prepares a local start page, handles workspace return and keeps browser keys local to its pages. |
 | Local project context | `workflows/project-context.el` | Local checkout and editor eligibility. `tools/editor-context.el` reads an editor. `ai-context.el` alone handles agent consent. |
 | Files and projects | `tools/files.el`, `workflows/coding.el` | Files resolves the selected path. Coding owns workspace creation. `files-session.el` restores the listing in its client frame. |
 | Local Git snapshot | `workflows/repos-cache.el` | The owning generation publishes a scan or status result. Repos and visible Resume buffers receive notifications. A failed scan stays stale until successful discovery. |

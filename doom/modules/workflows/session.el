@@ -12,6 +12,7 @@
 (declare-function workbench/open-knot "knot")
 (declare-function workbench/open-slides "slides")
 (declare-function workbench/open-slide-library "slides-library")
+(declare-function workbench/open-web "web-workspace")
 (declare-function workbench-org/open-weeknote "../workflows/org")
 (declare-function workbench-org/open-agenda "../workflows/org")
 (declare-function workbench-cc-open "command-centre")
@@ -84,9 +85,9 @@ names without killing those buffers or their terminal processes."
 (add-hook 'persp-renamed-functions #'workbench--workspace-state-change)
 (add-hook 'persp-before-kill-functions #'workbench--workspace-before-kill)
 
-(defvar workbench-startup-workspaces '(agenda knot repos files slide-library ai)
+(defvar workbench-startup-workspaces '(agenda knot repos files slide-library web ai)
   "Ordered startup destinations after the profile home.
-Supported entries are agenda, weeknote, knot, repos, files, ai and either
+Supported entries are agenda, weeknote, knot, repos, files, web, ai and either
 slides or slide-library.  KNOT still needs the personal startup grant.")
 
 (defun workbench--resume-home-p ()
@@ -125,6 +126,7 @@ slides or slide-library.  KNOT still needs the personal startup grant.")
     ('weeknote (workbench/open-weeknote-workspace))
     ('slides (workbench/open-slides))
     ('slide-library (workbench/open-slide-library))
+    ('web (workbench/open-web))
     ('knot (workbench/open-knot))
     ('repos (workbench/open-repos))
     ('files

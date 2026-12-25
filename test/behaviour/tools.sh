@@ -123,7 +123,7 @@ test_markdown_preview() {
 
 test_local_links() {
     info "── Project links and offline web search ──"
-    assert_true "SPC s w uses typed input, TAB RET opens a result, H and q return" \
+    assert_true "Web opens a result, returns to the editor, resumes offline and visits an address" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (set-buffer (window-buffer))
            (load (expand-file-name "~/bin/web.el") nil t)

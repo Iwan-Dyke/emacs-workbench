@@ -25,8 +25,12 @@
 
 ;; Order after PACE (work) or main (personal). Add weeknote to open it on
 ;; startup. The knot entry still requires personal KNOT opt-in and a grant.
-;; (setq workbench-startup-workspaces '(agenda knot repos files slide-library ai))
-;; (setq workbench-dashboard-canvas nil) ; Text in Project, Repos and the slide library
+;; (setq workbench-startup-workspaces '(agenda knot repos files slide-library web ai))
+;; (setq workbench-dashboard-canvas nil) ; Text in Project, Repos, Slides and Web
+
+;; SPC w b opens the local Web start page. The tab makes no request on startup.
+;; Work search stays off until you configure an approved provider.
+;; See docs/project-links.md for workbench-web-endpoints.
 
 ;; SPC w l, then a remembers local PowerPoint folders in this profile.
 ;; Optional extra roots for the standard slides workspace on work.
