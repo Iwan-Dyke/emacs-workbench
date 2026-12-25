@@ -24,6 +24,7 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
   (expand-file-name "../../../tools/" (file-name-directory (file-truename load-file-name))))
 (defvar workbench-slides--temporary nil "Private directories created by this Emacs.")
 (defvar-local workbench-slides--opening nil)
+(defvar-local workbench-slides--opening-file nil)
 (defvar-local workbench-slides--failure nil)
 (defvar-local workbench-slides--cache nil)
 (defvar-local workbench-slides--rendering nil)
@@ -78,7 +79,7 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
   (when workbench-slides--opening
     (workbench-async-cancel 'slides-open)
     (workbench-slides--discard workbench-slides--opening)
-    (setq workbench-slides--opening nil)))
+    (setq workbench-slides--opening nil workbench-slides--opening-file nil)))
 
 (defun workbench-slides--release ()
   "Cancel pending work and drop the current preview when replacing its owner."
@@ -118,7 +119,7 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
 (defun workbench-slides--finish-open (file stage result reload stamp)
   "Publish a complete deck from STAGE or keep the previous deck intact."
   (when (eq stage workbench-slides--opening)
-    (setq workbench-slides--opening nil)
+    (setq workbench-slides--opening nil workbench-slides--opening-file nil)
     (let* ((pages (plist-get result :slides))
            (fallback (plist-get result :fallback))
            (rendered (and (not fallback) (file-regular-p (expand-file-name "deck.pdf" stage)))))
@@ -145,7 +146,8 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
         (enabled workbench-slides-powerpoint-graphics)
         (owner (current-buffer)))
     (push stage workbench-slides--temporary)
-    (setq workbench-slides--opening stage workbench-slides--failure nil)
+    (setq workbench-slides--opening stage workbench-slides--opening-file file
+          workbench-slides--failure nil)
     (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
     (workbench-slides--render)
     (workbench-slides--worker

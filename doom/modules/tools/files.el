@@ -60,6 +60,12 @@ Leave remote paths to Dired and its file handler."
              ;; Only toggle layout ON — skip if already active.
              (not (and (fboundp 'dv-curr-layout)
                        (dv-curr-layout (dirvish-curr)))))
+    ;; Switching from a split workspace can recreate the listing window.
+    ;; The deferred layout runs before redisplay has registered the new
+    ;; root, and toggling with the old window would quit a dead window.
+    (when (and (fboundp 'dirvish-pre-redisplay-h) (fboundp 'dv-root-window)
+               (not (eq (dv-root-window (dirvish-curr)) (selected-window))))
+      (dirvish-pre-redisplay-h (selected-window)))
     (dirvish-layout-toggle))
   (when (and file (file-exists-p file))
     (dired-goto-file file)))

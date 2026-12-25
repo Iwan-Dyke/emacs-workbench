@@ -16,6 +16,16 @@
 (defvar workbench-slide-library--matches)
 (defvar workbench-slide-library--offset)
 (defvar workbench-slide-library--page-size)
+(defvar workbench-slide-library--expanded)
+(defvar workbench-slide-library--deck)
+(defvar workbench-slide-library--playing)
+(defvar workbench-slide-library--pages)
+(defvar workbench-slide-library--notice)
+(defvar workbench-slide-library--total)
+(declare-function workbench-slide-library--tree-p "slides-library-tree")
+(declare-function workbench-slide-library--selection "slides-library-tree")
+(declare-function workbench-slide-library--items "slides-library-tree")
+(declare-function workbench-slide-library--key "slides-library-tree")
 (declare-function workbench-slide-library--visible "slides-library")
 (declare-function workbench-slide-library--check-buffer "slides-library")
 (declare-function workbench-slide-library-add "slides-library")
@@ -25,6 +35,7 @@
 (declare-function workbench-panel-insert "dashboard-canvas")
 (declare-function workbench-panel-columns "dashboard-canvas")
 (declare-function workbench-panel-hit "dashboard-canvas")
+(declare-function workbench-icon "../tools/display")
 (declare-function workbench-canvas-box "../tools/canvas-ui")
 (declare-function workbench-canvas-label-at "../tools/canvas-ui")
 (declare-function workbench-canvas-path "../tools/canvas-path")
@@ -37,6 +48,11 @@
   "Use the same responsive, theme-aware summary as the Repos workspace."
   (let* ((actions (cond ((and (null workbench-slide-library--roots) (> width 475))
                          '(("a  Add folder" . workbench-slide-library-add)))
+                        ((> width 900) `(("/  Search" . workbench-slide-library-search)
+                                         (,(if (workbench-slide-library--tree-p) "t  All files" "t  Tree")
+                                          . workbench-slide-library-toggle-list)
+                                         ("f  Folder" . workbench-slide-library-filter)
+                                         ("a  Add folder" . workbench-slide-library-add)))
                         ((> width 745) '(("/  Search" . workbench-slide-library-search)
                                          ("f  Folder" . workbench-slide-library-filter)
                                          ("a  Add folder" . workbench-slide-library-add)))
@@ -94,14 +110,19 @@
     (when workbench-slide-library--help
       (insert "\n  " (propertize "Find a presentation" 'face 'bold) "\n")
       (workbench-insert-groups
-       '("/  Match name and path" "f  Folder tree" "s  Sort" "c  Clear" "i  File details"
-         "j/k  Move" "RET  Open" "o  Open file" "a  Add folder" "D  Forget folder"
+       '("RET  Open" "TAB  Expand or fold" "h/l  Parent or child" "j/k  Move"
+         "t  Tree or all files" "/  Match name and path" "f  Filter folder" "c  Clear"
+         "s  Sort files" "i  Details" "o  Open file" "a  Add folder" "D  Forget folder"
          "r  Rescan" "[ / ]  Page" "C-c v  Toggle Canvas" "+/-/0  Zoom" "?  Hide help" "q  Return")
        workbench-slide-library--width))
-    (when (> n workbench-slide-library--page-size)
-      (insert (format "  %d–%d of %d     [ / ]  Page\n"
+    (when workbench-slide-library--notice
+      (insert "  " (propertize workbench-slide-library--notice 'face 'warning) "\n"))
+    (when (> workbench-slide-library--total workbench-slide-library--page-size)
+      (insert (format "  %d–%d of %d rows     [ / ]  Page\n"
                       (1+ workbench-slide-library--offset)
-                      (min n (+ workbench-slide-library--offset workbench-slide-library--page-size)) n)))))
+                      (min workbench-slide-library--total
+                           (+ workbench-slide-library--offset workbench-slide-library--page-size))
+                      workbench-slide-library--total)))))
 
 (defun workbench-slide-library--cell (text width face &optional tail)
   "Fit a single TEXT cell to WIDTH, keeping the end of folder paths."
@@ -144,6 +165,101 @@
        (workbench-slide-library--cell (if row (file-size-human-readable (plist-get row :size) 'si " " "B") "Size")
                                       9 'shadow)))))
 
+(defun workbench-slide-library--arrow (open)
+  "Keep the same two-column hit target on text terminals."
+  (propertize
+   (cond ((not (and (char-displayable-p ?▸) (char-displayable-p ?▾))) (if open "- " "+ "))
+         (open "▾ ") (t "▸ "))
+   'face 'font-lock-keyword-face 'slide-library-toggle t))
+
+(defun workbench-slide-library--symbol (folder open)
+  "Add a small folder or presentation glyph when the dashboard fonts exist."
+  (when (and (display-graphic-p) (>= workbench-slide-library--width 30))
+    (let ((icon (workbench-icon 'nerd-icons-mdicon
+                                (cond ((not folder) "nf-md-file_powerpoint_outline")
+                                      (open "nf-md-folder_open_outline")
+                                      (t "nf-md-folder_outline"))
+                                (if folder 'font-lock-keyword-face 'font-lock-constant-face))))
+      (unless (string-empty-p icon) (concat icon " ")))))
+
+(defvar-local workbench-slide-library--page-starts nil)
+(defvar-local workbench-slide-library--current-line nil)
+(defvar-local workbench-slide-library--current-arrow nil)
+
+(defun workbench-slide-library--mark-playing ()
+  "Move two overlays.  Leave point and all window starts alone."
+  (dolist (mark (list workbench-slide-library--current-line workbench-slide-library--current-arrow))
+    (when (overlayp mark) (delete-overlay mark)))
+  (when-let* ((workbench-slide-library--page-starts)
+              (pos (gethash workbench-slide-library--playing workbench-slide-library--page-starts)))
+    (save-excursion
+      (goto-char pos)
+      (let ((start (next-single-property-change pos 'slide-library-number nil (line-end-position))))
+        (setq workbench-slide-library--current-line (make-overlay pos (line-end-position))
+              workbench-slide-library--current-arrow (make-overlay start (+ start 2)))
+        (overlay-put workbench-slide-library--current-line 'face '(bold font-lock-keyword-face))
+        (overlay-put workbench-slide-library--current-arrow 'display (if (char-displayable-p ?▶) "▶ " "> "))))))
+
+(defun workbench-slide-library--outline-line (row)
+  "Show only names and counts in the narrow navigation pane."
+  (let* ((width workbench-slide-library--width)
+         (kind (plist-get row :kind))
+         (path (plist-get row :path))
+         (folder (eq kind 'folder))
+         (page (plist-get row :page))
+         (root (and folder (zerop (plist-get row :depth)) (cdr workbench-slide-library--roots)))
+         (open (and path (not page) (if folder (gethash path workbench-slide-library--expanded)
+                                     (equal path workbench-slide-library--deck))))
+         (lead (if (< width 50) 1 2))
+         (date (>= width 67)) (size (>= width 92)) (details (>= width 50))
+         (body (- width lead (if details 15 0) (if date 13 0) (if size 10 0)))
+         (depth (or (plist-get row :depth) 0))
+         (prefix
+          (concat
+           (make-string (min (max 0 (- body 12)) (* 2 depth)) ?\s)
+           (cond (page (propertize (format "  %02d  " (1+ page))
+                                   'slide-library-number t 'face 'shadow))
+                 (row (concat (workbench-slide-library--arrow open)
+                              (workbench-slide-library--symbol folder open)))
+                 (t ""))))
+         (title (cond ((not row) (if (workbench-slide-library--tree-p) "Folders and decks" "Presentations"))
+                      (folder (if root (abbreviate-file-name (directory-file-name path))
+                                (file-name-nondirectory (directory-file-name path))))
+                      (page (plist-get row :title))
+                      (t (file-name-base path))))
+         (extra (cond ((null row) "Contents")
+                      (folder (let ((n (plist-get row :count))) (format "%d deck%s" n (if (= n 1) "" "s"))))
+                      (page "")
+                      ((and open workbench-slide-library--pages)
+                       (let ((n (length workbench-slide-library--pages)))
+                         (format "%d slide%s" n (if (= n 1) "" "s"))))
+                      (t (upcase (file-name-extension path)))))
+         (file (and row (not kind))))
+    (concat
+     (make-string lead ?\s) prefix
+     (workbench-slide-library--cell
+      title (- body (string-width prefix))
+      (cond ((null row) 'shadow) (folder 'bold)
+            (open 'font-lock-keyword-face) (t 'default)) root)
+     (when details (workbench-slide-library--cell extra 15 (if (and file open) 'font-lock-keyword-face 'shadow)))
+     (when date
+       (workbench-slide-library--cell
+        (cond (file (format-time-string "%Y-%m-%d" (plist-get row :modified))) (row "") (t "Modified"))
+        13 (if (and (not row) (eq workbench-slide-library--sort 'modified)) 'font-lock-keyword-face 'shadow)))
+     (when size
+       (workbench-slide-library--cell
+        (cond (file (file-size-human-readable (plist-get row :size) 'si " " "B")) (row "") (t "Size"))
+        10 'shadow)))))
+
+(defun workbench-slide-library--display-line (row)
+  (if (or (workbench-slide-library--tree-p) (plist-get row :kind))
+      (workbench-slide-library--outline-line row)
+    (let ((line (workbench-slide-library--line row)))
+      (if (not row) line
+        (concat (workbench-slide-library--arrow
+                 (equal workbench-slide-library--deck (plist-get row :path)))
+                (substring line 2))))))
+
 (defun workbench-slide-library--at-point ()
   (get-text-property (line-beginning-position) 'slide-library-row))
 
@@ -162,38 +278,42 @@
    (t (insert "\n  No PowerPoints found. Use a to add a folder or r to rescan.\n"))))
 
 (defun workbench-slide-library--render (&optional select)
-  "Keep selection and scroll across redraws. SELECT a path or zero-based index.
+  "Keep selection and scroll across redraws. SELECT a row key or zero-based index.
 Only format one page of matches, even when thousands of decks are indexed."
   (workbench-slide-library--check-buffer)
   (let* ((inhibit-read-only t)
-         (before (workbench-view-save-selections #'workbench-slide-library--path))
-         (starts (workbench-view-save-starts #'workbench-slide-library--path))
+         (before (workbench-view-save-selections #'workbench-slide-library--selection))
+         (starts (workbench-view-save-starts #'workbench-slide-library--selection))
          (positions (make-hash-table :test 'equal))
-         (rows (workbench-slide-library--visible))
+         (rows (workbench-slide-library--items))
          (count (length rows))
          (path (or select (car before)))
          (index (cond ((natnump select) select)
                       ((and path (> count workbench-slide-library--page-size))
-                       (cl-position path rows :key (lambda (r) (plist-get r :path)) :test #'equal))))
+                       (cl-position path rows :key #'workbench-slide-library--key :test #'equal))))
          (size workbench-slide-library--page-size)
          first)
     (erase-buffer)
-    (setq workbench-slide-library--width (workbench-slide-library--columns)
-          workbench-slide-library--matches count
+    (setq workbench-slide-library--page-starts (make-hash-table :test 'eql)
+          workbench-slide-library--width (workbench-slide-library--columns)
+          workbench-slide-library--total count
           workbench-slide-library--offset (* size (/ (or index 0) size)))
     (when select
-      (setcar before (if (stringp select) select (plist-get (nth index rows) :path))))
-    (workbench-slide-library--summary count)
+      (setcar before (if (natnump select) (workbench-slide-library--key (nth index rows)) select)))
+    (workbench-slide-library--summary workbench-slide-library--matches)
     (workbench-panel-style-selection (display-graphic-p))
     (if (null rows)
         (workbench-slide-library--empty)
-      (insert "\n" (workbench-slide-library--line nil) "\n\n")
+      (insert "\n" (workbench-slide-library--display-line nil) "\n\n")
       (setq first (point))
       (dolist (row (seq-take (nthcdr workbench-slide-library--offset rows) size))
-        (puthash (plist-get row :path) (point) positions)
-        (insert (propertize (workbench-slide-library--line row)
-                            'slide-library-row row 'mouse-face 'highlight)
+        (puthash (workbench-slide-library--key row) (point) positions)
+        (when-let* ((index (plist-get row :page)))
+          (puthash index (point) workbench-slide-library--page-starts))
+        (insert (propertize (workbench-slide-library--display-line row)
+                            'slide-library-row row 'mouse-face 'highlight 'pointer 'hand)
                 "\n")))
+    (workbench-slide-library--mark-playing)
     (workbench-view-restore-selections
      before (lambda (path) (goto-char (or (gethash path positions) first (point-min)))))
     (workbench-view-restore-starts

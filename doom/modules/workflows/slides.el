@@ -9,6 +9,10 @@
 (load! "slides-powerpoint")
 (load! "slides-library")
 (declare-function workbench/open-slide-library "slides-library")
+(declare-function workbench-slide-library--sync "slides-library-preview")
+(declare-function workbench-slide-library--pair "slides-library-preview")
+(declare-function workbench-slide-library--hide-tree "slides-library-preview")
+(declare-function workbench-slide-library-focus "slides-library-preview")
 (declare-function workbench-slides--powerpoint-p "slides-powerpoint")
 (declare-function workbench-slides--import "slides-powerpoint")
 (declare-function workbench-slides--resume-p "slides-powerpoint")
@@ -133,7 +137,8 @@
        "            /             Jump by title    1–4          Follow choice\n\n")
      "  Present   f             Controls          F11          Full screen\n"
      "            b             Blank / resume    v            Text / auto\n\n"
-     "  Browse    L             Slide library     o            Open deck\n"
+     "  Browse    TAB           Focus tree        L            Slide library\n"
+     "            o             Open deck\n"
      "            d             Example decks     g            Reload saved deck\n"
      (if office "            PowerPoint previews are read-only.\n\n"
        "            e             Edit source       E            Export PNGs\n\n")
@@ -175,7 +180,8 @@
     (dolist (window (get-buffer-window-list nil nil 'visible))
       (set-window-start window (point-min))
       (set-window-hscroll window 0))
-    (set-buffer-modified-p nil)))
+    (set-buffer-modified-p nil)
+    (workbench-slide-library--sync)))
 
 (defun workbench-slides--go (index)
   (workbench-slides--ready)
@@ -337,6 +343,7 @@
 (defun workbench-slides-blank ()
   "Blank all copies of the viewer. Turn pages privately and press b to resume."
   (interactive)
+  (workbench-slide-library--hide-tree)
   (setq workbench-slides--panel (unless (eq workbench-slides--panel 'blank) 'blank))
   (message nil)
   (workbench-slides--render))
@@ -419,9 +426,10 @@ slides already loaded in the viewer, never source buffers or speaker notes."
                           "")
                         (workbench-slides--hint "?" "help")
                         (workbench-slides--hint "j/k" "move")
+                        (when (workbench-slide-library--pair) (workbench-slides--hint "TAB" "tree"))
                         (workbench-slides--hint "/" "jump")
                         (workbench-slides--hint "L" "library")
-                        (workbench-slides--hint "f" "hide bar")
+                        (workbench-slides--hint "f" (if (workbench-slide-library--pair) "present" "hide bar"))
                         (workbench-slides--hint "b" "blank")
                         (workbench-slides--hint "o" "open")
                         (workbench-slides--hint "d" "examples")
@@ -434,9 +442,12 @@ slides already loaded in the viewer, never source buffers or speaker notes."
     (concat header quit)))
 
 (defun workbench-slides-present ()
-  "Show or hide the control strip in this viewer."
+  "Present without the library or controls.  Once alone, toggle controls."
   (interactive)
-  (setq workbench-slides--controls (not workbench-slides--controls))
+  (if (workbench-slide-library--pair)
+      (progn (workbench-slide-library--hide-tree)
+             (setq workbench-slides--controls nil))
+    (setq workbench-slides--controls (not workbench-slides--controls)))
   (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
   (message nil)
   (workbench-slides--render))
@@ -450,6 +461,7 @@ slides already loaded in the viewer, never source buffers or speaker notes."
     (workbench-slides-source "e") (workbench-slides-present "f")
     (workbench-slides-guide "?") (workbench-slides-blank "b") (workbench-slides-demo "d")
     (workbench-slides-export "E")
+    (workbench-slide-library-focus "TAB" "<tab>")
     (workbench/open-slide-library "L")
     (workbench-slides-toggle-text "v") (workbench-slides-open-file "o")
     (workbench-slides-quit "q")))
@@ -508,6 +520,8 @@ The first visit outside a deck shows the example. Use a prefix to choose a file.
       (user-error "Choose an available local PowerPoint file"))
     (workbench-slides--enter)
     (when library (set-frame-parameter nil 'workbench-slides-from-library t))
+    (when-let* ((pair (workbench-slide-library--pair)))
+      (select-window (cdr pair)))
     (switch-to-buffer buffer)
     (message nil)
     (unless (derived-mode-p 'workbench-slides-mode) (workbench-slides-mode))

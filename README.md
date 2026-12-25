@@ -41,7 +41,7 @@ Working:
 - [PACE](docs/delivery.md), the work Command Centre for Planning, Allocation, Commitments and Evidence
 - project coding workspace with full layout (Treemacs | Dashboard | AI)
 - responsive Emacs 32 Canvas summaries in Project and Repos, with native text fallback
-- [Slides](docs/slides.md) for PowerPoint, Org, Slidev Markdown and image folders. Use `SPC w l` to search local PowerPoints or `SPC w v` then `d` for illustrated demos. Export native slides in HD or 4K with `E`
+- [Slides](docs/slides.md) for PowerPoint, Org, Slidev Markdown and image folders. Use `SPC w l` to browse folders, expand a PowerPoint and click a slide, or `SPC w v` then `d` for illustrated demos. Export native slides in HD or 4K with `E`
 - searchable repository table with paced background fetches and fast-forward pulls
 - Treemacs project tree on demand
 - popup Magit with frame-specific workspace restoration

@@ -28,32 +28,46 @@ These are full HD exports from the same Canvas painter used in Emacs.
 
 1. Press `SPC w l`, then `a`. Choose an existing folder. Repeat for other
    folders in this profile. A single `~/Documents/Slides/` works too.
-2. Press `/`, type a few words and press `RET` to keep the filter. For
-   example, `planning evening` matches `Delivery/Planning/Evening service.pptx`.
-   `C-g` cancels a search and restores the old selection.
-3. Use `j` or `k` and `RET` to view a result. In a deck, `/` jumps to a
-   slide. `q` returns to the same filtered list and `q` again takes you
-   back to your original workspace. Reopen the same unchanged file to
-   resume the last page. `Home` goes to the start.
+2. Click a folder to unfold it. Click a PowerPoint name to open it, then
+   click any numbered slide to jump to it. The small arrows expand or
+   collapse branches while keeping focus in the tree.
+3. In the preview, use `j/k` to turn pages. The triangle marks the current
+   slide. `TAB` focuses that slide in the tree. `q` closes the preview
+   and returns to your original row. Press `q` again to leave Slides.
 
-| Find a deck | Present it in the same workspace |
+| Browse folders and slide titles | Select a slide and preview it beside the tree |
 | --- | --- |
-| ![An Emacs library with folder paths and dates](images/slides-library.png) | ![A fictional local PowerPoint shown in Emacs](images/slides-powerpoint.png) |
+| ![Nested PowerPoint folders with a three-slide outline](images/slides-library.png) | ![The second slide of a fictional deck in Emacs](images/slides-powerpoint.png) |
 
-The library searches **file names and paths**. Each word matches literally,
-in any order and without regard to case. Searching never opens a deck to
-look inside. Only folders you choose are scanned. Keep synced files locally
-available if you need to present offline.
+The tree shows folders containing presentations. With one source it starts
+at that folder's contents. Several folders can stay open. Expanding a deck
+loads that file locally and folds the previous deck. Reopening the same
+unchanged deck resumes the last page. `Home` goes to the start.
+
+At 106 columns or wider, Workbench opens a preview on the right when the
+window can split. In smaller windows, press `TAB` on a deck to list the
+slide titles in place, then `RET` on a slide to use the full window.
+During a presentation, `f` hides the tree and controls. `q` restores the
+library. These actions only close the preview split created by Slides.
+
+For a direct list of matches, press `/` and type part of a name or path.
+For example, `planning evening` matches `Delivery/Planning/Evening service.pptx`.
+Words match literally, in any order and without regard to case. Press `RET`
+to keep the results or `C-g` to cancel. In tree mode, `c` clears filters
+and reveals the selected file in its folder. Browsing folders and searching
+read only metadata. Keep synced files locally available for offline use.
 
 | Library key | Action |
 | --- | --- |
 | `/`, `f`, `c` | Search, narrow to a folder and its subfolders, clear both filters |
-| `j`, `k`, `[`, `]` | Move by row or page. Search covers all results, even when paged |
-| `RET`, `o` | View the selection, or open any supported deck directly |
-| `s`, `i`, `r` | Cycle newest first, name and folder. Inspect the path. Rescan |
+| `j`, `k`, `[`, `]` | Move by row or page. Search covers every page |
+| `l` or right, `h` or left | Expand or enter a branch, fold or move to its parent |
+| `TAB`, `RET` | Toggle the branch in place, open the selected folder, deck or slide |
+| `t`, `o` | Switch between the tree and all files, open any supported deck directly |
+| `s`, `i`, `r` | Sort files by date, name or folder. Inspect a row. Rescan |
 | `a`, `D` | Remember or forget a folder. The files stay in place |
 | `+`, `-`, `0`, `C-c v` | Zoom in, zoom out, reset text size, toggle the Canvas header |
-| `?`, `q` | Show shortcuts, dismiss help or leave the library |
+| `?`, `q` | Show shortcuts, dismiss help, close the preview or leave the library |
 
 ### Viewing options
 
@@ -115,7 +129,8 @@ private temporary PDF and up to six page images for quick navigation.
 | `Home`, `End` | First or last slide |
 | `/` | Jump by title or slide number |
 | `1` to `4` | Follow a numbered choice on an Org menu |
-| `F11`, `f` | Toggle frame fullscreen and the viewer's control strip separately |
+| `TAB` | Focus the current slide in the tree. A full-width viewer returns to the library |
+| `F11`, `f` | Toggle frame fullscreen, hide the tree and toggle the viewer's controls |
 | `b` | Blank the slide. Move with `j` or `k` and press `b` to resume |
 | `?` | Show the shortcuts and current rendering size |
 | `v` | Switch between public source text and automatic display |
@@ -124,9 +139,9 @@ private temporary PDF and up to six page images for quick navigation.
 | `E` | Export the loaded Canvas deck to a new full HD or 4K PNG folder |
 | `q` | Dismiss the guide or blank screen, then return to the library or previous workspace |
 
-For a projector, show Slides in one window and use `F11` then `f`. All copies
-of the viewer in a profile share the current page. `b` blanks the viewer
-buffer only. Other windows, messages, prompts and the source editor remain
+For a projector, use `F11` then `f`. All copies of the viewer in a profile
+share the current page. `b` hides the adjacent library in the current frame
+and blanks the viewer buffer. Other windows, messages, prompts and the source editor remain
 visible on a shared screen. Leave screen sharing before editing private notes.
 
 You can also use `M-x workbench/open-slides`. With a prefix argument it asks
@@ -327,9 +342,10 @@ native PNG and JPEG display and show filenames in text mode.
 On an existing Workbench installation, switch to the checkout containing
 these changes. Save any work and restart only the affected profile with
 `workbench restart personal` or `workbench restart work`. No Doom package
-change is needed. Verify `SPC w l`, `a` and `RET` with a trusted file.
-To roll back, remove any `slide-library` startup entry, restore your
-previous checkout and restart that profile. Deck files are unchanged.
+change is needed. Verify `SPC w l`, `a`, `TAB`, `RET` and `q` with a trusted file.
+Use `t` for the previous all-files layout. To roll back the tree entirely,
+restore the previous checkout and restart that profile. Deck files and the
+profile's folder settings are unchanged.
 
 See [Canvas](canvas.md) for the drawing API and [the rendering decision](../design_decisions/0079-render-slide-outlines-at-display-size.md)
 for the performance and compatibility tradeoffs.

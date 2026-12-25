@@ -219,6 +219,25 @@
             (should (file-equal-p default-directory parent)))
         (when (buffer-live-p buffer) (kill-buffer buffer))))))
 
+(ert-deftest files/restoring-from-a-split-refreshes-dead-dirvish-root-before-toggle ()
+  (save-window-excursion
+    (delete-other-windows)
+    (let ((root (split-window-below)) buffer toggled)
+      (delete-window root)
+      (unwind-protect
+          (cl-letf (((symbol-function 'dirvish-curr) (lambda () 'session))
+                    ((symbol-function 'dv-curr-layout) (lambda (_) nil))
+                    ((symbol-function 'dv-root-window) (lambda (_) root))
+                    ((symbol-function 'dirvish-pre-redisplay-h) (lambda (win) (setq root win)))
+                    ((symbol-function 'dirvish-layout-toggle)
+                     (lambda ()
+                       (should (eq root (selected-window)))
+                       (setq toggled t))))
+            (workbench/open-files-full-frame temporary-file-directory)
+            (setq buffer (current-buffer))
+            (should toggled))
+        (when (buffer-live-p buffer) (kill-buffer buffer))))))
+
 (ert-deftest files/dirvish-change-uses-the-affected-window-and-restores-focus ()
   (save-window-excursion
     (delete-other-windows)
