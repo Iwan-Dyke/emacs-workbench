@@ -3,6 +3,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(declare-function hl-line-unhighlight "hl-line")
 (defvar workbench-slide-library--deck)
 (defvar workbench-slide-library--pages)
 (defvar workbench-slide-library--playing)
@@ -14,11 +15,13 @@
 (defvar workbench-slides--index)
 (defvar workbench-slides--opening-file)
 (defvar workbench-slides--failure)
+(defvar workbench-slides--cache)
 (defvar-local workbench-slides--library nil "Library observing this viewer, if any.")
 (declare-function workbench/open-slide-library "slides-library")
 (declare-function workbench-slide-library--at-point "slides-library-view")
 (declare-function workbench-slide-library--render "slides-library-view")
 (declare-function workbench-slide-library--mark-playing "slides-library-view")
+(declare-function workbench-slide-thumbnails--reset "slides-thumbnails")
 (declare-function workbench-slide-library--selection "slides-library-tree")
 (declare-function workbench-slide-library--reveal "slides-library-tree")
 (declare-function workbench-slide-library--tree-p "slides-library-tree")
@@ -47,6 +50,7 @@ Never show the last good deck underneath a pending or failed file."
     (let ((file (plist-get workbench-slides--deck :file))
           (pages (plist-get workbench-slides--deck :slides))
           (page workbench-slides--index)
+          (cache workbench-slides--cache)
           (pending workbench-slides--opening-file)
           (failure workbench-slides--failure))
       (with-current-buffer workbench-slides--library
@@ -66,9 +70,11 @@ Never show the last good deck underneath a pending or failed file."
              ((and notice (equal notice workbench-slide-library--notice)))
              (t
               (if (or notice current)
-                  (setq workbench-slide-library--pages current
-                        workbench-slide-library--playing (and current page)
-                        workbench-slide-library--notice notice)
+                  (progn
+                    (workbench-slide-thumbnails--reset (and current cache))
+                    (setq workbench-slide-library--pages current
+                          workbench-slide-library--playing (and current page)
+                          workbench-slide-library--notice notice))
                 (workbench-slide-library--forget-outline))
               (workbench-slide-library--render)))))))))
 
@@ -173,6 +179,9 @@ On narrow displays BROWSE loads the outline without replacing the tree."
           (set-frame-parameter nil 'workbench-slides-from-library
                                (if right t (workbench-slide-library--selection))))
         (unless browse
+          ;; The post-command hook runs in the viewer.  Remove the keyboard
+          ;; cursor's old highlight before a click hands focus to that window.
+          (when (bound-and-true-p hl-line-mode) (hl-line-unhighlight))
           (if right (select-window right) (switch-to-buffer viewer)))
         (with-current-buffer viewer
           (unless (derived-mode-p 'workbench-slides-mode) (workbench-slides-mode))

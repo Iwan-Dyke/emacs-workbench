@@ -10,6 +10,7 @@
 (declare-function workbench-slide-library--visible "slides-library")
 (declare-function workbench-slide-library--at-point "slides-library-view")
 (declare-function workbench-slide-library--render "slides-library-view")
+(declare-function workbench-slide-thumbnails--reset "slides-thumbnails")
 
 (defvar-local workbench-slide-library--children nil "Directory to ordered rows.  Nil names the top level.")
 (defvar-local workbench-slide-library--expanded nil "Set of open directory paths, including trailing slash.")
@@ -21,6 +22,7 @@
 (defvar-local workbench-slide-library--total 0 "Number of navigable rows, including folders and pages.")
 
 (defun workbench-slide-library--forget-outline ()
+  (workbench-slide-thumbnails--reset)
   (setq workbench-slide-library--deck nil workbench-slide-library--pages nil
         workbench-slide-library--playing nil workbench-slide-library--notice nil))
 

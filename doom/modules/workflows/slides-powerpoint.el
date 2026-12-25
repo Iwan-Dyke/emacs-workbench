@@ -96,6 +96,7 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
 (defun workbench-slides--cleanup ()
   (workbench-async-cancel 'slides-open)
   (workbench-async-cancel 'slides-page)
+  (workbench-async-cancel 'slides-thumbnails)
   (mapc #'workbench-slides--discard (copy-sequence workbench-slides--temporary)))
 
 (add-hook 'kill-emacs-hook #'workbench-slides--cleanup)

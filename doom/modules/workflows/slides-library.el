@@ -50,6 +50,13 @@ The interactive folder list is separate and private to the active profile."
 (declare-function workbench-slide-library--forget-outline "slides-library-tree")
 (declare-function workbench-slide-library--selection "slides-library-tree")
 (declare-function workbench-slide-library--reveal "slides-library-tree")
+(declare-function workbench-slide-thumbnails--schedule "slides-thumbnails")
+(declare-function workbench-slide-thumbnails--reset "slides-thumbnails")
+(declare-function workbench-slide-thumbnails--layout "slides-thumbnails")
+(defvar workbench-slide-thumbnails--size)
+(defvar workbench-slide-thumbnails--source)
+(defvar workbench-slide-library--page-starts)
+(load! "slides-thumbnails")
 (load! "slides-library-tree")
 
 (defun workbench-slide-library--check-buffer ()
@@ -335,7 +342,7 @@ The interactive folder list is separate and private to the active profile."
             ("h" workbench-slide-library-left) ("<left>" workbench-slide-library-left)
             ("l" workbench-slide-library-right) ("<right>" workbench-slide-library-right)
             ("TAB" workbench-slide-library-toggle) ("<tab>" workbench-slide-library-toggle)
-            ("t" workbench-slide-library-toggle-list)
+            ("t" workbench-slide-library-toggle-list) ("T" workbench-slide-library-toggle-thumbnails)
             ("<down-mouse-1>" ignore)
             ("RET" workbench-slide-library-open) ("<mouse-1>" workbench-slide-library-click)
             ("o" workbench-slides-open-file) ("/" workbench-slide-library-search)
@@ -361,11 +368,15 @@ The interactive folder list is separate and private to the active profile."
   "Keep search and return visible even in a narrow pane."
   (let ((strip (if workbench-slide-library--roots "  / search" "  a add folder"))
         (end "   ? keys   q back"))
-    (dolist (hint (if workbench-slide-library--roots
-                      (if (or workbench-slide-library--folder (not (string-empty-p workbench-slide-library--query)))
-                          '("c clear" "RET open" "j/k move" "TAB toggle" "t tree" "s sort")
-                        '("RET open" "h/l tree" "j/k move" "TAB toggle" "t tree/list" "r refresh"))
-                    '("o open file")))
+    (dolist (hint (append (when (and workbench-slide-thumbnails--source (display-graphic-p)
+                                     workbench-slide-library--page-starts
+                                     (> (hash-table-count workbench-slide-library--page-starts) 0))
+                            '("T thumbnails"))
+                          (cond ((not workbench-slide-library--roots) '("o open file"))
+                                ((or workbench-slide-library--folder
+                                     (not (string-empty-p workbench-slide-library--query)))
+                                 '("c clear" "RET open" "j/k move" "TAB toggle" "t tree" "s sort"))
+                                (t '("RET open" "h/l tree" "j/k move" "TAB toggle" "t tree/list" "r refresh")))))
       (when (<= (+ (length strip) (length hint) (length end) 4) (window-body-width))
         (setq strip (concat strip "   " hint))))
     (concat strip end)))
@@ -382,7 +393,14 @@ The interactive folder list is separate and private to the active profile."
    #'workbench-slide-library--render
    (lambda (win) (or (not (equal workbench-slide-library--width
                                   (workbench-slide-library--columns)))
+                     (not (equal workbench-slide-thumbnails--size
+                                 (workbench-slide-thumbnails--layout)))
                      (workbench-panel--changed win))))
+  (add-hook 'window-scroll-functions #'workbench-slide-thumbnails--schedule nil t)
+  (add-hook 'window-size-change-functions #'workbench-slide-thumbnails--schedule nil t)
+  (add-hook 'window-buffer-change-functions #'workbench-slide-thumbnails--schedule nil t)
+  (add-hook 'kill-buffer-hook #'workbench-slide-thumbnails--reset nil t)
+  (add-hook 'change-major-mode-hook #'workbench-slide-thumbnails--reset nil t)
   (add-hook 'kill-buffer-hook #'workbench-slide-library--cancel nil t)
   (add-hook 'change-major-mode-hook #'workbench-slide-library--cancel nil t))
 

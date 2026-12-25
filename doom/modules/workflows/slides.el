@@ -138,6 +138,7 @@
      "  Present   f             Controls          F11          Full screen\n"
      "            b             Blank / resume    v            Text / auto\n\n"
      "  Browse    TAB           Focus tree        L            Slide library\n"
+     (when (workbench-slide-library--pair) "            T             Toggle thumbnails in the tree\n")
      "            o             Open deck\n"
      "            d             Example decks     g            Reload saved deck\n"
      (if office "            PowerPoint previews are read-only.\n\n"
@@ -461,6 +462,7 @@ slides already loaded in the viewer, never source buffers or speaker notes."
     (workbench-slides-source "e") (workbench-slides-present "f")
     (workbench-slides-guide "?") (workbench-slides-blank "b") (workbench-slides-demo "d")
     (workbench-slides-export "E")
+    (workbench-slide-library-toggle-thumbnails "T")
     (workbench-slide-library-focus "TAB" "<tab>")
     (workbench/open-slide-library "L")
     (workbench-slides-toggle-text "v") (workbench-slides-open-file "o")

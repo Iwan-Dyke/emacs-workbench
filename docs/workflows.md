@@ -18,8 +18,9 @@ the other panes and agent. `SPC w h` returns to team delivery on work.
 
 The Slides workspace starts in the library with no deck open. Use `SPC w l`
 to visit it. Press `a` to add an existing folder to this profile.
-Click a folder, a deck and then a slide title. The preview opens beside
-the tree when space allows. Use `j/k` to move, `h/l` to navigate the tree,
+Click a folder, a deck and then a slide thumbnail or title. The preview opens beside
+the tree when space allows. `T` toggles thumbnails in either pane.
+Use `j/k` to move, `h/l` to navigate the tree,
 `TAB` to fold or expand and `RET` to open. Search paths with `/` or
 use `t` for all files. From the viewer, `TAB` focuses the tree and `f`
 presents at full width. `q` returns to the selected row and `q` again

@@ -22,6 +22,10 @@
 (defvar workbench-slide-library--pages)
 (defvar workbench-slide-library--notice)
 (defvar workbench-slide-library--total)
+(defvar workbench-slide-thumbnails--size)
+(declare-function workbench-slide-thumbnails--layout "slides-thumbnails")
+(declare-function workbench-slide-thumbnails--cell "slides-thumbnails")
+(declare-function workbench-slide-thumbnails--schedule "slides-thumbnails")
 (declare-function workbench-slide-library--tree-p "slides-library-tree")
 (declare-function workbench-slide-library--selection "slides-library-tree")
 (declare-function workbench-slide-library--items "slides-library-tree")
@@ -111,7 +115,7 @@
       (insert "\n  " (propertize "Find a presentation" 'face 'bold) "\n")
       (workbench-insert-groups
        '("RET  Open" "TAB  Expand or fold" "h/l  Parent or child" "j/k  Move"
-         "t  Tree or all files" "/  Match name and path" "f  Filter folder" "c  Clear"
+         "t  Tree or all files" "T  Thumbnails" "/  Match name and path" "f  Filter folder" "c  Clear"
          "s  Sort files" "i  Details" "o  Open file" "a  Add folder" "D  Forget folder"
          "r  Rescan" "[ / ]  Page" "C-c v  Toggle Canvas" "+/-/0  Zoom" "?  Hide help" "q  Return")
        workbench-slide-library--width))
@@ -200,6 +204,13 @@
         (overlay-put workbench-slide-library--current-line 'face '(bold font-lock-keyword-face))
         (overlay-put workbench-slide-library--current-arrow 'display (if (char-displayable-p ?▶) "▶ " "> "))))))
 
+(defun workbench-slide-library--slide-prefix (page)
+  "Align images throughout the deck.  Keep two columns for the playing marker."
+  (let* ((count (length workbench-slide-library--pages))
+         (pattern (cond ((>= count 1000) "  %04d ") ((>= count 100) "  %03d ") (t "  %02d "))))
+    (concat (propertize (format pattern (1+ page)) 'slide-library-number t 'face 'shadow)
+            (when workbench-slide-thumbnails--size (workbench-slide-thumbnails--cell page)) " ")))
+
 (defun workbench-slide-library--outline-line (row)
   "Show only names and counts in the narrow navigation pane."
   (let* ((width workbench-slide-library--width)
@@ -211,14 +222,20 @@
          (open (and path (not page) (if folder (gethash path workbench-slide-library--expanded)
                                      (equal path workbench-slide-library--deck))))
          (lead (if (< width 50) 1 2))
-         (date (>= width 67)) (size (>= width 92)) (details (>= width 50))
-         (body (- width lead (if details 15 0) (if date 13 0) (if size 10 0)))
+         (thumbnail (and page workbench-slide-thumbnails--size))
+         (date (and (not page) (>= width 67))) (size (and (not page) (>= width 92)))
+         (details (and (not page) (>= width 50)))
+         ;; Slide rows have no trailing metadata and can use the spare icon
+         ;; allowance.  Compress deep branches before truncating the title.
+         (body (if thumbnail (- (+ width 2) lead)
+                 (- width lead (if details 15 0) (if date 13 0) (if size 10 0))))
          (depth (or (plist-get row :depth) 0))
+         (slide (and page (workbench-slide-library--slide-prefix page)))
+         (indent (if thumbnail (max 2 (- body (string-width slide) 23)) (max 0 (- body 12))))
          (prefix
           (concat
-           (make-string (min (max 0 (- body 12)) (* 2 depth)) ?\s)
-           (cond (page (propertize (format "  %02d  " (1+ page))
-                                   'slide-library-number t 'face 'shadow))
+           (make-string (min indent (* 2 depth)) ?\s)
+           (cond (page slide)
                  (row (concat (workbench-slide-library--arrow open)
                               (workbench-slide-library--symbol folder open)))
                  (t ""))))
@@ -296,6 +313,7 @@ Only format one page of matches, even when thousands of decks are indexed."
     (erase-buffer)
     (setq workbench-slide-library--page-starts (make-hash-table :test 'eql)
           workbench-slide-library--width (workbench-slide-library--columns)
+          workbench-slide-thumbnails--size (workbench-slide-thumbnails--layout)
           workbench-slide-library--total count
           workbench-slide-library--offset (* size (/ (or index 0) size)))
     (when select
@@ -311,14 +329,16 @@ Only format one page of matches, even when thousands of decks are indexed."
         (when-let* ((index (plist-get row :page)))
           (puthash index (point) workbench-slide-library--page-starts))
         (insert (propertize (workbench-slide-library--display-line row)
-                            'slide-library-row row 'mouse-face 'highlight 'pointer 'hand)
+                            'slide-library-row row 'mouse-face 'highlight 'pointer 'hand
+                            'help-echo (plist-get row :title))
                 "\n")))
     (workbench-slide-library--mark-playing)
     (workbench-view-restore-selections
      before (lambda (path) (goto-char (or (gethash path positions) first (point-min)))))
     (workbench-view-restore-starts
      starts (lambda (path) (goto-char (or (gethash path positions) (point-min)))))
-    (set-buffer-modified-p nil)))
+    (set-buffer-modified-p nil)
+    (workbench-slide-thumbnails--schedule)))
 
 (provide 'workbench-slides-library-view)
 ;;; slides-library-view.el ends here

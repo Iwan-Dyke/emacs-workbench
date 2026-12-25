@@ -139,7 +139,8 @@ Both general profile suites create synthetic PowerPoints in two folders,
 search and open one with Evil keys, verify visible slide order, resume the
 last page and return to the original editor. Python 3.8+ is sufficient for
 that path. With LibreOffice and Poppler available, they also check actual
-PNG display, page reuse and preview cleanup. Run the scanner and reader
+PNG display, a click inside a thumbnail, compact rows in both panes,
+page reuse and preview cleanup. Run the scanner and reader
 tests alone with `python3 -IS test/test-slide-library.py`.
 
 The [delivery](delivery.md) suite opens a seeded six-person plan in a real

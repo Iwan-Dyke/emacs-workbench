@@ -29,15 +29,15 @@ These are full HD exports from the same Canvas painter used in Emacs.
 1. Press `SPC w l`, then `a`. Choose an existing folder. Repeat for other
    folders in this profile. A single `~/Documents/Slides/` works too.
 2. Click a folder to unfold it. Click a PowerPoint name to open it, then
-   click any numbered slide to jump to it. The small arrows expand or
-   collapse branches while keeping focus in the tree.
+   click a **thumbnail or title** to jump straight to that slide. The small
+   arrows expand or collapse branches while keeping focus in the tree.
 3. In the preview, use `j/k` to turn pages. The triangle marks the current
    slide. `TAB` focuses that slide in the tree. `q` closes the preview
    and returns to your original row. Press `q` again to leave Slides.
 
-| Browse folders and slide titles | Select a slide and preview it beside the tree |
+| Browse the expanded deck | Click a thumbnail to preview that slide |
 | --- | --- |
-| ![Nested PowerPoint folders with a three-slide outline](images/slides-library.png) | ![The second slide of a fictional deck in Emacs](images/slides-powerpoint.png) |
+| ![Three numbered slide thumbnails and titles in an expanded PowerPoint folder](images/slides-library.png) | ![The selected chart thumbnail and its full slide side by side in Emacs](images/slides-powerpoint.png) |
 
 The tree shows folders containing presentations. With one source it starts
 at that folder's contents. Several folders can stay open. Expanding a deck
@@ -45,10 +45,17 @@ loads that file locally and folds the previous deck. Reopening the same
 unchanged deck resumes the last page. `Home` goes to the start.
 
 At 106 columns or wider, Workbench opens a preview on the right when the
-window can split. In smaller windows, press `TAB` on a deck to list the
-slide titles in place, then `RET` on a slide to use the full window.
+window can split. In smaller windows, press `TAB` on a deck to browse its
+slides in place, then `RET` on a slide to use the full window.
 During a presentation, `f` hides the tree and controls. `q` restores the
 library. These actions only close the preview split created by Slides.
+
+**Press `T` in the tree or its preview to switch between thumbnails and
+compact titles.** The cursor and slide stay put. The images fit the pane
+and keep the slide's proportions. Use `i` on a row to see a long title.
+Terminals, very narrow panes and text-only decks keep the numbered titles.
+To start with compact rows, set `(setq workbench-slide-library-thumbnails nil)`
+in `doom/profiles/local.el`. The large preview still works.
 
 For a direct list of matches, press `/` and type part of a name or path.
 For example, `planning evening` matches `Delivery/Planning/Evening service.pptx`.
@@ -63,6 +70,7 @@ read only metadata. Keep synced files locally available for offline use.
 | `j`, `k`, `[`, `]` | Move by row or page. Search covers every page |
 | `l` or right, `h` or left | Expand or enter a branch, fold or move to its parent |
 | `TAB`, `RET` | Toggle the branch in place, open the selected folder, deck or slide |
+| `T` | Show or hide thumbnails for this library session |
 | `t`, `o` | Switch between the tree and all files, open any supported deck directly |
 | `s`, `i`, `r` | Sort files by date, name or folder. Inspect a row. Rescan |
 | `a`, `D` | Remember or forget a folder. The files stay in place |
@@ -78,6 +86,11 @@ commands are `brew install --cask libreoffice` and `brew install poppler`.
 Workbench checks the usual Mac application folders for LibreOffice and
 looks for `soffice` or `libreoffice`, `pdfinfo` and `pdftoppm` on the
 daemon's PATH. Restart that profile after changing its environment.
+
+Thumbnails use the same local PDF as the large preview. Once the PDF
+is ready, Workbench fills visible rows in batches of up to eight as you
+scroll. You can select a title while its image loads. If thumbnail rendering
+fails, keep browsing by title or fold and reopen the deck to retry.
 
 - `.pptx` and `.ppsx` have a local text reader. **PPT text** means the
   viewer is showing extracted words in slide order. It skips hidden slides,
@@ -117,6 +130,9 @@ not a sandbox. To avoid launching Office, set
 `(setq workbench-slides-powerpoint-graphics nil)` in your profile.
 No cloud account or upload is required. The current preview keeps a
 private temporary PDF and up to six page images for quick navigation.
+The tree separately keeps up to 48 small thumbnails in memory. Folding
+the deck releases them. Temporary thumbnail files are removed after each
+batch. Searching folders never requests previews of unopened decks.
 `q` leaves the deck available to resume. Replacing the deck, killing
 `*Workbench Slides*` or a normal daemon exit releases these files.
 
@@ -130,6 +146,7 @@ private temporary PDF and up to six page images for quick navigation.
 | `/` | Jump by title or slide number |
 | `1` to `4` | Follow a numbered choice on an Org menu |
 | `TAB` | Focus the current slide in the tree. A full-width viewer returns to the library |
+| `T` | Toggle thumbnails when the tree is beside the preview |
 | `F11`, `f` | Toggle frame fullscreen, hide the tree and toggle the viewer's controls |
 | `b` | Blank the slide. Move with `j` or `k` and press `b` to resume |
 | `?` | Show the shortcuts and current rendering size |
