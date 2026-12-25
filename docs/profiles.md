@@ -76,21 +76,23 @@ and Slide library headers. The delivery dashboard has its own layout setting.
 ## Startup order
 
 `SPC w h` returns to the named home. Work calls it `PACE` and personal keeps
-`main`. Both default to `(agenda knot repos files ai)` after home. The
-`knot` entry only runs with the existing [personal KNOT setup](knot.md)
+`main`. Both default to `(agenda knot repos files slide-library ai)`
+after home. The `knot` entry only runs with the [personal KNOT setup](knot.md)
 and `workbench-knot-startup` enabled. Listing it grants no data access.
 For example, to prepare a weeknote on work and leave the full-window agent
 on demand, put this in `doom/profiles/local.el`.
 
 ```elisp
 (when (equal workbench/profile "work")
-  (setq workbench-startup-workspaces '(agenda weeknote repos files)))
+  (setq workbench-startup-workspaces '(agenda weeknote repos files slide-library)))
 ```
 
-Add `slide-library` to the list for [local PowerPoints](slides.md#local-powerpoints)
-or `slides` for the viewer. Both use the same `slides` workspace.
-`SPC w l` opens the library on demand. Folders added with `a` belong to
-the current profile.
+The `slides` workspace opens to the [PowerPoint library](slides.md#local-powerpoints).
+Use `SPC w l` to switch to it. Folders added with `a` belong to the current
+profile. A custom startup list replaces the defaults. Include `slide-library`
+to keep this tab, substitute `slides` to start in the viewer, or omit both
+to open Slides only on demand.
+
 `SPC w n` opens the current ISO week in `weeknote` at any time. `SPC n w`
 visits the same note in place. `SPC w s` retries failed destinations and
 opens missing ones without reordering existing tabs or restarting agents.

@@ -135,6 +135,25 @@
           (should (eq (>= width 65) (and (string-search "Modified" (workbench-slide-library--line nil)) t)))
           (when (> width 47) (should (string-search "Audit" line))))))))
 
+(ert-deftest slide-library/opening-during-startup-reuses-the-scan-until-explicit-refresh ()
+  (workbench-test-with-library
+    (let ((workbench-slide-library--name (buffer-name))
+          (workbench-test--current-workspace "slides")
+          (workbench-slide-library-roots '("/library"))
+          (requests 0))
+      (cl-letf (((symbol-function 'workbench-slides--worker)
+                 (lambda (&rest _) (cl-incf requests))))
+        (save-window-excursion
+          (workbench/open-slide-library)
+          (let ((pending workbench-slide-library--scan))
+            (should pending)
+            (workbench/open-slide-library)
+            (should (eq pending workbench-slide-library--scan))
+            (should (= 1 requests))
+            (workbench-slide-library-refresh)
+            (should (= 2 requests))
+            (should-not (eq pending workbench-slide-library--scan))))))))
+
 (ert-deftest slide-library/failure-partial-and-late-scans-are-distinct ()
   (workbench-test-with-library
     (let ((workbench-slide-library-roots '("/library")) jobs)

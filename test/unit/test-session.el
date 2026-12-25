@@ -164,6 +164,7 @@
                 ((symbol-function 'workbench/open-default-ai-workspace)
                  (lambda () (opened 'ai)))
                 ((symbol-function 'workbench/open-files) (lambda () (opened 'files)))
+                ((symbol-function 'workbench/open-slide-library) (lambda () (opened 'slide-library)))
                 ((symbol-function 'workbench-org/open-agenda) (lambda () (opened 'agenda)))
                 ((symbol-function 'workbench-repos-refresh) (lambda () (opened 'repos))))
         (unwind-protect
@@ -178,9 +179,9 @@
 
 (ert-deftest session/startup-workspaces/creates-correct-workspaces ()
   (should (equal (workbench-test--startup-events)
-                 '("agenda" agenda "repos" repos "files" files ai "main" display))))
+                 '("agenda" agenda "repos" repos "files" files slide-library ai "main" display))))
 
-(ert-deftest session/startup-workspaces/slides-is-opt-in ()
+(ert-deftest session/startup-workspaces/viewer-can-replace-the-library ()
   (let ((workbench-startup-workspaces '(slides)) opened)
     (cl-letf (((symbol-function 'workbench/open-slides) (lambda () (setq opened t))))
       (workbench/open-startup-workspaces)
@@ -249,9 +250,9 @@
 
 (ert-deftest session/startup-workspaces/returns-to-original-on-error ()
   "A single failed opener must not prevent the other steps or final return."
-  (dolist (failure '(agenda ai files repos))
+  (dolist (failure '(agenda ai files repos slide-library))
     (should (equal (workbench-test--startup-events failure)
-                   '("agenda" agenda "repos" repos "files" files ai "main" display)))))
+                   '("agenda" agenda "repos" repos "files" files slide-library ai "main" display)))))
 
 ;;; ── Regression tests ────────────────────────────────────────────────────────
 
@@ -362,6 +363,7 @@
               ((symbol-function '+workspace/display) #'ignore)
               ((symbol-function 'workbench-org/open-agenda) #'ignore)
               ((symbol-function 'workbench/open-default-ai-workspace) #'ignore)
+              ((symbol-function 'workbench/open-slide-library) #'ignore)
               ((symbol-function 'workbench/open-files) #'ignore))
       (workbench/open-startup-workspaces)
       (should (equal workbench-test--current-workspace "original")))))

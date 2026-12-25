@@ -25,14 +25,13 @@
 
 ;; Order after PACE (work) or main (personal). Add weeknote to open it on
 ;; startup. The knot entry still requires personal KNOT opt-in and a grant.
-;; (setq workbench-startup-workspaces '(agenda knot repos files ai))
+;; (setq workbench-startup-workspaces '(agenda knot repos files slide-library ai))
 ;; (setq workbench-dashboard-canvas nil) ; Text in Project, Repos and the slide library
 
 ;; SPC w l, then a remembers local PowerPoint folders in this profile.
-;; Optional extra roots and startup order for work, using the slides workspace.
+;; Optional extra roots for the standard slides workspace on work.
 ;; (when (equal workbench/profile "work")
-;;   (setq workbench-slide-library-roots '("~/Documents/Slides/" "~/Talks/")
-;;         workbench-startup-workspaces '(agenda repos files slide-library ai)))
+;;   (setq workbench-slide-library-roots '("~/Documents/Slides/" "~/Talks/")))
 ;; (setq workbench-slides-powerpoint-graphics nil) ; Read PPTX text without starting Office
 
 ;; Repos scans locally. Git network commands share one paced queue per daemon.

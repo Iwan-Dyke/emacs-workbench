@@ -297,7 +297,9 @@
   (let ((previous (+workspace-current-name)))
     (unless (equal previous "slides")
       (+workspace-switch "slides" t)
-      (set-frame-parameter nil 'workbench-slides-return previous)
+      ;; The preceding startup tab is only a stop on the way to Slides.
+      (set-frame-parameter nil 'workbench-slides-return
+                           (or (bound-and-true-p workbench--startup-origin) previous))
       (set-frame-parameter nil 'workbench-slides-from-library nil))))
 
 (defun workbench-slides--leave ()

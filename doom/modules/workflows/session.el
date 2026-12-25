@@ -77,7 +77,7 @@ names without killing those buffers or their terminal processes."
 (add-hook 'persp-renamed-functions #'workbench--workspace-state-change)
 (add-hook 'persp-before-kill-functions #'workbench--workspace-before-kill)
 
-(defvar workbench-startup-workspaces '(agenda knot repos files ai)
+(defvar workbench-startup-workspaces '(agenda knot repos files slide-library ai)
   "Ordered startup destinations after the profile home.
 Supported entries are agenda, weeknote, knot, repos, files, ai and either
 slides or slide-library.  KNOT still needs the personal startup grant.")
@@ -121,6 +121,9 @@ slides or slide-library.  KNOT still needs the personal startup grant.")
 (defvar workbench--failed-startup-steps nil
   "Destinations to retry even if their workspace was partially created.")
 
+(defvar workbench--startup-origin nil
+  "Workspace to return to from tools opened during startup preparation.")
+
 (defun workbench/open-startup-workspaces ()
   "Prepare missing profile workspaces in order, then restore the caller.
 Isolate failed openers and leave existing editors and terminals alone."
@@ -128,7 +131,7 @@ Isolate failed openers and leave existing editors and terminals alone."
   (unless (and (fboundp '+workspace-switch)
                (fboundp '+workspace-current-name))
     (user-error "Doom workspaces are not available"))
-  (let ((starting-workspace (+workspace-current-name)))
+  (let ((workbench--startup-origin (+workspace-current-name)))
     (unwind-protect
         (dolist (step (delete-dups (copy-sequence workbench-startup-workspaces)))
           (condition-case err
@@ -147,7 +150,7 @@ Isolate failed openers and leave existing editors and terminals alone."
              (if (eq step 'knot)
                  (message "Workbench: check personal KNOT configuration")
                (message "Workbench: failed to open %s: %s" step (error-message-string err))))))
-      (+workspace-switch starting-workspace t)
+      (+workspace-switch workbench--startup-origin t)
       (+workspace/display))))
 
 (defvar workbench--startup-workspaces-opened nil

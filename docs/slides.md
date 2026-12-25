@@ -1,11 +1,15 @@
 # Slides
 
-Press **`SPC w l`** to [find a local PowerPoint](#local-powerpoints) in
-the `slides` workspace. Press **`SPC w v`** on a PowerPoint in Dired or in
-a saved Org or Slidev Markdown file to present from the slide at point.
+Both profiles prepare the `slides` workspace between Files and AI at
+startup. The library scans only your configured folders. Presentations
+stay closed until you choose one. Press **`SPC w l`** to
+[find a local PowerPoint](#local-powerpoints).
+
+Press **`SPC w v`** on a PowerPoint in Dired or in a saved Org or Slidev
+Markdown file to present from the slide at point.
 Elsewhere, `SPC w v` resumes the last deck or opens an example on first use.
 
-**Try it in a minute.** Press `d` for [After hours](../doom/examples/after-hours.org)
+**Try it in a minute.** Press `SPC w v` then `d` for [After hours](../doom/examples/after-hours.org)
 or [The 7am feed](../doom/examples/pipeline.md). Step through with `j` and `k`.
 Press `e` to inspect the source. Copy the example before editing it, save
 and press `SPC w v` again. Both examples use fictional data.
@@ -79,13 +83,11 @@ daemon's PATH. Restart that profile after changing its environment.
 `~/.local/state` as the default state directory. The index stays in memory.
 To configure additional roots in `doom/profiles/local.el`, use a profile
 guard. Remove those roots in the same file. `D` only forgets interactive
-additions. Both settings below are optional.
+additions.
 
 ```elisp
 (when (equal workbench/profile "work")
-  (setq workbench-slide-library-roots '("~/Documents/Delivery/" "~/Talks/"))
-  ;; Optional. Open the library at startup in the existing slides workspace.
-  (setq workbench-startup-workspaces '(agenda repos files slide-library ai)))
+  (setq workbench-slide-library-roots '("~/Documents/Delivery/" "~/Talks/")))
 ```
 
 Scans skip hidden entries, Office lock files, nested symbolic links and
@@ -129,8 +131,8 @@ visible on a shared screen. Leave screen sharing before editing private notes.
 
 You can also use `M-x workbench/open-slides`. With a prefix argument it asks
 for a file or folder. A failed read leaves the previous deck available.
-Slides opens on demand in either profile. Add `slide-library` for the
-browser or `slides` for the viewer to the [startup order](profiles.md#startup-order).
+If you use a [custom startup order](profiles.md#startup-order), include
+`slide-library` for the browser or `slides` for the viewer.
 
 ## Write an Org deck
 

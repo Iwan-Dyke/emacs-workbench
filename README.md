@@ -86,7 +86,8 @@ The first graphical frame prepares these workspaces in order.
 2. `agenda` with today’s commitments
 3. `repos` with local Git status
 4. `files` with a full-frame Dirvish preview
-5. `ai` with the profile’s default agent
+5. `slides` with the [local PowerPoint library](docs/slides.md#local-powerpoints)
+6. `ai` with the profile’s default agent
 
 [Configure the order](docs/profiles.md#startup-order) to include `weeknote`.
 Personal KNOT startup remains opt-in and follows Agenda by default.
@@ -240,6 +241,7 @@ just stop work
 | Find a project file or search | `SPC p f` or `SPC p s` |
 | Toggle Magit or the popup terminal | `SPC g g` or `C-t` |
 | Open Repos or switch workspaces | `SPC w g` or `SPC TAB TAB` |
+| Search the slide library or present a deck | `SPC w l` or `SPC w v` |
 | Resize windows or switch theme | `SPC w r` or `SPC w t` |
 | Open the default AI workspace or project pane | `SPC a a` or `SPC a p` |
 | Preview or toggle live project context | `SPC a v` or `SPC a s` |

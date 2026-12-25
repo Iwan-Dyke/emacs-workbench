@@ -3,7 +3,7 @@
 Each profile has a separate daemon. Run `startup` for personal or
 `startup-work` for work. The first graphical frame opens **PACE** on work
 and `main` with the Doom dashboard on personal. Use `SPC w h` to return.
-Agenda, Repos, Files and the profile agent follow home in the tab list.
+Agenda, Repos, Files, Slides and the profile agent follow home in the tab list.
 Personal KNOT startup remains optional. [Set the order](profiles.md#startup-order)
 or add a weeknote. `SPC TAB TAB` switches workspaces and `SPC w s` retries
 missing destinations.
@@ -16,8 +16,9 @@ the other panes and agent. `SPC w h` returns to team delivery on work.
 
 ## Present a deck
 
-Use `SPC w l` to search local PowerPoints. Press `a` to add an existing
-folder to this profile. Search file and folder names with `/` or pick
+The Slides workspace starts in the library with no deck open. Use `SPC w l`
+to visit it. Press `a` to add an existing folder to this profile.
+Search file and folder names with `/` or pick
 a folder with `f`. Move with `j/k` and press `RET`. The deck opens in
 the same `slides` workspace. `q` returns to your results and `q` again
 restores your previous workspace. See [viewing options](slides.md#viewing-options)

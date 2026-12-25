@@ -379,9 +379,10 @@ The interactive folder list is separate and private to the active profile."
     (switch-to-buffer buffer)
     (unless (derived-mode-p 'workbench-slide-library-mode)
       (workbench-slide-library-mode))
-    (if (and returning (equal workbench-slide-library--roots
-                              (workbench-slide-library--configured))
-             workbench-slide-library--width)
+    ;; Visiting the workspace during startup should not restart its scan.
+    (if (and (or returning workbench-slide-library--scan)
+             workbench-slide-library--width
+             (equal workbench-slide-library--roots (workbench-slide-library--configured)))
         (workbench-slide-library--render)
       (workbench-slide-library-refresh))))
 
