@@ -121,16 +121,38 @@ test_markdown_preview() {
     fi
 }
 
+test_web_themes() {
+    # The daemon may already have loaded Gnus, hiding a first-use EWW failure.
+    local version theme
+    version=$(emacs -Q --batch --eval '(princ emacs-version)') || die "Cannot identify test Emacs"
+    for theme in workbench-wayne-tech workbench-matrix; do
+        if emacs -Q --batch -L "$EMACSDIR/.local/straight/build-$version/doom-themes" \
+                -l "$DOOMDIR/themes/$theme-theme.el" --eval "(enable-theme '$theme)" \
+                --eval "(require 'eww)"; then
+            pass "EWW loads after $theme in a fresh Emacs"
+        else
+            fail "EWW failed to load after $theme"
+        fi
+    done
+}
+
 test_local_links() {
     info "── Project links and offline web search ──"
+    test_web_themes
     assert_true "Web opens a result, returns to the editor, resumes offline and visits an address" \
-        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+        '(with-selected-frame (seq-find (lambda (frame)
+                                         (and (display-graphic-p frame) (frame-visible-p frame)
+                                              (not (frame-parent frame))))
+                                       (frame-list))
            (set-buffer (window-buffer))
            (load (expand-file-name "~/bin/web.el") nil t)
            (wb-web-journey))'
     if [[ "$PROFILE" == personal ]]; then
         assert_true "SPC w m saves a stop, Home shows it, RET restores the line and D removes only the stop" \
-            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+            '(with-selected-frame (seq-find (lambda (frame)
+                                             (and (display-graphic-p frame) (frame-visible-p frame)
+                                                  (not (frame-parent frame))))
+                                           (frame-list))
                (set-buffer (window-buffer))
                (load (expand-file-name "~/bin/links-steps.el") nil t)
                (wb-links-personal-journey))'

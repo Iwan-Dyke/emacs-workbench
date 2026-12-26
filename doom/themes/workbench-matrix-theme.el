@@ -84,6 +84,8 @@
    (treemacs-root-face :foreground green :weight 'bold :height 1.1)
    (treemacs-git-modified-face :foreground yellow)
    (treemacs-git-added-face :foreground green)
+   ;; Gnus inherits from this face when EWW loads. Doom's reverse link cycles.
+   (gnus-group-news-low-empty :foreground base5 :weight 'normal)
    ;; Selection/highlight — visible green band on black
    (highlight :background base3 :foreground fg)
    (workbench-selected-row :background green :foreground bg :extend t)

@@ -119,15 +119,42 @@ and shows a local start page in Web without contacting a site. If you
 [customise the order](profiles.md#startup-order), include `web` to keep
 this tab. No new packages or browser process are required.
 
-| In Emacs | Action |
+Press `SPC w b` to open Web. Click the address field or press `a` to
+type a site such as `example.org` or a search such as `GNU Emacs`. Each
+request opens a new tab. A link followed with `RET` stays in its tab.
+Press `q` to return to the workspace you came from. Your tabs and reading
+positions stay available for this session.
+
+| In Web | Action |
 | --- | --- |
-| `SPC w b` | Open Web or return to the page you left in this session. In Web, show the start page |
-| `j`, `k` and `RET` | Choose a start page action. You can also click it |
-| `o` | Type a full `https://` address. Work asks before opening it, even without a search provider |
-| `/` on the start page or `SPC s w` anywhere | Search with this profile's configured provider |
-| `b` on the start page | Choose an open EWW page without fetching it again |
-| `TAB`, `RET`, `H`, `L` on a page | Move to the next link, follow it, go back or forward |
-| `q` | Return to the workspace that opened Web on this frame, leaving the page open |
+| `SPC w b` | Resume Web from another workspace, or show Web home |
+| `a`, `C-c l` | Search or open a site. Bare domain names use HTTPS |
+| `o` | Open a complete HTTPS address without searching |
+| `/` on home or `SPC s w` anywhere | Search explicitly, even for URL-shaped text |
+| `j`, `k`, `RET` on home | Select and run an action. Clicks also work |
+| `b`, `M-p`, `M-n` | Choose a tab, go to the previous tab, or go to the next tab |
+| `1` through `9` on home | Jump to a tab in creation order |
+| `TAB`, `S-TAB`, `f` | Next link, previous link, or find a link by name |
+| `RET`, `T` on a link | Follow here, or open the HTTPS link in a new tab |
+| `H`, `L`, `r` | Back, forward, reload |
+| `C-s`, `R`, `M-I` | Find text, toggle reader view, toggle images and reload |
+| `m`, `B`, `D` | Save or remove this page, choose a bookmark, or remove a selected bookmark on home |
+| `C-c y`, `C-c e` | Copy the full page URL, or open the page in the external browser |
+| `?` on a page | Find a browser command by name and see its shortcut |
+| `x`, `q` | Close the current tab, or leave Web with the tab open |
+
+Use `C-c v` on home to switch between Canvas and plain text. Pages
+reflow in narrow windows. In a small split, open the **…** menu for
+controls that no longer fit. The status line shows the HTTP code when
+EWW supplies it and previews the link at point. A failed request without
+a response has no HTTP code. Addresses in the controls omit query strings
+and fragments. The page itself, titles and EWW history can contain them.
+
+Bookmarks are separate for each profile. Web saves a label and HTTPS
+address in `$XDG_STATE_HOME/emacs-workbench/<profile>/web/bookmarks.json`
+(default base `~/.local/state`). If the URL has a query or fragment, Web
+asks before dropping it. Check the remaining path before saving a link
+that contains private data. No page history is imported into Web home.
 
 The address and search prompts start empty and omit minibuffer history.
 Neither reads the region, clipboard, ticket, note or editor context.
@@ -152,9 +179,11 @@ can still open an address directly.
 
 These checks apply to the Workbench prompts. Normal EWW navigation,
 including links and redirects, can leave the original domain. EWW needs
-libxml2 and does not execute JavaScript. Workbench opens pages with images
-suppressed. Providers can log requests and EWW can retain history and
-cookies. See the [EWW manual](https://www.gnu.org/software/emacs/manual/html_mono/eww.html).
+libxml2 and does not execute JavaScript. Use `C-c e` for sites that need
+it. Workbench suppresses inline images by default. A local `eww-mode-hook`
+can enable them in the new buffer. When enabled, image hosts can receive
+requests automatically. Providers can log requests and EWW can retain
+history and cookies. See the [EWW manual](https://www.gnu.org/software/emacs/manual/html_mono/eww.html).
 
 ## Try it or roll back
 
