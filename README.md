@@ -1,266 +1,84 @@
 # Emacs Workbench
 
-Personal Doom Emacs workbench for editing, projects, Git, files, terminals,
-notes, AI tools, and compatibility workflows.
+Emacs Workbench is a Doom Emacs configuration that keeps each project’s
+files, terminals and editor layout together.
 
-## Structure
+[Get started](#get-started) · [Workflows](docs/workflows.md) ·
+[Shortcuts](docs/keybindings.md) · [Profiles](docs/profiles.md)
 
-- `doom/` contains the Doom Emacs user config.
-- `doom/modules/` contains small workbench modules.
-- `doom/profiles/` contains tracked profile defaults and local override
-  examples.
-- `install.sh` is the root install entrypoint.
-- `bin/install.d/platform-tools` installs required platform prerequisites.
-- `bin/install.d/language-tools` installs optional language servers and formatters.
-- `bin/doctor` checks local setup without changing anything.
-- `bin/sync` runs `doom sync`.
-- `bin/workbench` manages profile-specific daemons and reads shared editor context.
-- `tools/chiasmus/` holds the optional local call graph and Emacs Lisp adapter.
-- `justfile` contains common project commands.
-- `design_decisions/` contains ADRs explaining project decisions.
-- `test/` contains unit and behaviour tests.
+![Project dashboard beside a Python editor in Emacs 32](docs/images/project-workspace.png)
 
-Start with the [workflow guide](docs/workflows.md), [keybindings](docs/keybindings.md)
-and [profiles](docs/profiles.md). See [Knowledge](docs/knowledge.md) for
-Jira, Org and decision indexes. The [review](docs/workbench-review.md)
-records the recent fixes and evidence. The [engineering programme](docs/engineering-programme.md)
-keeps the earlier architecture and validation history.
+*A timetable project in [Emacs 32](docs/setup.md#emacs-32-and-canvas-on-linux-or-wsl).
+The Canvas dashboard shows the branch, two modified files and the test
+command beside the code. A text view is also available.*
 
-## Current Status
+## What’s possible
 
-Working:
+**Switch projects without losing your place.** [Repos](docs/workflows.md#check-multiple-repositories)
+shows local Git changes across checkouts. Filter the list, fetch matches
+at a controlled rate or open a project in its own workspace.
+In a pinned project, [Resume](docs/project-links.md#personal-home) saves
+your place and a next step, such as “Test departures after midnight”.
 
-- Doom config symlink/install skeleton
-- macOS and Debian/Ubuntu/WSL install bootstrap
-- root install entrypoint and user launch commands
-- read-only doctor script
-- focused sync wrapper
-- profile-specific personal/work daemons
-- Doom workspaces
-- ordered startup workspaces and an optional ISO weeknote workspace
-- [PACE](docs/delivery.md), the work Command Centre for Planning, Allocation, Commitments and Evidence
-- project coding workspace with full layout (Treemacs | Dashboard | AI)
-- responsive Emacs 32 Canvas summaries in Project and Repos, with native text fallback
-- [Slides](docs/slides.md) for PowerPoint, Org, Slidev Markdown and image folders. Use `SPC w l` to browse folders, expand a PowerPoint and click a slide, or `SPC w v` then `d` for illustrated demos. Export native slides in HD or 4K with `E`
-- searchable repository table with paced background fetches and fast-forward pulls
-- Treemacs project tree on demand
-- popup Magit with frame-specific workspace restoration
-- popup terminal with frame-specific workspace restoration
-- Dirvish/Dired file-manager with full-frame layout and cursor memory
-- tmux-like terminal workspaces
-- tmux-style window navigation in editors, trees and vterm
-- profile-aware AI: full-window agent workspace and toggled project panes
-- [live editor context](docs/ai-context.md) for project agents, with an optional MCP tool
-- [Trace](docs/code-maps.md) for entry points, callers, hook registrations and tests
-- [Resume and Feature links](docs/project-links.md) for personal next steps and local code, decisions and tests from PACE
-- [Web workspace](docs/project-links.md#web-search) with a local start page, HTTPS navigation and profile-specific EWW search
-- org-roam knowledge graph, Jira-to-org sync, ADR discovery
-- optional [KNOT workspace](docs/knot.md) with Library, live Canvas graph, Questions and revision-safe editing
-- custom agenda views (today, stale, weeknotes, inbox)
-- visual enhancements (lin, org-modern, hl-line)
-- frame close and daemon shutdown commands
+**Review a change.** Inspect a diff in Magit, run tests in a
+[terminal](docs/workflows.md#terminals-and-ai) and restore the editor
+layout. Optional [Trace](docs/code-maps.md) finds callers and suggests tests to run.
 
-## A day in Workbench
+**Work with an AI assistant.** Run Codex, Claude or Kiro beside your code.
+[Preview the editor context](docs/ai-context.md) before allowing an
+assistant to query it. Sharing is off by default.
 
-Start in **PACE** on work. Scan the team, expand a workflow with `RET`,
-read the Feature or selected ticket with `i`, then use `SPC w g` to
-choose a checkout. `SPC w h` takes you home from any workspace.
+**Coordinate team delivery.** [PACE](docs/delivery.md) groups Jira work
+by workflow. See who’s working together, what finished yesterday and
+what’s next. Open a Feature’s [linked code, decisions and tests](docs/project-links.md#work-feature-links).
+Moving people in the local plan leaves Jira assignments unchanged.
 
-```text
-PACE → Agenda → Repos or Files → SPC p o → project workspace
-```
+**Connect research and decisions.** Read documentation in
+[Web](docs/project-links.md#web-search), capture notes in [Org](docs/knowledge.md)
+and index design decisions across repositories. With [KNOT](docs/knot.md),
+follow a claim through the graph to its source.
 
-`SPC p o` uses the selection in Repos or Dirvish to build the full coding layout.
+**Present from Emacs.** Browse [local PowerPoint decks](docs/slides.md#local-powerpoints)
+by thumbnail or present slides written in Org or a supported subset of
+Slidev Markdown. Try the [example decks](docs/slides.md) with `SPC w v` then `d`.
 
-```text
-Treemacs | Project Dashboard | AI Pane (kiro/claude/codex)
-```
+## Get started
 
-Use `SPC w d` to return to the project summary. Project and Repos support
-`+`, `-`, `0` and `C-c v` for size and text mode. Repos scans locally.
-Fetch one checkout with `U`, search with `/` and fetch matches with `F`,
-or fetch all with `u`. `P` includes hidden eligible checkouts. See the
-[Git queue controls and limits](docs/workflows.md#check-multiple-repositories).
+The installer supports macOS with Homebrew and Debian or Ubuntu with
+`apt-get`, including WSL. It installs packages and links this checkout’s
+`doom/` directory as your [Doom Emacs](https://github.com/doomemacs/core)
+configuration. Already using Doom? [Check the paths first](docs/setup.md#before-installing).
 
-The first graphical frame prepares these workspaces in order.
-
-1. `PACE` on work or `main` with the Doom dashboard or [pinned projects](docs/project-links.md#personal-home) on personal
-2. `agenda` with today’s commitments
-3. `repos` with local Git status
-4. `files` with a full-frame Dirvish preview
-5. `slides` with the [local PowerPoint library](docs/slides.md#local-powerpoints)
-6. `web` with a local browser start page and no network request
-7. `ai` with the profile’s default agent
-
-[Configure the order](docs/profiles.md#startup-order) to include `weeknote`.
-Personal KNOT startup remains opt-in and follows Agenda by default.
-
-## Commands
-
-Install or repair the local workbench setup:
-
-```bash
+```sh
+git clone https://github.com/Iwan-Dyke/emacs-workbench.git ~/code/emacs-workbench
+cd ~/code/emacs-workbench
 ./install.sh
 ```
 
-On macOS, install Homebrew first if it is not already present. The installer
-uses Homebrew for Emacs, Doom prerequisites, language servers, and formatters.
+Each profile has its own Emacs daemon and a launcher in `~/.local/bin`.
 
-On Linux/WSL, the installer supports Debian/Ubuntu-style systems with
-`apt-get`. Other Linux package managers are not automated yet.
+- **Personal** (`startup`) opens the Doom dashboard or pinned projects and defaults to Codex.
+- **Work** (`startup-work`) opens PACE and defaults to Kiro.
 
-The installer bootstraps supported host prerequisites, installs Doom when
-missing, links this repo as the Doom config, runs Doom sync, creates the
-`startup`, `startup-work`, and `workbench` commands, and finishes with the
-doctor report.
+AI tools and Jira need [separate setup](docs/setup.md#optional-tools).
+To start without an assistant, [choose your workspaces](docs/setup.md#choose-what-opens)
+before the first launch.
 
-Platform prerequisites and optional coding tools can also be rerun separately:
+### Try it on this repository
 
-```bash
-bin/install.d/platform-tools
-bin/install.d/language-tools
-```
+Run `~/.local/bin/startup`. In Vim-style normal mode, `SPC` means Space
+and `RET` means Enter.
 
-AI CLIs are intentionally user-managed. The installer does not install Codex,
-Claude or Kiro. `doctor` reports whether they are available. Once you open a
-project file, use `SPC a v` to preview the editor context and `SPC a s` to
-share it. From the project, run `workbench context work` or
-`workbench context personal`. See [setup and limits](docs/ai-context.md)
-and the [tool comparison](docs/ai-tools.md).
+1. Open Repos with `SPC w g`. Press `/`, type `emacs-workbench` and press `RET`.
+2. Press `RET` for the project dashboard. Use `r` to read this file or `f` to find another.
+3. Press `SPC g g` to inspect Git status. Press it again to restore the editor.
+4. Press `SPC w d` for the dashboard, `SPC w h` for home or `SPC TAB .` to switch workspaces.
 
-For a local change impact review, run `just setup-trace` once in this
-checkout with Node.js 22+, npm, Python 3, make and a C/C++ compiler.
-Put the cursor on a function and press `SPC a t`. Use `f` to choose an
-entry point, `o` to preview a row, `RET` to jump and `q` to close. This
-works with sharing off. The [Trace guide](docs/code-maps.md) covers
-agent handoff, test candidates and optional Chiasmus MCP setup.
+With an assistant configured, press `o` instead of `RET` in Repos to open
+the dashboard with a file tree and an assistant pane.
 
-### Upgrade Emacs on Linux or WSL
+## Further reading
 
-From a graphical session, run:
-
-```bash
-just upgrade-emacs
-```
-
-This builds the current Emacs 32 development snapshot under `~/.local/opt/`.
-Each upstream revision gets its own directory. The command runs the unit tests
-and graphical tests for both profiles, syncs Doom for the new binary, checks
-the vterm module, then switches `~/.local/bin/emacs` and `emacsclient`
-together. Put `~/.local/bin` first on your PATH. Existing daemons keep their
-current version until you save your buffers and restart them.
-
-You can also select an upstream release tag or an existing installation:
-
-```bash
-just upgrade-emacs emacs-31.1
-just upgrade-emacs ~/.local/opt/emacs-31.1  # return to the previous local build
-```
-
-Source builds require Git, Autoconf, Make, Texinfo, a C compiler, and the
-development headers for GTK 3, GnuTLS, tree-sitter and libgccjit. The workbench
-also uses SQLite and SVG support. For user-local build dependencies, set the
-compiler and pkg-config paths in `~/.config/emacs-workbench/build-env.sh`.
-The build reads this Bash file only during compilation.
-
-### Check and launch the workbench
-
-Check local setup:
-
-```bash
-just doctor
-```
-
-Run Doom sync:
-
-```bash
-just sync
-```
-
-Run checks:
-
-```bash
-just check
-```
-
-Run tests:
-
-```bash
-just test                           # shell, Python launcher and ERT tests
-just test-mcp                       # optional, with the Python MCP SDK
-just test-trace                     # optional, after just setup-trace
-just test-isolated                  # fresh Emacs process per test file
-just test-architecture              # check boundaries and compile each Lisp module independently
-just test-daemon                    # real local daemon, no display needed
-just test-behaviour work            # synced Doom and a graphical display
-just test-behaviour personal
-just test-behaviour personal files-frames
-just test-all                       # unit, isolated, architecture, daemon and four graphical suites
-```
-
-The [testing strategy](docs/testing-strategy.md) explains isolation and
-dependencies. Markdown previews use Pandoc when available. A readable
-`$XDG_CONFIG_HOME/pandoc/mermaid.lua` is optional. The configuration
-directory defaults to `~/.config`.
-
-Launch the personal workbench:
-
-```bash
-startup
-just personal
-```
-
-Launch the work workbench:
-
-```bash
-startup-work
-just work
-```
-
-Restart a profile daemon:
-
-```bash
-workbench restart personal
-workbench restart work
-just restart personal
-just restart work
-```
-
-Stop a profile daemon:
-
-```bash
-workbench stop personal
-workbench stop work
-just stop personal
-just stop work
-```
-
-## Keybindings
-
-| Action | Keys |
-| --- | --- |
-| Return home, reopen the project summary or visit the weeknote workspace | `SPC w h`, `SPC w d` or `SPC w n` |
-| Remember a personal next step or resume pinned projects | `SPC w m` or `SPC w u` |
-| Follow the selected PACE Feature to code, decisions and tests | `C-c e` |
-| Open or resume Web, or search from an editor | `SPC w b` or `SPC s w` |
-| Open Files or toggle the tree | `SPC f m` or `SPC e` |
-| Open a full or lightweight project workspace | `SPC p o` or `SPC p O` |
-| Find a project file or search | `SPC p f` or `SPC p s` |
-| Toggle Magit or the popup terminal | `SPC g g` or `C-t` |
-| Open Repos or switch workspaces | `SPC w g` or `SPC TAB TAB` |
-| Search the slide library or present a deck | `SPC w l` or `SPC w v` |
-| Resize windows or switch theme | `SPC w r` or `SPC w t` |
-| Open the default AI workspace or project pane | `SPC a a` or `SPC a p` |
-| Preview or toggle live project context | `SPC a v` or `SPC a s` |
-| Trace a feature and see affected callers | `SPC a t` |
-| Copy a lead review prompt without code | `SPC a r` |
-| Open Today or the current weeknote | `SPC n a` or `SPC n w` |
-
-See the [complete keybinding reference](docs/keybindings.md) for dashboard,
-ticket, terminal and notes controls.
-
-## Not Yet Done
-
-- Full session restore (ADR 0013 — starts clean each time)
-- Config screen for repos roots/theme
-- Bitbucket PR status per repo
+[Setup and troubleshooting](docs/setup.md) · [Team demo](docs/delivery.md#try-the-six-person-example) ·
+[Architecture](docs/architecture.md) ·
+[Design decisions](design_decisions/) · [Testing](docs/testing-strategy.md)

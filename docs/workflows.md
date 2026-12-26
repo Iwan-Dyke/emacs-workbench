@@ -6,8 +6,8 @@ and `main` with the Doom dashboard or [Resume](project-links.md#personal-home)
 on personal. Use `SPC w h` to return.
 Agenda, Repos, Files, Slides, Web and the profile agent follow home in the tab list.
 Personal KNOT startup remains optional. [Set the order](profiles.md#startup-order)
-or add a weeknote. `SPC TAB TAB` switches workspaces and `SPC w s` retries
-missing destinations.
+or add a weeknote. Use `SPC TAB TAB` to see the workspace list, `SPC TAB .`
+to switch by name and `SPC w s` to retry missing destinations.
 
 Start by scanning team delivery and your agenda. Use `SPC w n` to capture
 a decision in this week’s note. `SPC w g` shows the available checkouts.

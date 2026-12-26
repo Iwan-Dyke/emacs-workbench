@@ -6,7 +6,8 @@ Use Doom’s `SPC` leader in Evil normal mode. Capital letters matter.
 
 | Keys | Action |
 | --- | --- |
-| `SPC TAB TAB` | Switch workspace |
+| `SPC TAB TAB` | Show the workspace list |
+| `SPC TAB .` | Switch workspace by name |
 | `SPC TAB n`, `SPC TAB r`, `SPC TAB d` | Create, rename or delete a workspace |
 | `SPC w h` | Return to PACE on work or the main workspace on personal |
 | `SPC w m`, `SPC w u` | Save a [personal next step](project-links.md#personal-home) in a pinned project or open Resume |
