@@ -26,13 +26,22 @@ test_trace() {
                   (not workbench-context--share))))'
 
     if [[ -f "$REPO_ROOT/tools/chiasmus/node_modules/chiasmus/dist/mcp-server.js" ]]; then
+        # Allow the real exclusion and graph jobs (5s and 20s) to settle.
+        # The client must outlive the check inside this disposable daemon.
+        local TIMEOUT=30
         assert_true "Trace follows the requested entry, previews a caller and flags unsaved code" \
             '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
                (set-buffer (window-buffer))
+               (defun workbench-test-await-trace ()
+                 (let ((view (current-buffer)))
+                   (with-timeout (26 (error "Trace did not finish within its worker deadlines"))
+                     (while (gethash view workbench-async--processes)
+                       (accept-process-output nil 0.05)))
+                   (unless (and (eq view (current-buffer)) workbench-trace--data)
+                     (error "Trace completed without a verified result"))))
                (execute-kbd-macro (vconcat (kbd "f") "workbench/preview-ai-context" (kbd "RET")))
-               (let ((view (current-buffer)) (deadline (+ 3 (float-time))))
-                 (while (and (gethash view workbench-async--processes) (< (float-time) deadline))
-                   (accept-process-output nil 0.05))
+               (let ((view (current-buffer)))
+                 (workbench-test-await-trace)
                  (let ((source workbench-trace--editor))
                    (and (equal (plist-get (car (plist-get workbench-trace--data :flow)) :name)
                                "workbench/preview-ai-context")
@@ -61,7 +70,7 @@ test_trace() {
         assert_true "Tab reaches the tests and refresh keeps the selected row after redisplay" \
             '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
                (set-buffer (window-buffer))
-               (let ((steps 0) (deadline (+ 3 (float-time))))
+               (let ((steps 0))
                  (while (and (< steps 8)
                              (not (eq :relatedTests (car (get-text-property (point) (quote workbench-row))))))
                    (execute-kbd-macro (kbd "<tab>"))
@@ -70,9 +79,7 @@ test_trace() {
                  (redisplay t)
                  (let ((row (get-text-property (point) (quote workbench-row))))
                    (execute-kbd-macro (kbd "g"))
-                   (while (and (gethash (current-buffer) workbench-async--processes)
-                               (< (float-time) deadline))
-                     (accept-process-output nil 0.05))
+                   (workbench-test-await-trace)
                    (redisplay t)
                    (and (eq :relatedTests (car row))
                         (equal row (get-text-property (point) (quote workbench-row)))
@@ -92,12 +99,9 @@ test_trace() {
         assert_true "t accepts the selected test as a new target" \
             '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
                (set-buffer (window-buffer))
-               (let ((name (nth 1 (get-text-property (point) (quote workbench-row))))
-                     (deadline (+ 3 (float-time))))
+               (let ((name (nth 1 (get-text-property (point) (quote workbench-row)))))
                  (execute-kbd-macro (kbd "t RET"))
-                 (while (and (gethash (current-buffer) workbench-async--processes)
-                             (< (float-time) deadline))
-                   (accept-process-output nil 0.05))
+                 (workbench-test-await-trace)
                  (and (string-prefix-p "test/" name)
                       (equal name (plist-get (plist-get workbench-trace--data :target) :name)))))'
     else
