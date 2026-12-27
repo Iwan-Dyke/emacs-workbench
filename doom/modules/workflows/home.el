@@ -7,6 +7,7 @@
 (unless (featurep 'workbench-dashboard-canvas) (load! "dashboard-canvas"))
 (load! "home-canvas")
 (declare-function workbench-home-canvas-insert "home-canvas")
+(declare-function workbench-home-canvas-move "home-canvas")
 (declare-function workbench-workspace-catalogue "session")
 (declare-function workbench-workspace-activate "session")
 (declare-function workbench/close-workspace "session")
@@ -212,10 +213,14 @@ Personal Home also includes the existing Resume pins."
 
 (defun workbench-home--select (index)
   (let* ((items (workbench-home--items))
+         (old (workbench-home--index))
          (next (min (1- (length items)) (max 0 index))))
-    (when (and items (/= next (workbench-home--index)))
+    (when (and items (/= next old))
       (setq workbench-home--selected (plist-get (nth next items) :id))
-      (workbench-home--render))))
+      (unless (and workbench-home--layout
+                   (not (workbench-home--changed (selected-window)))
+                   (workbench-home-canvas-move workbench-home--layout workbench-home--tiles old next))
+        (workbench-home--render)))))
 
 (defun workbench-home--move (step)
   (workbench-home--select (+ (workbench-home--index) step)))
