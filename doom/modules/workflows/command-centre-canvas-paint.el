@@ -22,6 +22,18 @@
 (declare-function workbench-canvas-truncate "../tools/canvas-draw")
 (declare-function workbench-canvas-wrap "../tools/canvas-draw")
 (declare-function workbench-canvas-mix "../tools/canvas-draw")
+(declare-function workbench-canvas-colour "../tools/canvas-ui")
+
+(defface workbench-cc-decoration
+  '((t ()))
+  "Optional foreground for queue markers and owner initials.
+Leave unspecified to colour each queue and owner independently."
+  :group 'workbench)
+
+(defface workbench-cc-metadata
+  '((t ()))
+  "Optional colour for secondary labels on both normal and selected cards."
+  :group 'workbench)
 
 (defconst workbench-cc-canvas--colours
   '(:background #xFF0C131E :column #xFF121D2B :card #xFF1C293B :line #xFF29384C
@@ -35,11 +47,9 @@
 
 (defun workbench-cc-canvas--face-colour (face attribute)
   "Return FACE's ATTRIBUTE as an opaque ARGB colour, or nil when unresolved."
-  (let* ((name (face-attribute face attribute nil 'default))
-         (rgb (and (stringp name) (color-values name))))
-    (when rgb
-      (logior #xff000000 (ash (ash (car rgb) -8) 16) (ash (ash (cadr rgb) -8) 8)
-              (ash (nth 2 rgb) -8)))))
+  ;; Do not substitute the default text colour for an unspecified face.
+  (when (stringp (face-attribute face attribute nil t))
+    (workbench-canvas-colour face attribute nil)))
 
 (defun workbench-cc-canvas--theme-palette ()
   "Derive the opaque board palette from the active theme's faces.
@@ -55,11 +65,13 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
              (good (or (workbench-cc-canvas--face-colour 'success :foreground) (plist-get fixed :ok)))
              (warn (or (workbench-cc-canvas--face-colour 'warning :foreground) (plist-get fixed :over)))
              (bad (or (workbench-cc-canvas--face-colour 'error :foreground) (plist-get fixed :max)))
-             (dim (funcall mix bg fg 0.62)))
+             (dim (or (workbench-cc-canvas--face-colour 'workbench-cc-metadata :foreground)
+                      (funcall mix bg fg 0.62))))
         (list :background bg :column (funcall mix bg fg 0.045) :card (funcall mix bg fg 0.10)
               :line (funcall mix bg fg 0.20) :text fg :secondary (funcall mix bg fg 0.85)
               :dim dim :key (funcall mix accent fg 0.15) :select accent
               :focused (funcall mix bg accent 0.22) :stale (funcall mix bg bad 0.22)
+              :decoration (workbench-cc-canvas--face-colour 'workbench-cc-decoration :foreground)
               :ok good :over warn :max bad :unknown dim)))))
 
 (defun workbench-cc-canvas--colour (name)
@@ -207,14 +219,18 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
                         (when (cdr words) (substring (car (last words)) 0 1))))
       "–")))
 
+(defun workbench-cc-canvas--avatar-ink (owner foreground)
+  "Use the theme's decoration or tint OWNER's monogram towards FOREGROUND."
+  (or (workbench-cc-canvas--colour :decoration)
+      (let ((colours [#xFF92CCFF #xFF88E0CF #xFFF1B4CC #xFFC5BAFF #xFFF4CBA3]))
+        (workbench-canvas-mix
+         (aref colours (mod (sxhash-equal (or owner "")) (length colours)))
+         foreground 0.3))))
+
 (defun workbench-cc-canvas--paint-owner (surface face x y width unit owner background)
   "Draw OWNER and a small monogram on BACKGROUND within WIDTH at X, Y."
-  (let* ((colours [#xFF92CCFF #xFF88E0CF #xFFF1B4CC #xFFC5BAFF #xFFF4CBA3])
-         ;; Pastels suit a dark theme. Pull them towards the text colour so they
-         ;; stay readable when the theme is light.
-         (ink (if owner (workbench-canvas-mix
-                         (aref colours (mod (sxhash-equal owner) (length colours)))
-                         (workbench-cc-canvas--colour :text) 0.3)
+  (let* ((ink (if owner
+                  (workbench-cc-canvas--avatar-ink owner (workbench-cc-canvas--colour :text))
                 (workbench-cc-canvas--colour :dim)))
          (diameter (round (* 24 unit)))
          (indent (round (* 32 unit))))
@@ -269,9 +285,10 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
 
 (defun workbench-cc-canvas--marker (surface queue x y unit)
   "Draw a small progress marker for QUEUE at X, Y."
-  (let* ((ink (pcase queue
-                (:backlog #xFF97A9C0) (:next #xFF91B9FA) (:wip #xFF61C4FF)
-                (:review #xFFB9A2FF) (:done #xFF55D6B2)))
+  (let* ((ink (or (workbench-cc-canvas--colour :decoration)
+                  (pcase queue
+                    (:backlog #xFF97A9C0) (:next #xFF91B9FA) (:wip #xFF61C4FF)
+                    (:review #xFFB9A2FF) (:done #xFF55D6B2))))
          (base (workbench-cc-canvas--colour :column))
          (radius (round (* 7 unit)))
          (stroke (round (* 2 unit)))

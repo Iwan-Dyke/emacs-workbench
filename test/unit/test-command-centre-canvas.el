@@ -284,7 +284,7 @@
                                               :rect)))
          ;; The selected card has a highlighted border on its top edge.
          (should (= (aref vec (+ (+ x 40) (* (+ y 1) w))) (workbench-cc-canvas--colour :select))))
-       ;; The failed Review column prints its error in red somewhere inside it.
+       ;; The failed Review column uses the theme's error colour.
        (pcase-let ((`(,x ,y ,cw ,ch) (plist-get (nth 3 (plist-get layout :columns)) :rect)))
          (should (cl-loop for yy from y below (+ y ch)
                           thereis (cl-loop for xx from x below (+ x cw)
@@ -758,11 +758,31 @@
           (should (= (length (seq-filter (lambda (q) (eq (car q) 'team)) queries)) 5))
           (should (= (length (seq-filter (lambda (q) (eq (car q) 'board)) queries)) 1)))))))
 
-(ert-deftest cc-canvas/wip-colours-are-green-amber-red-and-grey ()
+(ert-deftest cc-canvas/wip-states-use-semantic-theme-colours ()
   (should (= (workbench-cc-canvas--state-colour (workbench-cc-canvas--wip-state 1 2)) (workbench-cc-canvas--colour :ok)))
   (should (= (workbench-cc-canvas--state-colour (workbench-cc-canvas--wip-state 2 2)) (workbench-cc-canvas--colour :over)))
   (should (= (workbench-cc-canvas--state-colour (workbench-cc-canvas--wip-state 12 9)) (workbench-cc-canvas--colour :max)))
   (should (= (workbench-cc-canvas--state-colour (workbench-cc-canvas--wip-state nil 9)) (workbench-cc-canvas--colour :unknown))))
+
+(ert-deftest cc-canvas/theme-can-unify-owner-initials-and-queue-markers ()
+  (let ((ink #xFF00FF41) (fg #xFF55E572)
+        (workbench-cc-canvas--palette nil) (custom-enabled-themes '(plain)))
+    (cl-letf (((symbol-function 'workbench-cc-canvas--face-colour)
+               (lambda (face attribute)
+                 (pcase face
+                   ('default (if (eq attribute :background) #xFF000000 fg))
+                   ('workbench-cc-decoration (when (memq 'mono custom-enabled-themes) ink))))))
+      (let ((plain (workbench-cc-canvas--avatar-ink "Ann" fg)))
+        (should-not (= plain ink))
+        (setq custom-enabled-themes '(mono))
+        (should (= ink (workbench-cc-canvas--avatar-ink "Ann" fg)))
+        (should (= ink (workbench-cc-canvas--avatar-ink "Bob" fg)))
+        (dolist (queue '(:backlog :next :wip :review :done))
+          (let ((surface (workbench-canvas-make-surface 24 24)))
+            (workbench-cc-canvas--marker surface queue 4 12 1)
+            (should (seq-contains-p (workbench-canvas-surface-vec surface) ink))))
+        (setq custom-enabled-themes '(plain))
+        (should (= plain (workbench-cc-canvas--avatar-ink "Ann" fg)))))))
 
 (ert-deftest cc-canvas/board-palette-follows-the-active-theme ()
   (let ((workbench-cc-canvas--palette nil) (custom-enabled-themes '(dark)))

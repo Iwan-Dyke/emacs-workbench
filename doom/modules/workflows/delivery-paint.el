@@ -7,6 +7,7 @@
 (declare-function workbench-cc-canvas-available-p "command-centre-surface")
 (declare-function workbench-cc-canvas--fonts "command-centre-canvas-paint")
 (declare-function workbench-cc-canvas--initials "command-centre-canvas-paint")
+(declare-function workbench-cc-canvas--avatar-ink "command-centre-canvas-paint")
 (declare-function workbench-canvas-refresh "../tools/canvas-ui")
 (declare-function workbench-cc-canvas--pixel-scale "command-centre-surface")
 (defvar workbench-delivery--plan-error)
@@ -681,9 +682,7 @@ size the text. Return (HEIGHT . OPS), each op a function of one brush."
                     (workbench-delivery--box b cx (- cy 15) w 30 :card 15)
                     (pcase kind
                       (:avatar
-                       (let* ((hue (aref [#xFF92CCFF #xFF88E0CF #xFFF1B4CC #xFFC5BAFF #xFFF4CBA3]
-                                         (mod (sxhash-equal (or who "")) 5)))
-                              (ink (funcall mix hue fg 0.3)))
+                       (let ((ink (workbench-cc-canvas--avatar-ink who fg)))
                          (workbench-delivery--box b (+ cx 3) (- cy 12) 24 24 (funcall mix bg ink 0.25) 12)
                          (workbench-delivery--label-at b 0 (workbench-cc-canvas--initials who)
                                                        (+ cx 3) cy 24 (if who ink :muted) 'centre)
