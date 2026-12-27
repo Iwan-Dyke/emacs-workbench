@@ -68,6 +68,8 @@
 
 (add-hook 'server-after-make-frame-hook #'workbench--maximize-frame)
 
+(load! "monitor")
+
 (defun workbench--treemacs-window ()
   "Return the visible Treemacs window in this frame, or nil."
   (and (fboundp 'treemacs-get-local-window)

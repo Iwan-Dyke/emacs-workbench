@@ -150,6 +150,7 @@
 
 (add-hook 'persp-activated-functions #'workbench-knot--activated)
 (add-hook 'window-size-change-functions #'workbench-knot--resized)
+(add-hook 'workbench-frame-font-change-functions #'workbench-knot--resized)
 (add-hook 'delete-frame-functions #'workbench-knot--release-frame)
 (add-hook 'disable-theme-functions #'workbench-knot--theme)
 (add-hook 'enable-theme-functions #'workbench-knot--theme)

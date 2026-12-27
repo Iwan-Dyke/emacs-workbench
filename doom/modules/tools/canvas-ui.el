@@ -116,6 +116,7 @@ Text scale changes call FN immediately."
     (funcall workbench-canvas--redraw)))
 
 (dolist (hook '(window-size-change-functions window-buffer-change-functions
+                workbench-frame-font-change-functions
                 after-delete-frame-functions doom-load-theme-hook enable-theme-functions
                 disable-theme-functions))
   (add-hook hook #'workbench-canvas--resize))

@@ -90,6 +90,9 @@ test_files_frames() {
                 (load (expand-file-name "~/bin/home-steps.el") nil t)
                 (wb-links-two-frames (function wb-home-frames)))'
 
+    assert_true "Moving between displays resizes only the affected Home and preserves selection" \
+        '(wb-links-two-frames (function wb-home-monitors))'
+
     assert_equal "Files restores a different directory and file in each frame" \
         '(let* ((frame-b (seq-find (lambda (frame)
                                     (equal (frame-parameter frame (quote name)) "Files test frame"))

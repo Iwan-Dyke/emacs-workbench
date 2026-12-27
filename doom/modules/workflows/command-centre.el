@@ -451,6 +451,7 @@ Continue when hidden so Org consumers receive current personal tickets."
                          #'workbench-cc--needs-resize-p #'workbench-cc--render-current))
 
 (add-hook 'window-size-change-functions #'workbench-cc--on-resize)
+(add-hook 'workbench-frame-font-change-functions #'workbench-cc--on-resize)
 (add-hook 'window-buffer-change-functions #'workbench-cc--on-resize)
 (add-hook 'after-delete-frame-functions #'workbench-cc--on-resize)
 

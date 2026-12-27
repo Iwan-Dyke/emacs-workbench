@@ -299,6 +299,8 @@
           (with-selected-frame frame
             (set-buffer (window-buffer))
             (wb-home-empty)
+            (should-not (workbench-monitor--frame-p frame))
+            (should-not (frame-parameter frame 'workbench-monitor-font))
             (should-not (or (display-graphic-p) (eq home (current-buffer))
                             workbench-home--layout workbench-panel--image))
             (wb-home-keys "g g j")
@@ -394,5 +396,49 @@
                                         :state))))
       (should (eq first (window-buffer))))
     t))
+
+(defun wb-home-monitors (a b)
+  "Move two real clients. Supply only the monitor metadata in the test."
+  (let* ((screens nil)
+         (workbench-monitor-scaling t)
+         (workbench-monitor-scales '(("High" . 1.5) ("Standard" . 1.0)))
+         (selection (lambda (f)
+                      (with-selected-frame f
+                        (with-current-buffer (window-buffer)
+                          (list (current-buffer) workbench-home--selected
+                                (frame-pixel-width) (frame-pixel-height))))))
+         (first (funcall selection a)) (second (funcall selection b)))
+    (unwind-protect
+        (cl-letf (((symbol-function 'display-monitor-attributes-list)
+                   (lambda (&optional _) screens)))
+          (dolist (high (list a b a))
+            (let* ((low (if (eq a high) b a))
+                   (deadline (+ (float-time) 2)))
+              (setq screens `(((name . "High") (geometry -3840 0 3840 2160)
+                               (mm-size 708 398) (frames ,high))
+                              ((name . "Standard") (geometry 0 0 1920 1080)
+                               (mm-size 531 299) (frames ,low))))
+              ;; No window resize. Exercise the debounced native movement hook.
+              (run-hook-with-args 'move-frame-functions high)
+              (while (and (< (float-time) deadline)
+                          (or (<= (frame-char-height high) (frame-char-height low))
+                              (cl-some (lambda (f)
+                                         (with-selected-frame f
+                                           (with-current-buffer (window-buffer)
+                                             (workbench-home--changed (selected-window)))))
+                                       (list a b))))
+                (sit-for 0.03))
+              (should (> (frame-char-height high) (frame-char-height low)))
+              (should (equal first (funcall selection a)))
+              (should (equal second (funcall selection b)))
+              (dolist (frame (list a b))
+                (with-selected-frame frame
+                  (with-current-buffer (window-buffer)
+                    (should (derived-mode-p 'workbench-home-mode))
+                    (should-not (workbench-home--changed (selected-window)))
+                    (when workbench-home--layout
+                      (should (= (workbench-panel--zoom frame) (nth 1 workbench-panel--layout)))))))))
+          t)
+      (workbench-monitor--refresh))))
 
 ;;; home-steps.el ends here
