@@ -206,6 +206,11 @@ Never publish the remote, its output or credentials."
       ;; Account for time spent preparing the process before Git starts.
       (setq workbench-repos--next-start (+ (workbench-repos--now) (workbench-queue-interval job))))))
 
+(defun workbench-repos--resume-dispatch (job)
+  "Release JOB's pacing timer and recheck ownership and the clock."
+  (setf (workbench-queue-timer job) nil)
+  (workbench-repos--dispatch job))
+
 (defun workbench-repos--dispatch (job)
   "Start eligible work or arm one timer. Never catch up missed slots in bursts."
   (when (and (eq job workbench-repos--fetch-in-progress)
@@ -221,10 +226,7 @@ Never publish the remote, its output or credentials."
             (let ((wait (- workbench-repos--next-start (workbench-repos--now))))
               (if (> wait 0)
                   (setf (workbench-queue-timer job)
-                        (run-at-time wait nil
-                                     (lambda ()
-                                       (setf (workbench-queue-timer job) nil)
-                                       (workbench-repos--dispatch job))))
+                        (run-at-time wait nil #'workbench-repos--resume-dispatch job))
                 (workbench-repos--launch job (pop (workbench-queue-pending job))))))
           (when (and (zerop (workbench-queue-active job))
                      (or (workbench-queue-stopped job) (null (workbench-queue-pending job))))

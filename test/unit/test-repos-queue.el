@@ -12,7 +12,7 @@
 (defmacro workbench-test--paced (count &rest body)
   "Use COUNT synthetic checkouts, an explicit clock and a local status worker."
   (declare (indent 1))
-  (let ((now (make-symbol "now")))
+  (let ((now (make-symbol "now")) (schedule (make-symbol "schedule")))
     `(let* ((workbench-repos--buffer-name "*synthetic queue*")
             (workbench-repos--statuses (workbench-test--checkouts ,count))
             (workbench-repos--stale-reason nil)
@@ -25,6 +25,7 @@
             (workbench-repos-fetch-concurrency 1)
             (workbench-repos-network-interval 3)
             (workbench-repos-after-pull-hook nil)
+            (,schedule (symbol-function 'run-at-time))
             (,now 500.0) (checks 0) scheduled starts)
        (cl-letf (((symbol-function 'workbench-repos--now) (lambda () ,now))
                  ((symbol-function 'workbench-repos--path-at-point) (lambda () "/example/0"))
@@ -40,13 +41,22 @@
                     (funcall done t)))
                  ((symbol-function 'run-at-time)
                   (lambda (wait repeat fn &rest args)
-                    (should-not repeat)
-                    (should-not scheduled)
-                    (setq scheduled
-                          (lambda (&optional delay)
-                            (setq scheduled nil ,now (+ ,now (or delay wait)))
-                            (apply fn args))))))
+                    (if (not (eq fn #'workbench-repos--resume-dispatch))
+                        (apply ,schedule wait repeat fn args)
+                      (should-not repeat)
+                      (should-not scheduled)
+                      (setq scheduled
+                            (lambda (&optional delay)
+                              (setq scheduled nil ,now (+ ,now (or delay wait)))
+                              (apply fn args)))))))
          ,@body))))
+
+(ert-deftest repos-queue/pacing-clock-leaves-unrelated-timers-alone ()
+  (workbench-test--paced 2
+    (let ((timer (run-at-time 60 nil #'ignore)))
+      (unwind-protect
+          (progn (should (timerp timer)) (should-not scheduled))
+        (when (timerp timer) (cancel-timer timer))))))
 
 (ert-deftest repos-queue/pull-distinguishes-unknown-comparison-from-no-incoming-commits ()
   (workbench-test--paced 1
