@@ -9,6 +9,7 @@
 (declare-function workbench-async-cancel "../tools/async-eval")
 (declare-function workbench-slides--render "slides")
 (declare-function workbench-slides--pages "slides")
+(declare-function workbench-slides--flush-file "slides")
 (declare-function workbench-slides--install "slides")
 (defvar workbench-slides--deck)
 (defvar workbench-slides--index)
@@ -89,8 +90,7 @@ Set to nil for text only.  Browsing and opening never launch Office."
   (when workbench-slides--cache
     (workbench-async-cancel 'slides-page)
     (dolist (index workbench-slides--recent)
-      (let ((file (plist-get (aref (workbench-slides--pages) index) :image)))
-        (when file (clear-image-cache file))))
+      (workbench-slides--flush-file (plist-get (aref (workbench-slides--pages) index) :image)))
     (workbench-slides--discard workbench-slides--cache))
   (setq workbench-slides--cache nil workbench-slides--recent nil
         workbench-slides--rendering nil workbench-slides--failure nil))
@@ -203,7 +203,7 @@ Set to nil for text only.  Browsing and opening never launch Office."
   (when (> (length workbench-slides--recent) 6)
     (let* ((page (aref (workbench-slides--pages) (car (last workbench-slides--recent))))
            (file (plist-get page :image)))
-      (clear-image-cache file)
+      (workbench-slides--flush-file file)
       (ignore-errors (delete-file file))
       (setf (plist-get page :image) nil)
       (setq workbench-slides--recent (butlast workbench-slides--recent)))))

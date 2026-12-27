@@ -773,6 +773,17 @@
          (with-current-buffer viewer (workbench-slides-mode) ,@body)
        (kill-buffer viewer))))
 
+(ert-deftest slide-library/preview-cleanup-does-not-require-image-support ()
+  (let ((cache (make-temp-file "slides-test-" t)))
+    (cl-letf (((symbol-function 'clear-image-cache) nil))
+      (workbench-test-with-viewer
+        (push cache workbench-slides--temporary)
+        (setq workbench-slides--deck
+              (list :slides (vector (list :image (expand-file-name "page.png" cache))))
+              workbench-slides--cache cache workbench-slides--recent '(0))))
+    (should-not (file-exists-p cache))
+    (should-not (member cache workbench-slides--temporary))))
+
 (ert-deftest slide-library/raster-reuse-bounded-cache-and-cleanup ()
   (let ((cache (make-temp-file "slides-test-" t)) (requests 0))
     (workbench-test-with-viewer

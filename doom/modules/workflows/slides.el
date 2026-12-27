@@ -271,6 +271,11 @@
                                    pages :from-end t) 0))
            (t 0)))))
 
+(defun workbench-slides--flush-file (file)
+  "Evict FILE only on builds that cache graphical images."
+  (when (and file (fboundp 'clear-image-cache))
+    (clear-image-cache file)))
+
 (defun workbench-slides-reload (&optional offer)
   "Reload the saved deck.  Interactively OFFER trusted PowerPoint rendering."
   (interactive (list t))
@@ -285,7 +290,7 @@
      (t
       (let ((deck (workbench-slides--read file)))
         (cl-loop for page across (plist-get deck :slides)
-                 for path = (plist-get page :image) when path do (clear-image-cache path))
+                 do (workbench-slides--flush-file (plist-get page :image)))
         (workbench-slides--install deck nil t)
         (workbench-slides--render))))))
 
