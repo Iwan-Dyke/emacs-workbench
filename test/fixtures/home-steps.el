@@ -404,6 +404,11 @@
 
 (defun wb-home-monitors (a b)
   "Move two real clients. Supply only the monitor metadata in the test."
+  ;; The previous workspace switch leaves a tab list in the echo area.
+  ;; It can wrap on one client and shrink on focus, changing the window
+  ;; height during our measurements. Start with a stable viewport in both.
+  (message nil)
+  (redisplay t)
   (let* ((screens nil)
          (workbench-monitor-scaling t)
          (workbench-monitor-scales '(("High" . 1.5) ("Standard" . 1.0)))
