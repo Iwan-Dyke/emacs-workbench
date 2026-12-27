@@ -56,6 +56,16 @@ test_files_workspace() {
 test_files_frames() {
     info "── Files Across Frames ──"
 
+    assert_true "A cold startup override opens only the requested tools once, behind Home" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (with-current-buffer (window-buffer)
+             (and (equal (+workspace-list-names) (quote ("Home" "web" "slides" "repos")))
+                  (equal (+workspace-current-name) "Home")
+                  (derived-mode-p (quote workbench-home-mode))
+                  (string-prefix-p "3 of 9 open" workbench-home--summary)
+                  (not (or workbench-jira--timer workbench-cc--timer
+                           (get-buffer "*eww*") (buffer-live-p workbench--agent-workspace-buffer))))))'
+
     assert_true "Files opens on demand from Home" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (execute-kbd-macro (kbd "f"))

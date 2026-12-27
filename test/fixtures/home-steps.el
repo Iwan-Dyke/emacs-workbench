@@ -125,7 +125,10 @@
   (if (workbench-canvas-available-p (selected-frame))
       (let* ((rect (car workbench-panel--hits))
              (unit (/ (nth 1 workbench-panel--layout) 100.0))
-             (x (round (* unit 0.5 (+ (nth 0 rect) (nth 2 rect)))))
+             ;; Include the actual image inset in wide windows.
+             (center (/ (window-body-width nil t) 2))
+             (inset (- center (car (posn-object-x-y (posn-at-x-y center 20)))))
+             (x (+ inset (round (* unit 0.5 (+ (nth 0 rect) (nth 2 rect))))))
              (y (round (* unit 0.5 (+ (nth 1 rect) (nth 3 rect)))))
              (position (posn-at-x-y x y)))
         (should workbench-home--layout)
@@ -181,7 +184,8 @@
   (should (eq (plist-get (car (last workbench-home--tiles)) :state) 'failed))
   (should-not (memq wb-home-timer timer-list))
   (should-not (process-live-p wb-home-job))
-  (wb-home-keys "z")
+  ;; Use the actual finder and Vertico to retry a late registration.
+  (wb-home-keys "? d e m o RET")
   (should (eq (workbench-workspace-state 'demo) 'active))
   (should (= 3 wb-home-count))
   (wb-home-keys "SPC TAB d y")
@@ -247,6 +251,30 @@
               (should (equal (list "Home" workspace) (+workspace-list-names))))
           (with-current-buffer file-buffer (set-buffer-modified-p nil))
           (kill-buffer file-buffer))))))
+
+(defvar wb-home-old-client nil)
+(defvar wb-home-web-session nil)
+
+(defun wb-home-disconnect ()
+  "Leave the daemon holding a Web session but no graphical client."
+  (wb-home-empty)
+  (setq wb-home-old-client (current-buffer))
+  (wb-home-keys "w")
+  (should (derived-mode-p 'workbench-web-mode))
+  (setq wb-home-web-session (current-buffer))
+  (wb-home-keys "C-x H")
+  (wb-home-check)
+  (delete-frame (selected-frame) t))
+
+(defun wb-home-reconnect ()
+  (wb-home-check)
+  (should-not (buffer-live-p wb-home-old-client))
+  (should (eq (current-buffer) (frame-parameter nil 'workbench-home-buffer)))
+  (should (equal '("Home" "web") (+workspace-list-names)))
+  (wb-home-keys "w")
+  (should (eq wb-home-web-session (current-buffer)))
+  (wb-home-keys "C-x H x y")
+  (wb-home-empty))
 
 (defun wb-home-frames (a b)
   (let ((first (with-selected-frame a (workbench/open-home) (window-buffer)))

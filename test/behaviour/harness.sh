@@ -162,6 +162,9 @@ ORG
     if [[ "$SUITE" = all || "$SUITE" = home ]]; then
         cp "$REPO_ROOT/test/fixtures/home-probe.el" "$HOME/bin/"
         printf '(load (expand-file-name "~/bin/home-probe.el") nil t)\n' >> "$DOOMDIR/profiles/local.el"
+    elif [[ "$SUITE" = files-frames ]]; then
+        # Read the user's explicit override before the first real client connects.
+        printf "(setq workbench-startup-workspaces '(web slide-library repos web))\n" >> "$DOOMDIR/profiles/local.el"
     fi
     local command
     for command in codex claude kiro-cli jira colima docker curl; do

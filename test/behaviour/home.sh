@@ -22,6 +22,15 @@ test_home() {
         '(wb-home-step (function wb-home-round-trip))'
     assert_true "A failed launch releases its job, rolls back and can be retried" \
         '(wb-home-step (function wb-home-retry))'
+    assert_true "The last graphical client can disconnect with a session still open" \
+        '(wb-home-step (function wb-home-disconnect))'
+    if ! timeout "$TIMEOUT" emacsclient --socket-name "$SOCKET" -c -n \
+            > "$RUN_DIR/reconnect.log" 2>&1; then
+        fail "could not reconnect to the isolated daemon"
+        return
+    fi
+    assert_true "Reconnecting creates a fresh Home and resumes the same Web buffer" \
+        '(wb-home-step (function wb-home-reconnect))'
     assert_true "A pinned project becomes recent and reopens the edited file at point" \
         '(wb-home-step (function wb-home-project))'
 }
