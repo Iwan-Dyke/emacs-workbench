@@ -1,19 +1,18 @@
 # Workflows
 
-Each profile has a separate daemon. Run `startup` for personal or
-`startup-work` for work. The first graphical frame opens **PACE** on work
-and `main` with the Doom dashboard or [Resume](project-links.md#personal-home)
-on personal. Use `SPC w h` to return.
-Agenda, Repos, Files, Slides, Web and the profile agent follow home in the tab list.
-Personal KNOT startup remains optional. [Set the order](profiles.md#startup-order)
-or add a weeknote. Use `SPC TAB TAB` to see the workspace list, `SPC TAB .`
-to switch by name and `SPC w s` to retry missing destinations.
+Run `startup` for personal or `startup-work` for work. Each has its own
+daemon. A fresh session starts on **[Home](home.md)**. Pick a tile with
+its letter, the arrow keys and Enter, or a click. `SPC w h` or `Ctrl-x`
+then `Shift-h` gets you back. Open the same tile to pick up where you
+left off. `SPC TAB TAB` lists open sessions and `SPC TAB .` switches by
+name. `SPC w s` retries the [optional startup list](profiles.md#startup-order).
 
-Start by scanning team delivery and your agenda. Use `SPC w n` to capture
-a decision in this week’s note. `SPC w g` shows the available checkouts.
-Select one and press `o` to start coding or `RET` for just the project.
-From an editor, `SPC w d` returns to the project dashboard while keeping
-the other panes and agent. `SPC w h` returns to team delivery on work.
+For a team check-in, press `p` on work Home to open PACE. `d` on Home
+opens Today. `SPC w n` opens this week’s note. To begin coding, press `r`
+on Home or `SPC w g` for Repos. Pick a checkout and press `o` for the
+coding layout or `RET` for just the project. From an editor `SPC w d`
+brings back the project dashboard, keeping the other panes and agent.
+`SPC w c` returns to the team's live PACE session.
 
 Press `C-c e` on a workflow or a Story with a confirmed parent to inspect
 [local Feature links](project-links.md#work-feature-links). On personal,
@@ -48,7 +47,7 @@ compatibility and full HD or 4K export.
 
 ## A project from Files
 
-1. Switch to `files` or use `SPC f m` for a Dired window in your current layout.
+1. Press `f` on Home for `files` or use `SPC f m` for a Dired window in your current layout.
    The Files workspace has a listing and preview. In Dired, `F` toggles the
    full-frame preview when Dirvish is active.
 2. Select a directory, or a file inside it, and press `SPC p o`. Workbench
@@ -130,7 +129,8 @@ have separate behaviour. See [configuration](profiles.md#local-settings).
 
 ## Read and refresh Command Centre
 
-Use `M-x workbench-cc-open` in either profile. Work opens PACE for
+On work use `SPC w c` for PACE. `M-x workbench-cc-open` can still display
+the dashboard in the current workspace in either profile. PACE uses
 [Team delivery](delivery.md) with a card per workflow. Read yesterday's
 evidence, today's outcome and the next ranked work together. Use
 `Tab` to pin or fold a workflow and `Shift-Tab` to toggle the whole report.

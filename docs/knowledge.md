@@ -33,10 +33,12 @@ before opening them. Separate directories also isolate the Org-roam
 databases and discovery indexes. Nothing migrates existing notes or exports.
 
 Configure Jira CLI separately and set your project and user in
-[local profile settings](profiles.md). Command Centre and Org share one
-cache per daemon. The dashboard owns periodic collection while its buffer
-is alive, including while hidden. Killing it returns refresh ownership to
-the Jira timer when configured. The default interval is five minutes.
+[local profile settings](profiles.md). Starting on [Home](home.md) leaves
+Jira idle, even when configured. Command Centre and Org share one cache
+per daemon. PACE owns periodic collection while open, including while
+hidden. If Today or a manual timer still needs updates when PACE closes,
+the Jira timer takes over. Closing the last client stops automatic work.
+A manual refresh can still complete. The default interval is five minutes.
 
 [Team delivery](delivery.md) shares only your personal In Progress queue
 with the Org export. Moving or supporting a workflow, choosing a Story and

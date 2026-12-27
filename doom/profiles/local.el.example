@@ -23,10 +23,14 @@
 ;; (setq workbench-jira-code-root "~/projects/"
 ;;       workbench-org-adr-scan-root "~/decisions/")
 
-;; Order after PACE (work) or main (personal). Add weeknote to open it on
-;; startup. The knot entry still requires personal KNOT opt-in and a grant.
-;; (setq workbench-startup-workspaces '(agenda knot repos files slide-library web ai))
-;; (setq workbench-dashboard-canvas nil) ; Text in Project, Repos, Slides and Web
+;; Home is the only default tab. Activate a tool by its letter, e.g. r for
+;; Repos. SPC w h or Ctrl-x Shift-h returns to Home without closing anything.
+;; Optionally set extra startup tabs or local project shortcuts by profile.
+;; (when (equal workbench/profile "work")
+;;   (setq workbench-home-pinned-projects '("~/code/example/")
+;;         workbench-startup-workspaces '(pace repos)))
+;; Personal KNOT startup also requires opt-in and a grant. See docs/home.md.
+;; (setq workbench-dashboard-canvas nil) ; Text in Home, Project, Repos, Slides and Web
 
 ;; SPC w b opens the local Web start page. The tab makes no request on startup.
 ;; Work search stays off until you configure an approved provider.

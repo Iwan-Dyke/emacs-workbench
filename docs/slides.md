@@ -1,8 +1,9 @@
 # Slides
 
-Both profiles prepare the `slides` workspace between Files and Web at
-startup. The library scans only your configured folders. Presentations
-stay closed until you choose one. Press **`SPC w l`** to
+On [Home](home.md), press **`s`** to open the Slides library or resume
+your existing session. The library scans only your configured folders
+after you open it. Presentations stay closed until you choose one.
+Press **`SPC w l`** to
 [find a local PowerPoint](#local-powerpoints).
 
 Press **`SPC w v`** on a PowerPoint in Dired or in a saved Org or Slidev

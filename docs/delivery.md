@@ -1,7 +1,8 @@
 # Team delivery in PACE
 
-**PACE** stands for Planning, Allocation, Commitments and Evidence. Return
-with `SPC w h` or run `M-x workbench-cc-open` on work. The dashboard opens with
+**PACE** stands for Planning, Allocation, Commitments and Evidence. On
+work, press `p` on [Home](home.md) or `SPC w c` anywhere to start or resume
+the team workspace. `SPC w h` leaves it running. The dashboard opens with
 one folded card per workflow. Scan the people, Feature, current ticket,
 yesterday and Next. The right side separates working time from the last
 comment and issue update. Jira owns the facts. The local plan owns the

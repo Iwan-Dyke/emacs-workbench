@@ -42,15 +42,17 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## Choose what opens
 
-The first graphical window opens Home and prepares Agenda, Repos, Files,
-Slides, Web and the profile’s assistant. To use just Home, Repos and Files,
-create or edit `doom/profiles/local.el` in the checkout before starting.
+Both profiles open [Home](home.md) only on a fresh launch. Choose a tile
+to start a workspace when you need it. If you want additional tabs ready
+at launch, put their IDs in `doom/profiles/local.el`. For example, this
+starts Repos and Files behind Home.
 
 ```elisp
 (setq workbench-startup-workspaces '(repos files))
 ```
 
-This list replaces the defaults. You can open the other workspaces later.
+Existing explicit startup lists remain in effect. Remove the list or set
+it to `nil` for Home alone. Also omit `workbench-knot-startup` if enabled.
 [Profile examples](profiles.md#startup-order) show how to change the order
 and enable Weeknote or KNOT. To scan repositories outside `~/code/`, set
 `workbench-repos-roots` in the same file.
@@ -68,7 +70,7 @@ Run `startup` for Personal or `startup-work` for Work. From the checkout,
 [just](https://github.com/casey/just) installed.
 
 Closing a window leaves its daemon running. Launch the same profile to
-reconnect. A daemon restart opens a fresh set of workspaces. To keep an
+reconnect. Restarting a daemon starts a fresh session. To keep an
 explicit next step across restarts, use [Resume](project-links.md#personal-home).
 
 ## Optional tools
@@ -102,10 +104,10 @@ The [justfile](../justfile) also provides `just doctor`, `just sync`,
 `just restart personal` and `just stop personal`.
 
 Doctor reports missing optional programs as warnings. If a workspace
-failed to open, correct its configuration and use `SPC w s` to retry
-missing workspaces. Restart the affected profile to apply a new startup
-order. If stop or restart refuses to proceed, check for unsaved files
-in the original session.
+failed to open, correct its configuration and select its tile again.
+`SPC w s` retries entries in the startup list. Restart the affected profile
+to apply a new startup order. If stop or restart refuses to proceed, check
+for unsaved files in the original session.
 
 ## Emacs 32 and Canvas on Linux or WSL
 

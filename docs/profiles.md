@@ -20,8 +20,8 @@ frame leaves its daemon available for reconnection.
 
 | Profile | Daemon | Default agent | First view |
 | --- | --- | --- | --- |
-| Personal | `workbench-personal` | Codex | Doom dashboard or [pinned projects](project-links.md#personal-home) |
-| Work | `workbench-work` | Kiro via `kiro-cli` | PACE, the team Command Centre |
+| Personal | `workbench-personal` | Codex | [Home](home.md), `u` for Resume |
+| Work | `workbench-work` | Kiro via `kiro-cli` | [Home](home.md), `p` for PACE |
 
 Use `SPC w p` and `SPC w a` to check the active profile and agent. Both
 profiles start with Wayne Tech. `SPC w t` switches themes at runtime.
@@ -70,49 +70,41 @@ Jira code root. The fetch timeout applies per checkout. The interval is
 the minimum number of seconds between starts across fetch and pull commands
 in one daemon. Raising fetch concurrency still respects that interval.
 Pulls always run one at a time. Leave the interval positive for remote Git.
-Use `(setq workbench-dashboard-canvas nil)` for text-only Project, Repos
-and Slide library headers. The delivery dashboard has its own layout setting.
+Use `(setq workbench-dashboard-canvas nil)` for a text Home and text-only
+Project, Repos, Web and Slide library headers. The delivery dashboard has its own layout setting.
 
 ## Startup order
 
-Pin checkouts with `workbench-resume-projects` to use Resume in the existing
-personal Home. Leave it empty to keep Doom's dashboard. On work, configure
-`workbench-feature-links` to connect PACE to local code, decisions and
-tests. See [the setup examples](project-links.md). Both are optional.
+A cold launch opens **[Home](home.md)**. Both profiles keep tools
+available until you select one. `SPC w h` returns to Home. Use `SPC w c`
+for PACE on work, or `SPC w u` for Resume on personal. The tab list only
+contains sessions you have opened.
 
-`SPC w h` returns to the named home. Work calls it `PACE` and personal keeps
-`main`. Both default to `(agenda knot repos files slide-library web ai)`
-after home. The `knot` entry only runs with the [personal KNOT setup](knot.md)
-and `workbench-knot-startup` enabled. Listing it grants no data access.
-For example, to prepare a weeknote on work and leave the full-window agent
-on demand, put this in `doom/profiles/local.el`.
+Pin local directories with `workbench-home-pinned-projects`. Personal
+Home also includes `workbench-resume-projects`. Only the latter enables
+saving next steps. On work, `workbench-feature-links` connects PACE to
+local code, decisions and tests. See [the setup examples](project-links.md).
+
+An explicit list in `doom/profiles/local.el` prepares extra tabs in order
+behind Home. For example, to start with PACE and Repos on work only, use
 
 ```elisp
 (when (equal workbench/profile "work")
-  (setq workbench-startup-workspaces '(agenda weeknote repos files slide-library web)))
+  (setq workbench-startup-workspaces '(pace repos)))
 ```
 
-The `slides` workspace opens to the [PowerPoint library](slides.md#local-powerpoints).
-Use `SPC w l` to switch to it. Folders added with `a` belong to the current
-profile. A custom startup list replaces the defaults. Include `slide-library`
-to keep this tab, substitute `slides` to start in the viewer, or omit both
-to open Slides only on demand.
+Existing lists keep working. The shared IDs are `agenda`, `weeknote`,
+`repos`, `files`, `web` and `ai`. Use `slide-library` for the PowerPoint
+library or `slides` for the viewer. They share a tab. `pace` belongs to
+work and `resume` to personal. Personal [KNOT](knot.md#setup) startup
+requires a grant and `workbench-knot-startup` set to `t`. When you specify
+a nonempty list, include `knot` to keep that opt-in.
 
-Include `web` in an existing custom list to prepare the [browser](project-links.md#web-search).
-Its local start page makes no requests and needs no search provider.
-Omit `web` to keep the browser on demand through `SPC w b`.
-
-For a smaller start with the local agent on demand, set
-`(setq workbench-startup-workspaces '(repos files slide-library))`
-in the relevant profile. This keeps Home first. KNOT, Agenda and Web
-remain accessible through the keyboard.
-
-`SPC w n` opens the current ISO week in `weeknote` at any time. `SPC n w`
-visits the same note in place. `SPC w s` retries failed destinations and
-opens missing ones without reordering existing tabs or restarting agents.
-The new order takes effect on the next daemon start. An empty list keeps
-only the profile home. Project directories sharing a tool name get a
-numeric suffix so opening a tool later leaves their editors intact.
+`SPC w s` opens missing configured entries without reordering tabs or
+restarting an assistant. The new order applies on a fresh daemon start.
+For Home only, set `workbench-startup-workspaces` and
+`workbench-knot-startup` to `nil`. Projects that share a tool's name get
+a numeric suffix so opening the tool leaves their editors intact.
 
 ## Command Centre views
 

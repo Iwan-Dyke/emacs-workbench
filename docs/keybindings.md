@@ -45,18 +45,24 @@ In Org normal mode, `] h` and `[ h` visit sibling headings. In Agenda
 
 ## Workspaces, projects and tools
 
+**On [Home](home.md)** press `r` for Repos, `a` for the full-screen
+assistant, `f` for Files, `n` for KNOT, `s` for Slides or `w` for Web.
+`p` opens PACE on work. `u` opens Resume on personal. Use the arrows
+or `h j k l`, then Enter. `x` asks before ending a session. `q` goes back.
+
 | Keys | Action |
 | --- | --- |
 | `SPC TAB TAB` | Show the workspace list |
 | `SPC TAB .` | Switch workspace by name |
 | `SPC TAB n`, `SPC TAB r`, `SPC TAB d` | Create, rename or delete a workspace |
-| `SPC w h` | Return to PACE on work or the main workspace on personal |
+| `SPC w h`, `C-x H` | Return to Home, including while typing with Ctrl-x then Shift-h |
+| `SPC w c` | Open or resume PACE on work |
 | `SPC w m`, `SPC w u` | Save a [personal next step](project-links.md#personal-home) in a pinned project or open Resume |
 | `C-c e` in the PACE overview | Follow the [selected Feature](project-links.md#work-feature-links) to local code, decisions and tests |
 | `SPC w b` | Open or resume [Web](project-links.md#web-search). Press it again for the start page. `o` opens an HTTPS address, `b` selects an open page and `q` returns to the previous workspace |
 | `SPC s w`, `/` on Web’s start page | Search in EWW with a blank prompt. Work requires a configured provider and confirmation |
 | `SPC w d`, `SPC w n` | Reopen the project dashboard or visit this week’s note in its own workspace |
-| `SPC w s`, `SPC w g` | Prepare missing startup workspaces or open Repos |
+| `SPC w s`, `SPC w g` | Retry configured startup entries or open Repos |
 | `SPC w l` | [Browse local PowerPoints](slides.md#local-powerpoints). `a` adds a folder, `h/l` navigates the tree, `TAB` folds or expands, `T` toggles thumbnails, `/` searches and `RET` opens a deck or slide |
 | `SPC w v` | [Present a PowerPoint in Dired, a saved Org or Slidev slide at point, or resume Slides](slides.md). Use `L` for the library, `d` for demos, `o` to open and `?` for help |
 | `SPC w p`, `SPC w a` | Show profile or default agent |

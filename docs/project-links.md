@@ -1,9 +1,8 @@
 # Resume projects and follow a Feature
 
-Resume and Feature links use the current Home workspace. They run no tests
-and grant no access to an assistant. Their Canvas headers summarise ordinary
-Emacs rows that also work in a terminal. [Web](#web-search) has its own
-startup workspace.
+[Home](home.md) opens Resume in a personal workspace. Feature links open
+inside PACE on work. Neither runs tests or grants access to an assistant.
+Their Canvas headers summarise ordinary Emacs rows that also work in a terminal.
 
 Keep the examples below in the ignored **`doom/profiles/local.el`** on
 your machine. Replace the fictional paths and IDs with values from the
@@ -19,14 +18,13 @@ moving any notes. A daemon name alone does not isolate shared folders.
         '("~/code/northstar" "~/code/studio/atlas" "~/code/tools/atlas")))
 ```
 
-1. Pin individual, existing local Git checkouts. Without pins, startup
-   and `SPC w h` keep the ordinary personal Home. `SPC w u` opens Resume
-   explicitly.
+1. Pin individual, existing local Git checkouts. Home lists up to three
+   pinned or recent roots. `u` on Home or `SPC w u` opens the full Resume list.
 2. In a pinned project workspace, open a file already on disk. Press
    `SPC w m` and type a short next step, up to 160 characters. For example,
    “Test the route fallback when the network drops”. This replaces the
    previous step for that checkout. File contents are never recorded.
-3. Return with `SPC w h`. Resume lists recent saved steps first, then the
+3. Press `SPC w u`. Resume lists recent saved steps first, then the
    other pins in your order. It disambiguates checkouts with the same name.
    `RET` reuses the project and opens the saved file and line. An edited
    buffer stays at its live position. Without a step the first eligible
@@ -42,7 +40,7 @@ moving any notes. A daemon name alone does not isolate shared folders.
 * The branch, tree changes, stash, ahead and behind figures come from
   the latest local [Repos snapshot](workflows.md#check-multiple-repositories).
   Local tracking refs may lag the server. A failed refresh is marked stale.
-  A visible Home updates when a scan finishes. `r` rereads the snapshot
+  A visible Resume view updates when a scan finishes. `r` rereads the snapshot
   without launching Git. Use `SPC w g` then `r` to scan the roots again.
 * Resume stores up to 50 steps as versioned JSON at
   `$XDG_STATE_HOME/emacs-workbench/personal/resume.json`, defaulting to
@@ -114,10 +112,10 @@ Emacs hooks and project settings. Only open trusted projects.
 
 ## Web search
 
-Both profiles prepare `web` after Slides. Startup keeps Home selected
-and shows a local start page in Web without contacting a site. If you
-[customise the order](profiles.md#startup-order), include `web` to keep
-this tab. No new packages or browser process are required.
+Press `w` on Home to open the local Web start page or resume a page.
+The first visit contacts no site. If you want the tab open at startup,
+include `web` in your [startup list](profiles.md#startup-order).
+No new packages or browser process are required.
 
 Press `SPC w b` to open Web. Click the address field or press `a` to
 type a site such as `example.org` or a search such as `GNU Emacs`. Each

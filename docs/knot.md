@@ -66,18 +66,20 @@ the separate profile option below.
      (setq workbench-knot-profiles
            '(("personal" "/absolute/dataset" "/absolute/knot/.venv/bin/python"))
            workbench-knot-start-tab 'library
-           workbench-knot-startup t
            workbench-knot-live-profiles '(("personal" "/absolute/path/to/node"))))
    ```
 
-   Omit the startup setting for on-demand access. Choose `'graph` or
+   Press `n` on [Home](home.md) or `SPC n k` to open KNOT. Home checks only
+   whether the profile has a grant. It does not open a dataset. Choose `'graph` or
    `'questions` for a different initial tab. The last tab is remembered per
    frame while the workspace is open. Omit `workbench-knot-live-profiles` to
    disable large-map forces. Questions uses `workbench-knot-node-program`,
    the active profile's Node entry or `node` on Emacs's executable search
    path, in that order. Use an absolute executable path for an override.
 
-   Personal startup returns to the original dashboard. Work gets no access by default. To grant work
+   For personal startup only, set `workbench-knot-startup` to `t`. If you
+   use an explicit [startup list](profiles.md#startup-order), include `knot`
+   as well. Home remains selected. Work gets no access by default. To grant work
    access, separately configure a `"work"` condition and a `"work"` entry
    for an authorised root. Startup remains personal only. The entry gives
    this local Emacs process access to the **full** Library and ordinary

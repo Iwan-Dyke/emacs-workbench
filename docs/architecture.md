@@ -10,6 +10,9 @@ only one owner.
 
 | Concern | Owner | Boundary |
 | --- | --- | --- |
+| Workspace catalogue | `system/workspace-registry.el` | Stable IDs, Doom names, keys, profiles, callbacks and lightweight status. No session creation. |
+| Session lifecycle | `workflows/session.el` | Resolve the live perspective, launch once, roll back failures and dispatch owner cleanup. |
+| Home | `workflows/home.el`, `workflows/home-canvas.el` | One buffer per frame, a shared keyboard and click path and a native text fallback. The painter receives data and callbacks. |
 | Command discovery | `system/keybindings.el`, `system/action-search.el` | Keybindings owns global keys and which-key labels. The finder checks current bindings, including remaps, before offering an action and again before dispatch. Local maps and commands stay with their owners. |
 | One response from a child process | `tools/async-eval.el` | Keyed cancellation, input, byte limit, deadline, output and cleanup. Use `:started` to register the owner before sending input and `:private t` for private replies. Adapters decode their own schemas. |
 | Small local state | `tools/profile-state.el` | Profile path, bounded literal bytes, cooperative writer lock and same-directory atomic replacement. Callers validate the complete document. |
@@ -20,6 +23,21 @@ only one owner.
 | Local Git snapshot | `workflows/repos-cache.el` | The owning generation publishes a scan or status result. Repos and visible Resume buffers receive notifications. A failed scan stays stale until successful discovery. |
 | Remote Git scheduling | `workflows/repos-queue.el` | A paced queue enforces the minimum start interval, cooldown and pull policy. Stopping a batch lets active pulls finish. |
 | Shared rendering | `tools/display.el`, `tools/canvas-*.el`, `workflows/dashboard-canvas.el` | Window recovery, logical coordinates, pixel scaling, theme colours, stable row identity and resize handling. Workflows choose labels and commands. |
+
+### Session ownership
+
+Home reads the [registration contract](home.md#register-a-workspace) and
+the open Doom perspectives. The registry reserves names before the first
+project can claim them. Renames update return routes, directory identity and
+the live name. Only the daemon's permitted destinations are listed. Activation
+creates a missing perspective before invoking the registered launcher.
+Returning to an existing one uses the stored window configuration. Owners
+such as Files and KNOT handle their existing per-frame restoration hooks.
+
+The close path asks the owner to retire services via `persp-before-kill-functions`,
+after pending-write guards. User buffers stay live. A frame being destroyed
+releases its Home buffer and its own view state. This differs from explicitly
+closing the workspace for the daemon. See [ADR 0087](../design_decisions/0087-open-workspaces-from-home.md).
 
 ### Local state
 
@@ -92,7 +110,7 @@ provides shared rows to the text, ticket, list and People views.
 `command-centre-surface.el` shares board and overview display operations.
 See [delivery rules](delivery.md) for metric definitions.
 
-### Personal Home and local Feature links
+### Resume and local Feature links
 
 `project-links.el` registers settings and autoloads. `links-resume.el` and
 `links-feature.el` each supply a model and refresh function to

@@ -149,6 +149,8 @@ No graphical test installs Node dependencies or changes a user's agent settings.
 
 ```bash
 just test-daemon
+just test-behaviour work home
+just test-behaviour personal home
 just test-behaviour work
 just test-behaviour work delivery
 just test-behaviour personal
@@ -158,7 +160,13 @@ just test-all
 ```
 
 `just test-all` runs `just test`, `just test-isolated`, `just test-architecture`,
-`just test-daemon` and all four graphical suites.
+`just test-daemon` and six graphical suites. Each `home` suite monitors
+the cold start before opening anything. It then checks individual
+launches, generated buffers, timers, terminal lifetimes, stopping a
+synthetic worker, retrying a failed launch through the finder, keeping
+edits, clicking a dynamically registered tool and reconnecting after the
+last client disconnects. The two-client suite checks explicit startup
+order, separate Home buffers, selection and rejection of cross-frame closes.
 The graphical checks exercise the profile home and workspace order,
 weeknote return, the visible Treemacs root, project and Repos controls,
 Canvas zoom and text fallback. Delivery tests exercise the weekly fold

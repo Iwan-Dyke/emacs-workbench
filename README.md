@@ -3,7 +3,7 @@
 Emacs Workbench is a Doom Emacs configuration that keeps each project’s
 files, terminals and editor layout together.
 
-[Get started](#get-started) · [Workflows](docs/workflows.md) ·
+[Get started](#get-started) · [Home](docs/home.md) · [Workflows](docs/workflows.md) ·
 [Shortcuts](docs/keybindings.md) · [Profiles](docs/profiles.md)
 
 ![Project dashboard beside a Python editor in Emacs 32](docs/images/project-workspace.png)
@@ -56,13 +56,16 @@ cd ~/code/emacs-workbench
 ```
 
 Each profile has its own Emacs daemon and a launcher in `~/.local/bin`.
+Both start with **[Home](docs/home.md)**. Click a tile or press its letter
+to open a tool. Return with `SPC w h` and select it again to resume.
 
-- **Personal** (`startup`) opens the Doom dashboard or pinned projects and defaults to Codex.
-- **Work** (`startup-work`) opens PACE and defaults to Kiro.
+![Home with the personal tools available and only one open tab](docs/images/home.png)
+
+- **Personal** (`startup`) offers Resume for saved next steps and defaults to Codex.
+- **Work** (`startup-work`) offers PACE for team delivery and defaults to Kiro.
 
 AI tools and Jira need [separate setup](docs/setup.md#optional-tools).
-To start without an assistant, [choose your workspaces](docs/setup.md#choose-what-opens)
-before the first launch.
+Their tiles start no services. You can [choose extra startup tabs](docs/setup.md#choose-what-opens).
 
 ### Try it on this repository
 
@@ -73,7 +76,7 @@ and `RET` means Enter.
 and press Enter. The [action finder](docs/keybindings.md) shows the keys
 you can use next time. While typing, open it with `Ctrl-x` then `?`.
 
-1. Open Repos with `SPC w g`. Press `/`, type `emacs-workbench` and press `RET`.
+1. Press `r` on Home for Repos, or `SPC w g` elsewhere. Press `/`, type `emacs-workbench` and press `RET`.
 2. Press `RET` for the project dashboard. Use `r` to read this file or `f` to find another.
 3. Press `SPC g g` to inspect Git status. Press it again to restore the editor.
 4. Press `SPC w d` for the dashboard, `SPC w h` for home or `SPC TAB .` to switch workspaces.
