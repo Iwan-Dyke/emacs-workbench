@@ -6,6 +6,7 @@
   "Workspace to return to from tools opened during startup preparation.")
 (defvar workbench-workspace-home-function nil
   "Command installed by the session to return to this profile's home.")
+(declare-function workbench-workspace-name "../system/workspace-registry")
 
 (defun workbench-workspace-enter (destination)
   "Switch to DESTINATION and remember the caller on this frame.
@@ -29,6 +30,14 @@ Return t when switching. Re-entering a workspace never records itself."
            (+workspace-switch origin))
           (workbench-workspace-home-function (funcall workbench-workspace-home-function))
           (t (+workspace-switch +workspaces-main t)))))
+
+(defun workbench-workspace-leave-view (id)
+  "Leave ID without burying its dashboard in an otherwise empty tab.
+Preserve ordinary `quit-window' behaviour for an embedded view."
+  (let ((name (workbench-workspace-name id)))
+    (if (equal (+workspace-current-name) name)
+        (workbench-workspace-return name)
+      (quit-window))))
 
 (defun workbench-workspace-update-routes (old new)
   "Update each frame after a rename from OLD to NEW or a deletion (nil NEW).

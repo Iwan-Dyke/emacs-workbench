@@ -9,7 +9,7 @@
 (declare-function workbench-home-canvas-insert "home-canvas")
 (declare-function workbench-workspace-catalogue "session")
 (declare-function workbench-workspace-activate "session")
-(declare-function workbench-workspace-close "session")
+(declare-function workbench/close-workspace "session")
 (defvar workbench-workspace-home-function)
 (declare-function workbench-workspace-enter "../tools/workspace-navigation")
 (declare-function workbench-workspace-return "../tools/workspace-navigation")
@@ -19,18 +19,15 @@
 (declare-function workbench-panel--changed "dashboard-canvas")
 (declare-function workbench-panel-columns "dashboard-canvas")
 (declare-function evil-local-set-key "ext:evil-core")
-(declare-function +workspace-list-names "ext:workspaces")
 (defvar +workspaces-main)
 (defvar workbench--startup-workspaces-opened)
 (defvar workbench/profile)
 (defvar workbench--recent-projects)
 (defvar workbench-resume-projects)
-(defvar workbench--workspace-directories)
 (defvar workbench-panel-keys)
 (defvar workbench-panel--image)
-(defvar workbench-panel--layout)
 (defvar workbench-panel--hits)
-(defvar workbench-dashboard-canvas)
+(defvar workbench-home--entering nil)
 (defvar-local workbench-home--tiles nil)
 (defvar-local workbench-home--projects nil)
 (defvar-local workbench-home--selected nil)
@@ -62,7 +59,7 @@ Personal Home also includes the existing Resume pins."
         (let ((root (file-name-as-directory (expand-file-name (substring-no-properties path)))))
           (unless (member root seen)
             (push root seen)
-            (push (list :id root :label (file-name-nondirectory (directory-file-name root))
+            (push (list :id root :label nil
                         :key (number-to-string (length seen))
                         :status (if (member path pins) "Pinned" "Recent"))
                   result)))))
@@ -215,12 +212,9 @@ Personal Home also includes the existing Resume pins."
 (defun workbench-home-close ()
   "Close the selected workspace after confirming the end of its session."
   (interactive)
-  (let* ((id (workbench-home--target))
-         (item (cl-find id workbench-home--tiles :key (lambda (row) (plist-get row :id)))))
-    (unless (memq (plist-get item :state) '(active inactive))
-      (user-error "Select an open workspace to close"))
-    (when (y-or-n-p (format "Close %s and stop its services? " (plist-get item :label)))
-      (workbench-workspace-close id))))
+  (let ((target (workbench-home--target)))
+    (unless (and target (symbolp target)) (user-error "Select a workspace to close"))
+    (workbench/close-workspace target)))
 
 (defvar workbench-home-mode-map (make-sparse-keymap))
 (defconst workbench-home--keys
@@ -251,22 +245,25 @@ Personal Home also includes the existing Resume pins."
         (local-set-key key #'workbench-home-shortcut)
         (when (featurep 'evil) (evil-local-set-key 'normal key #'workbench-home-shortcut))))))
 
-(defun workbench-home-refresh ()
-  "Refresh the catalogue and local counts. Never start an application."
+(defun workbench-home-refresh (&optional only-changes)
+  "Refresh the catalogue and local counts. Never start an application.
+With ONLY-CHANGES, skip repainting another client's unchanged Home."
   (interactive)
-  (setq workbench-home--tiles (workbench-workspace-catalogue)
-        workbench-home--projects (workbench-home--project-list)
-        workbench-home--selected (plist-get (nth (workbench-home--index) (workbench-home--items)) :id))
-  (let ((count (cl-count-if (lambda (item) (memq (plist-get item :state) '(active inactive)))
-                            workbench-home--tiles))
-        (files (cl-count-if (lambda (b) (and (buffer-modified-p b)
-                                             (buffer-local-value 'buffer-file-name b)))
-                            (buffer-list))))
-    (setq workbench-home--summary (format "%d of %d open   ·   %d unsaved %s"
-                                          count (length workbench-home--tiles) files
-                                          (if (= files 1) "file" "files"))))
-  (workbench-home--bind)
-  (workbench-home--render))
+  (let* ((tiles (workbench-workspace-catalogue))
+         (projects (workbench-home--project-list))
+         (count (cl-count-if (lambda (item) (memq (plist-get item :state) '(active inactive))) tiles))
+         (files (cl-count-if (lambda (b) (and (buffer-modified-p b)
+                                              (buffer-local-value 'buffer-file-name b)))
+                             (buffer-list)))
+         (summary (format "%d of %d open   ·   %d unsaved %s"
+                          count (length tiles) files (if (= files 1) "file" "files"))))
+    (unless (and only-changes (equal tiles workbench-home--tiles)
+                 (equal projects workbench-home--projects) (equal summary workbench-home--summary))
+      (setq workbench-home--tiles tiles workbench-home--projects projects
+            workbench-home--summary summary
+            workbench-home--selected (plist-get (nth (workbench-home--index) (workbench-home--items)) :id))
+      (workbench-home--bind)
+      (workbench-home--render))))
 
 (define-derived-mode workbench-home-mode special-mode "Home"
   "Choose a workspace. Return here with SPC w h, or Ctrl-x then Shift-H."
@@ -302,21 +299,24 @@ Personal Home also includes the existing Resume pins."
 (defun workbench/open-home ()
   "Return to this frame's Home without resetting the previous session."
   (interactive)
-  (workbench-workspace-enter +workspaces-main)
+  (let ((workbench-home--entering t))
+    (workbench-workspace-enter +workspaces-main))
   (workbench-home-show))
 
 (setq workbench-workspace-home-function #'workbench/open-home)
 
 (defun workbench-home-restore (&rest _)
   "Restore Home when persp brings a dashboard back. Never replace a file."
-  (when (and workbench--startup-workspaces-opened
+  (when (and workbench--startup-workspaces-opened (not workbench-home--entering)
              (equal (+workspace-current-name) +workspaces-main)
              (not (frame-parent (selected-frame)))
              (with-current-buffer (window-buffer)
                (or (derived-mode-p 'workbench-home-mode)
                    (and (member (buffer-name) '("*scratch*" "*doom*"))
                         (not buffer-file-name) (not (buffer-modified-p))))))
-    (workbench-home-show)))
+    (workbench-home-show))
+  (when workbench--startup-workspaces-opened
+    (workbench-home--refresh-visible (selected-frame))))
 
 (defun workbench-home--forget-frame (frame)
   (when-let* ((buffer (frame-parameter frame 'workbench-home-buffer))
@@ -324,16 +324,19 @@ Personal Home also includes the existing Resume pins."
               ((eq frame (buffer-local-value 'workbench-home--owner buffer))))
     (kill-buffer buffer)))
 
-(defun workbench-home--refresh-visible ()
-  "Redraw only the Home views currently visible in client frames."
+(defun workbench-home--refresh-visible (&optional except)
+  "Refresh visible Home views, skipping EXCEPT when handling a switch."
   (dolist (frame (frame-list))
-    (when-let* ((buffer (frame-parameter frame 'workbench-home-buffer))
+    (when-let* (((not (eq frame except)))
+                (buffer (frame-parameter frame 'workbench-home-buffer))
                 ((buffer-live-p buffer))
+                ((eq frame (buffer-local-value 'workbench-home--owner buffer)))
                 (window (get-buffer-window buffer frame)))
-      (with-selected-window window (workbench-home-refresh)))))
+      (with-selected-window window (workbench-home-refresh t)))))
 
 (add-hook 'server-after-make-frame-hook #'workbench-home-restore 80)
 (add-hook 'delete-frame-functions #'workbench-home--forget-frame)
+(add-hook 'after-delete-frame-functions #'workbench-home--refresh-visible)
 (add-hook 'workbench-workspace-change-hook #'workbench-home--refresh-visible)
 (add-hook 'persp-activated-functions #'workbench-home-restore 90)
 

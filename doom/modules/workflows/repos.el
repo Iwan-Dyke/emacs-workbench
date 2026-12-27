@@ -11,6 +11,8 @@
   (load! "repos-data"))
 
 (declare-function workbench-view-buffer "../tools/display")
+(declare-function workbench-workspace-enter "../tools/workspace-navigation")
+(declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
 (declare-function workbench-view-highlight-rows "../tools/display")
 (declare-function workbench-canvas--resize "../tools/canvas-ui")
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
@@ -96,6 +98,11 @@
                   "  ")))
     (user-error "No repo at point")))
 
+(defun workbench-repos-quit ()
+  "Return to the caller, keeping filters and selection."
+  (interactive)
+  (workbench-workspace-leave-view 'repos))
+
 (defconst workbench-repos--commands
   '(("r" "refresh" workbench-repos-refresh)
     ("f" "filter" workbench-repos-cycle-filter)
@@ -115,7 +122,7 @@
     ("i" "info" workbench-repos-info)
     ("C-c v" "view" workbench-panel-toggle)
     ("?" "keys" workbench-repos-help)
-    ("q" "quit" quit-window))
+    ("q" "back" workbench-repos-quit))
   "Key, label and command shared by the footer and both keymaps.")
 
 (load! "repos-cache")
@@ -419,7 +426,7 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
   (interactive)
   (let ((buffer (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode))
         (new (not (+workspace-exists-p (workbench-workspace-name 'repos)))))
-    (+workspace-switch (workbench-workspace-name 'repos) t)
+    (workbench-workspace-enter (workbench-workspace-name 'repos))
     (if-let* ((window (get-buffer-window buffer)))
         (select-window window)
       (switch-to-buffer buffer))

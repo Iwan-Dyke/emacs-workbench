@@ -21,7 +21,7 @@
 (defvar workbench-repos--stale-reason)
 (defvar workbench-resume-projects)
 (declare-function workbench-workspace-name "../system/workspace-registry")
-(declare-function +workspace-switch "ext:workspaces")
+(declare-function workbench-workspace-enter "../tools/workspace-navigation")
 (declare-function workbench-state-file "../tools/profile-state")
 (declare-function workbench-state-read-bytes "../tools/profile-state")
 (declare-function workbench-state-call-with-lock "../tools/profile-state")
@@ -193,8 +193,7 @@ When removing from the UI, require EXPECTED to still be the saved stop."
   "Open the personal Resume workspace, preserving the original buffer."
   (interactive)
   (let ((data (workbench-links--resume)))
-    (unless (equal (+workspace-current-name) (workbench-workspace-name 'resume))
-      (+workspace-switch (workbench-workspace-name 'resume) t))
+    (workbench-workspace-enter (workbench-workspace-name 'resume))
     (set-buffer (window-buffer))
     (workbench-links-show
      "*Resume projects*" data #'workbench-links--resume

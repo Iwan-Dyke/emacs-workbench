@@ -6,6 +6,7 @@
 
 (declare-function workbench-cc-canvas-available-p "command-centre-surface")
 (declare-function workbench-view-window "../tools/display")
+(declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-view-highlight-rows "../tools/display")
 (declare-function workbench-view-resize "../tools/display")
@@ -310,6 +311,11 @@ Continue when hidden so Org consumers receive current personal tickets."
   (when (workbench-cc--owner-p (get-buffer workbench-cc--buffer-name))
     (workbench-cc-refresh)))
 
+(defun workbench-cc-quit ()
+  "Leave PACE without discarding the overview."
+  (interactive)
+  (workbench-workspace-leave-view 'pace))
+
 (defvar workbench-cc-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map "r" #'workbench-cc-redraw)
@@ -318,7 +324,7 @@ Continue when hidden so Org consumers receive current personal tickets."
     (define-key map [tab] #'workbench-cc-next-ticket)
     (define-key map [backtab] #'workbench-cc-previous-ticket)
     (define-key map (kbd "RET") #'workbench-cc--open-ticket-at-point)
-    (define-key map "q" #'quit-window)
+    (define-key map "q" #'workbench-cc-quit)
     (define-key map "h" #'workbench-cc-canvas-left)
     (define-key map "l" #'workbench-cc-canvas-right)
     (define-key map "k" #'workbench-cc-canvas-up)
@@ -372,7 +378,7 @@ Continue when hidden so Org consumers receive current personal tickets."
     [right] #'workbench-cc-canvas-right
     [up] #'workbench-cc-canvas-up
     [down] #'workbench-cc-canvas-down
-    "q" #'quit-window))
+    "q" #'workbench-cc-quit))
 
 (load! "delivery")
 

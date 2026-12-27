@@ -18,6 +18,7 @@
 (declare-function workbench/web-open-url "../tools/web")
 (declare-function workbench-workspace-enter "../tools/workspace-navigation")
 (declare-function workbench-workspace-return "../tools/workspace-navigation")
+(declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-call-with-window-recovery "../tools/display")
 (declare-function workbench-panel-insert "dashboard-canvas")
@@ -59,9 +60,7 @@
 (defun workbench-web-leave ()
   "Keep the current page, returning to the caller on this frame."
   (interactive)
-  (if (equal (+workspace-current-name) (workbench-workspace-name 'web))
-      (workbench-workspace-return (workbench-workspace-name 'web))
-    (quit-window)))
+  (workbench-workspace-leave-view 'web))
 
 (defvar-local workbench-web--columns 0)
 (defvar-local workbench-web--rows nil)

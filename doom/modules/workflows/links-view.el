@@ -21,6 +21,7 @@
 (defvar-local workbench-links--workspace nil)
 (declare-function +workspace-current "ext:workspaces")
 (declare-function workbench-view-buffer "../tools/display")
+(declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
 (declare-function workbench-call-with-window-recovery "../tools/display")
 (defvar evil-normal-state-cursor)
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
@@ -111,9 +112,10 @@
   "Restore the original editor or live PACE overview without resetting it."
   (interactive)
   (workbench-links--view)
-  (if (buffer-live-p workbench-links--origin)
-      (switch-to-buffer workbench-links--origin)
-    (quit-window)))
+  (cond ((eq (plist-get workbench-links--data :kind) 'personal)
+         (workbench-workspace-leave-view 'resume))
+        ((buffer-live-p workbench-links--origin) (switch-to-buffer workbench-links--origin))
+        (t (quit-window))))
 
 (defun workbench-links-click (event)
   (interactive "e")
@@ -165,16 +167,23 @@
      (if existing (buffer-name existing) (generate-new-buffer-name name))
      'workbench-links-mode)))
 
-(defun workbench-links--release-frame (frame)
-  "Dispose only of the private, read-only dashboards owned by FRAME."
+(defun workbench-links--release (owner value)
+  "Dispose only of the private, read-only dashboards with OWNER equal to VALUE."
   (dolist (buffer (buffer-list))
     (with-current-buffer buffer
-      (when (and (eq frame workbench-links--frame)
-                 (derived-mode-p 'workbench-links-mode)
+      (when (and (derived-mode-p 'workbench-links-mode)
+                 (eq value (buffer-local-value owner buffer))
                  (not (buffer-modified-p)) (not buffer-file-name))
         (kill-buffer buffer)))))
 
+(defun workbench-links--release-frame (frame)
+  (workbench-links--release 'workbench-links--frame frame))
+
+(defun workbench-links--release-workspace (workspace)
+  (workbench-links--release 'workbench-links--workspace workspace))
+
 (add-hook 'delete-frame-functions #'workbench-links--release-frame)
+(add-hook 'persp-before-kill-functions #'workbench-links--release-workspace 80)
 
 (defun workbench-links-show (name data rebuild &optional remove-stop)
   "Display DATA in NAME with local callbacks REBUILD and REMOVE-STOP."

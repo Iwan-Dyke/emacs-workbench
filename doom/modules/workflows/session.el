@@ -90,7 +90,10 @@ still requires its explicit opt-in and the current profile's grant.")
        (cl-some (lambda (frame)
                   (and (not (eq frame (selected-frame)))
                        (not (frame-parent frame))
-                       (frame-visible-p frame)
+                       ;; Include minimised/hidden clients, but not the daemon's
+                       ;; internal tty frame, which can retain a stale persp.
+                       (or (frame-visible-p frame) (display-graphic-p frame)
+                           (frame-parameter frame 'client))
                        (equal name (safe-persp-name (get-frame-persp frame)))))
                 (frame-list))))
 
@@ -99,12 +102,12 @@ still requires its explicit opt-in and the current profile's grant.")
 An open but hidden session is inactive.  No opening is done here."
   (let* ((name (workbench-workspace-name id))
          (phase (plist-get (alist-get id workbench--workspace-destinations) :phase)))
-    (cond ((memq phase '(failed opening)) phase)
+    (cond ((eq phase 'opening) phase)
           ((and (fboundp '+workspace-exists-p) (+workspace-exists-p name))
            (if (or (equal name (+workspace-current-name))
                    (workbench--workspace-on-another-frame-p name))
                'active 'inactive))
-          ((eq phase 'closed) 'closed)
+          ((memq phase '(failed closed)) phase)
           (t 'registered))))
 
 (defun workbench-workspace-catalogue ()
@@ -180,14 +183,20 @@ A failed launch rolls back the new perspective, never a pre-existing one."
       (when current (funcall workbench-workspace-home-function)))
     (workbench-workspace-notify)))
 
-(defun workbench/close-workspace ()
-  "Close a tool safely.  Keep Doom's usual close command for projects."
+(defun workbench/close-workspace (&optional id)
+  "Confirm closing a tool, optionally ID selected on Home.
+Keep Doom's usual close command for projects."
   (interactive)
-  (let ((name (+workspace-current-name)))
-    (cond ((and (not current-prefix-arg) (equal name +workspaces-main))
+  (let* ((name (+workspace-current-name))
+         (tool (or id (workbench-workspace-for-name name))))
+    (cond (tool
+           (unless (memq (workbench-workspace-state tool) '(active inactive))
+             (user-error "Select an open workspace to close"))
+           (when (y-or-n-p (format "Close %s and stop its services? "
+                                   (plist-get (alist-get tool workbench--workspace-destinations) :label)))
+             (workbench-workspace-close tool)))
+          ((equal name +workspaces-main)
            (user-error "Home stays open. Select a workspace and press x to close it"))
-          ((and (not current-prefix-arg) (workbench-workspace-for-name name))
-           (workbench-workspace-close (workbench-workspace-for-name name)))
           (t (call-interactively #'+workspace/kill)))))
 
 (defun workbench/open-pace ()
@@ -221,7 +230,9 @@ A failed launch rolls back the new perspective, never a pre-existing one."
                 (error (message "Could not open %s. Retry from Home" step))))))
       (unless (equal workbench--startup-origin (+workspace-current-name))
         (+workspace-switch workbench--startup-origin t))
-      (when steps (+workspace/display)))))
+      (when steps
+        (workbench-workspace-notify)
+        (+workspace/display)))))
 
 (defvar workbench--startup-workspaces-opened nil
   "Non-nil after the first interactive frame of this daemon.")

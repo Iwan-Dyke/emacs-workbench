@@ -306,8 +306,8 @@ This test verifies both are present and data appears after the footer."
     (let ((buf (workbench-repos--render repos)))
       (with-current-buffer buf
         (goto-char (point-min))
-        ;; Search for the footer separator (unique horizontal line before keybindings)
-        (let ((footer-pos (and (search-forward "uit" nil t) (point)))
+        ;; The text footer names the return action before the first checkout.
+        (let ((footer-pos (search-forward "[q] back" nil t))
               (data-pos (and (search-forward "test-repo" nil t) (point))))
           (should footer-pos)
           (should data-pos)

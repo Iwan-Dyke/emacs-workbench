@@ -11,7 +11,8 @@ test_home() {
         '(wb-home-step (function wb-home-permissions))'
     local pair name key
     local -a tools=("slides s" "web w" "files f" "repos r" "ai a" "agenda d")
-    if [[ "$PROFILE" = work ]]; then tools+=("pace p"); fi
+    if [[ "$PROFILE" = work ]]; then tools+=("pace p"); else tools+=("resume u"); fi
+    tools+=("weeknote t")
     for pair in "${tools[@]}"; do
         read -r name key <<< "$pair"
         assert_true "$name opens alone, resumes and releases its resources on close" \

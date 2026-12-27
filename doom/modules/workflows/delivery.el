@@ -6,6 +6,7 @@
 (require 'seq)
 (autoload 'mwheel-scroll "mwheel" nil t)
 (declare-function workbench/feature-links "links-feature")
+(declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
 (load! "delivery-plan")
 (load! "delivery-store")
 (load! "delivery-evidence")
@@ -289,7 +290,7 @@ even at one card per page when it fits."
           ((and (eq workbench-delivery--page 'overview)
                 (or workbench-delivery--open-flows workbench-delivery--expanded))
            (workbench-delivery--fold-dashboard))
-          ((eq workbench-delivery--page 'overview) (quit-window))
+          ((eq workbench-delivery--page 'overview) (workbench-workspace-leave-view 'pace))
           (t (workbench-delivery-overview)))))
 
 (defun workbench-delivery--owner (key)
