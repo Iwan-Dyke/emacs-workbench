@@ -21,6 +21,7 @@
 (declare-function workbench-knot--arrange "knot-tabs")
 (declare-function workbench-knot--page-p "knot-tabs")
 (declare-function workbench-knot--measure "knot-ui")
+(declare-function workbench-knot--panel-size "knot-ui")
 (declare-function workbench-knot--redraw "knot-ui")
 (declare-function workbench-knot--render "knot-ui")
 (declare-function workbench-knot--update-views "knot-ui")
@@ -82,8 +83,7 @@
                  (workbench-knot--redraw s))))))))))
 
 (defun workbench-knot--different-size-p (window)
-  (not (equal (cons (window-body-width window t) (window-body-height window t))
-              workbench-knot--size)))
+  (not (equal (workbench-knot--panel-size window) workbench-knot--size)))
 
 (defun workbench-knot--resize-panel (s window buffer)
   "Coalesce resize events without touching a recycled window or a live drag."
@@ -102,7 +102,7 @@
           (when-let* (((eq workbench-knot--role 'graph)) (size workbench-knot--size))
             (workbench-knot--measure s window)
             (when (or (/= (car size) (window-body-width window t))
-                      (> (abs (- (cdr size) (window-body-height window t)))
+                      (> (abs (- (cadr size) (window-body-height window t)))
                          (* 2 (frame-char-height))))
               (workbench-knot--fit s)))
           (workbench-knot--render s window))))))

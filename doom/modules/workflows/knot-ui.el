@@ -430,6 +430,12 @@
       ('library (workbench-knot--library-text s))
       ('inspector (workbench-knot--inspector-text s)))))
 
+(defun workbench-knot--panel-size (window)
+  "Measure WINDOW and its text cells, including font-only display changes."
+  (let ((frame (window-frame window)))
+    (list (window-body-width window t) (window-body-height window t)
+          (frame-char-width frame) (frame-char-height frame))))
+
 (defun workbench-knot--render (s window)
   (with-selected-window window
     (let ((inhibit-read-only t) (key (get-text-property (line-beginning-position) 'workbench-knot-key))
@@ -443,7 +449,7 @@
          (goto-char pos)
          (set-window-start window start t)
          (signal (car err) (cdr err))))
-      (setq workbench-knot--size (cons (window-body-width window t) (window-body-height window t)))
+      (setq workbench-knot--size (workbench-knot--panel-size window))
       (goto-char (point-min))
       (let ((match (and key (text-property-search-forward 'workbench-knot-key key #'equal))))
         (cond (match (goto-char (prop-match-beginning match)))
@@ -516,8 +522,7 @@
               (unless (if (eq workbench-knot--role 'graph)
                           (workbench-knot--same-map-p s old)
                         (and key (equal workbench-knot--panel-key key)
-                             (equal workbench-knot--size
-                                    (cons (window-body-width w t) (window-body-height w t)))))
+                             (equal workbench-knot--size (workbench-knot--panel-size w))))
                 (workbench-knot--render s w)
                 (setq workbench-knot--panel-key (workbench-knot--panel-version s)))))))))
   (force-mode-line-update t))

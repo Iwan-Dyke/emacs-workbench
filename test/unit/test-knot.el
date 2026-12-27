@@ -452,6 +452,27 @@
     (should-not (workbench-knot--hit s '(120 . 78)))
     (should (= 25 (workbench-knot--line-distance '(3 . 4) '(0 . 0) '(0 . 0))))))
 
+(ert-deftest knot/monitor-font-remeasures-graph-space-without-resetting-user-zoom ()
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (let* ((s (workbench-test-knot)) (workbench-knot--role 'graph)
+             (window (selected-window)) (row 18) workbench-knot--size painted)
+        (cl-letf (((symbol-function 'frame-char-height) (lambda (&optional _) row))
+                  ((symbol-function 'window-body-width) (lambda (&rest _) 1280))
+                  ((symbol-function 'window-body-height) (lambda (&rest _) 900))
+                  ((symbol-function 'workbench-knot--active-p) (lambda (_) t))
+                  ((symbol-function 'workbench-knot--fit) (lambda (_) (ert-fail "Reset zoom")))
+                  ((symbol-function 'workbench-knot--draw-panel) (lambda (&rest _) (setq painted t))))
+          (setq workbench-knot--size (workbench-knot--panel-size window))
+          (should-not (workbench-knot--different-size-p window))
+          (setq row 27)
+          (should (workbench-knot--different-size-p window))
+          (workbench-knot--resize-panel s window (window-buffer window))
+          (should painted)
+          (should (= (workbench-knot--height s) (- 900 (* 4 27) 6)))
+          (should-not (workbench-knot--different-size-p window)))))))
+
 (ert-deftest knot/popup-during-drag-preserves-image-coordinates ()
   (let* ((s (workbench-test-knot))
          (workbench-knot--drag-window (selected-window))
