@@ -15,6 +15,7 @@
   "Functions called with the session and previous model after verification.")
 (define-error 'workbench-knot-view-error "KNOT view refresh failed")
 (declare-function workbench-async-run "../tools/async-eval")
+(declare-function workbench-knot--configuration "knot-config")
 
 
 (defvar workbench-knot-poll-seconds 30
@@ -26,6 +27,7 @@
 (defconst workbench-knot--reply-limit (* 32 1024 1024)
   "Maximum UTF-8 bytes in a single Library, Questions or note response.")
 (defconst workbench-knot--limit-message "KNOT transfer exceeds the 32 MiB limit")
+(defconst workbench-knot--grant-message "KNOT grant unavailable. Check the profile and reopen")
 (defvar workbench-knot--directory)
 (defconst workbench-knot--script
   (expand-file-name "../../../tools/knot_bridge.py" workbench-knot--directory))
@@ -36,6 +38,11 @@
 (defun workbench-knot--active-p (s)
   (and s (eq s workbench-knot--current)
        (equal (car (workbench-knot--config s)) (default-value 'workbench/profile))))
+
+(defun workbench-knot--granted-p (s)
+  "Recheck the dataset and executable at I/O boundaries, outside redisplay."
+  (and (workbench-knot--active-p s)
+       (equal (workbench-knot--config s) (ignore-errors (workbench-knot--configuration)))))
 
 (defun workbench-knot--get (s table &optional id)
   (workbench-knot-snapshot-get (workbench-knot--model s) table id))
@@ -87,15 +94,17 @@
 (defun workbench-knot--pipe (s command input started callback)
   "Register the worker with STARTED before it can deliver to CALLBACK.
 Independent frames and write jobs must never cancel each other."
+  (unless (workbench-knot--granted-p s) (user-error "%s" workbench-knot--grant-message))
   (let ((default-directory workbench-knot--directory) owner)
     (workbench-async-run
      (make-symbol "knot") command
      (lambda (status text)
-       (when (and owner (workbench-knot--active-p s))
+       (when (and owner (eq s workbench-knot--current))
          (funcall callback owner
-                  (pcase status
-                    (0 (workbench-knot--reply text))
-                    ('limit (workbench-knot--failure workbench-knot--limit-message))))))
+                  (cond ((not (workbench-knot--granted-p s))
+                         (workbench-knot--failure workbench-knot--grant-message))
+                        ((eq status 0) (workbench-knot--reply text))
+                        ((eq status 'limit) (workbench-knot--failure workbench-knot--limit-message))))))
      :input input :timeout workbench-knot-timeout :label "KNOT" :private t
      :limit workbench-knot--reply-limit
      :started (lambda (proc) (setq owner proc) (funcall started proc)))
@@ -117,10 +126,9 @@ Independent frames and write jobs must never cancel each other."
           (workbench-knot--stale s) nil)))
 
 (defun workbench-knot--finish (s generation proc reply)
-  (when (and (workbench-knot--active-p s) (eq proc (workbench-knot--reader s)))
+  (when (and (eq s workbench-knot--current) (eq proc (workbench-knot--reader s)))
     (setf (workbench-knot--reader s) nil)
-    (if (/= generation (workbench-knot--generation s))
-        (when (workbench-knot--pending s) (workbench-knot--refresh s))
+    (when (= generation (workbench-knot--generation s))
       (condition-case nil
           (workbench-knot--accept s reply)
         (workbench-knot-view-error
@@ -131,7 +139,10 @@ Independent frames and write jobs must never cancel each other."
          (setf (workbench-knot--stale s)
                (or (and reply (gethash "error" reply))
                    "Worker failed, timed out or returned invalid data"))))
-      (force-mode-line-update t))))
+      (force-mode-line-update t))
+    ;; Returning to the workspace can queue a read without advancing the
+    ;; generation. A foreground refresh or a file event can advance it.
+    (when (workbench-knot--pending s) (workbench-knot--refresh s))))
 
 (defconst workbench-knot--directories
   '("graph" "notes" "notes/revisions" "sources" "sources/revisions"
@@ -182,8 +193,14 @@ Independent frames and write jobs must never cancel each other."
 
 (defun workbench-knot--refresh (s &optional force)
   (when (workbench-knot--active-p s)
-    (if (workbench-knot--reader s)
-        (setf (workbench-knot--pending s) t)
+    (cond
+     ((not (workbench-knot--granted-p s))
+      (workbench-knot--unwatch s)
+      (setf (workbench-knot--pending s) nil
+            (workbench-knot--stale s) workbench-knot--grant-message)
+      (force-mode-line-update t))
+     ((workbench-knot--reader s) (setf (workbench-knot--pending s) t))
+     (t
       (setf (workbench-knot--pending s) nil)
       ;; Re-arm even when the next read is unchanged or fails validation.
       (workbench-knot--watch s workbench-knot--directories)
@@ -196,7 +213,7 @@ Independent frames and write jobs must never cancel each other."
              (lambda (proc) (setf (workbench-knot--reader s) proc))
              (lambda (proc reply) (workbench-knot--finish s generation proc reply)))
           (error (setf (workbench-knot--stale s) "Cannot start KNOT Python")))
-        (force-mode-line-update t)))))
+        (force-mode-line-update t))))))
 
 (defun workbench-knot-refresh ()
   (interactive)
@@ -219,7 +236,8 @@ Independent frames and write jobs must never cancel each other."
                          (workbench-knot--refresh s))))))
 
 (defun workbench-knot--monitor (s)
-  (workbench-knot--watch s workbench-knot--directories)
+  (when (workbench-knot--granted-p s)
+    (workbench-knot--watch s workbench-knot--directories))
   (when (and workbench-knot-poll-seconds (not (workbench-knot--poll s)))
     (let ((interval (min 600 (max 1 workbench-knot-poll-seconds))))
       (setf (workbench-knot--poll s)
@@ -230,11 +248,20 @@ Independent frames and write jobs must never cancel each other."
                                       (not (workbench-knot--debounce s)))
                              (workbench-knot--refresh s))))))))
 
+(defun workbench-knot--unwatch (s)
+  (let ((watches (workbench-knot--watches s)))
+    (setf (workbench-knot--watches s) nil (workbench-knot--watch-ids s) nil)
+    (dolist (entry watches)
+      (ignore-errors (file-notify-rm-watch (cdr entry))))))
+
 (defun workbench-knot--stop-monitor (s)
   "Release the watches, polling and workers owned by session S."
   (dolist (timer (list (workbench-knot--debounce s) (workbench-knot--poll s)))
     (when timer (cancel-timer timer)))
-  (dolist (entry (workbench-knot--watches s))
-    (ignore-errors (file-notify-rm-watch (cdr entry))))
-  (dolist (p (list (workbench-knot--reader s) (workbench-knot--writer s)))
-    (when (and p (process-live-p p)) (delete-process p))))
+  (setf (workbench-knot--debounce s) nil (workbench-knot--poll s) nil
+        (workbench-knot--pending s) nil)
+  (workbench-knot--unwatch s)
+  (let ((jobs (list (workbench-knot--reader s) (workbench-knot--writer s))))
+    (setf (workbench-knot--reader s) nil (workbench-knot--writer s) nil)
+    (dolist (p jobs)
+      (when (and (processp p) (process-live-p p)) (delete-process p)))))

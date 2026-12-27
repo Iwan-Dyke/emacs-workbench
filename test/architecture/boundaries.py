@@ -48,7 +48,8 @@ def check(name, *, allow=None, forbid=()):
 
 for module in ("knot-types", "knot-snapshot", "knot-config", "slides-content"):
     check(module, allow=())
-check("knot-data", allow=("tools/async-eval.el", workflow("knot-snapshot"), workflow("knot-types")))
+check("knot-data", allow=("tools/async-eval.el", workflow("knot-config"),
+                          workflow("knot-snapshot"), workflow("knot-types")))
 for module in ("knot-geometry", "knot-labels", "knot-canvas", "knot-live"):
     check(module, forbid=("knot-ui", "knot-workspace", "knot-graph", "knot-physics", "knot-reader"))
 for module in ("slides-source", "slides-markdown"):

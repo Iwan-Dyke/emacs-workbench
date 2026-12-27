@@ -376,8 +376,13 @@ identical rows within those blocks. An absent or incompatible block list
 falls back to a full reply. Version 1 still accepts per-row stamps.
 
 The Emacs client admits a reply only from the active read
-generation. It checks the index, endpoints, pins and body references
-before exchanging models. Do not expose this owner interface as a server.
+generation. Before starting a worker and accepting its reply, it rechecks
+the daemon profile, canonical dataset and Python grant. Revocation keeps
+the last verified model stale and rejects late data. A previously submitted
+save might have committed. Check the head before retrying. Closing the
+workspace releases the session. The client checks the index, endpoints,
+pins and body references before exchanging models. Keep this owner
+interface local.
 
 ### Questions protocol
 
