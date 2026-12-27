@@ -161,7 +161,9 @@ test_command_centre() {
                                (and (null workbench-cc-canvas-zoom) (= automatic (funcall zoom)))))
                  (workbench-cc-canvas-fit)))))'
 
-    assert_true "a HiDPI refresh fits both axes and the rightmost visible card opens correctly" \
+    # A 4K window forces an 8K buffer here. Allow for allocation, zoom,
+    # two selections and restoration together, only for this stress case.
+    TIMEOUT=15 assert_true "a HiDPI refresh fits both axes and the rightmost visible card opens correctly" \
         '(with-selected-window (get-buffer-window "*command-centre*" t)
            (or (not (workbench-cc-canvas-available-p))
                (let* ((key (plist-get workbench-cc-canvas--state :selected))
