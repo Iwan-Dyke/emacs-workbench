@@ -67,7 +67,7 @@ SIZE is the nominal diameter. MAX-WIDTH bounds a wider mark in a fixed slot.
 An undecorated theme consumes no space."
   (let ((r (* size 0.5)))
     (pcase (workbench-panel-design brush)
-      ('skyline (let ((span (min (or max-width (* 2 size)) (ceiling (* size 1.45)))))
+      ('scanner (let ((span (min (or max-width (* 2 size)) (ceiling (* size 1.45)))))
                   (workbench-panel-wing brush (+ left (* span 0.5)) y (* span 0.5))
                   span))
       ('fleet (workbench-panel--cog brush (+ left r) y r) size)
@@ -82,10 +82,10 @@ RADIUS and OUTLINE preserve the ordinary panel style on other themes."
          (weight (if (and focus (or outline design)) 2 1))
          (right (+ x w)) (bottom (+ y h)))
     (workbench-canvas-box brush x y w h (if focus :focus :panel)
-                          (pcase design ((or 'skyline 'fleet) 0) ('orrery (min 22 (/ h 3))) (_ radius))
+                          (pcase design ((or 'scanner 'fleet) 0) ('orrery (min 22 (/ h 3))) (_ radius))
                           ink weight)
     (pcase design
-      ('skyline
+      ('scanner
        ;; Opposite clipped corners, like a folded metal plate.
        (let ((cut (min 16 (/ h 6))))
          (dolist (p (list (list right y -1) (list x bottom 1)))

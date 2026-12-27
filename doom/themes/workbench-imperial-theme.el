@@ -33,6 +33,7 @@
    (instrument  highlight)
    (badge       blue)
    (keywords    red)
+   (numbers     orange)
    (warning     yellow)))
 
 ;;; workbench-imperial-theme.el ends here

@@ -1,8 +1,7 @@
-;;; workflows/home-art.el --- Optional Home header illustrations -*- lexical-binding: t; -*-
+;;; workflows/home-art.el --- Optional Home illustrations -*- lexical-binding: t; -*-
 
-;; Source artwork in a 600 × 76 view box. These are static drawings, never
-;; status indicators. Render at the destination pixel density, with one
-;; replaceable tile per Home buffer. No icons, image files or external fonts.
+;; Static drawings, never status indicators. Each Home buffer keeps at
+;; most one header and one selection mark at the current pixel density.
 (require 'cl-lib)
 (unless (featurep 'workbench-dashboard-design) (load! "dashboard-design"))
 (declare-function workbench-panel-wing "dashboard-design")
@@ -21,19 +20,66 @@
 (declare-function workbench-canvas-segment "../tools/canvas-path")
 
 (defvar-local workbench-home--banner-tile nil)
+(defvar-local workbench-home--focus-tile nil)
+
+(defun workbench-home--illustrate (brush x y w h scale fill cached paint)
+  "Centre a W × H illustration on BRUSH at X, Y with local SCALE and FILL.
+Run PAINT on a fresh brush only when CACHED no longer fits. Return the tile
+and its key for reuse at any position."
+  (let* ((colours (workbench-canvas-brush-colours brush))
+         (density (workbench-canvas-brush-scale brush))
+         (key (list w h scale colours))
+         (width (round (* w scale))) (height (round (* h scale))))
+    (unless (equal key (car cached))
+      (let ((tile (workbench-canvas-make-surface width height (plist-get colours fill))))
+        (funcall paint (workbench-canvas-make-brush
+                        :surface tile :scale scale :colours colours))
+        (setq cached (cons key tile))))
+    (workbench-canvas-blit (workbench-canvas-brush-surface brush) (cdr cached)
+                           (round (- (* x density) (* width 0.5)))
+                           (round (- (* y density) (* height 0.5))))
+    cached))
 
 (defun workbench-home-focus-art (brush x y r)
   "Engrave the open space on a tall selected tile around X, Y at radius R."
+  ;; Include the fleet crosshair and the outermost dial in the bitmap.
+  (let ((dx (+ r 13)) (dy (+ r 3)))
+    (setq workbench-home--focus-tile
+          (workbench-home--illustrate
+           brush x y (* dx 2) (* dy 2) (workbench-canvas-brush-scale brush)
+           :focus workbench-home--focus-tile
+           (lambda (tile) (workbench-home--mark tile dx dy r))))))
+
+(defun workbench-home--mark (brush x y r)
+  "Draw the selection mark on BRUSH at X, Y with radius R."
   (let ((ink (workbench-panel-tint brush :focus :instrument 0.49))
         (dim (workbench-panel-tint brush :focus :instrument 0.21)))
     (pcase (workbench-panel-design brush)
-      ('skyline
-       (workbench-panel-wing brush x y (* 1.54 r) dim)
-       (dolist (side '(-1 1))
-         (dotimes (i 3)
-           (let ((a (+ x (* side (- (* r 1.54) (* 6 i))))))
-             (workbench-canvas-segment brush a (+ y (* r 0.04))
-                                       (- a (* side 6)) (+ y (* r 0.42)) 2 ink)))))
+      ('scanner
+       ;; Broken ridges, scan line and four framing marks.
+       (let* ((cy (- y (* r 0.12))) (weight (* r 0.046)))
+         (dotimes (i 6)
+           (let ((d (* r (+ 0.13 (* i 0.13)))))
+             (if (= (mod i 3) 1)
+                 (let ((a (if (= i 1) 235 304)))
+                   (workbench-canvas-arc brush x cy d weight 180 a ink)
+                   (workbench-canvas-arc brush x cy d weight (+ a 21) 360 ink))
+               (workbench-canvas-arc brush x cy d weight 180 360 ink))
+             (dolist (side '(-1 1))
+               (let* ((a (+ x (* side d))) (inside (- a (* side weight)))
+                      (len (* r (- 0.97 (* 0.09 i))))
+                      (end (+ cy len)) (bend (* len (if (= side -1) -0.31 0.24))))
+                 (workbench-canvas-path brush ink
+                   (list (vector a cy) (vector a (+ cy (* len 0.6)) (+ a bend) end)
+                         (vector (+ inside bend) end)
+                         (vector inside (+ cy (* len 0.6)) inside cy)))))))
+         (workbench-canvas-segment brush x cy (- x (* r 0.074)) (+ y (* r 0.65)) weight ink)
+         (workbench-canvas-box brush (- x r 5) (+ y 4) (+ r r 10) 1
+                               (workbench-panel-tint brush :focus :accent 0.74))
+         (dolist (a (list (- x r 3) (+ x r -4)))
+           (dolist (b (list (- y r) (+ y r -7)))
+             (workbench-canvas-box brush a (if (> b y) (+ b 6) b) 7 1 dim)
+             (workbench-canvas-box brush (if (> a x) (+ a 6) a) b 1 7 ink)))))
       ('fleet
        (workbench-canvas-arc brush x y r 1 0 360 ink)
        (dotimes (i 9)
@@ -56,42 +102,76 @@
              (workbench-canvas-disc brush cx cy 1.8 amber)))
          (workbench-canvas-disc brush x (+ y r) 2.5 amber))))))
 
-(defun workbench-home--skyline (brush)
-  "Layer a city skyline, rooftop signal and stepped towers on BRUSH."
-  (let ((haze (workbench-panel-tint brush :bg :instrument 0.14))
-        (steel (workbench-panel-tint brush :bg :instrument 0.45))
-        (lit (workbench-panel-tint brush :bg :accent 0.82)))
-    ;; A narrow cone and the pool of light it casts on low cloud.
-    (workbench-canvas-path brush haze [[236 59] [335 6] [354 34] [243 59]])
-    (workbench-canvas-disc brush 345 20 19 haze)
-    (workbench-canvas-disc brush 345 20 16 lit)
-    (workbench-panel-wing brush 345 20 13 :bg)
-    (dolist (point '((97 24) (161 17) (227 33) (281 15) (377 14) (452 11) (508 30)))
-      (workbench-canvas-disc brush (car point) (cadr point) 0.9 steel))
-    ;; The far shore and windows are deterministic, even on a fresh repaint.
-    (dotimes (i 47)
-      (let* ((x (+ 18 (* 12 i)))
-             (h (+ 3 (mod (* i 17) (min 30 (+ 4 i i) (- 96 i i))))))
-        (workbench-canvas-box brush x (- 69 h) 13 h haze)))
-    (dolist (building '((43 60 24) (72 53 17) (106 42 19) (130 51 22)
-                        (148 31 15) (168 45 13) (185 25 28) (214 52 28)
-                        (250 46 14) (267 38 20) (292 56 29) (311 51 19)
-                        (343 57 25) (379 31 26) (411 49 14) (431 41 18)
-                        (463 51 22) (493 47 14) (516 56 22) (539 62 24)))
-      (pcase-let* ((`(,x ,y ,w) building) (h (- 69 y)) (mid (+ x (/ w 2))))
-        (when (< y 49)
-          (workbench-canvas-box brush (+ x 3) (- y 5) (- w 6) 6 :line)
-          (workbench-canvas-box brush (- mid 2) (- y 9) 5 5 steel)
-          (workbench-canvas-box brush mid (- y 20) 1 12 steel)
-          (when (< y 39) (workbench-canvas-disc brush (+ mid 0.5) (- y 20) 1 lit)))
-        (workbench-canvas-box brush x y w h :line)
-        (workbench-canvas-box brush x (+ y 1) (floor (* 0.7 w)) (1- h) :panel)
-        (cl-loop for row from 0 below (- h 4) by 5 do
-                 (let ((col (mod (+ x (* 3 row)) (- w 5))))
-                   (workbench-canvas-box brush (+ x 2 col) (+ y row 3) 2 2
-                                         (if (zerop (mod (+ x row) 4)) lit steel))))))
-    (workbench-canvas-box brush 4 69 592 1 :line)
-    (workbench-canvas-box brush 177 69 60 1 lit)))
+(defun workbench-home--batcomputer (brush)
+  "Draw a five-monitor console in cool light, with a recessed control deck."
+  (let ((edge (workbench-panel-tint brush :bg :instrument 0.64))
+        (glass (workbench-panel-tint brush :bg :instrument 0.095))
+        (light (workbench-panel-tint brush :bg :accent 0.87)))
+    ;; Hinge the screens in towards the centre, with the keyboard in front.
+    (dolist (side '(-1 1))
+      (cl-flet ((at (dx) (+ 300 (* side dx))))
+        (dolist (screen '((85 190 14 5 54 62) (196 272 21 12 53 59)))
+          (pcase-let ((`(,a ,b ,top ,rise ,bottom ,drop) screen))
+            (workbench-canvas-path brush edge
+              (list (vector (at a) top) (vector (at b) rise)
+                    (vector (at b) drop) (vector (at a) bottom)))
+            (workbench-canvas-path brush glass
+              (list (vector (at (+ a 2)) (+ top 2)) (vector (at (- b 2)) (+ rise 2))
+                    (vector (at (- b 2)) (- drop 2)) (vector (at (+ a 2)) (- bottom 2))))))
+        (workbench-canvas-box brush (at 82) 22 1 22 light)
+        (workbench-canvas-box brush (min (at 195) (at 191)) 25 4 18 :line)
+        (workbench-canvas-box brush (min (at 275) (at 86)) 64 189 2 :line)
+        (workbench-canvas-box brush (min (at 203) (at 102)) 67 101 1 edge)
+        (dotimes (j 3) (workbench-canvas-box brush (at (+ 201 (* j 7))) 61 4 1 light))))
+    ;; Outer monitors. Spectral bars on the left, paired traces on the right.
+    (dotimes (i 14)
+      (let ((h (+ 4 (* 18 (abs (* (cos (* i 0.62)) (sin (* i 0.38))))))))
+        (workbench-canvas-box brush (+ 38 (* 4 i)) (- 47 h) 2 h (if (> h 14) light edge))))
+    (workbench-canvas-box brush 37 50 32 1 edge)
+    (dotimes (i 29)
+      (let ((h (* (sin (* i 0.34)) 10)) (x (+ 509 (* 1.9 i))))
+        (workbench-canvas-box brush x (- 36 (abs h)) 1 (* 2 (abs h)) :line)
+        (workbench-canvas-disc brush x (+ 36 h) 1 light)
+        (workbench-canvas-disc brush x (- 36 h) 1 edge)))
+    ;; Left sweep. Right side carries a fixed waveform and a tuning scale.
+    (workbench-canvas-arc brush 146 34 21 1 0 360 edge)
+    (workbench-canvas-arc brush 146 34 15 1 0 360 :line)
+    (workbench-canvas-box brush 117 34 58 1 :line)
+    (workbench-canvas-box brush 146 14 1 40 :line)
+    (workbench-canvas-path brush :focus [[146 34] [145 14] [154 15] [162 22]])
+    (workbench-canvas-segment brush 146 34 162 22 1.5 :accent)
+    (dolist (p '((139 25) (154 40) (136 45)))
+      (workbench-canvas-disc brush (car p) (cadr p) 1.6 light))
+    (dotimes (i 6)
+      (workbench-canvas-box brush 178 (+ 18 (* i 5)) (if (= i 2) 7 4) 2 edge))
+    (dotimes (i 37)
+      (let* ((freq (* (sin (* i 0.78)) (sin (* i 0.33))))
+             (amp (+ 1.5 (* (abs freq) 14))))
+        (workbench-canvas-box brush (+ 396 (* i 2.3)) (- 33 amp) 1 (* 2 amp)
+                              (if (> amp 7) light edge))))
+    (workbench-canvas-box brush 422 52 60 1 :line)
+    (workbench-canvas-box brush 455 51 10 2 light)
+    ;; Centre display, horizontal graticule, sight and illuminated insignia.
+    (workbench-canvas-path brush edge
+      [[218 10] [227 1] [373 1] [382 10] [382 53] [373 62] [227 62] [218 53]])
+    (workbench-canvas-path brush :panel
+      [[220 11] [228 3] [372 3] [380 11] [380 52] [372 60] [228 60] [220 52]])
+    (dotimes (i 9) (workbench-canvas-box brush 225 (+ 7 (* 6 i)) 150 1 glass))
+    (dotimes (i 4)
+      (let ((angle (+ 9 (* i 90))))
+        (workbench-canvas-arc brush 300 32 27 1 angle (+ angle 72) edge)))
+    (workbench-canvas-arc brush 300 32 22 1 0 360 :line)
+    (workbench-canvas-box brush 274 2 52 2 light)
+    (workbench-panel-wing brush 300 32 46 :focus)
+    (workbench-panel-wing brush 300 32 43 :accent)
+    (dolist (x '(227 360))
+      (workbench-canvas-box brush x 31 13 1 light)
+      (workbench-canvas-box brush (+ x 6) 26 1 11 light))
+    (workbench-canvas-path brush :line [[211 64] [389 64] [403 74] [197 74]])
+    (dotimes (i 22)
+      (dolist (y '(66 70))
+        (workbench-canvas-box brush (+ 213 (* i 8)) y 6 2
+                              (if (and (= y 66) (= (mod i 7) 0)) light :panel))))))
 
 (defun workbench-home--fleet (brush)
   "Draw a scarlet side elevation with plotting marks and escorts on BRUSH."
@@ -183,24 +263,16 @@
 HEIGHT is in logical pixels. Omit the art if it would crowd the controls."
   (let* ((colours (workbench-canvas-brush-colours brush))
          (paint (pcase (plist-get colours :design)
-                  ('skyline #'workbench-home--skyline)
+                  ('scanner #'workbench-home--batcomputer)
                   ('fleet #'workbench-home--fleet)
                   ('orrery #'workbench-home--orrery)))
          (density (workbench-canvas-brush-scale brush))
          (fit (min 1.0 (/ width 600.0) (/ height 76.0))))
     (when (and paint (>= fit 0.5))
-      (let* ((scale (* fit density))
-             (key (cons scale colours))
-             (w (round (* scale 600))) (h (round (* scale 76))))
-        (unless (equal key (car workbench-home--banner-tile))
-          (let ((tile (workbench-canvas-make-surface w h (plist-get colours :bg))))
-            (funcall paint (workbench-canvas-make-brush
-                            :surface tile :scale scale :colours colours))
-            (setq workbench-home--banner-tile (cons key tile))))
-        (workbench-canvas-blit
-         (workbench-canvas-brush-surface brush) (cdr workbench-home--banner-tile)
-         (round (- (* density (+ x (* 0.5 width))) (* 0.5 w)))
-         (round (- (* density y) (* 0.5 h))))))))
+      (setq workbench-home--banner-tile
+            (workbench-home--illustrate
+             brush (+ x (* 0.5 width)) y 600 76 (* fit density)
+             :bg workbench-home--banner-tile paint)))))
 
 (provide 'workbench-home-art)
 ;;; home-art.el ends here

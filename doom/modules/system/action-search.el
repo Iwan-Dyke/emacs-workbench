@@ -121,7 +121,7 @@
      ("C-x C--" text-scale-adjust "Make text smaller" "zoom out font size decrease")
      ("C-x C-0" text-scale-adjust "Reset text size" "zoom font")
      ("SPC w t" workbench/switch-theme "Switch theme"
-      "wayne tech batman imperial empire star wars starwars tardis doctor who 12th twelve twelfth matrix terminal tui graphical canvas colours appearance dark light mode"))
+      "wayne tech batman arkham batcomputer imperial empire star wars starwars tardis doctor who 12th twelve twelfth matrix terminal tui graphical canvas colours appearance dark light mode"))
     ("Code"
      ("C-o" evil-jump-backward "Go back to the last location" "jump")
      ("M-g g" goto-line "Go to line number" "jump")

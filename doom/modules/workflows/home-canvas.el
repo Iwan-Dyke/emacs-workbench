@@ -73,7 +73,7 @@ frame requires another page. All measurements are logical Canvas pixels."
          (ink (workbench-home--ink brush icon focus))
          (base (workbench-canvas-mix (plist-get (workbench-canvas-brush-colours brush) :bg) ink 0.17)))
     (workbench-canvas-box brush x y 36 36 base
-                          (pcase design ('fleet 2) ('skyline 6) ('orrery 18) (_ 10)))
+                          (pcase design ('fleet 2) ('scanner 6) ('orrery 18) (_ 10)))
     (when (eq design 'orrery)
       (workbench-canvas-arc brush (+ x 18) (+ y 18) 21 1.2 28 295 ink)
       (workbench-canvas-disc brush (+ x 34) (+ y 5) 2.3 :accent))
@@ -148,7 +148,7 @@ frame requires another page. All measurements are logical Canvas pixels."
     (workbench-home--icon brush (plist-get item :icon) left top focus)
     (when key
       (workbench-canvas-box brush (- right 26) top 26 24 (if focus :accent :card)
-                            (pcase design ('fleet 0) ('skyline 3) ('orrery 12) (_ 6))
+                            (pcase design ('fleet 0) ('scanner 3) ('orrery 12) (_ 6))
                             (and design (not focus) :line))
       (workbench-canvas-label-at brush 3 key (- right 26) (+ top 12) 26
                                  (if focus :bg :fg) 'centre))
@@ -230,7 +230,7 @@ Return nil for page changes, project shortcuts or an invalidated image."
       (workbench-canvas-label-at brush 1 (capitalize profile) (+ title 102) (+ y 3)
                                  (- fx title 111) :muted))
     (workbench-canvas-box brush fx (- y 18) field 36 :panel
-                          (pcase design ('fleet 1) ('skyline 5) ('orrery 18) (_ 10)) :line)
+                          (pcase design ('fleet 1) ('scanner 5) ('orrery 18) (_ 10)) :line)
     (unless compact
       (workbench-canvas-disc brush (+ fx 20) (- y 1) 6 :muted)
       (workbench-canvas-disc brush (+ fx 20) (- y 1) 4 :panel)

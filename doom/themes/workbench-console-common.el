@@ -27,7 +27,6 @@ and standalone theme loads need no Canvas dependencies."
         (type        magenta)
         (strings     teal)
         (variables   fg)
-        (numbers     orange)
         (region      base3)
         (error       red)
         (success     green)

@@ -33,6 +33,7 @@
    (instrument  cyan)
    (badge       cyan)
    (keywords    orange)
+   (numbers     orange)
    (warning     yellow)))
 
 ;;; workbench-tardis-theme.el ends here
