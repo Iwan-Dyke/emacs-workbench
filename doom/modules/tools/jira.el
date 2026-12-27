@@ -275,6 +275,9 @@ Check again before publication, including hooks that update Org."
 (defvar workbench-jira--timer nil
   "Timer for automatic Jira refresh.")
 
+(defvar workbench-jira--timer-request nil
+  "Ordering token of the Jira worker owned by the automatic timer, if any.")
+
 (defvar workbench-jira-after-refresh-hook nil
   "Hook run after Jira data is refreshed. Called with no arguments.
 Consumers (command centre, org) add functions here to react to new data.")
@@ -357,8 +360,9 @@ Pass the token from `workbench-jira-begin-refresh' for deferred results."
          workbench-jira-status-wip ,workbench-jira-status-wip
          workbench-jira-status-done ,workbench-jira-status-done))
 
-(defun workbench-jira-refresh ()
+(defun workbench-jira-refresh (&optional automatic)
   "Refresh the Jira cache asynchronously and run hooks when done.
+AUTOMATIC marks a job owned by the timer, not a user's manual refresh.
 Spawns a child Emacs (batch) via `workbench-async-eval' that runs the
 three fetch calls and returns the result as a plist."
   (interactive)
@@ -373,10 +377,14 @@ three fetch calls and returns the result as a plist."
                                       :done (workbench-jira--fetch-done)
                                       :next (workbench-jira--fetch-next))))
                     result))))
+    (setq workbench-jira--timer-request (and automatic request))
     (workbench-async-eval
      'jira form
      (workbench-jira-refresh-consumer
-      (lambda (data) (workbench-jira-merge-cache data request)))
+      (lambda (data)
+        (when (or (not automatic) (eql workbench-jira--timer-request request))
+          (when automatic (setq workbench-jira--timer-request nil))
+          (workbench-jira-merge-cache data request))))
      60 "Jira refresh")))
 
 (defun workbench-jira-ensure-cache (&optional field)
@@ -386,8 +394,8 @@ three fetch calls and returns the result as a plist."
 
 (defun workbench-jira--maybe-refresh ()
   "Refresh if Emacs is not in the middle of user input."
-  (unless (input-pending-p)
-    (workbench-jira-refresh)))
+  (when (and (timerp workbench-jira--timer) (not (input-pending-p)))
+    (workbench-jira-refresh t)))
 
 (defvar workbench-jira--timer-clients nil
   "Explicit timer clients.  Merely configuring Jira never requests collection.")
@@ -402,7 +410,10 @@ three fetch calls and returns the result as a plist."
                            #'workbench-jira--maybe-refresh)))
     (when (timerp workbench-jira--timer)
       (cancel-timer workbench-jira--timer)
-      (setq workbench-jira--timer nil))))
+      (setq workbench-jira--timer nil))
+    (when workbench-jira--timer-request
+      (setq workbench-jira--timer-request nil)
+      (workbench-async-cancel 'jira))))
 
 (defun workbench-jira-start-timer (&optional client)
   "Request background refresh for CLIENT, or for the interactive user."
