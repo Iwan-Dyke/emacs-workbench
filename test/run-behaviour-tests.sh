@@ -5,7 +5,7 @@ set -uo pipefail
 # Starts an isolated Doom daemon and checks it via emacsclient.
 #
 # Usage: test/run-behaviour-tests.sh [work|personal] [suite]
-# Suites: all, files-frames, delivery, delivery-demo, knot, knot-text, knot-mouse, knot-bench
+# Suites: all, home, files-frames, delivery, delivery-demo, knot, knot-text, knot-mouse, knot-bench
 # Default profile: work (has the most to test — command centre, Jira board)
 # Requires a synced Doom installation and a graphical display.
 
@@ -23,6 +23,8 @@ CLIENT_PID=""
 
 # shellcheck source=test/behaviour/harness.sh
 source "$REPO_ROOT/test/behaviour/harness.sh" || exit 1
+# shellcheck source=test/behaviour/home.sh
+source "$REPO_ROOT/test/behaviour/home.sh" || exit 1
 # shellcheck source=test/behaviour/delivery.sh
 source "$REPO_ROOT/test/behaviour/delivery.sh" || exit 1
 # shellcheck source=test/behaviour/startup.sh
@@ -64,7 +66,7 @@ esac
 printf '\n\033[1mEmacs Workbench — Behaviour Tests (%s profile)\033[0m\n\n' "$PROFILE"
 
 case "$SUITE" in
-    all|files-frames|knot|knot-text|knot-mouse|knot-bench) ;;
+    all|home|files-frames|knot|knot-text|knot-mouse|knot-bench) ;;
     delivery|delivery-demo)
         [[ "$PROFILE" = work ]] || die "Delivery requires the work profile"
         if [[ "$SUITE" = delivery-demo ]]; then
@@ -72,7 +74,7 @@ case "$SUITE" in
             SUITE=delivery
         fi
         ;;
-    *) die "Expected all, files-frames, delivery, delivery-demo, knot, knot-text, knot-mouse or knot-bench suite, got $SUITE" ;;
+    *) die "Expected all, home, files-frames, delivery, delivery-demo, knot, knot-text, knot-mouse or knot-bench suite, got $SUITE" ;;
 esac
 
 prepare_environment
@@ -96,10 +98,14 @@ if [[ "$SUITE" == knot* ]]; then
             sh -c 'export KNOT_XTEST_DISPLAY=$DISPLAY; exec emacs -g 163x46+0+0 -l "$WORKBENCH_KNOT_DRIVER"'
     elif [[ "$SUITE" == knot-text ]]; then
         command -v script >/dev/null || die "knot-text requires util-linux script"
+        # With closed CI stdin, script can send NUL as the first key (set
+        # mark, entering Evil visual state). Keep a private, empty input open.
+        mkfifo "$RUN_DIR/terminal-input" || die "Cannot isolate terminal input"
         # Let the child shell expand the exported, quoted driver path.
         # shellcheck disable=SC2016
         TERM=xterm-256color timeout 90 script -eqc \
-            'stty rows 36 cols 120; exec emacs -nw -l "$WORKBENCH_KNOT_DRIVER"' /dev/null >/dev/null
+            'stty rows 36 cols 120; exec emacs -nw -l "$WORKBENCH_KNOT_DRIVER"' /dev/null \
+            <>"$RUN_DIR/terminal-input" >/dev/null
     else
         timeout 300 emacs -l "$WORKBENCH_KNOT_DRIVER"
     fi
@@ -125,6 +131,8 @@ if [[ "$DEMO" = true ]]; then
     info "j/k move, Tab expands Stories, p opens People, ? lists keys."
     wait "$CLIENT_PID"
     exit "$?"
+elif [[ "$SUITE" = home ]]; then
+    test_home
 elif [[ "$SUITE" = files-frames ]]; then
     test_files_frames
 elif [[ "$SUITE" = delivery ]]; then

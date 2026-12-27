@@ -1,0 +1,26 @@
+# shellcheck shell=bash
+# Disposable real Doom frames. Integrated tools use the harness's offline programs.
+
+test_home() {
+    local TIMEOUT=15
+    info "── Home workspace ──"
+    assert_true "Home preserves focus in Canvas, zoom and native text" \
+        '(progn (load (expand-file-name "~/bin/home-steps.el") nil t)
+                (wb-home-step (function wb-home-appearance)))'
+    assert_true "Denied grants leave only Home and do not open KNOT readers" \
+        '(wb-home-step (function wb-home-permissions))'
+    local pair name key
+    local -a tools=("slides s" "web w" "files f" "repos r" "ai a" "agenda d")
+    if [[ "$PROFILE" = work ]]; then tools+=("pace p"); fi
+    for pair in "${tools[@]}"; do
+        read -r name key <<< "$pair"
+        assert_true "$name opens alone, resumes and releases its resources on close" \
+            "(wb-home-step (lambda () (wb-home-tool (quote $name) \"$key\")))"
+    done
+    assert_true "Late registration appears in Home, click, resume and close keep a split and draft" \
+        '(wb-home-step (function wb-home-round-trip))'
+    assert_true "A failed launch releases its job, rolls back and can be retried" \
+        '(wb-home-step (function wb-home-retry))'
+    assert_true "A pinned project becomes recent and reopens the edited file at point" \
+        '(wb-home-step (function wb-home-project))'
+}

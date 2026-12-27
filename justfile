@@ -95,6 +95,8 @@ test-all:
     just test-graphical
 
 test-graphical:
+    just test-behaviour work home
+    just test-behaviour personal home
     just test-behaviour work
     just test-behaviour work delivery
     just test-behaviour personal

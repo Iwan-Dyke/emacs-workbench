@@ -62,11 +62,23 @@ test_files_frames() {
            (and (equal "files" (+workspace-current-name))
                 (progn (workbench/open-home) (equal "Home" (+workspace-current-name)))))'
 
+    assert_true "Repos is initialised before sharing its view across frames" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (execute-kbd-macro (kbd "r"))
+           (and (equal (+workspace-current-name) "repos")
+                (eq (get-buffer "*repos*") (window-buffer))
+                (progn (workbench/open-home) t)))'
+
     if ! timeout "$TIMEOUT" emacsclient --socket-name "$SOCKET" -c -n \
             -F '((name . "Files test frame"))' > "$RUN_DIR/second-frame.log" 2>&1; then
         fail "open second frame ($(cat "$RUN_DIR/second-frame.log"))"
         return
     fi
+
+    assert_true "Each frame has its own Home and cannot close another client's active session" \
+        '(progn (load (expand-file-name "~/bin/links-steps.el") nil t)
+                (load (expand-file-name "~/bin/home-steps.el") nil t)
+                (wb-links-two-frames (function wb-home-frames)))'
 
     assert_equal "Files restores a different directory and file in each frame" \
         '(let* ((frame-b (seq-find (lambda (frame)
