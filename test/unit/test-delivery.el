@@ -466,6 +466,25 @@
           (should (assoc "F" (plist-get automatic :hits)))))
       (should-not (workbench-delivery--rows-layout (list 430 900 k 38 150) model "A" nil nil)))))
 
+(ert-deftest delivery/narrow-canvas-footer-fits-large-fonts-and-keeps-help ()
+  ;; At 150%, a 510px window can fit the Canvas but only 37 text cells.
+  (with-temp-buffer
+    (let ((workbench-delivery--model nil))
+      (cl-letf (((symbol-function 'workbench-cc-canvas--image)
+                 (lambda (&rest _) '(image :type canvas :data [])))
+                ((symbol-function 'workbench-delivery--paint) #'ignore)
+                ((symbol-function 'workbench-canvas-refresh) #'ignore))
+        (dolist (cols '(18 23 26 32 33 37 42 45 46 58 85 160))
+          (workbench-delivery--render-canvas
+           (list :columns cols :width 490 :height 590 :k 1 :zoom 100))
+          (forward-line 1)
+          (let ((footer (buffer-substring (point) (point-max))))
+            (should (< (string-width footer) cols))
+            (when (< cols 46) (should (string-match-p "[?] keys" footer)))
+            (when (>= cols 33)
+              (dolist (step '(-1 0 1))
+                (should (text-property-any (point) (point-max) 'workbench-cc-zoom-step step))))))))))
+
 (ert-deftest delivery/rows-fit-every-workflow-in-one_column-at-every-scale ()
   (let ((model '(:rows ((:id "A") (:id "B") (:id "C")))))
     (dolist (width '(700 910 1280 1800 2560))
