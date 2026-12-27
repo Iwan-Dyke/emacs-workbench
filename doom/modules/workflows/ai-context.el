@@ -41,6 +41,7 @@ While REDISPLAYING, Emacs temporarily selects each window to paint its
 mode line. Use the recorded selection only for display, never for a query."
   (let ((window (if redisplaying (old-selected-window) (frame-selected-window))))
     (and scope
+         (workbench-context--profile-p scope)
          (window-live-p window)
          (eq (window-frame window) (selected-frame))
          (eq (selected-frame) (workbench-context--scope-frame scope))
@@ -77,7 +78,10 @@ to interpret printed Lisp or trust text from a buffer as instructions."
   (condition-case err
       (let* ((scope workbench-context--share)
              (caller (and scope (workbench-context--directory default-directory))))
-        (unless (equal profile workbench/profile) (workbench-context--deny 'wrong-profile))
+        (unless (and (equal profile (default-value 'workbench/profile))
+                     (equal profile workbench/profile)
+                     (or (not scope) (workbench-context--profile-p scope)))
+          (workbench-context--deny 'wrong-profile))
         (unless scope (workbench-context--deny 'disabled))
         (unless (and caller
                      (or (workbench-context--inside-p caller (workbench-context--scope-root scope))

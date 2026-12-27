@@ -98,6 +98,7 @@
 
 (defun workbench-trace--require-owner ()
   (unless (and workbench-trace--scope
+               (workbench-context--profile-p workbench-trace--scope)
                (eq (current-buffer) (workbench-trace--buffer))
                (eq (current-buffer) (window-buffer))
                (eq (+workspace-current) (workbench-context--scope-workspace workbench-trace--scope))
@@ -151,8 +152,7 @@
           ('limit (user-error "Trace too large. Choose a smaller package"))
           ('failed (user-error "Could not start Trace. Check the Workbench launcher"))
           (0 nil)
-          (_ (user-error "%s" (if (string-empty-p text) "Trace stopped before it completed"
-                                (string-trim (truncate-string-to-width text 800))))))
+          (_ (user-error "Trace failed. Check the symbol, saved files and just setup-trace")))
         (let ((data (json-parse-string text :object-type 'plist :array-type 'list :null-object nil)))
           (unless (and (eq (plist-get data :version) 1)
                        (member workbench-trace--source (plist-get data :scope))
@@ -161,9 +161,12 @@
           (setq workbench-trace--data data)
           (workbench-trace--watch)
           (workbench-trace--render #'workbench/trace-visit)))
+    (user-error
+     (setq workbench-trace--data nil)
+     (workbench-trace--notice (error-message-string err) 'warning))
     (error
      (setq workbench-trace--data nil)
-     (workbench-trace--notice (error-message-string err) 'warning))))
+     (workbench-trace--notice "Invalid Trace response. Check the installed version" 'warning))))
 
 (defun workbench-trace--run (launcher &optional exclusions)
   "Run the local graph tool with an argument list. No shell or agent is involved."
@@ -176,8 +179,10 @@
                   (list "--" workbench-trace--target))
      (lambda (status text)
        (when (buffer-live-p view)
-         (with-current-buffer view (workbench-trace--result status text))))
-     :input exclusions :timeout 20 :limit 2000000 :label "Trace")))
+         (with-current-buffer view
+           (when (and workbench-trace--scope (workbench-context--profile-p workbench-trace--scope))
+             (workbench-trace--result status text)))))
+     :input exclusions :timeout 20 :limit 2000000 :label "Trace" :private t)))
 
 (defun workbench/trace-refresh (&optional keep-selection)
   "Rebuild from disk without saving. Interactive refreshes KEEP-SELECTION."
@@ -201,7 +206,8 @@
            (lambda (status names)
              (when (buffer-live-p view)
                (with-current-buffer view
-                 (if (not (eq status 0))
+                 (if (not (and (eq status 0) workbench-trace--scope
+                               (workbench-context--profile-p workbench-trace--scope)))
                      (workbench-trace--notice "Could not check project exclusions" 'warning)
                    (let ((blocked
                           (seq-filter
@@ -209,7 +215,7 @@
                              (workbench-context--excluded-p (workbench-trace--checkout-path name)))
                            (split-string names "\0" t))))
                      (workbench-trace--run launcher (string-join blocked "\0")))))))
-           :label "Trace exclusions" :timeout 5 :limit 4000000)))
+           :label "Trace exclusions" :timeout 5 :limit 4000000 :private t)))
     (error (workbench-trace--notice (error-message-string err) 'warning))))
 
 (defun workbench/trace (&optional prompt)

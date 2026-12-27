@@ -10,9 +10,15 @@
 (declare-function +workspace-current "ext:workspaces")
 (declare-function workbench--workspace-directory "../system/core")
 (declare-function workbench--project-ai-window "ai")
+(defvar workbench/profile)
 
 (cl-defstruct (workbench-context--scope (:constructor workbench-context--make-scope))
-  frame workspace root checkout)
+  frame workspace root checkout profile)
+
+(defun workbench-context--profile-p (scope)
+  "Only the profile that created SCOPE can use it, regardless of local bindings."
+  (and (equal workbench/profile (default-value 'workbench/profile))
+       (equal workbench/profile (workbench-context--scope-profile scope))))
 
 (defcustom workbench-context-exclude-regexp nil
   "Additional regexp matching project-relative paths to exclude from AI context."
@@ -74,7 +80,8 @@ Never fall back past an ineligible file to a different editor."
                                                   (directory-file-name checkout)))
           (workbench-context--deny 'private-project))
         (workbench-context--make-scope
-         :frame (selected-frame) :workspace workspace :root root :checkout checkout)))))
+         :frame (selected-frame) :workspace workspace :root root :checkout checkout
+         :profile (default-value 'workbench/profile))))))
 
 (defun workbench-context--inside-p (path root)
   "Check canonical PATH is in ROOT without crossing into a nested checkout."

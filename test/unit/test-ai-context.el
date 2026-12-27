@@ -59,6 +59,17 @@
     (should-not (memq 'workbench-context--indicator global-mode-string))
     (should (eq (workbench-context-query "personal") 'disabled))))
 
+(ert-deftest ai-context/a-grant-cannot-follow-a-local-or-daemon-profile-change ()
+  (workbench-test-with-context
+    (workbench/toggle-ai-context)
+    (with-current-buffer (window-buffer)
+      (setq-local workbench/profile "work")
+      (should (eq 'wrong-profile (workbench-context-query "work")))
+      (kill-local-variable 'workbench/profile))
+    (let ((workbench/profile "work"))
+      (should (eq 'wrong-profile (workbench-context-query "work"))))
+    (should (stringp (workbench-context-query "personal")))))
+
 (ert-deftest ai-context/follows-unsaved-editor-and-preserves-state ()
   (workbench-test-with-context
     (workbench/toggle-ai-context)
