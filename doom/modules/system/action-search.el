@@ -44,7 +44,7 @@
     ("f" workbench/trace-from "Trace from another function")
     ("o" workbench/trace-preview "Preview the selected location")
     ("C-c t" workbench/ai-codex-transcript "Show the Codex transcript" "history")
-    ("<escape>" evil-normal-state "Leave insert mode" "stop typing normal escape")
+    ("<escape>" evil-normal-state "Leave insert mode" "stop typing normal escape vim evil")
     ("C-c <escape>" vterm-send-escape "Send Escape to the terminal" "agent menu cancel")
     ("C-u" workbench/ai-scroll-up "Scroll up through the AI response" "history")
     ("C-c 1" workbench-knot-tab "Browse the KNOT library")
@@ -88,13 +88,12 @@
     ("Projects and files"
      ("SPC p O" workbench/open-project-workspace-dwim "Open project without panes" "lightweight dashboard")
      ("SPC w d" workbench/show-project-dashboard "Show project dashboard" "repo info")
-     ("SPC p p" projectile-switch-project "Switch project")
      ("SPC f f" find-file "Open a file" "find path new create" "C-x C-f" "SPC .")
      ("SPC f r" recentf-open-files "Open a recent file" "history")
      ("SPC f m" workbench/open-files "Open file manager" "directory dired folders")
      ("SPC e" workbench/open-project-tree "Toggle the file tree" "explorer sidebar treemacs" "e")
      ("SPC b b" persp-switch-to-buffer "Switch buffer in this workspace" "open files" "SPC ,")
-     ("C-x b" switch-to-buffer "Switch buffer across workspaces" "open files")
+     ("C-x b" switch-to-buffer "Switch buffer across workspaces" "open files" "SPC b B")
      ("SPC b k" kill-current-buffer "Close current buffer" "file kill"))
     ("Panes"
      ("SPC w 3" split-window-right "Split right" "window pane vertical side by side" "C-x 3")
@@ -116,8 +115,8 @@
      ("-" workbench-cc-canvas-zoom-out "Zoom out of the board")
      ("0" workbench-cc-canvas-fit "Fit the board to the window" "zoom reset")
      ("C-c v" workbench-panel-toggle "Switch between Canvas and text" "dashboard view")
-     ("C-x C-=" text-scale-adjust "Make text larger" "zoom in font size" "C-x C-+")
-     ("C-x C--" text-scale-adjust "Make text smaller" "zoom out font size")
+     ("C-x C-=" text-scale-adjust "Make text larger" "zoom in font size bigger increase" "C-x C-+")
+     ("C-x C--" text-scale-adjust "Make text smaller" "zoom out font size decrease")
      ("C-x C-0" text-scale-adjust "Reset text size" "zoom font")
      ("SPC w t" workbench/switch-theme "Switch theme" "colours appearance dark light mode"))
     ("Code"
@@ -128,7 +127,9 @@
      ("SPC a t" workbench/trace "Trace code flow and impact" "callers tests chiasmus")
      ("SPC c x" +default/diagnostics "Show errors and warnings" "diagnostics problems")
      ("SPC c f" +format/region-or-buffer "Format code" "indent selection")
-     ("SPC s s" +default/search-buffer "Search this buffer" "find text file")
+     ("SPC s s" +default/search-buffer "Search this buffer" "find text file" "SPC s b")
+     ("SPC c k" +lookup/documentation "Show documentation" "function help")
+     ("SPC c c" compile "Compile code" "build")
      ("SPC g b" magit-branch-checkout "Switch Git branch" "checkout"))
     ("Tools"
      ("SPC w b" workbench/open-web "Open the web browser" "eww")
@@ -151,6 +152,8 @@
     ("Help"
      ("SPC +" workbench/toggle-key-menus "Switch short or full key menus" "show all hints shortcuts")
      ("SPC h k" describe-key "Explain a key" "which shortcut binding help what does this do")
+     ("SPC h w" where-is "Find a command's keys" "which shortcut binding help")
+     ("SPC h m" describe-mode "Explain this mode" "help")
      ("SPC h b m" which-key-show-major-mode "Show keys for this mode" "local shortcuts help")
      ("SPC h b b" describe-bindings "List all key bindings" "shortcuts cheat sheet help")
      ("SPC :" execute-extended-command "Run any Emacs command" "all commands M-x advanced" "M-x"))))
@@ -160,7 +163,7 @@
   (let ((hide (equal tool visible)))
     (append (list key command
                   (concat (if hide "Hide AI pane · " "Open AI beside code · ") (capitalize tool))
-                  (concat "assistant agent pane toggle " (if hide "close" "show")
+                  (concat "assistant agent pane toggle " (if hide "close" "show ask chat")
                           (when (eq command 'workbench/toggle-project-ai) " default")))
             aliases)))
 
@@ -178,9 +181,11 @@
        ("C-t" workbench/toggle-popup-terminal "Toggle terminal" "open close popup shell" "SPC t p" "t")
        ("SPC w g" workbench/open-repos "Browse repositories" "repos open")
        ("SPC TAB ." +workspace/switch-to "Switch workspace" "jump tab")
+       ("SPC TAB TAB" +workspace/display "Show workspaces" "list tabs")
        ("SPC w h" workbench/open-home ,(if pace "Go home to PACE" "Go home")
         ,(if pace "jira team delivery dashboard" "dashboard"))
        ("SPC p o" workbench/open-project-workspace-full-layout "Open project with coding layout" "tree pane")
+       ("SPC p p" projectile-switch-project "Switch project" "show list projects")
        ("SPC p f" projectile-find-file "Find a project file" "locate" "SPC SPC")
        ("SPC p s" +default/search-project "Search project code" "find text grep" "SPC /")
        ("SPC g g" workbench/toggle-popup-magit "Toggle Git status" "open magit changes diff")
@@ -209,6 +214,7 @@
     ;; PACE remaps Evil's s to support.  KNOT remaps save-buffer in the
     ;; opposite direction, so the original or the effective binding can match.
     (when (and (commandp target)
+               (not (memq target '(ignore ignore-event undefined)))
                (or (eq target command) (eq (key-binding sequence nil t) command)))
       (cons label target))))
 
@@ -241,9 +247,9 @@ and show alternate routes, including the profile's named assistant."
   "Offer editing commands only where text entry makes sense."
   (unless buffer-read-only
     `(("Editing"
-       ("i" evil-insert "Start typing" "edit insert mode")
+       ("i" evil-insert "Start typing" "edit insert mode vim evil")
        ("<escape>" evil-exit-visual-state "Leave selection mode" "stop visual normal escape")
-       ("v" evil-visual-char "Select text" "visual mode mark")
+       ("v" evil-visual-char "Select text" "visual mode mark vim evil")
        ("V" evil-visual-line "Select a line" "visual mode mark")
        ("C-x h" mark-whole-buffer "Select all text" "highlight mark buffer")
        ("p" evil-paste-after ,(if (use-region-p) "Paste over selection" "Paste after cursor")
@@ -251,6 +257,9 @@ and show alternate routes, including the profile's named assistant."
        ("u" evil-undo "Undo last edit")
        ("C-x u" undo "Undo last edit")
        ("C-r" evil-redo "Redo last edit")
+       ,@(when buffer-file-name
+           '(("SPC f S" write-file "Save as" "file" "C-x C-w")
+             ("SPC f y" +default/yank-buffer-path "Copy file path" "clipboard filename")))
        ("M-;" comment-dwim "Comment or uncomment" "code selection")
        ("M-%" query-replace "Find and replace text" "search change")
        ("C-x F" company-files "Complete a file path")

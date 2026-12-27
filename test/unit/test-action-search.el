@@ -26,7 +26,20 @@
       (define-key map [remap save-buffer] #'backward-char)
       (should (equal (workbench-actions--binding "C-x C-s" #'save-buffer)
                      '("C-x C-s" . backward-char)))
+      (define-key map [remap save-buffer] #'ignore)
+      (should-not (workbench-actions--binding "C-x C-s" #'save-buffer))
       (should-not (workbench-actions--binding "i" #'forward-char)))))
+
+(ert-deftest actions/save-as-only-for-editable-files ()
+  (with-temp-buffer
+    (let ((workbench/profile "personal") (workbench/default-ai-tool "codex"))
+      (should-not (assoc "Save as" (workbench-actions--choices)))
+      (setq buffer-file-name "/synthetic/file.txt")
+      (let ((row (cdr (assoc "Save as" (workbench-actions--choices)))))
+        (should (eq (workbench-action-command row) #'write-file))
+        (should (member "C-x C-w" (workbench-action-keys row))))
+      (setq buffer-read-only t)
+      (should-not (assoc "Save as" (workbench-actions--choices))))))
 
 (ert-deftest actions/refresh-active-keys-and-merge-equivalent-paths ()
   (with-temp-buffer

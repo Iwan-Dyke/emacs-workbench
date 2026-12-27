@@ -151,6 +151,23 @@ test_additional_keybindings() {
 
 test_action_search() {
     info "── Finding commands by intent ──"
+    assert_true "short menus use real Doom labels and preserve the hidden shortcuts" \
+        '(with-temp-buffer
+           (emacs-lisp-mode)
+           (evil-normal-state)
+           (let ((workbench-short-key-menus t)
+                 (hints (lambda (key)
+                          (mapcar (function which-key--maybe-replace)
+                                  (which-key--get-current-bindings (kbd key))))))
+             (and (equal (cdr (assoc "SPC ?" (funcall hints "SPC"))) "Find an action")
+                  (equal (cdr (assoc "SPC p" (funcall hints "SPC"))) "Projects")
+                  (equal (cdr (assoc "SPC h k" (funcall hints "SPC h"))) "Explain a key")
+                  (equal (cdr (assoc "C-x C-f" (funcall hints "C-x"))) "Open file")
+                  (not (assoc "SPC p i" (funcall hints "SPC p")))
+                  (commandp (key-binding (kbd "SPC p i")))
+                  (let ((workbench-short-key-menus nil))
+                    (consp (assoc "SPC p i" (funcall hints "SPC p")))))))'
+
     assert_true "Space, Ctrl-X and the typing leader open the same finder" \
         '(with-temp-buffer
            (emacs-lisp-mode)
@@ -196,11 +213,14 @@ test_action_search() {
                                 (car (completion-all-completions query minibuffer-completion-table
                                                                 nil (length query))))
                               (list "spc tx" "space tk" "ctrl t" "spc po" "SPC p O" "spc w0"
-                                    "git" "search project" "all commands" "which key"))))
+                                    "git" "search project" "all commands" "which key"
+                                    "ask ai" "bigger text" "workspaces" "open project"))))
                   (workbench-actions--read (workbench-actions--choices))))
               (list "Open AI beside code · Codex" "Open AI beside code · Kiro" "Toggle terminal"
                     "Open project with coding layout" "Open project without panes" "Close this pane"
-                    "Toggle Git status" "Search project code" "Run any Emacs command" "Explain a key"))))'
+                    "Toggle Git status" "Search project code" "Run any Emacs command" "Explain a key"
+                    (concat "Open AI beside code · " (capitalize workbench/default-ai-tool))
+                    "Make text larger" "Show workspaces" "Open project with coding layout"))))'
 
     assert_true "real completion starts typing, splits right from Insert and closes only the split" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))

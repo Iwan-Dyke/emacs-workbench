@@ -65,13 +65,44 @@ session.  SPC h b b lists bindings regardless of this setting."
            (if workbench-short-key-menus "Short" "Full")))
 
 (defconst workbench--space-hints
-  '(("?" . "Find an action") ("+" . "Show full menus")
-    ("a" . "AI assistants") ("t" . "Terminals")
-    ("p" . "Projects") ("g" . "Git") ("f" . "Files") ("b" . "Buffers")
-    ("e" . "Toggle file tree") ("c" . "Code") ("n" . "Notes & KNOT")
-    ("s" . "Search") ("w" . "Windows & tools") ("TAB" . "Workspaces")
-    ("SPC" . "Find project file") ("/" . "Search project")
-    ("h" . "Help") (":" . "All commands") ("q" . "Quit")))
+  '(("?" "Find an action" "Find an action") ("+" "Show short menus" "Show full menus")
+    ("a" "group:AI" "AI assistants") ("t" "group:terminals" "Terminals")
+    ("p" "group:project" "Projects") ("g" "group:git" "Git") ("f" "group:file" "Files")
+    ("b" "group:buffer" "Buffers") ("e" "Toggle project tree" "Toggle file tree")
+    ("c" "group:code" "Code") ("n" "group:notes" "Notes & KNOT") ("s" "group:search" "Search")
+    ("w" "group:workbench" "Windows & tools") ("TAB" "group:workspace" "Workspaces")
+    ("SPC" "Find file in project" "Find project file") ("/" "Search project" "Search project")
+    ("h" "group:help" "Help") (":" "M-x" "All commands") ("q" "group:quit/session" "Quit"))
+  "Key, original description and concise label for the Space menu.")
+
+;; Keep the built-in groups useful on a laptop.  These keys only control
+;; visibility.  Read the actual descriptions so local overrides stay true.
+(defconst workbench--short-groups
+  '(("f" "f" "r" "m" "s" "S" "R" "y")
+    ("b" "b" "B" "k" "l" "n" "p" "N" "x")
+    ("p" "p" "o" "O" "f" "s" "S" "r" "c" "T")
+    ("g" "g" "b" "B" "L" "S" "U" "/")
+    ("c" "d" "D" "i" "k" "r" "f" "a" "x" "c")
+    ("s" "s" "B" "d" "f" "i" "p" "w")
+    ("TAB" "TAB" "." "`" "n" "r" "d" "[" "]")
+    ("h" "b" "k" "m" "w" "x" "e" "h" "r")
+    ("q" "f" "q" "r" "s" "l")))
+
+(defconst workbench--short-labels
+  '(("helpful-key" . "Explain a key") ("describe-key" . "Explain a key")
+    ("where-is" . "Find a command's keys") ("describe-mode" . "Explain this mode")
+    ("helpful-command" . "Explain a command") ("doom/help" . "Doom help")
+    ("view-echo-area-messages" . "Recent messages") ("group:bindings" . "Shortcuts")
+    ("group:reload" . "Reload")
+    ("embark-bindings" . "All key bindings") ("which-key-show-major-mode" . "This mode")
+    ("which-key-show-minor-mode-keymap" . "Minor mode shortcuts")
+    ("which-key-show-keymap" . "Choose a keymap") ("which-key-show-top-level" . "Top level")
+    ("which-key-show-full-keymap" . "Full keymap")
+    ("Find file" . "Open file") ("Yank file path" . "Copy file path")
+    ("Kill buffer" . "Close buffer") ("Kill this workspace" . "Close workspace")
+    ("Delete frame" . "Close frame") ("LSP Rename" . "Rename symbol")
+    ("LSP Execute code action" . "Code actions") ("Magit switch branch" . "Switch branch")
+    ("Magit buffer log" . "File history") ("Magit dispatch" . "More Git actions")))
 
 (defconst workbench--control-x-hints
   '(("Find an action" . "Find an action")
@@ -104,9 +135,12 @@ session.  SPC h b b lists bindings regardless of this setting."
        (when-let* ((hint (cdr (assoc (cdr pair) workbench--control-x-hints))))
          (cons (car pair) hint)))
       (`(,_ ,key)
-       (when-let* ((hint (cdr (assoc key workbench--space-hints))))
-         (cons (car pair) hint)))
-      (`(,_ "a" ,(and key (or "a" "p")))
+       ;; which-key also asks for each submenu title with a blank description.
+       (when-let* ((entry (assoc key workbench--space-hints)))
+         (cond ((member (cdr pair) (list "" (cadr entry))) (cons (car pair) (nth 2 entry)))
+               (t pair))))
+      ((and `(,_ "a" ,(and key (or "a" "p")))
+            (guard (member (cdr pair) '("Open AI workspace" "Toggle default AI pane"))))
        (let ((tool (default-value 'workbench/default-ai-tool)))
          (if (member tool '("codex" "kiro" "claude"))
              (cons (car pair) (concat (if (equal key "a") "Workspace · " "Default pane · ")
@@ -114,7 +148,10 @@ session.  SPC h b b lists bindings regardless of this setting."
            pair)))
       (`(,_ "w" ,(or "m" "u"))
        (and (equal (default-value 'workbench/profile) "personal") pair))
-      (_ pair)))))
+      ((and `(,_ ,group ,key)
+            (let allowed (cdr (assoc group workbench--short-groups)))
+            (guard (and allowed (not (member key allowed))))) nil)
+      (_ (cons (car pair) (or (cdr (assoc (cdr pair) workbench--short-labels)) (cdr pair))))))))
 
 (setq which-key-idle-delay 0.35)
 (with-eval-after-load 'which-key
@@ -128,8 +165,8 @@ session.  SPC h b b lists bindings regardless of this setting."
                (cons (list (rx string-start
                                (or (seq "C-x " (or (+ (not " ")) "ESC ESC"))
                                    (seq (optional "M-") "SPC "
-                                        (or (+ (not " ")) "a a" "a p" "w m" "w u"
-                                            (seq (+ (not " ")) " " (or "<escape>" "C-g")))))
+                                        (optional (or "h b " (seq (+ (not " ")) " ")))
+                                        (+ (not " "))))
                                string-end))
                      #'workbench--key-hint)))
 
