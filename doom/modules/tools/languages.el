@@ -6,6 +6,7 @@
 (defvar markdown-enable-wiki-links)
 (defvar markdown-fontify-code-blocks-natively)
 (declare-function lsp-deferred "ext:lsp-mode")
+(declare-function color-rgb-to-hex "color")
 
 (after! lsp-mode
   (setq lsp-headerline-breadcrumb-enable nil
