@@ -14,7 +14,7 @@
 (declare-function workbench-links--relative-p "links-location")
 (declare-function workbench-links--root "links-location")
 (declare-function workbench-links--stamp "links-location")
-(declare-function workbench-links--status "links-location")
+(declare-function workbench-repos-cached-status "repos-cache")
 (declare-function workbench-links-show "links-view")
 (declare-function workbench-links-update-visible "links-view")
 (defvar workbench-repos-snapshot-functions)
@@ -134,7 +134,7 @@ When removing from the UI, require EXPECTED to still be the saved stop."
 
 (defun workbench-links--project-row (dir all stops)
   (let* ((root (workbench-links--root dir))
-         (status (workbench-links--status root))
+         (status (workbench-repos-cached-status root))
          (stop (seq-find (lambda (s) (equal (plist-get s :root) dir)) stops))
          (live (workbench-links--live-files root))
          (file (or (plist-get stop :file) (car live)))

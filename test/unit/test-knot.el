@@ -1,6 +1,7 @@
 ;;; test-knot.el --- KNOT navigation, state and lifecycle -*- lexical-binding: t; -*-
 
 (require 'test-helper)
+(workbench-test-load-module "modules/workflows/repos-cache")
 (dolist (file '("tools/canvas-draw" "workflows/knot" "workflows/knot-data"
                 "workflows/knot-graph" "workflows/knot-reader" "workflows/knot-ui"
                 "workflows/knot-workspace"))
@@ -202,11 +203,19 @@
          (workbench-repos--stale-reason nil)
          (workbench-repos--statuses '((:path "/example" :upstream "origin" :behind 8 :ahead 1))))
     (should-not (workbench-knot--tracking s))
-    (push '(:path "/example/dataset" :upstream "origin" :behind 2 :ahead 0)
+    (push '(:path "/example/dataset" :upstream "origin" :compared t :behind 2 :ahead 0)
           workbench-repos--statuses)
     (should (string-search "2 behind" (workbench-knot--tracking s)))
     (setq workbench-repos--stale-reason 'scan)
     (should (string-search "stale" (workbench-knot--tracking s)))))
+
+(ert-deftest knot/missing-git-comparison-is-never-zero-divergence ()
+  (let* ((s (make-workbench-knot--session :config '("personal" "/example/dataset")))
+         (workbench-repos--stale-reason nil)
+         (workbench-repos--statuses '((:path "/example/dataset" :upstream "origin"
+                                      :state clean :compared nil :ahead 0 :behind 0))))
+    (should (string-search "unavailable" (workbench-knot--tracking s)))
+    (should-not (string-search "0 behind" (workbench-knot--tracking s)))))
 
 (ert-deftest knot/live-requires-its-own-profile-grant ()
   (let ((workbench/profile "work")

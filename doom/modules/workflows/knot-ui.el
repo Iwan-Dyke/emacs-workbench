@@ -77,8 +77,7 @@
 (defvar-local workbench-knot--size nil)
 (defvar-local workbench-knot--resize nil)
 (defvar-local workbench-knot--panel-key nil)
-(defvar workbench-repos--statuses nil)
-(defvar workbench-repos--stale-reason nil)
+(declare-function workbench-repos-cached-status "repos-cache")
 
 (define-derived-mode workbench-knot-graph-mode special-mode "KNOT"
   (setq-local cursor-type nil truncate-lines t))
@@ -98,11 +97,13 @@
 (defun workbench-knot--tracking (s)
   "Read only the matching checkout in this daemon's existing Repos cache."
   (when-let* ((root (nth 1 (workbench-knot--config s)))
-              (repo (seq-find (lambda (row) (equal root (plist-get row :path)))
-                              (bound-and-true-p workbench-repos--statuses))))
-    (cond ((or (bound-and-true-p workbench-repos--stale-reason)
+              ((fboundp 'workbench-repos-cached-status))
+              (repo (workbench-repos-cached-status root)))
+    (cond ((or (plist-get repo :stale-reason)
                (eq 'unknown (plist-get repo :state)))
            (propertize "    Repos cache stale" 'face 'warning))
+          ((and (plist-get repo :upstream) (not (plist-get repo :compared)))
+           "    Upstream comparison unavailable")
           ((plist-get repo :upstream)
            (format "    Cached upstream  %s ahead  %s behind"
                    (plist-get repo :ahead) (plist-get repo :behind))))))

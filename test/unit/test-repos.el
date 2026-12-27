@@ -8,6 +8,16 @@
 (workbench-test-load-module "modules/workflows/repos-data.el")
 (workbench-test-load-module "modules/workflows/repos.el")
 
+(ert-deftest repos/cache-lookup-never-recurses-or-mutates-the-row ()
+  (let ((workbench-repos--statuses '((:path "/example/root/" :state clean)))
+        (workbench-repos--stale-reason 'scan))
+    (should-not (workbench-repos-cached-status "/example/root/sub"))
+    (let ((row (workbench-repos-cached-status "/example/root")))
+      (should (eq (plist-get row :stale-reason) 'scan))
+      (setf (plist-get row :state) 'unknown)
+      (should (eq (plist-get (car workbench-repos--statuses) :state) 'clean))
+      (should-not (plist-member (car workbench-repos--statuses) :stale-reason)))))
+
 (defun workbench-test--scan-without-display ()
   "Run the real scan without leaving a dashboard for other tests."
   (with-temp-buffer

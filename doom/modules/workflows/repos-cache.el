@@ -2,6 +2,7 @@
 
 ;; A scan can succeed with an empty list. A status check refreshes the
 ;; existing set of checkouts, so it can never clear a failed full scan.
+(require 'seq)
 (declare-function workbench-async-eval "../tools/async-eval")
 (defvar doom-user-dir)
 
@@ -21,6 +22,18 @@
   "Functions called with the original Repos buffer after an accepted result.
 The owner can be dead. Consumers may read the snapshot, including its
 stale reason. Refreshing a view must not initiate a new scan.")
+
+(defun workbench-repos-cached-status (root)
+  "Return the last status for exactly ROOT with its stale reason, without I/O.
+The returned plist is a shallow copy.  Missing comparisons have no counts."
+  (when-let* ((path (and root (directory-file-name root)))
+              (row (seq-find (lambda (entry)
+                               (equal path (directory-file-name (plist-get entry :path))))
+                             workbench-repos--statuses)))
+    (let ((copy (copy-sequence row)))
+      (unless (plist-get copy :compared)
+        (setf (plist-get copy :ahead) nil (plist-get copy :behind) nil))
+      (plist-put copy :stale-reason workbench-repos--stale-reason))))
 
 (defun workbench-repos--accept-snapshot (generation owner source result)
   "Publish RESULT from SOURCE if GENERATION is still current.

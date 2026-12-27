@@ -6,7 +6,6 @@
 (require 'seq)
 (require 'subr-x)
 (defvar workbench/profile)
-(defvar workbench-repos--statuses)
 (defvar workbench-repos--scan-time)
 (defvar workbench-repos--stale-reason)
 (defvar workbench--suppress-initial-dashboard)
@@ -71,13 +70,6 @@ Following a link or descending into another checkout is never implicit."
                                       (equal base (file-name-nondirectory path)))) roots)
         (abbreviate-file-name dir)
       base)))
-
-(defun workbench-links--status (root)
-  "Read the existing Repos snapshot by full checkout path. No Git or Jira."
-  (and root
-       (seq-find (lambda (row)
-                   (equal root (directory-file-name (plist-get row :path))))
-                 workbench-repos--statuses)))
 
 (defun workbench-links--git-label (status)
   "Keep branch comparison, index state and unsaved edits separate."
