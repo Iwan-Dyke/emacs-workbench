@@ -1,6 +1,7 @@
 ;;; tools/files.el -*- lexical-binding: t; -*-
 
 (require 'cl-lib)
+(declare-function dirvish--run-with-delay "ext:dirvish")
 (declare-function project-root "project")
 (declare-function treemacs--init "ext:treemacs-core-utils")
 (declare-function treemacs-get-local-buffer "ext:treemacs-scope")
@@ -11,6 +12,7 @@
 (declare-function treemacs--remove-project-from-current-workspace "ext:treemacs-workspaces")
 (declare-function treemacs-workspace->name "ext:treemacs-workspaces" (workspace) t)
 (declare-function treemacs-do-create-workspace "ext:treemacs-workspaces")
+(declare-function workbench-view-text-only-p "display")
 (declare-function workbench-call-with-window-recovery "display")
 (declare-function workbench--treemacs-window "../system/interface")
 
@@ -188,7 +190,25 @@ can retire the other client's listing and close its dedicated frame."
     (with-selected-window window
       (funcall update window))))
 
+(defvar dirvish-image-exts)
+(defvar dirvish-video-exts)
+(defvar dirvish-font-exts)
+
+(defun workbench--files-text-preview (file extension &rest _)
+  "Decline automatic media previews while keeping directory and code previews."
+  (when (and (workbench-view-text-only-p)
+             (or (member extension '("pdf" "epub" "gif" "icns"))
+                 (member extension (bound-and-true-p dirvish-image-exts))
+                 (member extension (bound-and-true-p dirvish-video-exts))
+                 (member extension (bound-and-true-p dirvish-font-exts)))
+             (not (file-directory-p file)))
+    '(info . "Media preview off. Choose Matrix / Graphical with SPC w t.")))
+
 (after! dirvish
+  ;; This first dispatcher runs in new and already open Dirvish sessions.
+  ;; Defer to its own restrictions. Leave explicit file visits alone.
+  (when (fboundp 'dirvish-disable-dp)
+    (advice-add 'dirvish-disable-dp :after-until #'workbench--files-text-preview))
   (when (fboundp 'dirvish-winbuf-change-h)
     (advice-add 'dirvish-winbuf-change-h :around #'workbench--dirvish-update-window)))
 
@@ -197,6 +217,58 @@ can retire the other client's listing and close its dedicated frame."
     "r" #'revert-buffer))
 
 (defvar treemacs--width-is-locked)
+
+(defvar treemacs-icon-dir-open)
+(defvar treemacs-icon-dir-closed)
+
+(defun workbench--tree-marker (char face)
+  "Choose a text equivalent for a Treemacs decoration CHAR with FACE."
+  (cond ((eq char (string-to-char (or (bound-and-true-p treemacs-icon-dir-open) ""))) "-")
+        ((eq char (string-to-char (or (bound-and-true-p treemacs-icon-dir-closed) ""))) "+")
+        ((eq (plist-get face :inherit) 'treemacs-nerd-icons-root-face) ">")
+        (t " ")))
+
+(defun workbench--tree-text-markers (start end &optional _removed)
+  "Mask only Nerd Font decorations added between START and END.
+Doom uses the same font icons in both Treemacs icon sets.  Overlays keep
+paths, buttons and expansion state intact without rereading the tree."
+  (while (< start end)
+    (let* ((next (next-single-property-change start 'face nil end))
+           (face (get-text-property start 'face))
+           (family (and (listp face) (plist-get face :family))))
+      (when (and (stringp family) (string-match-p "Nerd Font" family)
+                 (not (get-text-property start :path))
+                 (not (get-char-property start 'workbench-tree-marker)))
+        (let ((marker (workbench--tree-marker (char-after start) face))
+              (overlay (make-overlay start (1+ start) nil t)))
+          (overlay-put overlay 'workbench-tree-marker t)
+          (overlay-put overlay 'evaporate t)
+          ;; The original symbol font has no ASCII glyphs.
+          (overlay-put overlay 'face 'default)
+          (overlay-put overlay 'display (propertize marker 'face 'font-lock-keyword-face))))
+      (setq start next))))
+
+(defun workbench--tree-presentation ()
+  (if (workbench-view-text-only-p)
+      (progn
+        (add-hook 'after-change-functions #'workbench--tree-text-markers nil t)
+        (workbench--tree-text-markers (point-min) (point-max)))
+    (remove-hook 'after-change-functions #'workbench--tree-text-markers t)
+    (remove-overlays (point-min) (point-max) 'workbench-tree-marker t)))
+
+(defun workbench--files-theme-changed (theme)
+  "Refresh open file views only when entering or leaving a text theme."
+  (when (workbench-view-text-only-p theme)
+    ;; Dirvish otherwise skips preview dispatch until the filename changes.
+    (when (fboundp 'dirvish--run-with-delay) (dirvish--run-with-delay 'reset))
+    (when (featurep 'treemacs)
+      (dolist (buffer (buffer-list))
+        (with-current-buffer buffer
+          (when (derived-mode-p 'treemacs-mode) (workbench--tree-presentation)))))))
+
+(add-hook 'treemacs-mode-hook #'workbench--tree-presentation)
+(add-hook 'enable-theme-functions #'workbench--files-theme-changed)
+(add-hook 'disable-theme-functions #'workbench--files-theme-changed)
 
 (defun workbench--sync-tree-width-lock ()
   "Start the Treemacs toggle in sync with the actual buffer width lock.
