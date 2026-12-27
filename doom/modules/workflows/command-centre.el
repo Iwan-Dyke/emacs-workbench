@@ -99,6 +99,13 @@ The wide layout needs room for its repository status and timestamp columns."
       (setq workbench-cc--last-viewport viewport))
     buffer))
 
+(defun workbench-cc--publish-issue (key issue)
+  "Replace evidence for KEY with ISSUE, leaving earlier snapshots intact."
+  (let ((entries (plist-get workbench-cc--data :evidence)))
+    (setq workbench-cc--data
+          (plist-put (copy-sequence workbench-cc--data) :evidence
+                     (cons (cons key issue) (assoc-delete-all key (copy-sequence entries)))))))
+
 (defun workbench-cc--effective-view ()
   "Return the view to use, falling back from `jira-canvas' to `team-lead'.
 The canvas board needs a graphical frame and Emacs with the `canvas' image type."

@@ -27,6 +27,18 @@
                  ((symbol-function 'workbench-async-cancel) #'ignore))
          ,@body))))
 
+(ert-deftest delivery-api/detail-leaves-previous-snapshot-intact ()
+  (test-delivery-api--work
+    (let* ((old (list :key "WB-1" :summary "Earlier"))
+           (before (list :evidence (list (cons "WB-1" old))))
+           (answer (list :key "WB-1" :full t :summary "Latest"))
+           (workbench-cc--data before))
+      (workbench-delivery--accept-detail "WB-1" answer)
+      (should (eq old (cdar (plist-get before :evidence))))
+      (should (equal "Latest" (plist-get (cdar (plist-get workbench-cc--data :evidence))
+                                         :summary)))
+      (should-not (plist-member answer :signature)))))
+
 (ert-deftest delivery-api/scoped-private-get-only ()
   (test-delivery-api--work
     (let (result)

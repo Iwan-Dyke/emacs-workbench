@@ -15,6 +15,7 @@
 (defvar workbench-cc--data)
 (defvar workbench-cc--buffer-name)
 (defvar workbench-cc--latest-refresh)
+(declare-function workbench-cc--publish-issue "command-centre")
 (defvar workbench-delivery-fields)
 (defvar workbench-delivery-headings)
 (defvar workbench-delivery-feature-types)
@@ -154,10 +155,10 @@ Not the page return stack, which is `workbench-delivery--history'.")
     (if (or (not fresh) (plist-get fresh :unavailable))
         (setq workbench-delivery--detail-error key)
       (setq workbench-delivery--detail-error nil)
-      (setf (plist-get fresh :signature)
-            (workbench-delivery--signature (workbench-delivery--index workbench-cc--data) key)
-            (plist-get workbench-cc--data :evidence)
-            (cons (cons key fresh) (assoc-delete-all key (copy-sequence entries)))))))
+      (workbench-cc--publish-issue
+       key (plist-put fresh :signature
+                      (workbench-delivery--signature
+                       (workbench-delivery--index workbench-cc--data) key))))))
 
 (defun workbench-delivery--fetch-ticket (key callback &optional more)
   "Read original KEY. Deliver (issue waiting-for-comments) to CALLBACK.
