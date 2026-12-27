@@ -73,7 +73,7 @@ with `SPC ?`. Both profiles still start with **Wayne Tech** unless configured.
 | Matrix / Terminal | Matrix / Graphical |
 | --- | --- |
 | ![Home as a green-on-black text menu](images/matrix-terminal.png) | ![The same selection on the Home tile grid](images/matrix-graphical.png) |
-| Text rows, keyboard hints and a bright selection on black, even in a desktop window. | Canvas tiles, diagrams and slide previews where supported, with dark green surfaces and softer text. |
+| Text rows, keyboard hints and a bright selection on black, even in a desktop window. | Phosphor green on black with Canvas tiles, diagrams and icons. Slides and image previews retain their original colours. |
 
 Switching themes applies to the current profile's daemon and all its frames.
 It preserves your place, open shells and per-view choices. A dashboard you

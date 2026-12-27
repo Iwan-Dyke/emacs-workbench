@@ -14,6 +14,24 @@
 (defvar workbench/default-theme nil
   "Default theme for the active profile. Set by profile files.")
 
+(defun workbench--refresh-theme-cursor (theme)
+  "Resolve THEME's cursor on each frame before Doom caches it for Evil."
+  (when (memq theme workbench/themes)
+    (custom-theme-recalc-face 'cursor)))
+
+;; Setting a frame's background can reset the cursor to black or white.
+;; Do this after all theme faces are applied and before Doom's hook at -90.
+(add-hook 'enable-theme-functions #'workbench--refresh-theme-cursor -100)
+
+(defun workbench--sync-client-cursor ()
+  "Seed Doom's Evil colours from a graphical client of a headless daemon."
+  (when (and (display-graphic-p) (memq (car custom-enabled-themes) workbench/themes)
+             (fboundp '+evil-update-cursor-color-h))
+    (face-spec-recalc 'cursor (selected-frame))
+    (+evil-update-cursor-color-h)))
+
+(add-hook 'server-after-make-frame-hook #'workbench--sync-client-cursor)
+
 (defun workbench--load-theme (theme)
   "Load THEME, restoring the previous theme order on failure or quit."
   (let ((previous (copy-sequence custom-enabled-themes))

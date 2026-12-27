@@ -1,44 +1,22 @@
-;;; workbench-matrix-common.el --- Shared phosphor palette -*- lexical-binding: t; no-byte-compile: t; -*-
+;;; workbench-matrix-common.el --- Shared Matrix faces -*- lexical-binding: t; no-byte-compile: t; -*-
 
 (require 'doom-themes)
 
-(defmacro workbench-define-matrix-theme (name description terminal)
-  "Define NAME with DESCRIPTION and the compact TERMINAL or graphical palette.
-Each entry point declares one independent Doom theme.  Keep the user's font,
-including its family and size, and reserve full intensity for interaction."
+(defmacro workbench-define-matrix-theme (name description palette faces &optional variables)
+  "Define NAME with DESCRIPTION and a variant's PALETTE, FACES and VARIABLES.
+Share the semantic roles and leave font choice and display scaling to the user."
+  (declare (indent 2))
   `(def-doom-theme ,name ,description
     :family 'workbench-matrix
     :background-mode 'dark
 
-    ;; True colour, xterm-256 and basic ANSI.  Body copy is quieter on glass.
-    ((bg         ',(if terminal '("#000000" "black" "black") '("#030b08" "black" "black")))
-     (fg         ',(if terminal '("#72ed96" "#87ff87" "green") '("#c0f6d5" "#afffd7" "white")))
-     (bg-alt     ',(if terminal '("#000000" "black" "black") '("#07150f" "black" "black")))
-     (fg-alt     '("#82bd97" "#87af87" "green"))
-
-     (base0      '("#000000" "black" "black"))
-     (base1      '("#07170f" "black" "black"))
-     (base2      '("#0b2419" "#121212" "black"))
-     (base3      '("#103e29" "#005f00" "brightblack"))
-     (base4      '("#1d5038" "#005f00" "brightblack"))
-     (base5      '("#407956" "#5f875f" "green"))
-     (base6      '("#68aa82" "#87af87" "green"))
-     (base7      '("#8dcfa3" "#87d7af" "green"))
-     (base8      '("#dbffe2" "#d7ffd7" "white"))
-
+    ;; True colour, xterm-256 and basic ANSI.
+    ((bg         '("#000000" "black" "black"))
+     (bg-alt     bg)
+     (base0      bg)
+     (green      '("#00ff41" "#00ff5f" "brightgreen"))
+     ,@palette
      (grey       base4)
-     (red        '("#ff8077" "#ff8787" "brightred"))
-     (orange     '("#f6ae6e" "#ffaf5f" "yellow"))
-     (green      ',(if terminal '("#00ff41" "#00ff5f" "brightgreen") '("#34f585" "#5fff87" "brightgreen")))
-     (teal       '("#57dc9e" "#5fd7af" "green"))
-     (yellow     '("#ffd275" "#ffd787" "yellow"))
-     (blue       '("#64e7ab" "#5fffaf" "brightgreen"))
-     (dark-blue  '("#1e6a46" "#005f5f" "green"))
-     (magenta    '("#91f5bf" "#87ffaf" "brightgreen"))
-     (violet     '("#adf7bb" "#afffaf" "brightgreen"))
-     (cyan       '("#69f5ce" "#5fffd7" "brightcyan"))
-     (dark-cyan  '("#409877" "#5faf87" "cyan"))
-
      (highlight    green)
      (vertical-bar base3)
      (selection    base3)
@@ -110,19 +88,9 @@ including its family and size, and reserve full intensity for interaction."
      (which-key-key-face :foreground green :weight 'bold)
      (which-key-command-description-face :foreground fg)
      (which-key-group-description-face :foreground cyan)
-     ,@(when terminal
-         '((variable-pitch :inherit 'default)
-           (workbench-slides-title :foreground green :weight 'bold)
-           (workbench-delivery-title :foreground green :weight 'bold)
-           (workbench-delivery-heading :foreground green :weight 'bold)
-           (workbench-dashboard-title :foreground green :weight 'bold)
-           (workbench-dashboard-project-name :foreground green :weight 'bold)
-           (workbench-dashboard-heading :foreground green :weight 'bold))))
+     ,@faces)
 
-    ,(when terminal
-       '((doom-modeline-icon nil)
-         (treemacs-no-png-images t)
-         (dirvish-mode-line-bar-image-width 0)))))
+    ,variables))
 
 (provide 'workbench-matrix-common)
 ;;; workbench-matrix-common.el ends here

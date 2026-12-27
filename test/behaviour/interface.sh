@@ -363,6 +363,8 @@ test_theme() {
                     (apply (function +)
                            (cl-mapcar (lambda (v weight) (* weight (linear v)))
                                       (color-values color) (quote (0.2126 0.7152 0.0722)))))
+                  (board-luminance (role)
+                    (luminance (format "#%06x" (logand #xffffff (workbench-cc-canvas--colour role)))))
                   (select-theme (theme)
                     (cl-letf (((symbol-function (quote completing-read))
                                (lambda (&rest _) (workbench--theme-label theme))))
@@ -377,6 +379,9 @@ test_theme() {
                                (text (luminance (face-foreground row nil t))))
                           (and (>= (/ (+ 0.05 fill) (+ 0.05 background)) 3)
                                (>= (/ (+ 0.05 fill) (+ 0.05 text)) 4.5)
+                               (or (not (eq theme (quote workbench-matrix)))
+                                   (>= (/ (+ 0.05 (board-luminance :dim))
+                                          (+ 0.05 (board-luminance :focused))) 4.5))
                                (seq-every-p
                                 (lambda (face)
                                   (>= (/ (+ 0.05 (luminance (face-foreground face nil t)))

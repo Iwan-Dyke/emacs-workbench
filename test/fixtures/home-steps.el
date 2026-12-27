@@ -210,8 +210,15 @@
                  (if (equal workbench/profile "work") 'resume 'pace)) :type 'user-error)
   (wb-home-empty))
 
+(defun wb-home-check-cursor ()
+  "Evil must use the current theme's highlight, including on the first client."
+  (evil-refresh-cursor)
+  (should (equal (color-values (frame-parameter nil 'cursor-color))
+                 (color-values (doom-color 'highlight)))))
+
 (defun wb-home-appearance ()
   (wb-home-empty)
+  (wb-home-check-cursor)
   (let ((canvas (workbench-canvas-available-p (selected-frame))))
     (should (eq (not (null workbench-home--layout)) (not (null canvas))))
     (wb-home-keys "g g l")
@@ -229,6 +236,20 @@
     (should (eq 'ai workbench-home--selected))
     (wb-home-empty)))
 
+(defun wb-home-check-phosphor ()
+  "Check resolved Doom faces on the graphical frame after a live switch."
+  (should (equal '(0 0 0) (color-values (face-background 'default))))
+  (wb-home-check-cursor)
+  (dolist (face '(default shadow font-lock-keyword-face font-lock-comment-face
+                  font-lock-string-face font-lock-function-name-face
+                  font-lock-constant-face success warning error
+                  workbench-cc-metadata workbench-cc-decoration))
+    (ert-info ((format "Phosphor foreground for %s" face))
+      (pcase-let ((`(,r ,g ,b) (color-values (face-foreground face nil t))))
+        (should (> g (* 1.25 (max r b)))))))
+  (should (eq 'bold (face-attribute 'warning :weight nil t)))
+  (should (eq t (face-attribute 'error :underline nil t))))
+
 (defun wb-home-themes ()
   "Use the actual picker and the same Home on both sides of the switch."
   (wb-home-empty)
@@ -243,6 +264,7 @@
           (sit-for 0.4)
           (should (eq home (window-buffer)))
           (should (eq (car custom-enabled-themes) 'workbench-matrix-terminal))
+          (wb-home-check-cursor)
           (should-not (or workbench-home--layout workbench-panel--image
                           (text-property-not-all (point-min) (point-max) 'display nil)))
           (should (eq 'repos (get-text-property (point) 'workbench-home-id)))
@@ -260,6 +282,7 @@
           (wb-home-keys "SPC w t g r a p h i c a l RET")
           (sit-for 0.4)
           (should (eq (car custom-enabled-themes) 'workbench-matrix))
+          (wb-home-check-phosphor)
           (should (eq icons (bound-and-true-p doom-modeline-icon)))
           (should (eq home (window-buffer)))
           (should (eq (not (null canvas)) (not (null workbench-home--layout))))
