@@ -1,5 +1,6 @@
 """One owner-local KNOT operation on stdin/stdout. No cache, server or logging."""
 
+import io
 import json
 import re
 import sys
@@ -8,11 +9,13 @@ from hashlib import sha256
 from pathlib import Path
 
 VERSION = 1
+MAX_BYTES = 32 * 1024 * 1024
+LIMIT = "KNOT transfer exceeds the 32 MiB limit"
 
 # Drain the pipe before loading KNOT. Large stamp maps or drafts can fill
 # the OS pipe while the Emacs caller is still sending its request.
 if __name__ == "__main__":
-    request_text = sys.stdin.read()
+    request_text = sys.stdin.buffer.read(MAX_BYTES + 1)
 
 CONTRACT = "knot.text/1"
 INCOMPATIBLE = f"Install KNOT with the {CONTRACT} contract in the configured Python"
@@ -349,16 +352,33 @@ def run(request):
         return dict(state="conflict", current=conflict.current)
 
 
+def encode_reply(result, limit=MAX_BYTES):
+    """Stage one bounded UTF-8 envelope. Never publish a prefix of a snapshot."""
+    encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
+    output = io.BytesIO()
+    for piece in encoder.iterencode(dict(version=VERSION, **result)):
+        remaining = limit - output.tell()
+        if len(piece) > remaining or len(encoded := piece.encode("utf-8")) > remaining:
+            return encoder.encode(dict(version=VERSION, error=LIMIT)).encode("utf-8")
+        output.write(encoded)
+    return output.getvalue()
+
+
 if __name__ == "__main__":
     try:
-        result = run(json.loads(request_text))
-    except json.JSONDecodeError:
+        if len(request_text) > MAX_BYTES:
+            result = {"error": LIMIT}
+        else:
+            result = run(json.loads(request_text.decode("utf-8")))
+    except (json.JSONDecodeError, UnicodeError):
         result = {"error": "Incomplete or invalid dataset JSON"}
     except OSError:
         result = {"error": "Dataset file unavailable"}
     except Exception:
         # Parser/validation exceptions can contain source text and paths.
         result = {"error": "KNOT validation failed or incompatible API"}
-    sys.stdout.write(
-        json.dumps(dict(version=VERSION, **result), ensure_ascii=False, separators=(",", ":"))
-    )
+    try:
+        response = encode_reply(result)
+    except (TypeError, ValueError, RecursionError):
+        response = encode_reply({"error": "KNOT validation failed or incompatible API"})
+    sys.stdout.buffer.write(response)

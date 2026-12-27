@@ -184,6 +184,25 @@ class Bridge(unittest.TestCase):
         self.assertIn("error", failure)
         self.assertNotIn(str(self.root), failure["error"])
 
+    def test_whole_utf8_responses_only(self):
+        encode = runpy.run_path(str(BRIDGE))["encode_reply"]
+        record = {"state": "snapshot", "data": ["λ" * 300, "private-fixture"]}
+        size = len(encode(record, 4096))
+        self.assertEqual(json.loads(encode(record, size)), dict(version=1, **record))
+        refused = json.loads(encode(record, size - 1))
+        self.assertEqual(set(refused), {"version", "error"})
+        self.assertIn("limit", refused["error"])
+        self.assertNotIn("private-fixture", str(refused))
+
+    def test_large_request_rejected_before_parsing(self):
+        limit = runpy.run_path(str(BRIDGE))["MAX_BYTES"]
+        result = subprocess.run(
+            [sys.executable, "-I", BRIDGE], input=b" " * (limit + 1),
+            capture_output=True, check=True,
+        )
+        self.assertFalse(result.stderr)
+        self.assertIn("limit", json.loads(result.stdout)["error"])
+
     def test_literal_and_unicode(self):
         text = "🌱\r\nWater conservation means using less water."
         note = create_note(self.root, text, entities=[CONCEPT])

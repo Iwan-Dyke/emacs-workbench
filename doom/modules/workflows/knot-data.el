@@ -23,6 +23,9 @@
   "Use filesystem notifications. Set nil before opening to rely on polling.")
 (defvar workbench-knot-debounce 0.18)
 (defvar workbench-knot-timeout 90)
+(defconst workbench-knot--reply-limit (* 32 1024 1024)
+  "Maximum UTF-8 bytes in a single Library, Questions or note response.")
+(defconst workbench-knot--limit-message "KNOT transfer exceeds the 32 MiB limit")
 (defvar workbench-knot--directory)
 (defconst workbench-knot--script
   (expand-file-name "../../../tools/knot_bridge.py" workbench-knot--directory))
@@ -52,11 +55,34 @@
      (json-serialize (append (list :version 1 :root root) payload) :null-object nil)
      started callback)))
 
+(defun workbench-knot--failure (reason)
+  "Deliver a fixed REASON without forwarding any partial data or diagnostics."
+  (let ((error (make-hash-table :test 'equal)))
+    (puthash "version" 1 error)
+    (puthash "error" reason error)
+    error))
+
 (defun workbench-knot--reply (text)
   "Decode exactly one versioned KNOT reply."
   (ignore-errors
     (let ((value (json-parse-string text :array-type 'list :null-object nil :false-object nil)))
-      (and (equal (gethash "version" value) 1) value))))
+      (when (equal (gethash "version" value) 1)
+        (if-let* ((reason (gethash "error" value)))
+            ;; Only the protocol's public recovery instructions may be displayed.
+            (workbench-knot--failure
+             (if (member reason
+                         (list workbench-knot--limit-message
+                               "Install KNOT with the knot.text/1 contract in the configured Python"
+                               "Questions requires KNOT knot.text/1."
+                               "Questions unavailable. Check KNOT and Node versions."
+                               "Dataset changed during read" "Dataset file unavailable"
+                               "Incomplete or invalid dataset JSON"
+                               "KNOT validation failed or incompatible API"
+                               "Identity already exists. Inspect Library before retrying"
+                               "An observed note revision is required"
+                               "Use KNOT curation for derived notes"))
+                 reason "KNOT request failed. Check Library and retry"))
+          value)))))
 
 (defun workbench-knot--pipe (s command input started callback)
   "Register the worker with STARTED before it can deliver to CALLBACK.
@@ -66,8 +92,12 @@ Independent frames and write jobs must never cancel each other."
      (make-symbol "knot") command
      (lambda (status text)
        (when (and owner (workbench-knot--active-p s))
-         (funcall callback owner (and (eq status 0) (workbench-knot--reply text)))))
+         (funcall callback owner
+                  (pcase status
+                    (0 (workbench-knot--reply text))
+                    ('limit (workbench-knot--failure workbench-knot--limit-message))))))
      :input input :timeout workbench-knot-timeout :label "KNOT" :private t
+     :limit workbench-knot--reply-limit
      :started (lambda (proc) (setq owner proc) (funcall started proc)))
     (unless owner (error "KNOT process unavailable"))))
 

@@ -350,6 +350,14 @@ reply and exits. Use the configured interpreter with `-I -X utf8`. Both
 objects have `version` equal to 1. Requests supply an absolute `root`
 and an `op`. Errors have an `error` message without source text or paths.
 
+The bridge accepts up to 32 MiB of UTF-8 JSON per request or reply. The
+editor independently caps replies, including Questions, at 32 MiB.
+An oversized read fails as a whole. The previous Library stays marked
+stale, or the first read stays unavailable. Keep unsaved drafts and use
+KNOT directly for datasets above this budget. No evidence is dropped to
+make a snapshot fit. KNOT can still need additional memory to verify
+the original dataset.
+
 | Operation | Fields | Reply |
 | --- | --- | --- |
 | `snapshot` | Optional last `signature` and `known` block and Questions stamps | `state` is `unchanged` or `snapshot` with `data`, `watch` and a reusable signature when available |

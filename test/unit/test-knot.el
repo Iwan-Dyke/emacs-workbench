@@ -841,6 +841,24 @@
       (should (workbench-knot--stale s))
       (should-not (workbench-knot--last s)))))
 
+(ert-deftest knot/limit-keeps-the-verified-library-stale-and-releases-the-process ()
+  (workbench-test-knot--worker
+      "import sys\nsys.stdin.read()\nprint('{\"version\":1,\"state\":\"unchanged\",\"data\":\"'+'λ'*3000+'\"}')\n"
+    (let ((workbench-knot--reply-limit 5000) (old (workbench-knot--model s)))
+      (workbench-knot--refresh s)
+      (should (workbench-test-wait-for (lambda () (not (workbench-knot--reader s))) 4))
+      (should (eq old (workbench-knot--model s)))
+      (should (string-search "limit" (or (workbench-knot--stale s) "")))
+      (should-not (workbench-knot--last s)))))
+
+(ert-deftest knot/unknown-worker-diagnostics-never-reach-the-status-line ()
+  (workbench-test-knot--worker
+      "import sys\nsys.stdin.read()\nprint('{\"version\":1,\"error\":\"private-fixture text\"}')\n"
+    (workbench-knot--refresh s)
+    (should (workbench-test-wait-for (lambda () (not (workbench-knot--reader s))) 4))
+    (should (workbench-knot--stale s))
+    (should-not (string-search "private-fixture" (workbench-knot--status s)))))
+
 (ert-deftest knot/private-json-keeps-stderr-out-of-results ()
   (workbench-test-knot--worker
       "import sys\nsys.stdin.read()\nprint('test noise', file=sys.stderr)\nprint('{\"version\":1,\"state\":\"unchanged\"}')\n"
