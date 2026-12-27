@@ -900,9 +900,34 @@
         (should-not (workbench-knot--debounce s))
         (should-not (workbench-knot--poll s))))))
 
+(ert-deftest knot/unchanged-replies-require-the-sent-signature ()
+  (workbench-test-knot--worker ""
+    (let ((old (workbench-knot--model s)) sent finish)
+      (cl-letf (((symbol-function 'workbench-knot--request)
+                 (lambda (_ payload started callback)
+                   (setq sent (plist-get payload :signature) finish callback)
+                   (funcall started 'reader))))
+        (setf (workbench-knot--last s) "09:13:00"
+              (workbench-knot--signature s) "earlier"
+              (workbench-knot--stale s) "prior failure")
+        (workbench-knot--refresh s)
+        (should-not sent)
+        (funcall finish 'reader (json-parse-string "{\"state\":\"unchanged\"}"))
+        (should (workbench-knot--stale s))
+        (should (equal "09:13:00" (workbench-knot--last s)))
+        (setf (workbench-knot--stale s) nil)
+        (workbench-knot--refresh s)
+        (should (equal sent "earlier"))
+        (setf (workbench-knot--signature s) "newer")
+        (funcall finish 'reader (json-parse-string "{\"state\":\"unchanged\"}"))
+        (should (workbench-knot--stale s))
+        (should (eq old (workbench-knot--model s)))
+        (should (equal "09:13:00" (workbench-knot--last s)))))))
+
 (ert-deftest knot/receipt-during-send-releases-the-reader ()
   (workbench-test-knot--worker
       "import sys\nsys.stdin.read()\nprint('{\"version\":1,\"state\":\"unchanged\"}')\n"
+    (setf (workbench-knot--signature s) "verified")
     (let ((eof (symbol-function 'process-send-eof)) observed)
       (cl-letf (((symbol-function 'process-send-eof)
                  (lambda (proc)
@@ -964,6 +989,7 @@
 (ert-deftest knot/private-json-keeps-stderr-out-of-results ()
   (workbench-test-knot--worker
       "import sys\nsys.stdin.read()\nprint('test noise', file=sys.stderr)\nprint('{\"version\":1,\"state\":\"unchanged\"}')\n"
+    (setf (workbench-knot--signature s) "verified")
     (workbench-knot--refresh s)
     (should (workbench-test-wait-for (lambda () (not (workbench-knot--reader s))) 4))
     (should (workbench-knot--last s))

@@ -110,7 +110,8 @@ Independent frames and write jobs must never cancel each other."
      :started (lambda (proc) (setq owner proc) (funcall started proc)))
     (unless owner (error "KNOT process unavailable"))))
 
-(defun workbench-knot--accept (s reply)
+(defun workbench-knot--accept (s reply since)
+  "Install REPLY only against the signature SINCE supplied by this read."
   (let ((state (and reply (gethash "state" reply))))
     (cond
      ((equal state "snapshot")
@@ -120,17 +121,19 @@ Independent frames and write jobs must never cancel each other."
               (workbench-knot--signature s) (gethash "signature" reply))
         (workbench-knot--watch s (gethash "watch" reply))
         (run-hook-with-args 'workbench-knot-snapshot-installed-hook s old)))
-     ((and (equal state "unchanged") (workbench-knot--model s)))
+     ((and (equal state "unchanged") (workbench-knot--model s)
+           (stringp since) (not (string-empty-p since))
+           (equal since (workbench-knot--signature s))))
      (t (error "Invalid snapshot")))
     (setf (workbench-knot--last s) (format-time-string "%H:%M:%S")
           (workbench-knot--stale s) nil)))
 
-(defun workbench-knot--finish (s generation proc reply)
+(defun workbench-knot--finish (s generation proc reply &optional since)
   (when (and (eq s workbench-knot--current) (eq proc (workbench-knot--reader s)))
     (setf (workbench-knot--reader s) nil)
     (when (= generation (workbench-knot--generation s))
       (condition-case nil
-          (workbench-knot--accept s reply)
+          (workbench-knot--accept s reply since)
         (workbench-knot-view-error
          ;; A verified snapshot can still have an incomplete display.
          ;; Retain the existing stale/save guard until the next good refresh.
@@ -204,14 +207,15 @@ Independent frames and write jobs must never cancel each other."
       (setf (workbench-knot--pending s) nil)
       ;; Re-arm even when the next read is unchanged or fails validation.
       (workbench-knot--watch s workbench-knot--directories)
-      (let ((generation (workbench-knot--generation s)))
+      (let ((generation (workbench-knot--generation s))
+            (since (unless (or force (workbench-knot--stale s))
+                     (workbench-knot--signature s))))
         (condition-case nil
             (workbench-knot--request
              s (list :op "snapshot" :known (workbench-knot-snapshot-known (workbench-knot--model s))
-                     :signature (unless (or force (workbench-knot--stale s))
-                                  (workbench-knot--signature s)))
+                     :signature since)
              (lambda (proc) (setf (workbench-knot--reader s) proc))
-             (lambda (proc reply) (workbench-knot--finish s generation proc reply)))
+             (lambda (proc reply) (workbench-knot--finish s generation proc reply since)))
           (error (setf (workbench-knot--stale s) "Cannot start KNOT Python")))
         (force-mode-line-update t))))))
 
