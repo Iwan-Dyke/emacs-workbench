@@ -69,12 +69,16 @@ each running profile. Moving windows afterwards needs no restart.
 Press **`SPC w t`**, type part of the theme name and press Enter. Both profiles
 start with **Wayne Tech** unless you [set a different default](#remember-a-theme).
 If you forget the shortcut, search for `theme` with `SPC ?`. The action finder
-also recognises `Batman`, `Empire`, `Doctor Who` and `Matrix`.
+also recognises `Batman`, `Batcomputer`, `Arkham`, `Empire`, `Doctor Who` and `Matrix`.
 
 | Wayne Tech | Imperial | TARDIS OS / Twelve |
 | --- | --- | --- |
-| [![Graphite Home with a rooftop signal and a gold outline](images/home.png)](images/home.png) | [![Black Home with a red fleet schematic and targeting brackets](images/imperial.png)](images/imperial.png) | [![Deep blue Home with amber dials and cyan traces](images/tardis.png)](images/tardis.png) |
+| [![Blue-black Home with a Batcomputer and an ice-blue selection](images/home.png)](images/home.png) | [![Black Home with a red fleet schematic and targeting brackets](images/imperial.png)](images/imperial.png) | [![Deep blue Home with amber dials and cyan traces](images/tardis.png)](images/tardis.png) |
 | `workbench-wayne-tech` | `workbench-imperial` | `workbench-tardis` |
+
+Wayne Tech pairs bright ice blue with blue-black panels inspired by Arkham's
+detective displays. Its Batcomputer screens and fingerprint are static artwork
+drawn locally. They use no sensor or system data.
 
 Open a screenshot to see it at full size. On a graphical Emacs 32 build
 with Canvas, Home draws these details at the window's scale. The illustration
