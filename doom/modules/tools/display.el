@@ -4,6 +4,28 @@
 
 (declare-function hl-line-highlight "hl-line")
 
+(defun workbench-view-text-only-p (&optional theme)
+  "Whether THEME asks for text even on graphical displays.
+By default consult the enabled themes, independent of startup preferences."
+  (and (memq 'workbench-matrix-terminal (if theme (list theme) custom-enabled-themes)) t))
+
+(defun workbench-view-graphics-p (&optional frame)
+  "Whether a Workbench view may use graphics on FRAME.
+Frame ownership, geometry and explicit file exports are independent of this."
+  (and (not (workbench-view-text-only-p)) (display-graphic-p frame)))
+
+(defun workbench-view-check-graphics ()
+  "Explain how to restore graphics before changing a local view preference."
+  (when (workbench-view-text-only-p)
+    (user-error "Text only. Choose Matrix / Graphical with SPC w t")))
+
+;; Doom uses an actual PBM image to size these two segments, even when
+;; modeline icons are off. Keep the rest of the user's modeline in place.
+(with-eval-after-load 'doom-modeline-segments
+  (dolist (segment '(doom-modeline-segment--bar doom-modeline-segment--hud))
+    (when (fboundp segment)
+      (advice-add segment :before-while #'workbench-view-graphics-p))))
+
 (defun workbench-call-with-window-recovery (function &rest args)
   "Call FUNCTION with ARGS and keep its layout only when it finishes.
 Restore the current frame on errors and quits, then propagate the signal."
@@ -90,6 +112,11 @@ The event can come from a different frame, including a deleted frame."
                                      (workbench-view--finish-resize name buffer timer check redraw)))
                 workbench-view--resize-timer timer))))))
 
+(defface workbench-dashboard-title
+  '((t :weight bold :height 1.3))
+  "Title of a text dashboard."
+  :group 'workbench)
+
 (defface workbench-dashboard-line
   '((t :inherit hl-line))
   "Face Lin remaps on a dashboard, independent of Solaire's hl-line."
@@ -99,6 +126,11 @@ The event can come from a different frame, including a deleted frame."
   '((t :inherit highlight :extend t))
   "Active dashboard row in the current Workbench theme."
   :group 'workbench)
+
+(defun workbench-view-empty-range ()
+  "Suppress line highlighting with valid bounds even on Emacs 31+.
+The global redisplay hook passes both bounds straight to the overlay API."
+  (cons (point-min) (point-min)))
 
 (defun workbench-view-highlight-rows (identify)
   "Highlight only actionable rows, where IDENTIFY returns a non-nil key."
@@ -112,8 +144,9 @@ The event can come from a different frame, including a deleted frame."
               hl-line-sticky-flag nil
               hl-line-range-function
               (lambda ()
-                (when (funcall identify)
-                  (cons (line-beginning-position) (line-beginning-position 2)))))
+                (if (funcall identify)
+                    (cons (line-beginning-position) (line-beginning-position 2))
+                  (workbench-view-empty-range))))
   (when (memq (bound-and-true-p lin-face) '(nil lin-blue))
     (setq-local lin-face 'workbench-selected-row)))
 
@@ -165,7 +198,7 @@ Let redisplay adjust when a user explicitly sorts or hides the selection."
 (defun workbench-icon (fn name &optional face)
   "Call nerd-icons FN with NAME and FACE, or return an empty string.
 FACE is applied via `propertize' after the icon is generated."
-  (if (fboundp fn)
+  (if (and (fboundp fn) (workbench-view-graphics-p))
       (let ((icon (funcall fn name)))
         (if face (propertize icon 'face face) icon))
     ""))

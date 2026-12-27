@@ -98,7 +98,7 @@
 ;;; ── Matrix-specific visual enhancements ────────────────────────────────────
 
 (defun workbench--matrix-theme-active-p ()
-  "Return non-nil if the matrix theme is currently loaded."
+  "Return non-nil when graphical Matrix supplies extra line spacing."
   (memq 'workbench-matrix custom-enabled-themes))
 
 (defvar workbench--previous-line-spacing :inactive
@@ -117,22 +117,26 @@
     (unless line-spacing (kill-local-variable 'line-spacing))
     (setq workbench--matrix-fixes-spacing nil))))
 
-(defun workbench--sync-theme-spacing ()
+(defun workbench--sync-theme-spacing (&rest _)
   "Apply Matrix spacing to new and existing buffers, restoring it on exit."
-  (if (workbench--matrix-theme-active-p)
-      (when (eq workbench--previous-line-spacing :inactive)
-        (setq workbench--previous-line-spacing (default-value 'line-spacing))
-        (setq-default line-spacing 2))
-    (unless (eq workbench--previous-line-spacing :inactive)
-      (setq-default line-spacing workbench--previous-line-spacing)
-      (setq workbench--previous-line-spacing :inactive)))
-  (dolist (buffer (buffer-list))
-    (with-current-buffer buffer
-      (when (derived-mode-p 'vterm-mode)
-        (workbench--sync-terminal-spacing)))))
+  ;; Both Emacs and Doom announce the same change. Visit shells once.
+  (let ((active (and (workbench--matrix-theme-active-p) t))
+        (was-active (not (eq workbench--previous-line-spacing :inactive))))
+    (unless (eq active was-active)
+      (if active
+          (progn
+            (setq workbench--previous-line-spacing (default-value 'line-spacing))
+            (setq-default line-spacing 2))
+        (setq-default line-spacing workbench--previous-line-spacing)
+        (setq workbench--previous-line-spacing :inactive))
+      (dolist (buffer (buffer-list))
+        (with-current-buffer buffer
+          (when (derived-mode-p 'vterm-mode)
+            (workbench--sync-terminal-spacing)))))))
 
 (add-hook 'vterm-mode-hook #'workbench--sync-terminal-spacing)
-(add-hook 'doom-load-theme-hook #'workbench--sync-theme-spacing)
+(dolist (hook '(doom-load-theme-hook enable-theme-functions disable-theme-functions))
+  (add-hook hook #'workbench--sync-theme-spacing))
 
 ;;; ── Zone-matrix screensaver ────────────────────────────────────────────────
 

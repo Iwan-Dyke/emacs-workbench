@@ -8,7 +8,7 @@
              (expand-file-name "themes/" doom-user-dir))
 
 (defvar workbench/themes
-  '(workbench-wayne-tech workbench-matrix)
+  '(workbench-wayne-tech workbench-matrix workbench-matrix-terminal)
   "List of workbench themes available for switching.")
 
 (defvar workbench/default-theme nil
@@ -27,15 +27,27 @@
         (mapc #'disable-theme (copy-sequence custom-enabled-themes))
         (mapc #'enable-theme (reverse previous))))))
 
+(defun workbench--theme-label (theme)
+  "Name THEME in the picker without changing its profile identifier."
+  (pcase theme
+    ('workbench-wayne-tech "Wayne Tech")
+    ('workbench-matrix "Matrix / Graphical")
+    ('workbench-matrix-terminal "Matrix / Terminal")
+    (_ (symbol-name theme))))
+
 (defun workbench/switch-theme ()
-  "Switch between workbench themes interactively."
+  "Switch the current daemon's theme, keeping existing workspaces open."
   (interactive)
-  (let ((theme (intern (completing-read "Theme: "
-                         (mapcar #'symbol-name workbench/themes)
-                         nil t))))
+  (let* ((choices (mapcar (lambda (theme) (cons (workbench--theme-label theme) theme))
+                          workbench/themes))
+         (label (completing-read (if-let* ((current (car custom-enabled-themes)))
+                                     (format "Theme (%s): " (workbench--theme-label current))
+                                   "Theme: ")
+                                 choices nil t))
+         (theme (or (cdr (assoc label choices)) (user-error "Select a theme"))))
     (workbench--load-theme theme)
     (setq workbench/default-theme theme)
-    (message "Switched to %s" theme)))
+    (message "Theme: %s" label)))
 
 (defun workbench--apply-default-theme ()
   "Apply the profile default theme if set."

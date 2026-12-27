@@ -43,6 +43,7 @@
     (with-temp-buffer
       (setq-local lin-face 'lin-magenta)
       (workbench-view-highlight-rows #'ignore)
+      (should (equal (funcall hl-line-range-function) '(1 . 1)))
       (should (eq lin-face 'lin-magenta))
       (should (eq hl-line-face 'workbench-dashboard-line))
       (setq-local lin-face 'lin-blue)
@@ -162,7 +163,7 @@
 
 (ert-deftest visual/matrix-theme-no-font-override ()
   "Matrix theme should not set font family/height in face overrides."
-  (let* ((theme-file (expand-file-name "doom/themes/workbench-matrix-theme.el"
+  (let* ((theme-file (expand-file-name "doom/themes/workbench-matrix-common.el"
                                         workbench-test-root))
          (content (with-temp-buffer
                     (insert-file-contents theme-file)

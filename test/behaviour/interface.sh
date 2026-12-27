@@ -352,7 +352,7 @@ test_theme() {
     fi
 
     # Check the faces Doom actually resolves, including theme inheritance.
-    assert_true "both themes keep secondary text and selected rows legible" \
+    assert_true "all themes keep secondary text and selected rows legible" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (let ((original workbench/default-theme))
              (cl-labels
@@ -365,7 +365,7 @@ test_theme() {
                                       (color-values color) (quote (0.2126 0.7152 0.0722)))))
                   (select-theme (theme)
                     (cl-letf (((symbol-function (quote completing-read))
-                               (lambda (&rest _) (symbol-name theme))))
+                               (lambda (&rest _) (workbench--theme-label theme))))
                       (workbench/switch-theme))))
                (unwind-protect
                    (seq-every-p
@@ -382,7 +382,7 @@ test_theme() {
                                   (>= (/ (+ 0.05 (luminance (face-foreground face nil t)))
                                          (+ 0.05 background)) 4.5))
                                 (quote (shadow font-lock-comment-face line-number)))))))
-                    (quote (workbench-wayne-tech workbench-matrix)))
+                    (quote (workbench-wayne-tech workbench-matrix workbench-matrix-terminal)))
                  (select-theme original)))))'
 
     if [[ $(timeout "$TIMEOUT" emacsclient --socket-name "$SOCKET" --eval \

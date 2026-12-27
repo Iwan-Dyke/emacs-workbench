@@ -13,12 +13,15 @@
 (declare-function workbench-canvas-mix "canvas-draw")
 (declare-function workbench-canvas-make-surface "canvas-draw")
 (declare-function workbench-view-resize "display")
+(declare-function workbench-view-text-only-p "display")
+(declare-function workbench-view-graphics-p "display")
 (declare-function workbench-view--cancel-resize "display")
 (declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
 
 (defun workbench-canvas-available-p (&optional frame)
   "Return non-nil when this Emacs can show a canvas image on FRAME."
-  (and (display-graphic-p frame) (image-type-available-p 'canvas) (fboundp 'canvas-refresh)))
+  (and (workbench-view-graphics-p frame) (image-type-available-p 'canvas)
+       (fboundp 'canvas-refresh)))
 
 (defun workbench-canvas-pixel-scale (&optional frame preferred)
   "Return the safe number of canvas pixels per logical pixel on FRAME.
@@ -76,6 +79,13 @@ Use the original spec as the display property so repaints update in place."
 
 (defvar-local workbench-canvas--redraw nil)
 (defvar-local workbench-canvas--needs-redraw nil)
+(defvar-local workbench-canvas--text-only nil)
+
+(defun workbench-canvas--changed (window)
+  "Notice a change of presentation even if both layouts have nil geometry.
+Hidden dashboards also come through this check when shown again."
+  (or (not (eq workbench-canvas--text-only (workbench-view-text-only-p)))
+      (funcall workbench-canvas--needs-redraw window)))
 
 (defun workbench-canvas--resize (&rest _)
   "Coalesce appearance, size and visibility changes without running collectors."
@@ -86,7 +96,7 @@ Use the original spec as the display property so repaints update in place."
          (when (and workbench-canvas--redraw (not (memq (current-buffer) seen)))
            (push (current-buffer) seen)
            (workbench-view-resize (buffer-name) major-mode 0.12
-                                  workbench-canvas--needs-redraw workbench-canvas--redraw))))
+                                  #'workbench-canvas--changed #'workbench-canvas-redraw))))
      'no-minibuf 'visible)))
 
 (defun workbench-canvas-watch (fn check)
@@ -95,15 +105,19 @@ CHECK receives a live window and returns non-nil if a repaint is needed.
 Text scale changes call FN immediately."
   (when workbench-canvas--redraw (workbench-view--cancel-resize))
   (setq-local workbench-canvas--redraw fn
-              workbench-canvas--needs-redraw check)
+              workbench-canvas--needs-redraw check
+              workbench-canvas--text-only (workbench-view-text-only-p))
   (add-hook 'text-scale-mode-hook #'workbench-canvas-redraw nil t))
 
 (defun workbench-canvas-redraw ()
   "Run the current view's repaint callback, if registered."
-  (when workbench-canvas--redraw (funcall workbench-canvas--redraw)))
+  (when workbench-canvas--redraw
+    (setq workbench-canvas--text-only (workbench-view-text-only-p))
+    (funcall workbench-canvas--redraw)))
 
 (dolist (hook '(window-size-change-functions window-buffer-change-functions
-                after-delete-frame-functions doom-load-theme-hook enable-theme-functions))
+                after-delete-frame-functions doom-load-theme-hook enable-theme-functions
+                disable-theme-functions))
   (add-hook hook #'workbench-canvas--resize))
 
 (defconst workbench-canvas-font-sizes

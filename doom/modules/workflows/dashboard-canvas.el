@@ -18,6 +18,7 @@
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 (declare-function workbench-canvas-redraw "../tools/canvas-ui")
 (declare-function workbench-view-window "../tools/display")
+(declare-function workbench-view-check-graphics "../tools/display")
 (declare-function text-scale-set "face-remap")
 (declare-function text-scale-increase "face-remap")
 (declare-function text-scale-decrease "face-remap")
@@ -153,6 +154,7 @@ and design width.  ALTERNATE remains readable in the underlying buffer."
 (defun workbench-panel-toggle ()
   "Switch between text and automatic fit in this dashboard only."
   (interactive)
+  (workbench-view-check-graphics)
   (setq-local workbench-dashboard-canvas (not workbench-dashboard-canvas))
   (workbench-canvas-redraw))
 

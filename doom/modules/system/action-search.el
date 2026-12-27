@@ -120,7 +120,7 @@
      ("C-x C-=" text-scale-adjust "Make text larger" "zoom in font size bigger increase" "C-x C-+")
      ("C-x C--" text-scale-adjust "Make text smaller" "zoom out font size decrease")
      ("C-x C-0" text-scale-adjust "Reset text size" "zoom font")
-     ("SPC w t" workbench/switch-theme "Switch theme" "colours appearance dark light mode"))
+     ("SPC w t" workbench/switch-theme "Switch theme" "matrix terminal tui graphical canvas colours appearance dark light mode"))
     ("Code"
      ("C-o" evil-jump-backward "Go back to the last location" "jump")
      ("M-g g" goto-line "Go to line number" "jump")
