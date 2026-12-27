@@ -1,6 +1,47 @@
 # Keybindings
 
-Use Doom’s `SPC` leader in Evil normal mode. Capital letters matter.
+## Find a command
+
+Press **`SPC ?`** in normal mode. While typing, including in an assistant
+terminal, press **`Ctrl-x` then `?`**. Try `open ai`, `split right`,
+`git`, `bigger text` or part of a remembered shortcut like `spc tx`.
+Use the arrows to choose, Enter to run or `Ctrl-g` to cancel. A blank
+Enter does nothing. The finder checks the active keys in your pane.
+On PACE try `ticket comments`. In Repos try `selected repo`.
+
+![Typing open ai shows the configured agent, the workspace and the other agents with their shortcuts](images/find-action.png)
+
+Prefer to browse? Press Space and pause. Follow a letter such as `a`
+for assistants, `p` for projects or `w` for windows and tools. A pause
+after `Ctrl-x` shows the everyday Emacs keys. `SPC +` switches between
+short and full menus for the session. Hidden keys still work. For full
+menus at every launch put `(setq workbench-short-key-menus nil)` in
+`doom/profiles/local.el`.
+
+`SPC` means Space. `C-x` means hold Ctrl and tap x, then release.
+`M-` means Meta, usually Alt. `RET` means Enter. Uppercase letters need
+Shift. In a file, `i` starts typing, `Esc` returns to normal mode and
+`v` selects text. During typing, `M-SPC` can also start the Space menu.
+Inside a prompt, finish or cancel it first.
+
+| I want to… | Keys |
+| --- | --- |
+| Toggle the terminal | `C-t` or `SPC t p` |
+| Toggle my assistant beside code | `SPC a p` uses the profile default. `SPC a a` opens its workspace |
+| Choose Codex, Kiro or Claude | `SPC a x`, `SPC a k`, `SPC a c`. The same letters work after `SPC t` |
+| Open or save a file | `SPC f f` or `C-x C-f` to open. `SPC f s` or `C-x C-s` to save |
+| Switch or close a buffer | `SPC b b` within this workspace, `C-x b` across workspaces, `SPC b k` to close |
+| Split right or below | `SPC w 3` or `C-x 3` for right, `SPC w 2` or `C-x 2` for below |
+| Focus the next pane or balance panes | `C-x o` to move, `SPC w =` or `C-x +` to balance |
+| Keep just this pane or close it | `SPC w 1` or `C-x 1` to keep. `SPC w 0` to close. Doom’s `C-x 0` can close the workspace at its last pane |
+| Understand a key or list shortcuts | `SPC h k` then the key. `SPC h b m` lists mode keys, `SPC h b b` lists active bindings |
+| Run any Emacs command by name | `SPC :` or `M-x` |
+
+In Insert mode, `C-x F` completes a file path, `C-x S` completes a
+snippet and `C-x T` indents a line or demotes a heading in Org or Markdown.
+These keep Open, Save and the terminal consistent while you type.
+In Org normal mode, `] h` and `[ h` visit sibling headings. In Agenda
+`g j` and `g k` move between items.
 
 ## Workspaces, projects and tools
 
@@ -24,6 +65,7 @@ Use Doom’s `SPC` leader in Evil normal mode. Capital letters matter.
 | `SPC f m`, `SPC e` | Open Dired or toggle the project tree |
 | `SPC p o`, `SPC p O` | Open the full coding layout or just the project workspace |
 | `SPC p p`, `SPC p f`, `SPC p s` | Switch project, find a project file or search |
+| `SPC p S` | Save the project’s buffers |
 | `SPC g g` | Toggle full-frame Magit |
 | `SPC t t`, `SPC t p` | Create a terminal workspace or toggle a popup terminal |
 | `SPC a a`, `SPC a p` | Open the default agent workspace or toggle its project pane |

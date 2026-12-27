@@ -256,8 +256,11 @@ previous layout, even when two clients share a workspace. Hiding a terminal
 leaves its process running. A terminated session can remain available as a
 transcript while a new session starts.
 
-Use `SPC a a` for the full-window agent and `SPC a p` for a project pane.
-Choose a specific agent with `SPC t c`, `SPC t k` or `SPC t x`. Switching
+Press `SPC a` and pause to see the profile’s default agent. Use `SPC a p`
+for its project pane or `SPC a a` for its workspace. In the
+[action finder](keybindings.md#find-a-command), try `open ai` to start
+or `hide ai` to put away a pane. Choose Claude, Kiro or Codex with
+`SPC a c`, `SPC a k` or `SPC a x`. The same letters still work after `SPC t`. Switching
 agents reuses the right pane. The terminal and agent toggles leave unrelated
 notes with the same buffer name alone. Rename a conflicting buffer to free the
 name. Agent CLIs need separate installation and authentication.

@@ -69,6 +69,10 @@ before the first launch.
 Run `~/.local/bin/startup`. In Vim-style normal mode, `SPC` means Space
 and `RET` means Enter.
 
+**Forgot a shortcut?** Press `SPC ?`, type `open ai` or `split right`
+and press Enter. The [action finder](docs/keybindings.md) shows the keys
+you can use next time. While typing, open it with `Ctrl-x` then `?`.
+
 1. Open Repos with `SPC w g`. Press `/`, type `emacs-workbench` and press `RET`.
 2. Press `RET` for the project dashboard. Use `r` to read this file or `f` to find another.
 3. Press `SPC g g` to inspect Git status. Press it again to restore the editor.

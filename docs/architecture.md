@@ -10,6 +10,7 @@ only one owner.
 
 | Concern | Owner | Boundary |
 | --- | --- | --- |
+| Command discovery | `system/keybindings.el`, `system/action-search.el` | Keybindings owns global keys and which-key labels. The finder checks current bindings, including remaps, before offering an action and again before dispatch. Local maps and commands stay with their owners. |
 | One response from a child process | `tools/async-eval.el` | Keyed cancellation, input, byte limit, deadline, output and cleanup. Use `:started` to register the owner before sending input and `:private t` for private replies. Adapters decode their own schemas. |
 | Small local state | `tools/profile-state.el` | Profile path, bounded literal bytes, cooperative writer lock and same-directory atomic replacement. Callers validate the complete document. |
 | Return location | `tools/workspace-navigation.el` | Each frame records destinations and origins. Session notifies it on rename or deletion and supplies the Home command. |
