@@ -36,6 +36,7 @@
 (declare-function workbench-repos--accept-snapshot "repos-cache")
 (declare-function workbench-repos-begin-refresh "repos-cache")
 (defvar workbench-repos--statuses)
+(defvar workbench-repos--refresh-generation)
 (defvar workbench-repos--stale-reason)
 (defvar workbench-repos-snapshot-functions)
 (declare-function workbench-repos--search "repos-data")
@@ -64,7 +65,7 @@
   "Name of the repos dashboard buffer.")
 
 (defvar-local workbench-repos--rendered-width nil
-  "Usable width for the last table, capped at the full layout width.")
+  "Usable width for the last table in text columns.")
 
 (defvar workbench-repos--current-filter 'all
   "Current filter applied to the repos view.")
@@ -117,7 +118,7 @@
     ("F" "fetch matches" workbench-repos-fetch-visible)
     ("!" "next failure" workbench-repos-next-failure)
     ("p" "pull one" workbench-repos-pull-selected)
-    ("P" "pull all" workbench-repos-pull-all)
+    ("P" "pull all…" workbench-repos-pull-all)
     ("x" "stop queue" workbench-repos-stop)
     ("RET" "open" workbench-repos-open-project)
     ("o" "code" workbench/open-project-workspace-full-layout)
@@ -259,7 +260,8 @@
     (princ "↑ outgoing   ↓ incoming   ⚑ stashes   local = no upstream\n\n")
     (dolist (entry workbench-repos--commands)
       (princ (format "%-8s%s\n" (car entry) (cadr entry))))
-    (princ "\nRefresh scans locally. Fetch all and pull all include hidden rows.\n")
+    (princ "\nRefresh scans locally. Fetch all and P include hidden rows.\n")
+    (princ "P previews eligible checkouts and asks before starting Git.\n")
     (princ "Use / then F to fetch just the matching checkouts. ! visits failures in this view.\n")
     (princ "Sync compares local tracking refs. Fetch to update them.\n")
     (princ "Pull only fast-forwards clean branches. Stop leaves active Git running.")))
@@ -397,11 +399,46 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
       (user-error "Branches have diverged. Press [g] to inspect in Magit"))
      (t (workbench-repos--schedule 'pull (list repo) t)))))
 
-(defun workbench-repos-pull-all ()
-  "Queue fast-forwards for clean, behind branches, including hidden rows."
-  (interactive)
-  (workbench-repos--schedule
-   'pull (workbench-repos--pullable workbench-repos--statuses)))
+(defun workbench-repos--confirm-pulls (rows)
+  "Preview all eligible ROWS, identifying checkouts outside the current view."
+  (let ((visible (workbench-repos--filtered-view))
+        (hidden 0)
+        (use-dialog-box nil)
+        (use-short-answers nil))
+    (with-temp-buffer
+      (insert (propertize "Review fast-forwards" 'face 'bold)
+              "\n\nAll eligible checkouts, including those hidden by search or filters.\n"
+              "C-M-v scrolls the list.  C-g cancels.\n\n")
+      (dolist (row rows)
+        (if (memq row visible)
+            (insert "        ")
+          (cl-incf hidden)
+          (insert (propertize "Hidden  " 'face 'warning)))
+        (insert (propertize (or (plist-get row :branch) "—") 'face 'bold)
+                (format "   ↓%d   " (plist-get row :behind))
+                (replace-regexp-in-string "[[:cntrl:]]" "?" (plist-get row :path)) "\n"))
+      (goto-char (point-min))
+      (setq buffer-read-only t)
+      (save-window-excursion
+        (switch-to-buffer (current-buffer) t)
+        (let ((minibuffer-scroll-window (selected-window)))
+          (yes-or-no-p (format "Fast-forward %d checkout%s (%d hidden)? "
+                               (length rows) (if (cdr rows) "s" "") hidden)))))))
+
+(defun workbench-repos-pull-all (&optional preview)
+  "Queue all eligible fast-forwards, including hidden rows.
+Interactive calls always PREVIEW the exact batch before starting Git."
+  (interactive (list t))
+  (let* ((snapshot workbench-repos--statuses)
+         (generation workbench-repos--refresh-generation)
+         (rows (workbench-repos--pullable snapshot)))
+    (cond
+     ((and preview rows (not (workbench-repos--confirm-pulls rows)))
+      (message "Repos: pull cancelled"))
+     ((or (/= generation workbench-repos--refresh-generation)
+          (not (eq snapshot workbench-repos--statuses)))
+      (user-error "Checkout list changed. Press P to review it again"))
+     (t (workbench-repos--schedule 'pull rows)))))
 
 ;;; ── Entry point ────────────────────────────────────────────────────────────
 

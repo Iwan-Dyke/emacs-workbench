@@ -30,6 +30,23 @@
       (should-not (workbench-actions--binding "C-x C-s" #'save-buffer))
       (should-not (workbench-actions--binding "i" #'forward-char)))))
 
+(ert-deftest actions/presentation-controls-and-frame-fullscreen-have-distinct-bindings ()
+  (with-temp-buffer
+    (let ((workbench/profile "personal") (workbench/default-ai-tool "codex")
+          (map (make-sparse-keymap)))
+      (use-local-map map)
+      (cl-letf (((symbol-function 'workbench-slides-present) (lambda () (interactive))))
+        (define-key map "f" #'workbench-slides-present)
+        (define-key map (kbd "<f11>") #'toggle-frame-fullscreen)
+        (let ((rows (workbench-actions--choices)))
+          (should (equal (workbench-action-keys (cdr (assoc "Toggle presentation controls" rows)))
+                         '("f")))
+          (should (equal (workbench-action-keys (cdr (assoc "Toggle full screen" rows)))
+                         '("<f11>")))
+          (should-not (assoc "Present full screen" rows)))
+        (define-key map (kbd "<f11>") #'ignore)
+        (should-not (assoc "Toggle full screen" (workbench-actions--choices)))))))
+
 (ert-deftest actions/save-as-only-for-editable-files ()
   (with-temp-buffer
     (let ((workbench/profile "personal") (workbench/default-ai-tool "codex"))

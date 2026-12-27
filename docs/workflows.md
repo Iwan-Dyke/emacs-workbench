@@ -103,8 +103,12 @@ change roots, timeouts or concurrency.
   show how many checkouts each command would consider. Changing filters
   leaves a running batch alone. A failed scan keeps the last rows with a warning.
   A question mark means Git could not establish the working state.
-- `p` pulls the selected branch. `P` considers **every cached checkout**,
-  including those hidden by the current filter. Both use fast-forward only.
+- `p` pulls the selected branch. `P` previews **all eligible checkouts**.
+  Each entry shows its branch, incoming count and path. Rows outside the
+  search or filter are marked **Hidden** and counted in the prompt.
+  Scroll with `C-M-v`, type `yes` to confirm or press `C-g` to cancel.
+  If the list changes during review, press `P` again for a fresh preview.
+  Both commands use fast-forward only.
   Workbench checks the live branch, commit, upstream and working tree first.
   Fetch before pulling to update incoming counts. Inspect diverged branches
   in Magit. Pulls run in the background. Changed checkouts are skipped.

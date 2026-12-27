@@ -126,7 +126,7 @@ terminal input and agent escape keys.
 | Repos | `f`, `s`, `/`, `c` | Cycle filter, cycle sort, search by name or clear search and filter |
 | Repos | `1` through `6` | All, dirty, clean, behind, ahead, unknown |
 | Repos | `r`, `U`, `F`, `u` | Rescan locally, fetch selected, fetch all matches or fetch every checkout |
-| Repos | `p`, `P` | Fast-forward the selected checkout or all eligible checkouts including hidden rows |
+| Repos | `p`, `P` | Fast-forward the selected checkout or review and confirm all eligible checkouts, including hidden rows |
 | Repos | `x`, `!`, `?`, `q` | Stop pending operations, visit the next failure in this view, show help or quit |
 
 ## Notes

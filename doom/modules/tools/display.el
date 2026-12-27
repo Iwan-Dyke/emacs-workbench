@@ -3,6 +3,7 @@
 ;; Shared window handling and rendering for Workbench views.
 
 (declare-function hl-line-highlight "hl-line")
+(defvar hl-line-overlay)
 
 (defun workbench-view-text-only-p (&optional theme)
   "Whether THEME asks for text even on graphical displays.
@@ -140,6 +141,10 @@ The event can come from a different frame, including a deleted frame."
 The global redisplay hook passes both bounds straight to the overlay API."
   (cons (point-min) (point-min)))
 
+(defconst workbench-view--row-pointer
+  (propertize " " 'display '(left-fringe right-triangle font-lock-keyword-face))
+  "Window-local selection cue that takes no space from the table.")
+
 (defun workbench-view-highlight-rows (identify)
   "Highlight only actionable rows, where IDENTIFY returns a non-nil key."
   ;; Repos or Slides can be the first list in a fresh daemon. Initialise
@@ -152,9 +157,20 @@ The global redisplay hook passes both bounds straight to the overlay API."
               hl-line-sticky-flag nil
               hl-line-range-function
               (lambda ()
-                (if (funcall identify)
-                    (cons (line-beginning-position) (line-beginning-position 2))
-                  (workbench-view-empty-range))))
+                (let ((row (funcall identify)))
+                  ;; Share the window-specific highlight. A fringe bitmap
+                  ;; leaves table columns, slide previews and text intact.
+                  (when (overlayp hl-line-overlay)
+                    (let ((old (overlay-get hl-line-overlay 'before-string))
+                          (new (and row (workbench-view-graphics-p)
+                                    (> (or (car (window-fringes)) 0) 0)
+                                    workbench-view--row-pointer)))
+                      (when (and (not (eq old new))
+                                 (or (null old) (eq old workbench-view--row-pointer)))
+                        (overlay-put hl-line-overlay 'before-string new))))
+                  (if row
+                      (cons (line-beginning-position) (line-beginning-position 2))
+                    (workbench-view-empty-range)))))
   (when (memq (bound-and-true-p lin-face) '(nil lin-blue))
     (setq-local lin-face 'workbench-selected-row)))
 

@@ -158,6 +158,11 @@ test_repos_workspace() {
                 (eq (cadr (assq (overlay-get hl-line-overlay (quote face))
                                 face-remapping-alist))
                     (quote workbench-selected-row))
+                (or (not (workbench-view-graphics-p))
+                    (zerop (or (car (window-fringes)) 0))
+                    (equal (get-text-property 0 (quote display)
+                                              (overlay-get hl-line-overlay (quote before-string)))
+                           (quote (left-fringe right-triangle font-lock-keyword-face))))
                 (= (overlay-start hl-line-overlay) (line-beginning-position))
                 (> (overlay-end hl-line-overlay) (point))))'
 
@@ -200,7 +205,16 @@ test_repos_workspace() {
              (and (equal (workbench-action-keys (cdr (assoc "Open selected repo" rows)))
                          (list "RET"))
                   (equal (workbench-action-keys (cdr (assoc "Git status for selected repo" rows)))
-                         (list "g")))))'
+                         (list "g"))
+                  (cl-every
+                   (lambda (entry)
+                     (let ((action (cdr (assoc (cadr entry) rows))))
+                       (and action (equal (workbench-action-keys action) (list (car entry)))
+                            (eq (workbench-action-command action) (key-binding (car entry))))))
+                   (quote (("r" "Refresh repos locally") ("f" "Cycle repo filter")
+                           ("s" "Change repo sort order") ("c" "Clear repo search and filter")
+                           ("!" "Find next failed repo") ("x" "Stop pending repo operations")
+                           ("P" "Preview all eligible repo pulls")))))))'
 
     assert_true "the selected Repos row opens Magit and restores the same checkout" \
         '(with-selected-window (get-buffer-window "*repos*" t)
@@ -346,6 +360,21 @@ test_repos_workspace() {
            (not (string-match-p "Status refresh failed" (buffer-string))))'
     assert_true "fetch shows one incoming commit" \
         '(equal (plist-get (car workbench-repos--statuses) :behind) 1)'
+
+    assert_true "cancelling a bulk pull in the action finder restores the selected checkout" \
+        '(with-selected-window (get-buffer-window "*repos*" t)
+           (let ((path (workbench-repos--path-at-point)) (source (current-buffer)) seen)
+             (cl-letf (((symbol-function (quote yes-or-no-p))
+                        (lambda (_prompt)
+                          (setq seen (and path (string-search path (buffer-string))))
+                          nil))
+                       ((symbol-function (quote workbench-repos--schedule))
+                        (lambda (&rest _) (error "Unexpected Git batch"))))
+               (workbench-actions--run
+                (cdr (assoc "Preview all eligible repo pulls" (workbench-actions--choices))))
+               (and seen (eq (window-buffer) source)
+                    (equal path (workbench-repos--path-at-point))
+                    (not workbench-repos--fetch-in-progress)))))'
 
     # A different branch can be equally clean and just as far behind.
     local branch
