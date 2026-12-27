@@ -2,10 +2,14 @@
 
 (defvar evil-emacs-state-map)
 (defvar evil-insert-state-map)
+(defvar evil-markdown-mode-map)
 (defvar evil-motion-state-map)
+(defvar evil-org-agenda-mode-map)
+(defvar evil-org-mode-map)
 (defvar evil-normal-state-map)
 (defvar evil-visual-state-map)
 (defvar org-agenda-mode-map)
+(defvar org-mode-map)
 (defvar treemacs-mode-map)
 (defvar vterm-keymap-exceptions)
 (defvar vterm-mode-map)
@@ -15,6 +19,7 @@
 (declare-function evil-window-down "ext:evil-commands")
 (declare-function evil-window-up "ext:evil-commands")
 (declare-function evil-local-set-key "ext:evil-core")
+(declare-function evil-get-auxiliary-keymap "ext:evil-core")
 (declare-function general-define-key "ext:general")
 (declare-function vterm-send-escape "ext:vterm")
 (declare-function vterm-yank "ext:vterm")
@@ -72,6 +77,7 @@ session.  SPC h b b lists bindings regardless of this setting."
   '(("Find an action" . "Find an action")
     ("find-file" . "Open file") ("save-buffer" . "Save changes")
     ("workbench-knot-save" . "Save KNOT note") ("write-file" . "Save as")
+    ("org-save-all-org-buffers" . "Save all Org buffers")
     ("consult-buffer" . "Switch buffer") ("switch-to-buffer" . "Switch buffer")
     ("kill-buffer" . "Close buffer") ("mark-whole-buffer" . "Select all")
     ("undo" . "Undo") ("other-window" . "Next pane")
@@ -79,6 +85,9 @@ session.  SPC h b b lists bindings regardless of this setting."
     ("+vterm/split-below" . "Terminal below") ("+vterm/split-right" . "Terminal right")
     ("balance-windows" . "Balance panes") ("delete-other-windows" . "Keep only this pane")
     ("+workspace/close-window-or-workspace" . "Close pane or workspace")
+    ("org-metaright" . "Move or demote")
+    ("evil-markdown-shift-right-line" . "Indent or demote")
+    ("evil-shift-right-line" . "Indent line")
     ("company-files" . "Complete file path") ("company-yasnippet" . "Complete snippet")))
 
 (defun workbench--key-hint (pair)
@@ -211,9 +220,9 @@ session.  SPC h b b lists bindings regardless of this setting."
     (workbench--prefix-cancel (lookup-key doom-leader-map (kbd group)))))
 
 (defun workbench--align-insert-keys (map)
-  "Let Open and Save reach the local Emacs bindings beneath Evil MAP.
-Move only Doom's stock completion shortcuts.  Leave specialised modes
-such as the KNOT reader in control of what it means to save."
+  "Move stock insert commands in Evil MAP to capital letters after C-x.
+Let Open and Save reach the buffer's handlers, including KNOT's writer.
+Keep C-t available for the terminal even in Org and Markdown."
   (dolist (entry '(("C-x C-f" "C-x F" company-files)
                    ("C-x C-s" "C-x S" company-yasnippet)))
     (let ((key (kbd (car entry))) (alternate (kbd (cadr entry))))
@@ -221,11 +230,30 @@ such as the KNOT reader in control of what it means to save."
                  (not (lookup-key map alternate)))
         (define-key map alternate (nth 2 entry))
         (define-key map key nil))))
-  (when (eq (lookup-key map (kbd "C-t")) 'evil-shift-right-line)
-    (define-key map (kbd "C-t") #'workbench/toggle-popup-terminal)))
+  (let ((indent (lookup-key map (kbd "C-t")))
+        (prefix (lookup-key map (kbd "C-x"))))
+    (when (and (memq indent '(evil-shift-right-line org-metaright evil-markdown-shift-right-line))
+               (or (not prefix) (and (keymapp prefix) (not (lookup-key prefix "T")))))
+      (define-key map (kbd "C-x T") indent)
+      (define-key map (kbd "C-t") #'workbench/toggle-popup-terminal))))
 
 (with-eval-after-load 'evil
   (workbench--align-insert-keys evil-insert-state-map))
+
+(with-eval-after-load 'evil-markdown
+  (when-let* ((map (evil-get-auxiliary-keymap evil-markdown-mode-map 'insert)))
+    (workbench--align-insert-keys map)))
+
+(with-eval-after-load 'evil-org
+  (when-let* ((map (evil-get-auxiliary-keymap evil-org-mode-map 'insert)))
+    (workbench--align-insert-keys map))
+  ;; Evil Collection inherits these two bindings from Outline.  Org has
+  ;; ] h and [ h for the same headings.  Leave Outline itself alone.
+  (when-let* ((map (evil-get-auxiliary-keymap org-mode-map 'normal nil t)))
+    (when (eq (lookup-key map (kbd "C-j")) 'outline-forward-same-level)
+      (define-key map (kbd "C-j") nil))
+    (when (eq (lookup-key map (kbd "C-k")) 'outline-backward-same-level)
+      (define-key map (kbd "C-k") nil))))
 
 (map! :nvm "C-h" #'workbench/window-left
       :nvm "C-j" #'evil-window-down
@@ -322,6 +350,17 @@ such as the KNOT reader in control of what it means to save."
         "C-c <escape>" #'vterm-send-escape))
 
 ;;; ── Org Agenda ─────────────────────────────────────────────────────────────
+
+;; Doom enables Evil Org's motion state in Agenda.  Remove only its
+;; redundant item shortcuts, letting the global pane keys through.
+(with-eval-after-load 'evil-org-agenda
+  (when-let* ((map (evil-get-auxiliary-keymap evil-org-agenda-mode-map 'motion)))
+    (pcase-dolist (`(,key ,other ,command)
+                   '(("C-j" "g j" org-agenda-next-item)
+                     ("C-k" "g k" org-agenda-previous-item)))
+      (when (and (eq (lookup-key map (kbd key)) command)
+                 (eq (lookup-key map (kbd other)) command))
+        (define-key map (kbd key) nil)))))
 
 (after! org-agenda
   (evil-set-initial-state 'org-agenda-mode 'normal)

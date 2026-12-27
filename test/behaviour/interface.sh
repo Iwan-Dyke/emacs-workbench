@@ -88,6 +88,25 @@ test_keybindings() {
     assert_equal "SPC f m → file manager" \
         '(lookup-key doom-leader-map "fm")' \
         "workbench/open-files"
+
+    assert_true "Org and Markdown keep their editing commands without stealing terminal or pane keys" \
+        '(cl-every
+          (lambda (entry)
+            (with-temp-buffer
+              (funcall (car entry))
+              (evil-normal-state)
+              (and (eq (key-binding (kbd "C-j")) (quote evil-window-down))
+                   (eq (key-binding (kbd "C-k")) (quote evil-window-up))
+                   (or (not (derived-mode-p (quote org-mode)))
+                       (and (eq (key-binding (kbd "] h")) (quote org-forward-heading-same-level))
+                            (eq (key-binding (kbd "[ h")) (quote org-backward-heading-same-level))))
+                   (progn (evil-insert-state)
+                          (and (eq (key-binding (kbd "C-t")) (quote workbench/toggle-popup-terminal))
+                               (eq (key-binding (kbd "C-x T")) (cdr entry))
+                               (eq (key-binding (kbd "C-x C-s")) (quote save-buffer))
+                               (eq (key-binding (kbd "C-x ?")) (quote workbench/find-action)))))))
+          (quote ((org-mode . org-metaright) (markdown-mode . evil-markdown-shift-right-line)
+                  (emacs-lisp-mode . evil-shift-right-line))))'
 }
 
 test_additional_keybindings() {
@@ -161,6 +180,27 @@ test_action_search() {
                       (equal workbench/profile "personal"))
                   (not (assoc "Read ticket details and comments" rows))
                   (not (assoc "Show the KNOT graph" rows)))))'
+
+    assert_true "the live completion table distinguishes shortcut case and ranks everyday requests" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (with-temp-buffer
+             (emacs-lisp-mode)
+             (evil-normal-state)
+             (equal
+              (catch (quote answers)
+                (minibuffer-with-setup-hook
+                    (lambda ()
+                      (throw (quote answers)
+                             (mapcar
+                              (lambda (query)
+                                (car (completion-all-completions query minibuffer-completion-table
+                                                                nil (length query))))
+                              (list "spc tx" "space tk" "ctrl t" "spc po" "SPC p O" "spc w0"
+                                    "git" "search project" "all commands" "which key"))))
+                  (workbench-actions--read (workbench-actions--choices))))
+              (list "Open AI beside code · Codex" "Open AI beside code · Kiro" "Toggle terminal"
+                    "Open project with coding layout" "Open project without panes" "Close this pane"
+                    "Toggle Git status" "Search project code" "Run any Emacs command" "Explain a key"))))'
 
     assert_true "real completion starts typing, splits right from Insert and closes only the split" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))

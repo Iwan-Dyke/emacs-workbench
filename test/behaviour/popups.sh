@@ -58,6 +58,22 @@ test_popup_terminal() {
              (and buf (not (null (get-buffer-window buf))))))' \
         "nil"
 
+    assert_true "Ctrl-t twice returns to the same editor in insert state" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (save-window-excursion
+             (let ((editor (generate-new-buffer " *test-ctrl-t*")))
+               (unwind-protect
+                   (progn
+                     (switch-to-buffer editor)
+                     (markdown-mode)
+                     (evil-insert-state)
+                     (execute-kbd-macro (kbd "C-t"))
+                     (and (derived-mode-p (quote vterm-mode))
+                          (progn (execute-kbd-macro (kbd "C-t"))
+                                 (and (eq (window-buffer) editor) (eq evil-state (quote insert))
+                                      (zerop (buffer-size))))))
+                 (when (buffer-live-p editor) (kill-buffer editor))))))'
+
     assert_true "a retained vterm transcript survives shell restart" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (let* ((vterm-kill-buffer-on-exit nil)

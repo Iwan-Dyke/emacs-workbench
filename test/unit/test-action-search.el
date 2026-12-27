@@ -66,6 +66,7 @@
     (should (equal (workbench-actions--words "  split   right ") '("split" "right")))
     (should (equal (workbench-actions--words "spc tx") '("SPC t x")))
     (should (equal (workbench-actions--words "Space t k") '("SPC t k")))
+    (should (equal (workbench-actions--words "spc w0") '("SPC w 0")))
     (should (equal (workbench-actions--words "Ctrl-X Ctrl-S") '("C-X C-S")))
     (should (equal (workbench-actions--words "ctrl t") '("C-t")))))
 

@@ -70,6 +70,8 @@
         (should (workbench-knot--desk-problem desk))))
     (knot-test-keys "C-c 2")
     (should (and (eq workbench-knot--role 'graph) (not workbench-knot--image)))
+    (knot-test-keys "C-c 3")
+    (should (eq workbench-knot--role 'questions))
     (knot-test-report "PASS  terminal Doom, Library, directed edge, shared evidence and exact pin")))
 
 (defun knot-test-work ()

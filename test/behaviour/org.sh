@@ -149,6 +149,17 @@ test_org_agenda_live() {
              (derived-mode-p (quote org-agenda-mode))))
            (buffer-list))'
 
+    assert_true "Agenda keeps pane navigation alongside item and save shortcuts" \
+        '(with-current-buffer "*Org Agenda*"
+           (and (eq (key-binding (kbd "C-j")) (quote evil-window-down))
+                (eq (key-binding (kbd "C-k")) (quote evil-window-up))
+                (eq (key-binding (kbd "g j")) (quote org-agenda-next-item))
+                (eq (key-binding (kbd "g k")) (quote org-agenda-previous-item))
+                (eq (key-binding (kbd "C-x ?")) (quote workbench/find-action))
+                (eq (workbench-action-command
+                     (cdr (assoc "Save all Org buffers" (workbench-actions--choices))))
+                    (quote org-save-all-org-buffers))))'
+
     assert_true "custom Jira export and stale agenda agree on which ticket needs attention" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (save-window-excursion
