@@ -3,6 +3,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
 (unless (featurep 'workbench-links-location) (load! "links-location"))
 (unless (featurep 'workbench-links-panel) (load! "links-panel"))
 (declare-function workbench-links--open "links-location")

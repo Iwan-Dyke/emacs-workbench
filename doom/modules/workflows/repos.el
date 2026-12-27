@@ -5,6 +5,7 @@
 
 (require 'seq)
 (require 'cl-lib)
+(unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
 (unless (featurep 'workbench-dashboard-canvas) (load! "dashboard-canvas"))
 
 (unless (fboundp 'workbench-repos--scan-roots)

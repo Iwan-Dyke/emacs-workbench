@@ -4,6 +4,7 @@
 ;; local workflow planning without changing the individual or legacy views.
 ;; ADR 0058.
 
+(unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
 (declare-function workbench-cc-canvas-available-p "command-centre-surface")
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-workspace-leave-view "../tools/workspace-navigation")

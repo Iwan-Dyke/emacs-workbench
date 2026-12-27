@@ -4,6 +4,7 @@
 ;; dashboard, acquire a timer or fetch a second copy of the Jira queues.
 (require 'cl-lib)
 (require 'seq)
+(unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
 (autoload 'mwheel-scroll "mwheel" nil t)
 (declare-function workbench/feature-links "links-feature")
 (declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
