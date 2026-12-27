@@ -4,6 +4,13 @@
 
 ;; Load the module under test
 (workbench-test-load-module "modules/tools/jira")
+(workbench-test-load-module "modules/tools/shell")
+
+(ert-deftest jira-error-reason/file-errors-do-not-disclose-arguments ()
+  (cl-letf (((symbol-function 'executable-find)
+             (lambda (&rest _) (signal 'file-error '("private-path" "private-argument")))))
+    (should (equal '(:error "jira unavailable")
+                   (workbench-shell-run nil '("jira" "issue" "list"))))))
 
 ;;; ── Error predicates ───────────────────────────────────────────────────────
 

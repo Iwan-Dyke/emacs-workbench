@@ -8,7 +8,7 @@ VERBATIM preserves whitespace in machine-readable records.
 Never publish raw diagnostics in parsed data or user-visible errors."
   (let ((default-directory (file-name-as-directory (expand-file-name (or dir "~/"))))
         (cmd (car args)))
-    (condition-case err
+    (condition-case nil
         (if (not (executable-find cmd))
             (list :error (format "%s not found" cmd))
           (let ((stderr (when empty-result-p (make-temp-file "workbench-stderr-"))))
@@ -27,7 +27,7 @@ Never publish raw diagnostics in parsed data or user-visible errors."
                      ((integerp exit) (list :error (format "%s exited %d" cmd exit)))
                      (t (list :error (format "%s: %s" cmd exit))))))
               (when stderr (delete-file stderr)))))
-      (file-error (list :error (error-message-string err))))))
+      (file-error (list :error (format "%s unavailable" cmd))))))
 
 (defun workbench-shell-or-error (dir &rest args)
   "Run ARGS directly in DIR. Empty stdout is a successful (:ok \"\")."
