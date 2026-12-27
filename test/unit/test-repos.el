@@ -624,6 +624,18 @@
       (should (= refreshes 2)))))
 ;;; ── Fetch lifecycle ────────────────────────────────────────────────────────
 
+(ert-deftest repos/cache-publishes-only-the-current-generation ()
+  (let* ((workbench-repos--refresh-generation 0)
+         (workbench-repos--statuses nil)
+         (workbench-repos--stale-reason nil)
+         (workbench-repos--scan-time nil)
+         (workbench-repos-snapshot-functions nil)
+         (first (workbench-repos-begin-refresh))
+         (second (workbench-repos-begin-refresh)))
+    (should (workbench-repos--accept-snapshot second nil 'scan '(t)))
+    (should-not (workbench-repos--accept-snapshot first nil 'scan nil))
+    (should-not workbench-repos--stale-reason)))
+
 (ert-deftest repos/new-scan-survives-late-fetch-status-refresh ()
   "An older fetch cannot repopulate repositories removed by a newer scan."
   (let ((workbench-repos--statuses '((:name "old" :path "/old")))

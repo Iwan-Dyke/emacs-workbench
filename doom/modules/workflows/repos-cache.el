@@ -35,6 +35,10 @@ The returned plist is a shallow copy.  Missing comparisons have no counts."
         (setf (plist-get copy :ahead) nil (plist-get copy :behind) nil))
       (plist-put copy :stale-reason workbench-repos--stale-reason))))
 
+(defun workbench-repos-begin-refresh ()
+  "Reserve the next publication for a scan or a nonempty fetch."
+  (setq workbench-repos--refresh-generation (1+ workbench-repos--refresh-generation)))
+
 (defun workbench-repos--accept-snapshot (generation owner source result)
   "Publish RESULT from SOURCE if GENERATION is still current.
 Notify OWNER and other readers once, including when preserving stale rows.

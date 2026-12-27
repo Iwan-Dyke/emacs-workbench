@@ -29,7 +29,7 @@
 (declare-function workbench-repos--render-table-view "repos-render")
 (declare-function workbench-repos--selected-checkout "repos-render")
 (declare-function workbench-repos--accept-snapshot "repos-cache")
-(defvar workbench-repos--refresh-generation)
+(declare-function workbench-repos-begin-refresh "repos-cache")
 (defvar workbench-repos--statuses)
 (defvar workbench-repos--stale-reason)
 (defvar workbench-repos-snapshot-functions)
@@ -260,7 +260,7 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
   (unless workbench-repos--statuses
     (workbench-repos--show-message "Scanning repos…"))
   (let* ((owner (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode))
-         (generation (cl-incf workbench-repos--refresh-generation))
+         (generation (workbench-repos-begin-refresh))
          (shell-file (expand-file-name "modules/tools/shell.el" doom-user-dir))
          (data-file (expand-file-name "modules/workflows/repos-data.el" doom-user-dir))
          (roots (workbench-repos--roots))

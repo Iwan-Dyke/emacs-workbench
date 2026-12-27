@@ -9,6 +9,7 @@
 (declare-function workbench-repos--pull-refusal "repos-data")
 (declare-function workbench-repos--async-status-refresh "repos-cache")
 (declare-function workbench-repos--accept-snapshot "repos-cache")
+(declare-function workbench-repos-begin-refresh "repos-cache")
 (defvar workbench-repos--buffer-name)
 (defvar workbench-repos--statuses)
 (defvar workbench-repos--refresh-generation)
@@ -260,7 +261,7 @@ Never publish the remote, its output or credentials."
     (let ((job (make-workbench-repos--batch
                 :kind kind :pending rows :total (length rows)
                 :owner (get-buffer workbench-repos--buffer-name)
-                :generation (cl-incf workbench-repos--refresh-generation)
+                :generation (workbench-repos-begin-refresh)
                 :paths (mapcar (lambda (r) (plist-get r :path)) workbench-repos--statuses)
                 :limit (if (eq kind 'pull) 1 workbench-repos-fetch-concurrency)
                 :interval workbench-repos-network-interval)))
