@@ -40,6 +40,8 @@ class Boundaries(unittest.TestCase):
   (ignore workbench--workspace-destinations)
   (setq workbench--recent-projects nil))
 """)
+            with (tree / "doom/modules/workflows/home-art.el").open("a", encoding="utf-8") as stream:
+                stream.write("(defun workbench-example-art () (ignore workbench-cc--data))\n")
             (tree / "doom/modules/workflows/example.el").write_text("""
 (provide 'workbench-example-view)
 (defun workbench-example-view ()
@@ -68,6 +70,7 @@ class Boundaries(unittest.TestCase):
                          "tools/canvas-png.el reaches tools/canvas-ui.el",
                          "home-canvas reaches", "workflows/repos.el",
                          "home-canvas accesses workbench--workspace-destinations",
+                         "home-art accesses workbench-cc--data",
                          "Unexpected writer of workbench--recent-projects",
                          "New direct cycle involving workflows/cycle.el"):
                 self.assertIn(name, check.stderr)
