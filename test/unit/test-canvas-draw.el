@@ -6,6 +6,15 @@
 
 (workbench-test-load-module "modules/tools/canvas-draw")
 
+(ert-deftest canvas-draw/tiles-clip-at-every-edge-and-keep-transparent-holes ()
+  (let ((src (workbench-canvas-make-surface 3 2 nil [1 0 2 3 4 5])))
+    (dolist (case '((0 0 [1 8 2 3 4 5]) (-1 -1 [4 5 8 8 8 8])
+                    (1 1 [8 8 8 8 1 8]) (-3 0 [8 8 8 8 8 8])
+                    (7 0 [8 8 8 8 8 8]) (0 3 [8 8 8 8 8 8])))
+      (let ((dest (workbench-canvas-make-surface 3 2 8)))
+        (workbench-canvas-blit dest src (car case) (cadr case))
+        (should (equal (workbench-canvas-surface-vec dest) (caddr case)))))))
+
 (ert-deftest canvas-draw/solid-runs-clip-every-partial-batch ()
   (let* ((s (workbench-canvas-make-surface 19 3))
          (pixels (workbench-canvas-surface-vec s)))

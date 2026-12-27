@@ -25,6 +25,26 @@ Wrap VEC, which must hold WIDTH * HEIGHT pixels, instead of allocating."
     (when colour (fillarray vec colour))
     (workbench-canvas--surface :vec vec :width width :height height)))
 
+(defun workbench-canvas-blit (surface tile x y)
+  "Copy TILE onto SURFACE at pixel X, Y, clipping and skipping zero pixels.
+TILE must be a distinct surface. Nonzero pixels replace the destination."
+  (let* ((pixels (workbench-canvas-surface-vec surface))
+         (stride (workbench-canvas-surface-width surface))
+         (src (workbench-canvas-surface-vec tile))
+         (width (workbench-canvas-surface-width tile))
+         (left (max 0 (- x))) (right (min width (- stride x)))
+         (row (max 0 (- y)))
+         (bottom (min (workbench-canvas-surface-height tile)
+                      (- (workbench-canvas-surface-height surface) y))))
+    (while (< row bottom)
+      (let* ((i (+ (* row width) left)) (end (+ (* row width) right))
+             (offset (- (+ x (* (+ y row) stride)) (* row width))))
+        (while (< i end)
+          (let ((value (aref src i)))
+            (unless (zerop value) (aset pixels (+ offset i) value)))
+          (setq i (1+ i))))
+      (setq row (1+ row)))))
+
 (defun workbench-canvas-mix (from to ratio)
   "Return the opaque colour RATIO (0.0 to 1.0) of the way from FROM to TO."
   (let ((out #xFF000000))
@@ -359,7 +379,8 @@ whole SURFACE.  Return the x after the text."
 (require 'bytecomp)
 (defvar byte-compile-warnings)
 (let ((byte-compile-warnings nil))
-  (dolist (function '(workbench-canvas-mix workbench-canvas--solid-span workbench-canvas-fill-rect
+  (dolist (function '(workbench-canvas-blit workbench-canvas-mix
+                      workbench-canvas--solid-span workbench-canvas-fill-rect
                       workbench-canvas-stroke-rect workbench-canvas--round-edge
                       workbench-canvas-fill-round-rect workbench-canvas-round-rect
                       workbench-canvas--glyph workbench-canvas-text-width

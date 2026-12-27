@@ -15,6 +15,7 @@
 (declare-function workbench-canvas-mix "../tools/canvas-draw")
 (declare-function workbench-canvas-round-rect "../tools/canvas-draw")
 (declare-function workbench-canvas-surface-height "../tools/canvas-draw" (surface) t)
+(declare-function workbench-canvas-blit "../tools/canvas-draw")
 (declare-function workbench-canvas-surface-vec "../tools/canvas-draw" (surface) t)
 (declare-function workbench-canvas-surface-width "../tools/canvas-draw" (surface) t)
 (declare-function workbench-canvas-text-width "../tools/canvas-draw")
@@ -119,20 +120,6 @@
             (clrhash workbench-knot--captions))
           (puthash key tile workbench-knot--captions)))))
 
-(defun workbench-knot--blit (surface tile x y)
-  "Copy an already measured, in-bounds tile onto the Canvas."
-  (let ((pixels (workbench-canvas-surface-vec surface))
-        (stride (workbench-canvas-surface-width surface))
-        (src (workbench-canvas-surface-vec tile))
-        (width (workbench-canvas-surface-width tile))
-        (j 0))
-    (dotimes (row (workbench-canvas-surface-height tile))
-      (let ((base (+ x (* (+ y row) stride))))
-        (dotimes (i width)
-          (let ((value (aref src j)))
-            (unless (zerop value) (aset pixels (+ base i) value)))
-          (cl-incf j))))))
-
 (defun workbench-knot--caption (surface pos label fg bg occupied &optional badge hit border)
   "Choose a free label rectangle, clamping it at the sides of the viewport."
   (let* ((tile (workbench-knot--caption-tile label fg bg badge border))
@@ -154,7 +141,7 @@
     (when top
       (push (vector x top (+ x w) (+ top h)) occupied)
       (when hit (push (cons hit (car occupied)) workbench-knot--hit-labels))
-      (workbench-knot--blit surface tile x top))
+      (workbench-canvas-blit surface tile x top))
     occupied))
 
 (defun workbench-knot--dot (surface pos note active colour bg small)
@@ -309,7 +296,7 @@
                                                 occupied t (nth 3 caption)))))))
 
 ;; Keep redisplay hot loops fast even when loading the Workbench from source.
-(dolist (fn '(workbench-knot--blit workbench-knot--caption workbench-knot--dot
+(dolist (fn '(workbench-knot--caption workbench-knot--dot
               workbench-knot--marker workbench-knot--arrow workbench-knot--paint-edges
               workbench-knot--paint))
   (unless (byte-code-function-p (symbol-function fn)) (byte-compile fn)))

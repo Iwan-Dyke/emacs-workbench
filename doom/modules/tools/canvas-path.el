@@ -146,6 +146,34 @@ For example, a triangle is `[[10 10] [80 60] [10 60]]'."
         (push (vector (+ px (* offset sin-a)) (- py (* offset cos-a)) px py) points)))
     (workbench-canvas-path brush fill (nreverse points))))
 
+(defun workbench-canvas-arc (brush x y radius width from to fill)
+  "Stroke a circular arc on BRUSH, centred at X, Y, inside RADIUS.
+FROM and TO are clockwise degrees from the right, up to one turn. WIDTH
+is in design pixels. A full ring leaves its interior untouched."
+  (when (and (> radius 0) (> width 0) (> to from))
+    (let* ((angle (min 360.0 (- to from)))
+           (n (ceiling angle 30))
+           (step (* (/ float-pi 180) (/ (float angle) n)))
+           (start (* (/ float-pi 180) from))
+           (factor (/ 1.0 (cos (* 0.5 step))))
+           (inner (max 0 (- radius width)))
+           (points (list (vector (+ x (* radius (cos start))) (+ y (* radius (sin start)))))))
+      ;; Each quadratic meets the tangents at both ends. Walking the inner
+      ;; curve backwards makes one continuous, flat-ended outline.
+      (dolist (r (list radius inner))
+        (when (= r inner)
+          (let ((end (+ start (* n step))))
+            (push (vector (+ x (* r (cos end))) (+ y (* r (sin end)))) points)))
+        (when (> r 0)
+          (dotimes (i n)
+            (let* ((direction (if (= r inner) -1 1))
+                   (end (+ start (* (if (= r inner) (- n i 1) (1+ i)) step)))
+                   (mid (- end (* direction 0.5 step))))
+              (push (vector (+ x (* r factor (cos mid))) (+ y (* r factor (sin mid)))
+                            (+ x (* r (cos end))) (+ y (* r (sin end))))
+                    points)))))
+      (workbench-canvas-path brush fill (nreverse points)))))
+
 (defun workbench-canvas-gradient (brush x y width height from to)
   "Paint a vertical opaque gradient FROM one ARGB colour TO another."
   (let* ((s (workbench-canvas-brush-scale brush))
@@ -173,7 +201,7 @@ Place discs at the endpoints for round caps or round polyline joins."
 (defvar byte-compile-warnings)
 (let ((byte-compile-warnings nil))
   (dolist (fn '(workbench-canvas--edge workbench-canvas--contour workbench-canvas--coverage
-                workbench-canvas-path-runs workbench-canvas-path))
+                workbench-canvas-path-runs workbench-canvas-path workbench-canvas-arc))
     (unless (compiled-function-p (symbol-function fn)) (byte-compile fn))))
 
 (provide 'workbench-canvas-path)
