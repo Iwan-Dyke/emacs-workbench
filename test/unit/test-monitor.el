@@ -12,6 +12,8 @@
 
 (ert-deftest monitor/physical-size-rotation-and-ultrawide ()
   (should (= 1.0 (workbench-monitor--scale wb-screen-hd 'x)))
+  ;; Same resolution, very different physical size.
+  (should (= 1.5 (workbench-monitor--scale '((geometry 0 0 1920 1080) (mm-size 354 199)) 'x)))
   (should (= 1.15 (workbench-monitor--scale wb-screen-wide 'x)))
   (should (= 1.5 (workbench-monitor--scale wb-screen-4k 'x)))
   (should (= 1.5 (workbench-monitor--scale '((geometry 0 0 1920 1200) (mm-size 345 215)) 'x)))
@@ -80,6 +82,19 @@
       (should (= height 120))
       (should-not state))))
 
+(ert-deftest monitor/only-live-graphical-editor-frames-are-managed ()
+  (cl-letf (((symbol-function 'frame-live-p) (lambda (f) (not (eq f 'dead))))
+            ((symbol-function 'display-graphic-p) (lambda (f) (not (eq f 'tty))))
+            ((symbol-function 'frame-parent) (lambda (f) (and (eq f 'child) 'editor)))
+            ((symbol-function 'frame-parameter)
+             (lambda (f key)
+               (pcase key
+                 ('tooltip (eq f 'tip))
+                 ('minibuffer (if (eq f 'mini) 'only t))))))
+    (should (equal (cl-remove-if-not #'workbench-monitor--frame-p
+                                     '(tty child editor tip dead mini))
+                   '(editor)))))
+
 (ert-deftest monitor/one-connection-one-query-and-no-watch-without-multiple-pgtk-screens ()
   (let ((workbench-monitor--timer nil) (workbench-monitor-scaling t)
         (frames '(first second child tty)) (backend 'pgtk)
@@ -102,6 +117,9 @@
             (let ((old workbench-monitor--timer))
               (workbench-monitor--schedule)
               (should-not (memq old timer-list)))
+            (let ((workbench-monitor-scaling nil))
+              (workbench-monitor--refresh)
+              (should-not workbench-monitor--timer))
             (setq backend 'x)
             (workbench-monitor--refresh)
             (should-not workbench-monitor--timer)

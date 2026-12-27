@@ -132,13 +132,16 @@ test_command_centre() {
                     (not (eq (key-binding [pinch]) (quote workbench-cc-canvas-pinch))))
              (let ((key (plist-get workbench-cc-canvas--state :selected))
                    (image (plist-get workbench-cc-canvas--state :image))
+                   (automatic (workbench-cc-canvas--current-zoom))
                    (zoom (lambda () (plist-get (plist-get workbench-cc-canvas--state :layout) :zoom)))
                    (press (lambda (key) (call-interactively (key-binding (kbd key))))))
                (unwind-protect
                    (and (eq (key-binding (kbd "s--")) (quote workbench-cc-canvas-zoom-out))
                         (eq (key-binding (kbd "C-x C-=")) (quote workbench-cc-canvas-zoom-in))
                         (eq (key-binding (kbd "s-0")) (quote workbench-cc-canvas-fit))
-                        (progn (funcall press "-") (funcall press "-") (= (funcall zoom) 75))
+                        ;; Start the key sequence from a known preset even on a 4K display.
+                        (progn (workbench-cc-canvas--set-zoom 100)
+                               (funcall press "-") (funcall press "-") (= (funcall zoom) 75))
                         (progn (funcall press "+") (= (funcall zoom) 85))
                         (progn (funcall press "=") (= (funcall zoom) 100))
                         (progn
@@ -154,7 +157,8 @@ test_command_centre() {
                           (= (funcall zoom) 100))
                         (eq image (get-text-property (point-min) (quote display)))
                         (equal key (plist-get workbench-cc-canvas--state :selected))
-                        (progn (funcall press "0") (null workbench-cc-canvas-zoom)))
+                        (progn (funcall press "0")
+                               (and (null workbench-cc-canvas-zoom) (= automatic (funcall zoom)))))
                  (workbench-cc-canvas-fit)))))'
 
     assert_true "a HiDPI refresh fits both axes and the rightmost visible card opens correctly" \

@@ -167,6 +167,11 @@ synthetic worker, retrying a failed launch through the finder, keeping
 edits, clicking a dynamically registered tool and reconnecting after the
 last client disconnects. The two-client suite checks explicit startup
 order, separate Home buffers, selection and rejection of cross-frame closes.
+It moves two real Doom clients between synthetic monitor assignments,
+checking their font sizes, Home zoom, frame geometry and selection without
+requiring physical displays. `test-monitor.el` covers display density,
+desktop scaling, unavailable physical dimensions, repeated moves, local
+overrides and the PGTK timer lifetime.
 The graphical checks exercise the profile home and workspace order,
 weeknote return, the visible Treemacs root, project and Repos controls,
 Canvas zoom and text fallback. Delivery tests exercise the weekly fold
