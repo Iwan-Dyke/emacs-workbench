@@ -1,6 +1,7 @@
 ;;; system/keybindings.el -*- lexical-binding: t; -*-
 
 (defvar evil-emacs-state-map)
+(defvar evil-insert-state-map)
 (defvar evil-motion-state-map)
 (defvar evil-normal-state-map)
 (defvar evil-visual-state-map)
@@ -40,7 +41,7 @@
       :desc "Search web in Emacs" "s w" #'workbench/web-search
 
       (:prefix-map ("w" . "workbench")
-       :desc "Home (PACE at work)" "h" #'workbench/open-home
+       :desc "Home" "h" #'workbench/open-home
        :desc "Resume personal projects" "u" #'workbench/resume
        :desc "Remember personal next step" "m" #'workbench/remember-project
        :desc "Weeknote workspace" "n" #'workbench/open-weeknote-workspace
@@ -48,7 +49,12 @@
        :desc "Show profile" "p" #'workbench/show-profile
        :desc "Show default AI tool" "a" #'workbench/show-default-ai-tool
        :desc "Open startup workspaces" "s" #'workbench/open-startup-workspaces
-       :desc "Resize windows" "r" #'workbench/resize-mode
+       :desc "Close this pane" "0" #'delete-window
+       :desc "Keep only this pane" "1" #'delete-other-windows
+       :desc "Split below" "2" #'split-window-below
+       :desc "Split right" "3" #'split-window-right
+       :desc "Balance panes" "=" #'balance-windows
+       :desc "Resize panes" "r" #'workbench/resize-mode
        :desc "Switch theme" "t" #'workbench/switch-theme
        :desc "View slides" "v" #'workbench/open-slides
        :desc "PowerPoint library" "l" #'workbench/open-slide-library
@@ -74,22 +80,42 @@
        :desc "Toggle Codex pane" "x" #'workbench/toggle-project-codex)
 
       (:prefix-map ("a" . "AI")
-       :desc "Open default AI workspace" "a" #'workbench/open-default-ai-workspace
-       :desc "Toggle default AI project pane" "p" #'workbench/toggle-project-ai
+       :desc "Open AI workspace" "a" #'workbench/open-default-ai-workspace
+       :desc "Toggle default AI pane" "p" #'workbench/toggle-project-ai
+       :desc "Toggle Codex pane" "x" #'workbench/toggle-project-codex
+       :desc "Toggle Kiro pane" "k" #'workbench/toggle-project-kiro
+       :desc "Toggle Claude pane" "c" #'workbench/toggle-project-claude
        :desc "Share or stop sharing this project" "s" #'workbench/toggle-ai-context
        :desc "Preview AI context" "v" #'workbench/preview-ai-context
        :desc "Trace flow and impact" "t" #'workbench/trace
        :desc "Copy code review prompt" "r" #'workbench/copy-ai-review-prompt)
 
-      (:prefix ("g" . "git")
-       :desc "Toggle popup magit" "g" #'workbench/toggle-popup-magit)
+      ;; Extend Doom's maps in place.  A named :prefix here replaces the
+      ;; entire group, hiding built-ins such as f f, p f and g b.
+      :desc "Toggle Git status"       "g g" #'workbench/toggle-popup-magit
+      :desc "Open file manager"       "f m" #'workbench/open-files
+      :desc "Save file"               "f s" #'save-buffer
+      :desc "Open coding layout"      "p o" #'workbench/open-project-workspace-full-layout
+      :desc "Open project dashboard"  "p O" #'workbench/open-project-workspace-dwim
+      :desc "Search project"          "p s" #'+default/search-project
+      :desc "Save project files"      "p S" #'projectile-save-project-buffers)
 
-      (:prefix ("f" . "files")
-       :desc "Open file manager (Dirvish)" "m" #'workbench/open-files)
+(defun workbench--align-insert-keys (map)
+  "Let Open and Save reach the local Emacs bindings beneath Evil MAP.
+Move only Doom's stock completion shortcuts.  Leave specialised modes
+such as the KNOT reader in control of what it means to save."
+  (dolist (entry '(("C-x C-f" "C-x F" company-files)
+                   ("C-x C-s" "C-x S" company-yasnippet)))
+    (let ((key (kbd (car entry))) (alternate (kbd (cadr entry))))
+      (when (and (eq (lookup-key map key) (nth 2 entry))
+                 (not (lookup-key map alternate)))
+        (define-key map alternate (nth 2 entry))
+        (define-key map key nil))))
+  (when (eq (lookup-key map (kbd "C-t")) 'evil-shift-right-line)
+    (define-key map (kbd "C-t") #'workbench/toggle-popup-terminal)))
 
-      (:prefix ("p" . "projects")
-       :desc "Open project workspace" "o" #'workbench/open-project-workspace-full-layout
-       :desc "Open project (no layout)" "O" #'workbench/open-project-workspace-dwim))
+(with-eval-after-load 'evil
+  (workbench--align-insert-keys evil-insert-state-map))
 
 (map! :nvm "C-h" #'workbench/window-left
       :nvm "C-j" #'evil-window-down

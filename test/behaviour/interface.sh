@@ -4,6 +4,37 @@
 test_keybindings() {
     info "── Keybindings ──"
 
+    assert_true "Files, Projects and Git keep the built-in Doom actions next to Workbench" \
+        '(with-temp-buffer
+           (emacs-lisp-mode)
+           (evil-normal-state)
+           (cl-every
+            (lambda (pair) (eq (key-binding (kbd (car pair))) (cdr pair)))
+            (quote (("SPC f f" . find-file) ("SPC f s" . save-buffer)
+                    ("SPC f m" . workbench/open-files)
+                    ("SPC p p" . projectile-switch-project)
+                    ("SPC p f" . projectile-find-file)
+                    ("SPC p s" . +default/search-project)
+                    ("SPC p S" . projectile-save-project-buffers)
+                    ("SPC g b" . magit-branch-checkout)
+                    ("SPC g g" . workbench/toggle-popup-magit)))))'
+    assert_true "An agent has the same pane under AI and the existing terminal keys" \
+        '(cl-every (lambda (key)
+                     (let ((agent (lookup-key doom-leader-map (concat "a" key))))
+                       (and (commandp agent) (eq agent (lookup-key doom-leader-map (concat "t" key))))))
+                   (quote ("x" "k" "c")))'
+    assert_true "Typing code keeps Save, Open, terminal and a literal space in reach" \
+        '(with-temp-buffer
+           (emacs-lisp-mode)
+           (evil-insert-state)
+           (and (eq (key-binding (kbd "SPC")) (quote self-insert-command))
+                (eq (key-binding (kbd "C-t")) (quote workbench/toggle-popup-terminal))
+                (eq (key-binding (kbd "C-x C-f")) (quote find-file))
+                (eq (key-binding (kbd "C-x C-s")) (quote save-buffer))
+                (eq (key-binding (kbd "C-x F")) (quote company-files))
+                (eq (key-binding (kbd "C-x S")) (quote company-yasnippet))
+                (eq (key-binding (kbd "M-SPC a p")) (quote workbench/toggle-project-ai))))'
+
     assert_equal "SPC n k → optional KNOT workspace" \
         '(lookup-key doom-leader-map "nk")' "workbench/open-knot"
     assert_true "KNOT needs an explicit profile dataset" \

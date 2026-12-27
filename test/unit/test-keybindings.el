@@ -58,5 +58,22 @@
       (should (member (list 'insert (kbd "C-c t") 'workbench/ai-codex-transcript)
                       bindings)))))
 
+(ert-deftest keybindings/insert-keeps-user-bindings-and-moves-only-stock-completions ()
+  (workbench-test-load-module "modules/system/keybindings.el")
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-t") #'ignore)
+    (define-key map (kbd "C-x C-s") #'ignore)
+    (define-key map (kbd "C-x C-f") 'company-files)
+    (define-key map (kbd "C-x F") #'ignore)
+    (workbench--align-insert-keys map)
+    (should (eq (lookup-key map (kbd "C-t")) #'ignore))
+    (should (eq (lookup-key map (kbd "C-x C-s")) #'ignore))
+    (should (eq (lookup-key map (kbd "C-x F")) #'ignore))
+    (should (eq (lookup-key map (kbd "C-x C-f")) 'company-files))
+    (define-key map (kbd "C-x F") nil)
+    (dotimes (_ 2) (workbench--align-insert-keys map))
+    (should-not (lookup-key map (kbd "C-x C-f")))
+    (should (eq (lookup-key map (kbd "C-x F")) 'company-files))))
+
 (provide 'test-keybindings)
 ;;; test-keybindings.el ends here
