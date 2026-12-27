@@ -33,8 +33,8 @@ from changing a file in place.
 Delivery validates the revision token and keeps its own backup and
 recovery copies. Slides merges folder edits against the latest list.
 Resume verifies the selected saved step before deletion. None of these
-formats is used for KNOT revisions. The KNOT adapter keeps its own
-dataset lock, revision test and write receipt.
+formats is used for KNOT revisions. KNOT owns the dataset lock, revision
+test and write receipt.
 
 ### KNOT
 
@@ -55,8 +55,9 @@ keeps its previous text and exposes a retry with `r`. The verified model
 survives. A text transaction cannot roll back unrelated Canvas pixels.
 
 `tools/knot_bridge.py` builds the node, source, relationship and index
-projection. `tools/knot_questions.cjs` keeps formatting and picker
-choices separate from the official engine. `knot-reader.el` ties a
+projection from [KNOT's editor contract](../design_decisions/0084-version-the-knot-editor-boundary.md).
+`tools/knot_questions.cjs` formats choices and delegates queries to the
+packaged engine. `knot-reader.el` ties a
 fileless reader's undo history to the accepted save. `knot-slides.el`
 is the explicit saved-revision adapter.
 
