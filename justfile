@@ -15,10 +15,16 @@ sync:
 doctor:
     ./bin/doctor
 
-check:
-    for script in {{shell-scripts}} ./bin/lib.sh test/behaviour/*.sh test/architecture/check.sh; do bash -n "$script" || exit; done
-    if command -v shellcheck >/dev/null 2>&1; then shellcheck -x {{shell-scripts}} test/architecture/check.sh; fi
+check: check-shell
     ./bin/doctor
+
+check-shell:
+    for script in {{shell-scripts}} ./bin/lib.sh test/behaviour/*.sh test/architecture/check.sh test/ci/*.sh; do bash -n "$script" || exit; done
+    if command -v shellcheck >/dev/null 2>&1; then shellcheck -x {{shell-scripts}} test/architecture/check.sh test/ci/*.sh; fi
+
+# Run only on a clean revision with the pinned adapters prepared.
+ci:
+    bash test/ci/check.sh
 
 test:
     bash ./test/test-install.sh
@@ -71,11 +77,24 @@ setup-trace:
 test-trace:
     cd tools/chiasmus && npm test
 
+# Check both private pipes and the native KNOT geometry engine.
+test-knot:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    node --version
+    "$WORKBENCH_KNOT_PYTHON" -I test/knot/test_bridge.py
+    "$WORKBENCH_KNOT_PYTHON" -I test/knot/test_questions.py
+    forces=$("$WORKBENCH_KNOT_PYTHON" -I -c 'from knot.interfaces.text_client import ENGINE_DIRECTORY; print(ENGINE_DIRECTORY / "library_forces.js")')
+    KNOT_FORCES="$forces" node --test test/knot/motion.cjs
+
 test-all:
     just test
     just test-isolated
     just test-architecture
     just test-daemon
+    just test-graphical
+
+test-graphical:
     just test-behaviour work
     just test-behaviour work delivery
     just test-behaviour personal

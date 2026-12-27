@@ -417,8 +417,7 @@ on that disposable display.
 just test-all
 just test-isolated
 export WORKBENCH_KNOT_PYTHON=/absolute/knot/.venv/bin/python
-"$WORKBENCH_KNOT_PYTHON" -I test/knot/test_bridge.py
-"$WORKBENCH_KNOT_PYTHON" -I test/knot/test_questions.py
+just test-knot
 just test-behaviour personal knot-mouse
 just test-behaviour personal knot
 just test-behaviour work knot

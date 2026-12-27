@@ -1,0 +1,77 @@
+name: Workbench
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workbench-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Source and adapters
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install batch Emacs and build tools
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
+            build-essential ca-certificates curl emacs-nox emacs-el git just \
+            python3 rsync shellcheck xz-utils
+          test "$(emacs -Q --batch --eval '(princ emacs-version)')" = 30.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: workbench
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check the exact event revision and read the KNOT pin
+        id: source
+        run: |
+          bash workbench/test/ci/revision.sh workbench "$GITHUB_SHA"
+          pin=$(cat workbench/test/knot/revision)
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "knot=$pin" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Iwan-Dyke/knot
+          path: knot
+          ref: ${{ steps.source.outputs.knot }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.9'
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Install locked adapters outside the reviewed sources
+        run: |
+          bash workbench/test/ci/revision.sh knot "$(cat workbench/test/knot/revision)"
+          uv venv --python 3.12.14 runtime
+          uv pip sync --python runtime/bin/python --only-binary :all: workbench/test/ci/mcp.txt
+          uv sync --directory knot --python 3.12.14 --locked --no-dev --no-editable
+          curl -fsSL --retry 3 -o jira.tar.gz \
+            https://github.com/ankitpokhrel/jira-cli/releases/download/v1.7.0/jira_1.7.0_linux_x86_64.tar.gz
+          echo 'b5e0ba4804f3f11f92c483d9a6ea9ebccec1c735cd2e12b0440cab9d7afd626a  jira.tar.gz' | sha256sum -c -
+          tar -xzf jira.tar.gz -C runtime --strip-components=1 jira_1.7.0_linux_x86_64/bin/jira
+          echo "$GITHUB_WORKSPACE/runtime/bin" >> "$GITHUB_PATH"
+      - name: Build the locked Chiasmus grammar
+        working-directory: workbench
+        run: just setup-trace
+      - name: Test the checked out sources with synthetic inputs
+        working-directory: workbench
+        run: WORKBENCH_KNOT_CHECKOUT="$GITHUB_WORKSPACE/knot" just ci

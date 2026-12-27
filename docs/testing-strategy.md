@@ -4,6 +4,47 @@ Test workbench logic against real source, without copying functions into tests.
 Use a full Doom installation for integration seams that batch stubs cannot prove.
 Do not weaken assertions to accommodate a regression.
 
+## Release gate
+
+[Workbench / Source and adapters](../.github/workflows/checks.yml) runs for
+pull requests, merge groups and pushes to `main`. Select **Source and adapters**
+as a required status check in repository settings. The workflow checks out
+the GitHub event SHA, including the merge result for a pull request. It uses
+read-only permissions, no saved Git credentials and separate checkouts.
+`just ci` checks both revisions before and after testing. Dirty sources,
+untracked tests and compiled Lisp in the source tree fail the gate.
+
+For local reproduction, use clean disposable checkouts of Workbench and
+[KNOT](https://github.com/Iwan-Dyke/knot) side by side. Use the KNOT revision
+in [the pin](../test/knot/revision), a locked, non-editable installation and
+the same Linux tools as the workflow. Run the following in Workbench.
+
+```bash
+export WORKBENCH_KNOT_CHECKOUT="$(cd ../knot && pwd)"
+test "$(git -C "$WORKBENCH_KNOT_CHECKOUT" rev-parse HEAD)" = "$(cat test/knot/revision)"
+uv sync --directory "$WORKBENCH_KNOT_CHECKOUT" --python 3.12.14 --locked --no-dev --no-editable
+uv venv --python 3.12.14 ../runtime
+uv pip sync --python ../runtime/bin/python --only-binary :all: test/ci/mcp.txt
+export PATH="$(cd ../runtime/bin && pwd):$PATH"
+just setup-trace
+just ci
+```
+
+The workflow pins the Debian 13 image, Node, Python, uv, action revisions
+and Jira CLI archive checksum. Debian security updates can move within the
+release. The batch job checks Emacs 30.1 with its Lisp sources, ShellCheck,
+syntax of tracked Python and JavaScript, ERT together and in isolation,
+strict compilation, boundaries, the disposable daemon, the editor SDK,
+Jira CLI 1.7.0 against loopback, the KNOT pipes and the locked Chiasmus
+graph, grammar and MCP adapter. Use `just test-knot` with
+`WORKBENCH_KNOT_PYTHON` set for an individual contract run.
+
+Before releasing rendering or lifecycle changes, use the same clean SHA in a
+synced Emacs 32 Doom environment. Run `just test-graphical` and the
+[KNOT suites](knot.md#verification) separately. Record the Doom and Emacs
+revisions, enabled optional dependencies and skips. The graphical, pointer,
+benchmark and 127-checkout rehearsals stay out of the ordinary gate.
+
 ## Unit tests
 
 Run the shell, Python 3 launcher and ERT tests with `just test`. Run each
@@ -112,6 +153,7 @@ just test-behaviour work
 just test-behaviour work delivery
 just test-behaviour personal
 just test-behaviour personal files-frames
+just test-graphical
 just test-all
 ```
 
