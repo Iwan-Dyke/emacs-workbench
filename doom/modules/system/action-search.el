@@ -21,10 +21,11 @@
 ;; Never install bindings here.  In particular, "i" in a file must never
 ;; offer a Jira action.  Checking the active binding handles transient views
 ;; which share a major mode but have completely different controls.
+(defvar-local workbench-action-local-entries nil
+  "Additional actions for the current buffer, checked against its live keymap.")
+
 (defconst workbench-actions--local
-  '(("RET" workbench-home-open "Open selected workspace" "tile resume")
-    ("x" workbench-home-close "Close selected workspace" "tile stop")
-    ("i" workbench-delivery-inspect "Read ticket details and comments" "jira feature story")
+  '(("i" workbench-delivery-inspect "Read ticket details and comments" "jira feature story")
     ("p" workbench-delivery-people "Show people and workflows" "team allocation")
     ("C-c e" workbench/feature-links "Follow a feature to code and tests" "jira decisions")
     ("/" workbench-delivery-find "Find a Jira ticket" "search issue story")
@@ -271,7 +272,7 @@ and show alternate routes, including the profile's named assistant."
 
 (defun workbench-actions--choices ()
   "Take a fresh snapshot of available actions.  Do not open any tools."
-  (let ((local workbench-actions--local) rows)
+  (let ((local (append workbench-action-local-entries workbench-actions--local)) rows)
     (when (use-region-p)
       (push '("M-w" kill-ring-save "Copy selection" "text clipboard yank") local))
     (dolist (group (append (list (cons "On this screen" local))

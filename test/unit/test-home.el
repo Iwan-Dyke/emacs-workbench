@@ -1,6 +1,7 @@
 ;;; test-home.el --- Home model, rendering and shortcuts -*- lexical-binding: t; -*-
 
 (require 'test-helper)
+(workbench-test-load-module "modules/system/action-search")
 (workbench-test-load-module "modules/workflows/session")
 (workbench-test-load-module "modules/workflows/home")
 
@@ -85,5 +86,29 @@
       (should (equal visited '(demo sample)))
       (should-error (workbench-home-visit 'removed) :type 'user-error)
       (should-error (workbench-home-close) :type 'user-error))))
+
+(ert-deftest home/finder-teaches-the-real-tile-shortcut-and-honours-rebinding ()
+  (let ((workbench--workspace-destinations nil) (workbench-workspace-change-hook nil)
+        (workbench-test--workspaces '("Home")) (workbench/profile "personal")
+        (workbench/default-ai-tool "codex") (workbench-dashboard-canvas nil)
+        (workbench-home-pinned-projects '("/synthetic/private-pin"))
+        (calls 0) activated)
+    (workbench-register-workspace 'demo :label "Demo" :description "Local sketchbook"
+      :command (lambda () (cl-incf calls)) :icon "D" :key "z")
+    (with-temp-buffer
+      (workbench-home-mode)
+      (workbench-home-refresh)
+      (let ((row (cdr (assoc "Open workspace · Demo" (workbench-actions--choices)))))
+        (should (equal (workbench-action-keys row) '("z")))
+        (should (string-search "sketchbook" (workbench-action-terms row)))
+        (should-not (string-search "private-pin" (prin1-to-string (workbench-actions--choices))))
+        (should (zerop calls))
+        (cl-letf (((symbol-function 'workbench-workspace-activate)
+                   (lambda (id) (setq activated id))))
+          (workbench-actions--run row)
+          (should (eq activated 'demo)))
+        (local-set-key "z" #'backward-char)
+        (should-not (assoc "Open workspace · Demo" (workbench-actions--choices)))
+        (should-error (workbench-actions--run row) :type 'user-error)))))
 
 ;;; test-home.el ends here

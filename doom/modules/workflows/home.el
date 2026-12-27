@@ -15,6 +15,7 @@
 (declare-function workbench-workspace-return "../tools/workspace-navigation")
 (declare-function workbench/open-project-workspace "coding")
 (declare-function workbench/find-action "../system/action-search")
+(defvar workbench-action-local-entries)
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
 (declare-function workbench-panel--changed "dashboard-canvas")
 (declare-function workbench-panel-columns "dashboard-canvas")
@@ -235,6 +236,23 @@ Personal Home also includes the existing Resume pins."
 
 (defun workbench-home--bind ()
   "Install only shortcuts advertised by this frame's current catalogue."
+  ;; Tell the finder about this profile's live tiles, including local tools.
+  ;; Project paths and status text stay out of the completion candidates.
+  (setq-local workbench-action-local-entries
+              (append
+               '(("RET" workbench-home-open "Open selected workspace" "tile resume")
+                 ("x" workbench-home-close "Close selected workspace" "tile stop"))
+               (cl-loop for tile in workbench-home--tiles
+                        for key = (plist-get tile :key)
+                        for state = (plist-get tile :state)
+                        when (and key (not (eq state 'opening)))
+                        collect (list key 'workbench-home-shortcut
+                                      (format "%s workspace · %s"
+                                              (pcase state
+                                                ((or 'active 'inactive) "Resume")
+                                                ('failed "Retry") (_ "Open"))
+                                              (plist-get tile :label))
+                                      (concat "home tile open " (plist-get tile :description))))))
   (let ((keys (delq nil (mapcar (lambda (item) (plist-get item :key)) (workbench-home--items)))))
     (unless (equal keys workbench-home--shortcuts)
       (dolist (key workbench-home--shortcuts)
