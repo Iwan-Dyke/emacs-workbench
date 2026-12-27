@@ -22,6 +22,7 @@
 (declare-function workbench-panel-columns "dashboard-canvas")
 (declare-function evil-local-set-key "ext:evil-core")
 (defvar +workspaces-main)
+(defvar solaire-mode-real-buffer-fn)
 (defvar workbench--startup-workspaces-opened)
 (defvar workbench/profile)
 (defvar workbench--recent-projects)
@@ -148,14 +149,15 @@ Personal Home also includes the existing Resume pins."
   (let* ((columns (workbench-panel-columns))
          (width (max 1 (min 104 (- columns 2))))
          (margin (make-string (max 0 (/ (- columns width) 2)) ?\s))
-         (height (window-body-height))
+         (height (if (and (display-graphic-p) (bound-and-true-p text-scale-mode))
+                     (floor (window-body-height nil t) (max 1 (window-font-height)))
+                   (window-body-height)))
          (roomy (and (>= width 72) (>= height (+ 15 (* 2 (length (workbench-home--items)))))))
          (rule (concat margin (propertize (make-string width ?─) 'face 'shadow) "\n"))
          (title (concat (propertize ">_ " 'face 'font-lock-keyword-face)
                         (propertize "Workbench / Home" 'face 'bold)))
          (profile (capitalize (default-value 'workbench/profile)))
          selected)
-    (when (> height 25) (insert (if roomy "\n\n\n" "\n")))
     (workbench-home--text-pair margin width title
                                (propertize profile 'face 'font-lock-keyword-face))
     (insert rule)
@@ -177,7 +179,16 @@ Personal Home also includes the existing Resume pins."
                                (if (>= width 43) "j/k  Move   Enter  Open   x  Close   q  Back"
                                  "j/k Move  RET Open")
                                (propertize "SPC w t  Theme" 'face 'font-lock-keyword-face))
-    (goto-char (or selected (point-min)))))
+    (goto-char (or selected (point-min)))
+    ;; Count actual rows, including any wrapped labels. Keep native terminal
+    ;; spacing and avoid pushing the selected text button out of a short pane.
+    (let ((pad (cond ((and roomy (display-graphic-p))
+                      (/ (- height (line-number-at-pos (point-max))) 2))
+                     (roomy 3) ((> height 25) 1) (t 0))))
+      (when (> pad 0)
+        (save-excursion
+          (goto-char (point-min))
+          (insert (make-string pad ?\n)))))))
 
 (defun workbench-home--render ()
   "Draw cached choices, preserving the stable selection across layout changes."
@@ -328,6 +339,8 @@ With ONLY-CHANGES, skip repainting another client's unchanged Home."
   ;; Home paints the selected destination itself. A global current-line
   ;; overlay would replace its bright background and leave black on black.
   (setq-local hl-line-range-function #'workbench-view-empty-range)
+  ;; Use the same theme background for Home's gutters as for its Canvas.
+  (setq-local solaire-mode-real-buffer-fn #'always)
   (use-local-map (copy-keymap workbench-home-mode-map))
   (setq-local default-directory (expand-file-name "~/") mode-line-format nil
               cursor-type nil truncate-lines nil line-spacing nil

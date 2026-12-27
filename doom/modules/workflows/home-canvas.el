@@ -252,14 +252,18 @@ frame requires another page. All measurements are logical Canvas pixels."
            (lambda (brush _width) (workbench-home--paint brush layout model visit find select))
            (mapconcat (lambda (item) (plist-get item :label))
                       (append tiles (plist-get model :projects)) " · "))
-      ;; Centre the capped panel in very wide windows. Hit tests remain
-      ;; relative to the actual image, including on high-density displays.
-      (let ((inset (/ (- (window-body-width nil t)
-                         (round (* (car workbench-panel--layout)
-                                   (/ (nth 1 workbench-panel--layout) 100.0)))) 2)))
-        (when (> inset 4)
+      ;; Centre without allocating empty pixels on a large display. Leave
+      ;; room for the final newline and keep hit tests local to the image.
+      (let* ((unit (/ (nth 1 workbench-panel--layout) 100.0))
+             (x (/ (- (window-body-width nil t) (round (* unit (plist-get layout :width)))) 2))
+             (y (/ (- (window-body-height nil t) (frame-char-height) 6
+                      (round (* unit (plist-get layout :height)))) 2)))
+        (when (> x 4)
           (put-text-property (point-min) (1- (point)) 'line-prefix
-                             (propertize " " 'display `(space :width (,inset))))))
+                             (propertize " " 'display `(space :width (,x)))))
+        (when (> y (frame-char-height))
+          (goto-char (point-min))
+          (insert (propertize " " 'display `(space :height (,y))) "\n")))
       layout)))
 
 (provide 'workbench-home-canvas)

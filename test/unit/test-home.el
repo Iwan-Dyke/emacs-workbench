@@ -1,6 +1,7 @@
 ;;; test-home.el --- Home model, rendering and shortcuts -*- lexical-binding: t; -*-
 
 (require 'test-helper)
+(require 'face-remap)
 (workbench-test-load-module "modules/system/action-search")
 (workbench-test-load-module "modules/workflows/session")
 (workbench-test-load-module "modules/workflows/home")
@@ -87,6 +88,26 @@
         (should-error (workbench-panel-toggle) :type 'user-error)
         (should workbench-dashboard-canvas)
         (should-not (local-variable-p 'workbench-dashboard-canvas))))))
+
+(ert-deftest home/graphical-text-centres-the-real-rows-and-respects-buffer-zoom ()
+  (with-temp-buffer
+    (let ((workbench/profile "personal") (text-scale-mode nil)
+          (workbench-home--summary "0 of 1 open")
+          (workbench-home--tiles '((:id demo :label "Demo" :key "d")))
+          (workbench-home--selected 'demo))
+      (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+                ((symbol-function 'workbench-panel-columns) (lambda (&rest _) 130))
+                ((symbol-function 'window-body-height) (lambda (&optional _ pixels) (if pixels 2000 80)))
+                ((symbol-function 'window-font-height) (lambda (&rest _) 50)))
+        (dolist (rows '(80 40))
+          (erase-buffer)
+          (setq text-scale-mode (= rows 40))
+          (workbench-home--text)
+          (should (eq (get-text-property (point) 'workbench-home-id) 'demo))
+          (goto-char (point-min))
+          (skip-chars-forward "\n")
+          (should (<= (abs (- (1- (line-number-at-pos))
+                              (- rows (line-number-at-pos (point-max))))) 1)))))))
 
 (ert-deftest home/text-buttons-run-only-the-chosen-command-and-keep-the-stable-id ()
   (let ((workbench--workspace-destinations nil) (workbench-workspace-change-hook nil)

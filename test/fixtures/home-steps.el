@@ -125,15 +125,20 @@
   (if (workbench-canvas-available-p (selected-frame))
       (let* ((rect (car workbench-panel--hits))
              (unit (/ (nth 1 workbench-panel--layout) 100.0))
-             ;; Include the actual image inset in wide windows.
-             (center (/ (window-body-width nil t) 2))
-             (inset (- center (car (posn-object-x-y (posn-at-x-y center 20)))))
-             (x (+ inset (round (* unit 0.5 (+ (nth 0 rect) (nth 2 rect))))))
-             (y (round (* unit 0.5 (+ (nth 1 rect) (nth 3 rect)))))
+             ;; Observe the real image origin after both horizontal and vertical centring.
+             (cx (/ (window-body-width nil t) 2)) (cy (/ (window-body-height nil t) 2))
+             (mid (posn-object-x-y (posn-at-x-y cx cy)))
+             (x (+ (- cx (car mid)) (round (* unit 0.5 (+ (nth 0 rect) (nth 2 rect))))))
+             (y (+ (- cy (cdr mid)) (round (* unit 0.5 (+ (nth 1 rect) (nth 3 rect))))))
              (position (posn-at-x-y x y)))
         (should workbench-home--layout)
+        ;; The centre of the window must hit the centre of the image,
+        ;; allowing for rounding and the reserved final text row.
+        (should (<= (abs (- (car mid) (* unit 0.5 (plist-get workbench-home--layout :width)))) 6))
+        (should (<= (abs (- (cdr mid) (* unit 0.5 (plist-get workbench-home--layout :height))))
+                    (+ 6 (* 2 (frame-char-height)))))
         (should (posn-object-x-y position))
-        (should (eq (lookup-key (get-text-property (point-min) 'keymap) [mouse-1])
+        (should (eq (lookup-key (get-text-property (posn-point position) 'keymap) [mouse-1])
                     'workbench-panel-click))
         (workbench-panel-click (list 'mouse-1 position)))
     (should-not workbench-home--layout)
