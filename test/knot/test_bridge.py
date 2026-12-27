@@ -59,6 +59,11 @@ class Bridge(unittest.TestCase):
                 reply = run(dict(version=1, op=op, root=str(self.root)))
                 self.assertEqual({"error"}, set(reply))
                 self.assertIn("knot.text/1", reply["error"])
+        with patch.object(text_client, "REVIEW_SAFE_WRITES", False):
+            for op in ("snapshot", "create", "save"):
+                reply = run(dict(version=1, op=op, root=str(self.root)))
+                self.assertEqual({"error"}, set(reply))
+                self.assertIn("review-safe writes", reply["error"])
         with patch.object(text_client, "save", None):
             self.assertIn("knot.text/1", run(dict(version=1, op="snapshot"))["error"])
 

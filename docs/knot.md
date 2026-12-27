@@ -20,14 +20,16 @@ stays local. The integration runs no browser, server or new database.
 
 ## Setup
 
-Install the companion KNOT revision `a47dc2c917afae6a459c06cd759c10ba7f101f9a`
-or a compatible release **before** updating Workbench. Both Python and
-Questions require the `knot.text/1` contract. In the KNOT checkout use
-`uv sync --locked`, then check the configured Python with
-`.venv/bin/python -I -c 'from knot.interfaces.text_client import CONTRACT; print(CONTRACT)'`.
-Older installations stop with a compatibility message before dataset access.
-Close KNOT and keep unsaved drafts before switching installations. To roll
-back, restore the earlier Workbench revision first. No data migration is needed.
+Install a KNOT release providing both the `knot.text/1` contract and the
+`REVIEW_SAFE_WRITES` capability **before** updating Workbench. In the KNOT
+checkout use `uv sync --locked`, then check the Python configured for the actual
+profile:
+`.venv/bin/python -I -c 'from knot.interfaces.text_client import CONTRACT, REVIEW_SAFE_WRITES; print(CONTRACT, REVIEW_SAFE_WRITES)'`.
+Older installations stop with a compatibility message before any dataset read or
+write. Close KNOT and preserve unsaved drafts before switching installations.
+Verify the configured runtime against a disposable joined review history before
+using shared datasets. Do not downgrade a reader once joined histories exist;
+keep the history intact and recover using a compatible release.
 
 Use an existing synced Workbench checkout with Doom workspaces and Evil.
 A graphical Emacs 32 build needs the `canvas` image type and

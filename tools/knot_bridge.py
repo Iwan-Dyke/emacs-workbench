@@ -18,7 +18,7 @@ if __name__ == "__main__":
     request_text = sys.stdin.buffer.read(MAX_BYTES + 1)
 
 CONTRACT = "knot.text/1"
-INCOMPATIBLE = f"Install KNOT with the {CONTRACT} contract in the configured Python"
+INCOMPATIBLE = f"Install KNOT with the {CONTRACT} contract and review-safe writes in the configured Python"
 try:
     from knot.interfaces import text_client as client
 except (ImportError, SyntaxError):
@@ -29,6 +29,7 @@ def compatible():
     """Never probe dataset contents to discover which API is installed."""
     return (
         getattr(client, "CONTRACT", None) == CONTRACT
+        and getattr(client, "REVIEW_SAFE_WRITES", False) is True
         and all(
             callable(getattr(client, name, None))
             for name in ("snapshot", "question_input", "passage", "local_name", "create", "save")
