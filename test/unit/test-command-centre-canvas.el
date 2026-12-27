@@ -302,7 +302,7 @@
                       (append (list 'image :type type :data data) props)))
                    ;; Batch frames report character counts even for pixel queries.
                    ((symbol-function 'workbench-cc-canvas--viewport) (lambda (_) '(1150 525 1 120)))
-                   ((symbol-function 'workbench-cc-canvas--refresh)
+                   ((symbol-function 'workbench-canvas-refresh)
                     (lambda (_image) (cl-incf refreshes))))
            (with-current-buffer (workbench-cc--render-jira-canvas test-cc-canvas--data)
              (let* ((image (get-text-property (point-min) 'display))
@@ -354,7 +354,7 @@
                    ((symbol-function 'create-image)
                     (lambda (data type _p &rest props)
                       (append (list 'image :type type :data data) props)))
-                   ((symbol-function 'workbench-cc-canvas--refresh) #'ignore)
+                   ((symbol-function 'workbench-canvas-refresh) #'ignore)
                    ((symbol-function 'workbench-cc--render-team-lead)
                     (lambda (_data)
                       (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
@@ -383,7 +383,7 @@
                        :data-width (* ,width ,k) :data-height (* ,height ,k) :data pixels))
           (workbench-cc-canvas--state
            (list :model model :image image :selected (car (workbench-cc-canvas--keys model)))))
-     (cl-letf (((symbol-function 'workbench-cc-canvas--refresh) #'ignore))
+     (cl-letf (((symbol-function 'workbench-canvas-refresh) #'ignore))
        (workbench-cc-canvas--paint-state)
        ,@body)))
 
@@ -445,7 +445,7 @@
       (test-cc-canvas--with-board test-cc-canvas--data 1040 525 1
         (insert (propertize " " 'display image) "\n")
         (let ((paints 0))
-          (cl-letf (((symbol-function 'workbench-cc-canvas--refresh)
+          (cl-letf (((symbol-function 'workbench-canvas-refresh)
                      (lambda (_) (cl-incf paints))))
             ;; NS reports a tiny non-zero dx after the initial event.
             (cl-flet ((pinch (dx ratio)

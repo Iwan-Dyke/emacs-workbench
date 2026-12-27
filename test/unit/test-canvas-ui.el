@@ -39,6 +39,21 @@
         (should-not (get-text-property 13 'display))
         (should (and (eq (car refreshed) image) (null (cdr refreshed))))))))
 
+(ert-deftest canvas-ui/repaint-keeps-the-visible-spec-and-native-text ()
+  (with-temp-buffer
+    (let ((image (list 'image :type 'canvas :data (vector 0))) calls)
+      (cl-letf (((symbol-function 'canvas-refresh)
+                 (lambda (spec immediate)
+                   (should (eq image spec))
+                   (should immediate)
+                   (push (aref (plist-get (cdr spec) :data) 0) calls))))
+        (workbench-canvas-insert image "Reference text")
+        (aset (plist-get (cdr image) :data) 0 42)
+        (workbench-canvas-refresh image)
+        (should (equal calls '(42 0)))
+        (should (eq image (get-text-property 1 'display)))
+        (should (equal (buffer-string) "Reference text"))))))
+
 (ert-deftest canvas-ui/watch-only-redraws-live-changed-views ()
   (save-window-excursion
     (with-temp-buffer

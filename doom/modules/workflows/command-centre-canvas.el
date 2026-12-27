@@ -18,7 +18,7 @@
 (declare-function workbench-cc-canvas--position "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--threshold "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--zoom-controls "command-centre-surface")
-(declare-function workbench-cc-canvas--refresh "command-centre-surface")
+(declare-function workbench-canvas-refresh "../tools/canvas-ui")
 (declare-function workbench-cc-canvas--image "command-centre-surface")
 (declare-function workbench-cc-canvas--pixel-scale "command-centre-surface")
 (declare-function workbench-cc--prepare-text "command-centre-surface")
@@ -30,7 +30,6 @@
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 (declare-function workbench-canvas-available-p "../tools/canvas-ui")
 (declare-function workbench-cc-canvas--paint "command-centre-canvas-paint")
-(declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
 (declare-function workbench-delivery-inspect "delivery")
 (declare-function workbench-cc--inspect-ticket-at-point "command-centre-text")
 (declare-function workbench-delivery-read-board-ticket "delivery-session")
@@ -147,7 +146,7 @@ taller than another copy, so compute the available height independently."
     (workbench-cc-canvas--paint
      (workbench-canvas-image-surface image) model layout selected previous)
     (setq workbench-cc-canvas--state (plist-put state :layout layout))
-    (workbench-cc-canvas--refresh image)))
+    (workbench-canvas-refresh image)))
 
 (defun workbench-cc-canvas--write-footer ()
   "Update the controls below the image without moving the selection."

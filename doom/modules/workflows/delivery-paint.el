@@ -7,8 +7,8 @@
 (declare-function workbench-cc-canvas-available-p "command-centre-canvas")
 (declare-function workbench-cc-canvas--fonts "command-centre-canvas-paint")
 (declare-function workbench-cc-canvas--initials "command-centre-canvas-paint")
+(declare-function workbench-canvas-refresh "../tools/canvas-ui")
 (declare-function workbench-cc-canvas--pixel-scale "command-centre-surface")
-(declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
 (defvar workbench-delivery--plan-error)
 (declare-function workbench-delivery--ticket-stage "delivery-report")
 (declare-function workbench-delivery--type-alert "delivery-report")
@@ -740,7 +740,7 @@ FEATURE is the Feature record when ISSUE is a Feature with Stories."
                                                    :fonts fonts :scale k)))
       (workbench-delivery--box brush 0 0 width height :panel 14)
       (dolist (op ops) (funcall op brush))
-      (canvas-refresh image t)
+      (workbench-canvas-refresh image)
       (cons image height))))
 
 (defun workbench-delivery--paint-empty (brush width)

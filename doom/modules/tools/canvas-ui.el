@@ -57,10 +57,14 @@ Keep the returned spec as the display property.  Copying it with
     (workbench-canvas-make-surface (plist-get spec :data-width) (plist-get spec :data-height)
                                    background (plist-get spec :data))))
 
+(defun workbench-canvas-refresh (image)
+  "Publish changes to the original Canvas IMAGE without replacing its spec."
+  (canvas-refresh image t))
+
 (defun workbench-canvas-insert (image alternate &rest properties)
   "Refresh IMAGE once and display it over ALTERNATE with text PROPERTIES.
 Use the original spec as the display property so repaints update in place."
-  (canvas-refresh image t)
+  (workbench-canvas-refresh image)
   (insert (apply #'propertize alternate 'display image 'rear-nonsticky t properties)))
 
 (defvar-local workbench-canvas--redraw nil)

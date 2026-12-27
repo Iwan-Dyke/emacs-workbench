@@ -5,6 +5,7 @@
 (declare-function workbench-knot--motion-profile "knot-config")
 (declare-function workbench-async-close-stderr "../tools/async-eval")
 
+(declare-function workbench-canvas-refresh "../tools/canvas-ui")
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 (declare-function workbench-knot--paint "knot-canvas")
 (declare-function workbench-knot--active-p "knot-data")
@@ -132,7 +133,7 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
                          (setf (workbench-knot--width s) (plist-get (cdr image) :data-width)
                                (workbench-knot--height s) (plist-get (cdr image) :data-height))
                          (workbench-knot--paint s (workbench-canvas-image-surface image))
-                         (canvas-refresh image t)))
+                         (workbench-canvas-refresh image)))
                      (if (and (> (cl-decf remaining) 0) (> speed 0.16))
                          (setf (workbench-knot--simulation s) (run-at-time (max .004 (- .020 (- (float-time) start))) nil #'tick))
                        (unless (or explicit arrivals) (workbench-knot--fit s))

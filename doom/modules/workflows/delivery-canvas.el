@@ -20,7 +20,7 @@
 (defvar workbench-cc-canvas--image)
 (defvar workbench-delivery--model)
 (declare-function workbench-cc-canvas--zoom-controls "command-centre-surface")
-(declare-function workbench-cc-canvas--refresh "command-centre-surface")
+(declare-function workbench-canvas-refresh "../tools/canvas-ui")
 (declare-function workbench-cc-canvas--image "command-centre-surface")
 (declare-function workbench-cc--prepare-text "command-centre-surface")
 (declare-function workbench-delivery--tree-shape "delivery-paint")
@@ -274,7 +274,7 @@ Changing levels, pages or geometry still goes through the full renderer."
           (workbench-delivery--remember-canvas next)
           (workbench-delivery--paint next (plist-get (cdr workbench-cc-canvas--image) :data)
                                      workbench-delivery--selected layout)
-          (workbench-cc-canvas--refresh workbench-cc-canvas--image)
+          (workbench-canvas-refresh workbench-cc-canvas--image)
           t)))))
 
 (defun workbench-delivery--repaint-focus (old)
@@ -285,7 +285,7 @@ Changing levels, pages or geometry still goes through the full renderer."
                (>= (plist-get layout :width) (* 690 (plist-get layout :unit)))
                (assoc workbench-delivery--selected (plist-get layout :hits)))
       (workbench-delivery--paint layout (plist-get (cdr workbench-cc-canvas--image) :data) old)
-      (workbench-cc-canvas--refresh workbench-cc-canvas--image)
+      (workbench-canvas-refresh workbench-cc-canvas--image)
       t)))
 
 (defun workbench-delivery--render-canvas (layout)
@@ -294,7 +294,7 @@ Changing levels, pages or geometry still goes through the full renderer."
          (image (workbench-cc-canvas--image (* (plist-get layout :width) k)
                                             (* (plist-get layout :height) k) k)))
     (workbench-delivery--paint layout (plist-get (cdr image) :data))
-    (workbench-cc-canvas--refresh image)
+    (workbench-canvas-refresh image)
     (erase-buffer)
     (workbench-cc--prepare-text 0)
     (setq-local truncate-lines t word-wrap nil line-spacing nil cursor-type nil

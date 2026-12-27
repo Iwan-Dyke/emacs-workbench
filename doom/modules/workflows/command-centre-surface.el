@@ -4,7 +4,6 @@
 (unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
 (declare-function workbench-canvas-pixel-scale "../tools/canvas-ui")
 (declare-function workbench-canvas-image "../tools/canvas-ui")
-(declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
 
 (defun workbench-cc--prepare-text (&optional margin)
   "Wrap text, including in narrow side-by-side windows, with optional MARGIN."
@@ -44,10 +43,6 @@ Do not print it: the spec holds the whole pixel vector.")
 Reuse the existing spec when the size matches."
   (setq workbench-cc-canvas--image
         (workbench-canvas-image workbench-cc-canvas--image (/ width k) (/ height k) k)))
-
-(defun workbench-cc-canvas--refresh (image)
-  "Show the changed pixels of canvas IMAGE."
-  (canvas-refresh image t))
 
 (defun workbench-cc-canvas--zoom-controls (zoom available)
   "Fit clickable controls for ZOOM in AVAILABLE cells, leaving room for help."

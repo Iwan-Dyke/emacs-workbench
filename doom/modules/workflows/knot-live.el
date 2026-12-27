@@ -11,6 +11,7 @@
 (declare-function workbench-canvas-surface-height "../tools/canvas-draw" (surface) t)
 (declare-function workbench-canvas-surface-vec "../tools/canvas-draw" (surface) t)
 (declare-function workbench-canvas-surface-width "../tools/canvas-draw" (surface) t)
+(declare-function workbench-canvas-refresh "../tools/canvas-ui")
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 (declare-function workbench-knot--arrow "knot-canvas")
 (declare-function workbench-knot--colour "knot-canvas")
@@ -208,7 +209,7 @@ Full captions and routing return at rest."
         (cl-decf i)
         (workbench-knot--stamp-at (aref markers i) pixels w h
                                   (aref screen (* 2 i)) (aref screen (1+ (* 2 i))))))
-    (canvas-refresh (workbench-knot--scene-image scene) t)))
+    (workbench-canvas-refresh (workbench-knot--scene-image scene))))
 
 (dolist (fn '(workbench-knot--live-valid-p workbench-knot--live-apply
               workbench-knot--live-bounds workbench-knot--live-request
