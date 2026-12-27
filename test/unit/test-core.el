@@ -3,6 +3,18 @@
 (require 'test-helper)
 (require 'check-declare)
 
+(ert-deftest core/test-helper/a-compiled-sibling-cannot-shadow-source ()
+  (workbench-test-with-temp-dir dir
+    (let ((doom-user-dir (file-name-as-directory dir)))
+      (dolist (file '("outer" "inner"))
+        (let ((path (expand-file-name (concat file ".el") dir)))
+          (with-temp-file path (insert "(error \"Loaded obsolete bytecode\")\n"))
+          (should (byte-compile-file path))
+          (with-temp-file path
+            (insert (if (equal file "outer") "(load! \"inner\")\n" "(ignore)\n")))))
+      (should (workbench-test-load-module "outer"))
+      (should (workbench-test-load-module "outer.el")))))
+
 (ert-deftest core/modules/declared-functions-have-a-source ()
   "Catch renamed and moved functions across the production module tree.
 Package declarations are also checked when the dependency is installed."

@@ -129,7 +129,8 @@ prepare_environment() {
     export WORKBENCH_TEST_LAUNCHER="$REPO_ROOT/bin/workbench"
     mkdir -p "$DOOMDIR/profiles" "$EMACSDIR/.local/straight" "$HOME/bin" "$HOME/org" "$HOME/code" ||
         die "Cannot create test directories"
-    cp -R "$REPO_ROOT/doom/"{init.el,config.el,packages.el,modules,fonts,themes,examples} "$DOOMDIR/" ||
+    rsync -a --exclude='*.elc' --exclude='*.eln' \
+        "$REPO_ROOT/doom/"{init.el,config.el,packages.el,modules,fonts,themes,examples} "$DOOMDIR/" ||
         die "Cannot copy workbench configuration"
     mkdir -p "$HOME/.config/tools"
     cp "$REPO_ROOT/tools/"{canvas_png.py,slide_library.py,slide_powerpoint.py} "$HOME/.config/tools/" ||

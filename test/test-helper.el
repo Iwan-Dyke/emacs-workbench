@@ -41,12 +41,17 @@
 
 ;;; ── Doom Macros (stubs) ────────────────────────────────────────────────────
 
+(defun workbench-test-load-source (file dir &optional noerror)
+  "Read FILE from DIR as source even when stale compiled files exist."
+  (load (expand-file-name (if (string-suffix-p ".el" file) file (concat file ".el")) dir)
+        noerror t t))
+
 (defmacro load! (file &optional dir noerror)
   "Load FILE relative to its containing module, as Doom does."
-  `(load (expand-file-name ,file (or ,dir
-                                     (and load-file-name (file-name-directory load-file-name))
-                                     doom-user-dir))
-         ,noerror t))
+  `(workbench-test-load-source ,file (or ,dir
+                                        (and load-file-name (file-name-directory load-file-name))
+                                        doom-user-dir)
+                              ,noerror))
 
 (defmacro after! (_feature &rest body)
   "Execute BODY immediately. In real Doom this defers until FEATURE loads."
@@ -194,7 +199,7 @@ Override in individual tests to simulate workspace state.")
 
 (defun workbench-test-load-module (path)
   "Load a module from PATH relative to doom-user-dir."
-  (load (expand-file-name path doom-user-dir) nil t))
+  (workbench-test-load-source path doom-user-dir))
 
 ;; Load the real core with only the tracked profile defaults.  In a developer
 ;; checkout the profiles directory can also contain private local and secrets files.
@@ -203,7 +208,7 @@ Override in individual tests to simulate workspace state.")
       (doom-user-dir workbench-test--emacs-directory))
   (make-directory (expand-file-name "profiles" doom-user-dir) t)
   (copy-file profile (expand-file-name "profiles/personal.el" doom-user-dir) t)
-  (load core nil t))
+  (load core nil t t))
 (workbench-test-load-module "modules/tools/shell")
 (workbench-test-load-module "modules/tools/display")
 (workbench-test-load-module "modules/tools/popup")
