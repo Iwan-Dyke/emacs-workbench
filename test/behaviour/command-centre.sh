@@ -346,16 +346,20 @@ test_cc_refresh() {
                    (progn
                      (delete-other-windows)
                      (switch-to-buffer (get-buffer-create workbench-cc--buffer-name))
-                     ;; Exercise the wide renderer even on small test displays.
-                     (if svg
-                         (workbench-cc--render-svg
-                          (list :time "today" :infra (list :containers (make-list 90 "fixture")))
-                          (max 680 (window-body-width nil t)) (window-body-height nil t) 1)
-                       (workbench-cc--render
-                        (list :time "today" :commits (make-list 90
-                              (quote (:repo "Workbench" :time "now" :msg "Review"))))))
+                     ;; Fixed data can fit in one tall frame. Force overflow
+                     ;; for both the two-column SVG and the native text view.
+                     (let ((height (window-body-height nil t)))
+                       (if svg
+                           (workbench-cc--render-svg
+                            (list :time "today" :infra
+                                  (list :containers (make-list (max 90 (ceiling height 8)) "fixture")))
+                            (max 680 (window-body-width nil t)) height 1)
+                         (workbench-cc--render
+                          (list :time "today" :commits (make-list (max 90 (* 2 (window-body-height)))
+                                (quote (:repo "Workbench" :time "now" :msg "Review")))))))
                      (redisplay t)
                      (and (> (count-lines (point-min) (point-max)) 20)
+                          (not (pos-visible-in-window-p (1- (point-max))))
                           (if svg (get-text-property (point-min) (quote display))
                             (and (not (nth 2 workbench-cc--last-viewport))
                                  (string-search "Review" (buffer-string))))
