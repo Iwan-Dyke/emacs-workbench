@@ -141,7 +141,7 @@
                 ((symbol-function 'window-body-height) (lambda (w _) (if (eq w 'small) 905 804)))
                 ((symbol-function 'workbench-canvas-available-p) (lambda (f) (not (eq f 'tty))))
                 ((symbol-function 'workbench-canvas-pixel-scale)
-                 (lambda (f) (if (eq f 'small) 1 2))))
+                 (lambda (f &optional _) (if (eq f 'small) 1 2))))
         (should (equal '(720 800 1) (workbench-slides--fit)))
         (setq windows '(large))
         (should (equal '(1632 800 2) (workbench-slides--fit)))

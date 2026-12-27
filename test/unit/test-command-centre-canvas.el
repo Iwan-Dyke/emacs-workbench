@@ -579,7 +579,22 @@
                (lambda (w &optional _) (if (eq w 'short) 320 700)))
               ((symbol-function 'window-frame) #'identity)
               ((symbol-function 'frame-char-height) (lambda (_) 20)))
-      (should (equal (workbench-cc-canvas--viewport 'narrow) '(436 260 2 55))))))
+      (should (equal (workbench-cc-canvas--viewport 'narrow) '(436 260 2 55)))
+      ;; A second frame can require unscaled pixels even when the first
+      ;; one is narrowest, has reliable transforms and requests density 2.
+      (cl-letf (((symbol-function 'window-system)
+                 (lambda (frame) (if (eq frame 'short) 'ns 'x))))
+        (should (equal (workbench-cc-canvas--viewport 'narrow) '(436 260 1 55)))))))
+
+(ert-deftest cc-canvas/mixed-terminal-and-gui-need-a-common-renderer ()
+  (let ((workbench-cc--buffer-name (buffer-name)) (windows '(graphic tty)))
+    (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) windows))
+              ((symbol-function 'window-frame) #'identity)
+              ((symbol-function 'workbench-canvas-available-p)
+               (lambda (&optional frame) (not (eq frame 'tty)))))
+      (should-not (workbench-cc-canvas-available-p))
+      (setq windows '(graphic))
+      (should (workbench-cc-canvas-available-p)))))
 
 (ert-deftest cc-canvas/grid-aligns-cards-across-long-and-short-queues ()
   (let ((data (list :next (test-cc-canvas--tickets "N" 2)

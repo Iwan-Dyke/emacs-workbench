@@ -7,7 +7,7 @@
 (unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
 (declare-function workbench-canvas-insert "../tools/canvas-ui")
 (declare-function workbench-canvas-available-p "../tools/canvas-ui")
-(declare-function workbench-canvas-pixel-scale "../tools/canvas-ui")
+(declare-function workbench-canvas-common-scale "../tools/canvas-ui")
 (declare-function workbench-canvas-fonts "../tools/canvas-ui")
 (declare-function workbench-canvas-palette "../tools/canvas-ui")
 (declare-function workbench-canvas-mix "../tools/canvas-draw")
@@ -87,7 +87,7 @@
               (width (min 1480 (floor available scale)))
               ((and (>= width 330)
                     (seq-every-p (lambda (w) (>= (window-body-height w t) (* scale 370))) windows))))
-    (list width zoom (workbench-canvas-pixel-scale frame)
+    (list width zoom (workbench-canvas-common-scale windows)
           custom-enabled-themes (face-background 'default frame) (face-foreground 'default frame))))
 
 (defun workbench-panel-hit (x y width height command)

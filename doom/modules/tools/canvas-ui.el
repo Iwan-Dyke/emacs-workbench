@@ -32,6 +32,12 @@ Even `image-size' can report the requested size while the pixels overflow."
                       (and (fboundp 'frame-scale-factor) (round (frame-scale-factor frame)))
                       1)))))
 
+(defun workbench-canvas-common-scale (windows &optional preferred)
+  "Return a backing density usable by every frame displaying one image.
+WINDOWS share a buffer. A preference cannot override a backend limitation."
+  (cl-loop for window in windows
+           minimize (workbench-canvas-pixel-scale (window-frame window) preferred)))
+
 (defun workbench-canvas-image (previous width height &optional density smoothing)
   "Reuse PREVIOUS or create a private Canvas of WIDTH by HEIGHT logical pixels.
 DENSITY is the number of backing pixels per logical pixel, default 1.

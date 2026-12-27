@@ -4,7 +4,7 @@
 (require 'subr-x)
 (require 'seq)
 (defvar workbench-jira-status-wip)
-(declare-function workbench-cc-canvas-available-p "command-centre-canvas")
+(declare-function workbench-cc-canvas-available-p "command-centre-surface")
 (declare-function workbench-cc-canvas--fonts "command-centre-canvas-paint")
 (declare-function workbench-cc-canvas--initials "command-centre-canvas-paint")
 (declare-function workbench-canvas-refresh "../tools/canvas-ui")

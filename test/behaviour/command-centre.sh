@@ -192,6 +192,27 @@ test_command_centre() {
                    (workbench-cc-canvas-select key)
                    (workbench-cc-canvas-fit)
                    (workbench-cc-redraw)))))'
+
+    assert_true "the shared Canvas fits a second window and retains selection on return" \
+        '(with-selected-window (get-buffer-window "*command-centre*" t)
+           (or (not (workbench-cc-canvas-available-p))
+               (let ((key (plist-get workbench-cc-canvas--state :selected))
+                     (owner (current-buffer)))
+                 (unwind-protect
+                     (save-window-excursion
+                       (delete-other-windows)
+                       (let ((other (split-window-right)))
+                         (set-window-buffer other owner)
+                         (workbench-cc-redraw)
+                         (redisplay t)
+                         (let* ((image (get-text-property (point-min) (quote display)))
+                                (size (image-size image t)))
+                           (and (eq (plist-get (cdr image) :type) (quote canvas))
+                                (equal key (plist-get workbench-cc-canvas--state :selected))
+                                (<= (car size) (window-body-width other t))
+                                (<= (cdr size) (window-body-height other t))
+                                (not (workbench-cc--needs-resize-p other))))))
+                   (workbench-cc-redraw)))))'
 }
 
 test_cc_refresh() {

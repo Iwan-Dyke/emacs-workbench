@@ -5,7 +5,7 @@
 ;; ADR 0058.
 
 (defvar +dashboard-functions)
-(declare-function workbench-cc-canvas-available-p "command-centre-canvas")
+(declare-function workbench-cc-canvas-available-p "command-centre-surface")
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-view-highlight-rows "../tools/display")
@@ -476,6 +476,7 @@ Target the named home even if the user has reordered their workspaces."
                          #'workbench-cc--needs-resize-p #'workbench-cc--render-current))
 
 (add-hook 'window-size-change-functions #'workbench-cc--on-resize)
+(add-hook 'window-buffer-change-functions #'workbench-cc--on-resize)
 (add-hook 'after-delete-frame-functions #'workbench-cc--on-resize)
 
 (provide 'workbench-command-centre)

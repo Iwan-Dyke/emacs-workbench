@@ -119,7 +119,7 @@ even at one card per page when it fits."
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-cc--render-jira-canvas "command-centre-canvas")
-(declare-function workbench-cc-canvas-available-p "command-centre-canvas")
+(declare-function workbench-cc-canvas-available-p "command-centre-surface")
 (declare-function workbench-cc-canvas--viewport "command-centre-canvas")
 (declare-function workbench-cc-canvas-clear "command-centre-canvas")
 (declare-function workbench-cc-canvas--inside-p "command-centre-canvas-model")

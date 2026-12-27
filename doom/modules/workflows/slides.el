@@ -31,7 +31,7 @@
 (declare-function workbench-canvas-make-surface "../tools/canvas-draw")
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 (declare-function workbench-canvas-image "../tools/canvas-ui")
-(declare-function workbench-canvas-pixel-scale "../tools/canvas-ui")
+(declare-function workbench-canvas-common-scale "../tools/canvas-ui")
 (declare-function workbench-canvas-available-p "../tools/canvas-ui")
 (declare-function workbench-slides--read "slides-source")
 (declare-function workbench-slides--markdown-p "slides-source")
@@ -90,7 +90,7 @@
               ((cl-every (lambda (w) (funcall supported (window-frame w))) windows)))
     (list (cl-loop for w in windows minimize (- (window-body-width w t) 8))
           (cl-loop for w in windows minimize (- (window-body-height w t) 4))
-          (cl-loop for w in windows minimize (workbench-canvas-pixel-scale (window-frame w))))))
+          (workbench-canvas-common-scale windows))))
 
 (defun workbench-slides--canvas (width height &optional density)
   "Fit WIDTH and HEIGHT, with a 4K budget for the backing pixels at DENSITY."

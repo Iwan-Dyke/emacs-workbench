@@ -1,8 +1,13 @@
 ;;; command-centre-surface.el --- Shared PACE and board display primitives -*- lexical-binding: t; -*-
 
 (require 'cl-lib)
+(require 'seq)
+(require 'subr-x)
 (unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
+(declare-function workbench-canvas-available-p "../tools/canvas-ui")
 (declare-function workbench-canvas-pixel-scale "../tools/canvas-ui")
+(declare-function workbench-canvas-common-scale "../tools/canvas-ui")
+(defvar workbench-cc--buffer-name)
 (declare-function workbench-canvas-image "../tools/canvas-ui")
 
 (defun workbench-cc--prepare-text (&optional margin)
@@ -30,9 +35,22 @@ The setting controls card dimensions and type, never the canvas size."
                  (const 130) (const 150) (const 175) (const 200))
   :group 'workbench)
 
+(defun workbench-cc-canvas--windows ()
+  "Return every visible copy of the shared Command Centre buffer."
+  (when-let* ((buffer (get-buffer workbench-cc--buffer-name)))
+    (get-buffer-window-list buffer nil 'visible)))
+
+(defun workbench-cc-canvas-available-p (&optional frame)
+  "Test FRAME if supplied, otherwise require Canvas in every visible copy."
+  (if-let* ((windows (and (not frame) (workbench-cc-canvas--windows))))
+      (seq-every-p (lambda (w) (workbench-canvas-available-p (window-frame w))) windows)
+    (workbench-canvas-available-p frame)))
+
 (defun workbench-cc-canvas--pixel-scale (&optional frame)
-  "Return the board's backing scale for FRAME."
-  (workbench-canvas-pixel-scale frame workbench-cc-canvas-pixel-scale))
+  "Use a common backing scale for the board, falling back to FRAME."
+  (if-let* ((windows (workbench-cc-canvas--windows)))
+      (workbench-canvas-common-scale windows workbench-cc-canvas-pixel-scale)
+    (workbench-canvas-pixel-scale frame workbench-cc-canvas-pixel-scale)))
 
 (defvar-local workbench-cc-canvas--image nil
   "The canvas spec shown in the board buffer, reused between repaints.

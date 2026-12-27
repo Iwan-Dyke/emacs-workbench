@@ -21,6 +21,7 @@
 (declare-function workbench-canvas-refresh "../tools/canvas-ui")
 (declare-function workbench-cc-canvas--image "command-centre-surface")
 (declare-function workbench-cc-canvas--pixel-scale "command-centre-surface")
+(declare-function workbench-cc-canvas--windows "command-centre-surface")
 (declare-function workbench-cc--prepare-text "command-centre-surface")
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
@@ -28,7 +29,6 @@
 (declare-function workbench-cc--infra-pip "command-centre-text")
 (declare-function workbench-cc--service-label "command-centre-text")
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
-(declare-function workbench-canvas-available-p "../tools/canvas-ui")
 (declare-function workbench-cc-canvas--paint "command-centre-canvas-paint")
 (declare-function workbench-delivery-inspect "delivery")
 (declare-function workbench-cc--inspect-ticket-at-point "command-centre-text")
@@ -49,11 +49,6 @@ are never sent to the message log by this option."
   :type 'boolean
   :group 'workbench)
 
-;;; ── Availability ───────────────────────────────────────────────────────────
-
-(unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
-(defalias 'workbench-cc-canvas-available-p #'workbench-canvas-available-p)
-
 (load! "command-centre-canvas-model")
 (load! "command-centre-canvas-paint")
 
@@ -69,9 +64,7 @@ are never sent to the message log by this option."
   "Return logical image dimensions, scale and footer width for WINDOW.
 All windows on the board share one image.  The narrowest window can be
 taller than another copy, so compute the available height independently."
-  (let* ((windows (or (and (eq (window-buffer window) (get-buffer workbench-cc--buffer-name))
-                           (get-buffer-window-list (window-buffer window) nil 'visible))
-                      (list window)))
+  (let* ((windows (or (workbench-cc-canvas--windows) (list window)))
          (width (cl-loop for w in windows minimize (window-body-width w)))
          (rows (if (>= width 156) 2 3))
          (height (cl-loop for w in windows
