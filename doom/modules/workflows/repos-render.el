@@ -309,7 +309,8 @@
   (require 'vtable)
   (let* ((width workbench-repos--rendered-width)
          (wide (>= width 106))
-         (counts (workbench-repos--names (or workbench-repos--statuses repos)))
+         (rows (or workbench-repos--statuses repos))
+         (counts (workbench-repos--names rows))
          (compact (< width 68))
          (tiny (< width 44))
          ;; At 144 columns give the subject a useful phrase, then share
@@ -319,12 +320,25 @@
          (status-width (if tiny 8 (+ 12 pad)))
          (sync-width (if (< width 36) 8 (+ 11 pad)))
          (age-width (+ 18 pad))
-         (subject-width (when (>= width 144) (+ 38 (/ (* extra 2) 5))))
+         (subject (and (>= width 144)
+                       (seq-some (lambda (row) (not (string-empty-p (or (plist-get row :last-msg) ""))))
+                                 rows)))
          ;; Reserve the pip, separators and breathing room.
-         (names (- width status-width sync-width (cond (wide (+ 16 age-width)) (compact 6) (t 7))
-                   (if subject-width (+ subject-width 2) 0)))
+         (room (- width status-width sync-width (cond (wide (+ 16 age-width)) (compact 6) (t 7))))
+         (names (if subject (- room 2 38 (/ (* extra 2) 5)) room))
          (name-width (if compact (max 5 names) (min (if wide 42 30) (/ names 2))))
-         (branch-width (- names name-width)))
+         (branch-width (- names name-width))
+         subject-width)
+    ;; Protect the original 34-column allowance when a checkout actually
+    ;; needs it. Measure the complete snapshot to keep filters from jumping.
+    (when subject
+      (dolist (row rows)
+        (let ((name (plist-get row :name)))
+          (setq name-width (max name-width
+                                (if (> (gethash name counts 0) 1) 34
+                                  (min 34 (string-width name))))
+                branch-width (max branch-width (min 34 (string-width (or (plist-get row :branch) "")))))))
+      (setq subject-width (- room 2 name-width branch-width)))
     ;; Return styled strings directly. vtable can reuse its initial width
     ;; measurements when no formatter changes the string at insertion.
     (make-vtable

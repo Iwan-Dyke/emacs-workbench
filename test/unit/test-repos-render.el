@@ -256,6 +256,18 @@
       (when (get-buffer workbench-repos--buffer-name)
         (kill-buffer workbench-repos--buffer-name)))))
 
+(ert-deftest repos-render/commit-subject-yields-space-to-long-identifiers ()
+  (with-temp-buffer
+    (let* ((name "private-platform-devtools-backend")
+           (branch "feature/replace-a-long-branch")
+           (repo (list :name name :path "/local" :branch branch :state 'clean
+                       :ahead 0 :behind 1 :last-msg (concat "Keep the prefix " (make-string 80 ?x))))
+           (workbench-repos--statuses (list repo)))
+      (setq workbench-repos--rendered-width 158)
+      (workbench-repos--render-table workbench-repos--statuses)
+      (dolist (text (list name branch "Keep the prefix" "↓1"))
+        (should (string-search text (buffer-string)))))))
+
 (ert-deftest repos-render/long-branch-truncated ()
   "Long branch names are truncated to fit."
   (let* ((repos (list (list :name "proj" :path "/proj"
@@ -640,8 +652,9 @@ This test verifies both are present and data appears after the footer."
     (with-temp-buffer
       (setq workbench-repos--rendered-width width)
       (let* ((subject (make-string minimum ?X))
-             (row (plist-put (copy-sequence (car test-repos-render--sample)) :last-msg subject)))
-        (workbench-repos--render-table (list row))
+             (row (plist-put (copy-sequence (car test-repos-render--sample)) :last-msg subject))
+             (workbench-repos--statuses (list row)))
+        (workbench-repos--render-table workbench-repos--statuses)
         (should (string-search subject (buffer-string)))
         (should (string-search "emacs-workbench" (buffer-string)))
         (should (string-search "main" (buffer-string)))))))
