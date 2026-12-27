@@ -74,6 +74,7 @@ The canvas view falls back to `team-lead' without graphical canvas support.")
   "Root directory containing git repositories.
 Used by terminals (fallback root), repos workspace, and command centre.")
 
+(load! "workspace-registry")
 (workbench--load-profile-file (concat workbench/profile ".el"))
 (workbench--load-profile-file "local.el")
 (workbench--load-profile-file "secrets.el")
@@ -83,12 +84,6 @@ Used by terminals (fallback root), repos workspace, and command centre.")
 
 (defvar workbench--workspace-directories (make-hash-table :test 'equal)
   "Canonical project directory for each named Workbench workspace.")
-
-(defconst workbench--workspace-destinations
-  '((agenda . "agenda") (weeknote . "weeknote") (knot . "KNOT")
-    (repos . "repos") (files . "files") (ai . "ai")
-    (slides . "slides") (slide-library . "slides") (web . "web"))
-  "Reserve tool workspace names even when the profile opens them on demand.")
 
 (defun workbench--workspace-directory ()
   "Return the current workspace's explicit project directory, if any."

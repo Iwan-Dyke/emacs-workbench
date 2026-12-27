@@ -10,12 +10,12 @@
 (declare-function workbench--show-project-ai "ai")
 (declare-function workbench--project-ai-window "ai")
 (declare-function workbench-repos--selected-checkout "repos-render")
-(defvar workbench--workspace-destinations)
+(declare-function workbench-workspace-for-name "../system/workspace-registry")
 
 (defun workbench--project-identity-name (directory)
   "Name DIRECTORY by its basename, suffixing collisions with tools or projects."
   (let ((base (file-name-nondirectory (directory-file-name (file-truename directory)))))
-    (if (not (or (rassoc base workbench--workspace-destinations)
+    (if (not (or (equal base "Home") (workbench-workspace-for-name base t)
                  (and (fboundp '+workspace-exists-p) (+workspace-exists-p base))))
         base
       (let ((n 2) candidate)
