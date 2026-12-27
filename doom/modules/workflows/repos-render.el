@@ -326,8 +326,13 @@
      :face 'default
      :separator-width (if wide 2 1)
      :objects repos
-     :actions '("RET" workbench-repos-open-project
-                "g" workbench-repos-magit)
+     ;; :actions wraps commands in anonymous functions, hiding them from
+     ;; describe-key and search.  Both named commands already resolve the
+     ;; object at point, including if it changed during a refresh.
+     :keymap (let ((map (make-sparse-keymap)))
+               (dolist (key '("RET" "g"))
+                 (define-key map (kbd key) (nth 2 (assoc key workbench-repos--commands))))
+               map)
      :columns
      (delq nil
            (list

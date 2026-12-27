@@ -181,6 +181,14 @@ test_repos_workspace() {
                       (equal (workbench-repos--path-at-point)
                              (getenv "WORKBENCH_TEST_ROOT")))))))'
 
+    assert_true "local Repos actions stay identifiable over the selected table row" \
+        '(with-selected-window (get-buffer-window "*repos*" t)
+           (let ((rows (workbench-actions--choices)))
+             (and (equal (workbench-action-keys (cdr (assoc "Open selected repo" rows)))
+                         (list "RET"))
+                  (equal (workbench-action-keys (cdr (assoc "Git status for selected repo" rows)))
+                         (list "g")))))'
+
     assert_true "the selected Repos row opens Magit and restores the same checkout" \
         '(with-selected-window (get-buffer-window "*repos*" t)
            (let ((path (workbench-repos--path-at-point)))

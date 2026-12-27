@@ -475,6 +475,8 @@ This test verifies both are present and data appears after the footer."
               (should (equal (workbench-repos--path-at-point) beta))
               (should (string-search "team beta" (workbench-repos-info)))
               ;; Test both vtable-local actions and the mode bindings used by Evil.
+              (should (eq (key-binding "g") #'workbench-repos-magit))
+              (should (eq (key-binding (kbd "RET")) #'workbench-repos-open-project))
               (call-interactively (key-binding "g"))
               (call-interactively (key-binding (kbd "RET")))
               (should (equal magit (file-name-as-directory beta)))
