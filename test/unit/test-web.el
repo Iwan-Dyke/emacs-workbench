@@ -390,6 +390,27 @@
           (should (keymapp (get-text-property 1 'local-map tabs)))
           (should (commandp (lookup-key (get-text-property 1 'local-map tabs) [tab-line mouse-1]))))))))
 
+(ert-deftest web/managed-tabs-and-bookmark-actions-stay-with-their-profile ()
+  (wb-web-browser-trial
+    (workbench-web-visit "https://docs.example.org/render")
+    (let ((personal (current-buffer)) work)
+      (let ((workbench/profile "work"))
+        (should-not (workbench-web-tabs))
+        (should-error (workbench-web-select personal) :type 'user-error)
+        (cl-letf (((symbol-function 'read-string)
+                   (lambda (&rest _) (ert-fail "Offered a bookmark in the wrong profile")))
+                  ((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+          (should-error (workbench-web-bookmark) :type 'user-error)
+          (workbench-web-visit "https://work.example.org/"))
+        (setq work (current-buffer))
+        (should (equal (list work) (workbench-web-tabs))))
+      (should (equal (list personal) (workbench-web-tabs)))
+      (should-error (workbench-web-select work) :type 'user-error)
+      (workbench-web-select personal)
+      (kill-buffer work)
+      (should (equal (list personal) workbench-web--tabs))
+      (should (= 2 (length wb-web-requests))))))
+
 (ert-deftest web/bookmarks-are-explicit-private-and-profile-local ()
   (wb-web-browser-trial
     (let ((file (workbench-state-file "web/bookmarks.json")))

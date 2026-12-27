@@ -33,6 +33,7 @@
 (declare-function workbench-web-attach "web-browser")
 (declare-function workbench-web--style "web-browser")
 (declare-function workbench-web-tabs "web-browser")
+(declare-function workbench-web--owned-p "web-browser")
 (declare-function workbench-web-select "web-browser")
 (declare-function workbench-web--tab-label "web-browser")
 (declare-function workbench-web--short "web-browser")
@@ -287,7 +288,10 @@ Restore the calling workspace if either the dashboard or EWW fails."
          (lambda ()
            (cond (address (workbench-web--open-page address))
                  ((and entered existing
-                       (with-current-buffer (window-buffer) (derived-mode-p 'eww-mode))))
+                       (with-current-buffer (window-buffer)
+                         (and (derived-mode-p 'eww-mode)
+                              (or (not workbench-web--managed)
+                                  (workbench-web--owned-p (current-buffer)))))))
                  (t
                   (switch-to-buffer (workbench-view-buffer workbench-web--name 'workbench-web-mode))
                   (unless (derived-mode-p 'workbench-web-mode) (workbench-web-mode))

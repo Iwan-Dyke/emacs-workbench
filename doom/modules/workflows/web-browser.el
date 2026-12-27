@@ -10,6 +10,7 @@
 (declare-function workbench-web-save-mark "../tools/web-saved")
 (declare-function workbench-web-https-p "../tools/web")
 (declare-function workbench-web-visit "../tools/web")
+(declare-function workbench-web--profile "../tools/web")
 (declare-function workbench/web-go "../tools/web")
 (declare-function workbench/web-open-url "../tools/web")
 (declare-function workbench/web-search "../tools/web")
@@ -39,16 +40,20 @@
 (defvar workbench/profile)
 
 (defvar workbench-web--tabs nil "Live Workbench pages in creation order.")
-(defvar-local workbench-web--managed nil)
+(defvar-local workbench-web--managed nil "Owning daemon profile, or nil for ordinary EWW.")
 (defvar-local workbench-web--page-label nil)
 (defvar-local workbench-web--page-address nil)
 (defvar-local workbench-web--mark nil)
 
+(defun workbench-web--owned-p (page)
+  "Whether PAGE belongs to the current profile, including on late EWW replies."
+  (and (buffer-live-p page)
+       (let ((owner (buffer-local-value 'workbench-web--managed page)))
+         (and owner (equal owner (default-value 'workbench/profile))))))
+
 (defun workbench-web-tabs ()
-  "Return live browser tabs in stable order, even after switching windows."
-  (seq-filter (lambda (b) (and (buffer-live-p b)
-                               (buffer-local-value 'workbench-web--managed b)))
-              workbench-web--tabs))
+  "Return this profile's live tabs in stable order across windows."
+  (seq-filter #'workbench-web--owned-p workbench-web--tabs))
 
 (defun workbench-web--forget ()
   (setq workbench-web--tabs (delq (current-buffer) workbench-web--tabs))
@@ -118,7 +123,7 @@
   (interactive)
   (let ((url (get-text-property (point) 'shr-url)))
     (unless url (user-error "Move to a link first"))
-    (workbench-web-visit url)))
+    (workbench-web-visit url workbench-web--managed)))
 
 (defun workbench-web-find-link ()
   "Filter links using Workbench completion. RET at the result follows it."
@@ -171,6 +176,8 @@
 (defun workbench-web-bookmark ()
   "Toggle a bookmark for the current HTTPS page in this profile only."
   (interactive)
+  (when (and workbench-web--managed (not (workbench-web--owned-p (current-buffer))))
+    (user-error "Profile changed. Open the page in this profile first"))
   (let* ((url (plist-get eww-data :url))
          (profile (default-value 'workbench/profile))
          (base (workbench-web--address url)))
@@ -314,7 +321,7 @@
 
 (defun workbench-web--page-changed (&rest _)
   "Restore browser controls after EWW updates its own header, including history."
-  (when workbench-web--managed
+  (when (workbench-web--owned-p (current-buffer))
     (let* ((url (plist-get eww-data :url))
            (address (workbench-web--address url))
            (title (workbench-web--plain (plist-get eww-data :title))))
@@ -331,7 +338,7 @@
 (defun workbench-web--record-response (status _url &optional _point page _encoding)
   "Retain only the response code with the EWW history entry for PAGE.
 EWW calls this in the transport buffer, before discarding its headers."
-  (when (and (buffer-live-p page) (buffer-local-value 'workbench-web--managed page))
+  (when (workbench-web--owned-p page)
     (let ((code (bound-and-true-p url-http-response-status)))
       (with-current-buffer page
         (setq eww-data
@@ -365,7 +372,7 @@ EWW calls this in the transport buffer, before discarding its headers."
 
 (defun workbench-web--style ()
   "Use the active theme, reflow paragraphs on resize, and respect image choices."
-  (setq-local workbench-web--managed t
+  (setq-local workbench-web--managed (workbench-web--profile)
               shr-max-width 94 shr-fill-text nil shr-use-colors nil
               line-spacing 0.20 truncate-lines nil truncate-partial-width-windows nil)
   (add-hook 'window-buffer-change-functions #'workbench-web--margins nil t)
@@ -377,7 +384,7 @@ EWW calls this in the transport buffer, before discarding its headers."
   (let* ((url (get-text-property (point) 'shr-url))
          (space (max 10 (- (window-total-width) 12)))
          (state (if (bound-and-true-p evil-state) (upcase (symbol-name evil-state)) "WEB"))
-         (badge (concat " " (upcase (default-value 'workbench/profile)) " · " state "  "))
+         (badge (concat " " (upcase workbench-web--managed) " · " state "  "))
          (response (workbench-web--response))
          (hint (cond (url (concat "↗ " (workbench-web--address url)))
                      ((< space 64) "? Actions   q Return")
@@ -389,9 +396,12 @@ EWW calls this in the transport buffer, before discarding its headers."
 (defun workbench-web-attach ()
   "Add local keyboard, mouse and tab controls to the current EWW page."
   (unless (derived-mode-p 'eww-mode) (user-error "Expected an EWW page"))
+  (when (and workbench-web--managed (not (workbench-web--owned-p (current-buffer))))
+    (user-error "Profile changed. Open the page in this profile first"))
   (unless (memq (current-buffer) workbench-web--tabs)
-    (setq-local workbench-web--managed t)
-    (setq workbench-web--tabs (append (workbench-web-tabs) (list (current-buffer))))
+    (setq-local workbench-web--managed (workbench-web--profile))
+    (setq workbench-web--tabs (append (seq-filter #'buffer-live-p workbench-web--tabs)
+                                     (list (current-buffer))))
     (add-hook 'kill-buffer-hook #'workbench-web--forget nil t)
     (add-hook 'change-major-mode-hook #'workbench-web--forget nil t)
     (use-local-map (copy-keymap (current-local-map)))
