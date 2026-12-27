@@ -23,7 +23,9 @@
 ;; offer a Jira action.  Checking the active binding handles transient views
 ;; which share a major mode but have completely different controls.
 (defconst workbench-actions--local
-  '(("i" workbench-delivery-inspect "Read ticket details and comments" "jira feature story")
+  '(("RET" workbench-home-open "Open selected workspace" "tile resume")
+    ("x" workbench-home-close "Close selected workspace" "tile stop")
+    ("i" workbench-delivery-inspect "Read ticket details and comments" "jira feature story")
     ("p" workbench-delivery-people "Show people and workflows" "team allocation")
     ("C-c e" workbench/feature-links "Follow a feature to code and tests" "jira decisions")
     ("/" workbench-delivery-find "Find a Jira ticket" "search issue story")
@@ -142,6 +144,7 @@
      ("SPC n f" org-roam-node-find "Find a note" "search roam")
      ("SPC w n" workbench/open-weeknote-workspace "Open this week's note" "weeknote"))
     ("Workspaces"
+     ("SPC TAB d" workbench/close-workspace "Close workspace" "tab")
      ("SPC TAB n" +workspace/new "New workspace" "create tab")
      ("SPC TAB r" +workspace/rename "Rename workspace" "tab")
      ("SPC TAB `" +workspace/other "Return to last workspace" "back tab")
@@ -182,8 +185,8 @@
        ("SPC w g" workbench/open-repos "Browse repositories" "repos open")
        ("SPC TAB ." +workspace/switch-to "Switch workspace" "jump tab")
        ("SPC TAB TAB" +workspace/display "Show workspaces" "list tabs")
-       ("SPC w h" workbench/open-home ,(if pace "Go home to PACE" "Go home")
-        ,(if pace "jira team delivery dashboard" "dashboard"))
+       ("SPC w h" workbench/open-home "Go home" "dashboard tiles launcher" "C-x H")
+       ,@(when pace '(("SPC w c" workbench/open-pace "Open PACE" "jira team delivery dashboard")))
        ("SPC p o" workbench/open-project-workspace-full-layout "Open project with coding layout" "tree pane")
        ("SPC p p" projectile-switch-project "Switch project" "show list projects")
        ("SPC p f" projectile-find-file "Find a project file" "locate" "SPC SPC")

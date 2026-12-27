@@ -1,0 +1,303 @@
+;;; workflows/home.el --- Frame-local destination picker -*- lexical-binding: t; -*-
+
+(require 'cl-lib)
+(require 'button)
+(require 'seq)
+(require 'subr-x)
+(unless (featurep 'workbench-dashboard-canvas) (load! "dashboard-canvas"))
+(declare-function workbench-workspace-catalogue "session")
+(declare-function workbench-workspace-activate "session")
+(declare-function workbench-workspace-close "session")
+(defvar workbench-workspace-home-function)
+(declare-function workbench-workspace-enter "../tools/workspace-navigation")
+(declare-function workbench-workspace-return "../tools/workspace-navigation")
+(declare-function workbench/open-project-workspace "coding")
+(declare-function workbench/find-action "../system/action-search")
+(declare-function workbench-canvas-watch "../tools/canvas-ui")
+(declare-function workbench-panel--changed "dashboard-canvas")
+(declare-function workbench-panel-columns "dashboard-canvas")
+(declare-function evil-local-set-key "ext:evil-core")
+(declare-function +workspace-list-names "ext:workspaces")
+(defvar +workspaces-main)
+(defvar workbench--startup-workspaces-opened)
+(defvar workbench/profile)
+(defvar workbench--recent-projects)
+(defvar workbench-resume-projects)
+(defvar workbench--workspace-directories)
+(defvar workbench-panel-keys)
+(defvar workbench-panel--image)
+(defvar workbench-panel--layout)
+(defvar workbench-panel--hits)
+(defvar workbench-dashboard-canvas)
+(defvar-local workbench-home--tiles nil)
+(defvar-local workbench-home--projects nil)
+(defvar-local workbench-home--selected nil)
+(defvar-local workbench-home--columns 1)
+(defvar-local workbench-home--dimensions nil)
+(defvar-local workbench-home--summary nil)
+(defvar-local workbench-home--shortcuts nil)
+(defvar-local workbench-home--owner nil)
+
+(defcustom workbench-home-pinned-projects nil
+  "Extra local checkout paths for this profile's Home, in preferred order.
+Personal Home also includes the existing Resume pins."
+  :group 'workbench :type '(repeat directory) :risky t)
+
+(defun workbench-home--project-list ()
+  "Read in-memory pins and recent roots.  Check directories only on selection."
+  (let* ((personal (equal (default-value 'workbench/profile) "personal"))
+         (pins (append (default-value 'workbench-home-pinned-projects)
+                       (and personal (boundp 'workbench-resume-projects)
+                            (default-value 'workbench-resume-projects))))
+         (recent (and (boundp 'workbench--recent-projects) workbench--recent-projects))
+         seen result)
+    (dolist (path (append pins recent))
+      (when (and (< (length result) 3) (stringp path) (file-name-absolute-p path)
+                 (not (file-remote-p path)) (not (string-match-p "[[:cntrl:]]" path)))
+        (let ((root (file-name-as-directory (expand-file-name (substring-no-properties path)))))
+          (unless (member root seen)
+            (push root seen)
+            (push (list :id root :label (file-name-nondirectory (directory-file-name root))
+                        :key (number-to-string (length seen))
+                        :status (if (member path pins) "Pinned" "Recent"))
+                  result)))))
+    (nreverse result)))
+
+(defun workbench-home--items ()
+  (append workbench-home--tiles workbench-home--projects))
+
+(defun workbench-home--index ()
+  (or (cl-position workbench-home--selected (workbench-home--items)
+                   :key (lambda (item) (plist-get item :id)) :test #'equal) 0))
+
+(defun workbench-home--state-label (state)
+  (pcase state
+    ('active "In use") ('inactive "Resume") ('closed "Closed")
+    ('failed "Retry") ('opening "Opening") (_ "Not opened")))
+
+(defun workbench-home--size ()
+  (list (workbench-panel-columns) (window-body-height nil t)))
+
+(defun workbench-home--changed (window)
+  (or (not (equal workbench-home--dimensions (workbench-home--size)))
+      (workbench-panel--changed window)))
+
+(defun workbench-home--text-row (item)
+  (let* ((id (plist-get item :id)) (state (plist-get item :state))
+         (current (equal workbench-home--selected id))
+         (label (plist-get item :label)) (key (plist-get item :key))
+         (status (plist-get item :status))
+         (width (max 20 (workbench-panel-columns)))
+         (start (point)))
+    (insert (if current " › " "   ")
+            (propertize (format "%-3s" (or key "")) 'face 'font-lock-keyword-face))
+    (insert-text-button label 'follow-link t 'face (if current 'highlight 'bold)
+                        'action (lambda (_) (workbench-home-visit id)))
+    (when (and state (> width 71))
+      (insert (make-string (max 2 (- 23 (current-column))) ?\s) (plist-get item :description)))
+    (let ((tail (string-join (delq nil (list (and state (workbench-home--state-label state))
+                                             status)) " · ")))
+      (if (> (+ (current-column) 2 (string-width tail)) width)
+          (insert "\n      ")
+        (insert (make-string (max 2 (- (min width 90) (current-column) (string-width tail) 2)) ?\s)))
+      (insert (propertize tail 'face (if (eq state 'failed) 'warning 'shadow))))
+    (insert "\n")
+    (put-text-property start (point) 'workbench-home-id id)
+    (when current (add-face-text-property start (point) 'highlight t))
+    (and current start)))
+
+(defun workbench-home--text ()
+  "Offer the same destinations and shortcuts without graphical dependencies."
+  (setq workbench-home--columns 1 workbench-panel--image nil workbench-panel--hits nil)
+  (insert (propertize (format "\n   Home    /    %s\n" (capitalize (default-value 'workbench/profile)))
+                      'face 'bold)
+          "   " workbench-home--summary "\n\n"
+          (propertize "   Workspaces                         SPC ?  Find an action\n\n"
+                      'face 'font-lock-keyword-face))
+  (let (selected)
+    (dolist (item workbench-home--tiles)
+      (when-let* ((at (workbench-home--text-row item))) (setq selected at)))
+    (when workbench-home--projects
+      (insert (propertize "\n   Pinned and recent\n\n" 'face 'font-lock-keyword-face))
+      (dolist (item workbench-home--projects)
+        (when-let* ((at (workbench-home--text-row item))) (setq selected at))))
+    (insert "\n   j/k  Move    Enter  Open    x  Close    q  Back    R  Redraw\n")
+    (goto-char (or selected (point-min)))))
+
+(defun workbench-home--render ()
+  "Draw cached choices, preserving the stable selection across layout changes."
+  (let ((inhibit-read-only t))
+    (setq workbench-home--dimensions (workbench-home--size))
+    (erase-buffer)
+    (workbench-home--text)
+    (set-buffer-modified-p nil)))
+
+(defun workbench-home--move (step)
+  (let* ((items (workbench-home--items)) (index (workbench-home--index))
+         (next (min (1- (length items)) (max 0 (+ index step)))))
+    (unless (= next index)
+      (setq workbench-home--selected (plist-get (nth next items) :id))
+      (workbench-home--render))))
+
+(defun workbench-home-next () (interactive) (workbench-home--move 1))
+(defun workbench-home-previous () (interactive) (workbench-home--move -1))
+(defun workbench-home-up () (interactive) (workbench-home--move (- workbench-home--columns)))
+(defun workbench-home-down () (interactive) (workbench-home--move workbench-home--columns))
+(defun workbench-home-first () (interactive) (workbench-home--move (- (length (workbench-home--items)))))
+(defun workbench-home-last () (interactive) (workbench-home--move (length (workbench-home--items))))
+(defun workbench-home-back ()
+  (interactive)
+  (when (assoc +workspaces-main (frame-parameter nil 'workbench-workspace-returns))
+    (workbench-workspace-return +workspaces-main)))
+
+(defun workbench-home-visit (id)
+  "Activate the same ID for keyboard, text button and Canvas targets."
+  (unless (cl-find id (workbench-home--items) :key (lambda (item) (plist-get item :id)) :test #'equal)
+    (user-error "Destination changed. Refresh Home"))
+  (setq workbench-home--selected id)
+  (if (stringp id)
+      (if (and (not (file-remote-p id)) (file-directory-p id))
+          (workbench/open-project-workspace id)
+        (user-error "That local project is unavailable"))
+    (workbench-workspace-activate id)))
+
+(defun workbench-home--target ()
+  (or (get-text-property (point) 'workbench-home-id) workbench-home--selected))
+
+(defun workbench-home-open ()
+  "Open or resume the selected destination."
+  (interactive)
+  (workbench-home-visit (workbench-home--target)))
+
+(defun workbench-home-shortcut ()
+  "Activate a destination by its displayed key."
+  (interactive)
+  (let ((key (char-to-string last-command-event)))
+    (when-let* ((item (cl-find key (workbench-home--items)
+                               :key (lambda (row) (plist-get row :key)) :test #'equal)))
+      (workbench-home-visit (plist-get item :id)))))
+
+(defun workbench-home-close ()
+  "Close the selected workspace after confirming the end of its session."
+  (interactive)
+  (let* ((id (workbench-home--target))
+         (item (cl-find id workbench-home--tiles :key (lambda (row) (plist-get row :id)))))
+    (unless (memq (plist-get item :state) '(active inactive))
+      (user-error "Select an open workspace to close"))
+    (when (y-or-n-p (format "Close %s and stop its services? " (plist-get item :label)))
+      (workbench-workspace-close id))))
+
+(defvar workbench-home-mode-map (make-sparse-keymap))
+(defconst workbench-home--keys
+  (append '(("j" workbench-home-down) ("<down>" workbench-home-down)
+            ("k" workbench-home-up) ("<up>" workbench-home-up)
+            ("h" workbench-home-previous) ("<left>" workbench-home-previous)
+            ("l" workbench-home-next) ("<right>" workbench-home-next)
+            ("TAB" workbench-home-next) ("<tab>" workbench-home-next)
+            ("<backtab>" workbench-home-previous)
+            ("g g" workbench-home-first) ("G" workbench-home-last)
+            ("RET" workbench-home-open) ("<return>" workbench-home-open)
+            ("x" workbench-home-close) ("q" workbench-home-back)
+            ("R" workbench-home-refresh) ("?" workbench/find-action))
+          workbench-panel-keys))
+
+(defun workbench-home--bind ()
+  "Install only shortcuts advertised by this frame's current catalogue."
+  (let ((keys (delq nil (mapcar (lambda (item) (plist-get item :key)) (workbench-home--items)))))
+    (unless (equal keys workbench-home--shortcuts)
+      (dolist (key workbench-home--shortcuts)
+        (local-unset-key key)
+        (when (featurep 'evil) (evil-local-set-key 'normal key nil)))
+      (setq workbench-home--shortcuts keys)
+      (dolist (key keys)
+        (local-set-key key #'workbench-home-shortcut)
+        (when (featurep 'evil) (evil-local-set-key 'normal key #'workbench-home-shortcut))))))
+
+(defun workbench-home-refresh ()
+  "Refresh the catalogue and local counts. Never start an application."
+  (interactive)
+  (setq workbench-home--tiles (workbench-workspace-catalogue)
+        workbench-home--projects (workbench-home--project-list)
+        workbench-home--selected (plist-get (nth (workbench-home--index) (workbench-home--items)) :id))
+  (let ((count (cl-count-if (lambda (item) (memq (plist-get item :state) '(active inactive)))
+                            workbench-home--tiles))
+        (files (cl-count-if (lambda (b) (and (buffer-modified-p b)
+                                             (buffer-local-value 'buffer-file-name b)))
+                            (buffer-list))))
+    (setq workbench-home--summary (format "%d of %d open   ·   %d unsaved %s"
+                                          count (length workbench-home--tiles) files
+                                          (if (= files 1) "file" "files"))))
+  (workbench-home--bind)
+  (workbench-home--render))
+
+(define-derived-mode workbench-home-mode special-mode "Home"
+  "Choose a workspace. Return here with SPC w h, or Ctrl-x then Shift-H."
+  (buffer-disable-undo)
+  (use-local-map (copy-keymap workbench-home-mode-map))
+  (setq-local default-directory (expand-file-name "~/") mode-line-format nil
+              cursor-type nil truncate-lines nil line-spacing nil
+              evil-normal-state-cursor '(nil))
+  (dolist (binding workbench-home--keys)
+    (local-set-key (kbd (car binding)) (cadr binding))
+    (when (featurep 'evil) (evil-local-set-key 'normal (kbd (car binding)) (cadr binding))))
+  (workbench-canvas-watch #'workbench-home--render #'workbench-home--changed))
+
+(with-eval-after-load 'evil
+  (evil-set-initial-state 'workbench-home-mode 'normal))
+
+(defun workbench-home-show ()
+  "Give each frame its own Home selection and viewport."
+  (let* ((frame (selected-frame))
+         (current (frame-parameter frame 'workbench-home-buffer))
+         (buffer (if (and (buffer-live-p current)
+                          (eq frame (buffer-local-value 'workbench-home--owner current)))
+                     current
+                   (generate-new-buffer "*Workbench Home*"))))
+    (unless (eq (window-buffer) buffer) (switch-to-buffer buffer))
+    (set-buffer buffer)
+    (unless (derived-mode-p 'workbench-home-mode)
+      (workbench-home-mode)
+      (setq workbench-home--owner frame)
+      (set-frame-parameter frame 'workbench-home-buffer buffer))
+    (workbench-home-refresh)))
+
+(defun workbench/open-home ()
+  "Return to this frame's Home without resetting the previous session."
+  (interactive)
+  (workbench-workspace-enter +workspaces-main)
+  (workbench-home-show))
+
+(setq workbench-workspace-home-function #'workbench/open-home)
+
+(defun workbench-home-restore (&rest _)
+  "Restore Home when persp brings a dashboard back. Never replace a file."
+  (when (and workbench--startup-workspaces-opened
+             (equal (+workspace-current-name) +workspaces-main)
+             (not (frame-parent (selected-frame)))
+             (with-current-buffer (window-buffer)
+               (or (derived-mode-p 'workbench-home-mode)
+                   (and (member (buffer-name) '("*scratch*" "*doom*"))
+                        (not buffer-file-name) (not (buffer-modified-p))))))
+    (workbench-home-show)))
+
+(defun workbench-home--forget-frame (frame)
+  (when-let* ((buffer (frame-parameter frame 'workbench-home-buffer))
+              ((buffer-live-p buffer))
+              ((eq frame (buffer-local-value 'workbench-home--owner buffer))))
+    (kill-buffer buffer)))
+
+(defun workbench-home--refresh-visible ()
+  "Redraw only the Home views currently visible in client frames."
+  (dolist (frame (frame-list))
+    (when-let* ((buffer (frame-parameter frame 'workbench-home-buffer))
+                ((buffer-live-p buffer))
+                (window (get-buffer-window buffer frame)))
+      (with-selected-window window (workbench-home-refresh)))))
+
+(add-hook 'server-after-make-frame-hook #'workbench-home-restore 80)
+(add-hook 'delete-frame-functions #'workbench-home--forget-frame)
+(add-hook 'workbench-workspace-change-hook #'workbench-home--refresh-visible)
+(add-hook 'persp-activated-functions #'workbench-home-restore 90)
+
+(provide 'workbench-home)
+;;; home.el ends here

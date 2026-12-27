@@ -393,12 +393,33 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
 
 ;;; ── Entry point ────────────────────────────────────────────────────────────
 
+(declare-function workbench-workspace-name "../system/workspace-registry")
+(declare-function workbench-view-release "../tools/display")
+(declare-function workbench-async-cancel "../tools/async-eval")
+(defvar workbench-repos--scan-time)
+(defvar workbench-repos--fetch-in-progress)
+
+(defun workbench-repos-home-status ()
+  "Report only the existing local snapshot, including stale or empty results."
+  (cond (workbench-repos--stale-reason "Scan stale")
+        (workbench-repos--scan-time
+         (format "%d cached · %s" (length workbench-repos--statuses)
+                 (format-time-string "%H:%M" workbench-repos--scan-time)))))
+
+(defun workbench-repos-close ()
+  "Stop scans and pending Git starts.  Never interrupt an active pull."
+  (workbench-async-cancel 'repos)
+  (if workbench-repos--fetch-in-progress
+      (workbench-repos-stop)
+    (workbench-repos-begin-refresh))
+  (workbench-view-release workbench-repos--buffer-name 'workbench-repos-mode))
+
 (defun workbench/open-repos ()
   "Open Repos, preserving its splits and the selection in each window."
   (interactive)
   (let ((buffer (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode))
-        (new (not (+workspace-exists-p "repos"))))
-    (+workspace-switch "repos" t)
+        (new (not (+workspace-exists-p (workbench-workspace-name 'repos)))))
+    (+workspace-switch (workbench-workspace-name 'repos) t)
     (if-let* ((window (get-buffer-window buffer)))
         (select-window window)
       (switch-to-buffer buffer))

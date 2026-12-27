@@ -113,6 +113,10 @@ if [[ "$SUITE" = delivery ]]; then
     seed_delivery
 fi
 trigger_startup
+if [[ "$SUITE" = all || "$SUITE" = home ]]; then
+    assert_true "Home alone starts no application services, network requests or refresh timers" \
+        '(wb-home-cold-p)'
+fi
 
 # Use a fresh daemon for the two-client test so it starts with its own layouts.
 if [[ "$DEMO" = true ]]; then

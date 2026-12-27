@@ -13,6 +13,11 @@ By default use the current profile's physics program, then Node on exec-path.")
   (put name 'risky-local-variable t))
 (defvar workbench/profile)
 
+(defun workbench-knot-home-status ()
+  "Read only the presence of a grant. Validate it on explicit launch."
+  (unless (assoc (default-value 'workbench/profile) (default-value 'workbench-knot-profiles))
+    "Setup needed"))
+
 (defun workbench-knot--configuration ()
   "Resolve exactly the active daemon's local grant before switching workspaces."
   (pcase-let ((`(,root ,python) (cdr (assoc (default-value 'workbench/profile)

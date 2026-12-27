@@ -105,7 +105,7 @@ session.  SPC h b b lists bindings regardless of this setting."
     ("Magit buffer log" . "File history") ("Magit dispatch" . "More Git actions")))
 
 (defconst workbench--control-x-hints
-  '(("Find an action" . "Find an action")
+  '(("Find an action" . "Find an action") ("Home" . "Home")
     ("find-file" . "Open file") ("save-buffer" . "Save changes")
     ("workbench-knot-save" . "Save KNOT note") ("write-file" . "Save as")
     ("org-save-all-org-buffers" . "Save all Org buffers")
@@ -175,7 +175,9 @@ session.  SPC h b b lists bindings regardless of this setting."
                '("Find an action" :icon "?" :action workbench/find-action :key "SPC ?")))
 
 (map! :desc "Find an action" "C-x ?" #'workbench/find-action)
+(map! :desc "Home" "C-x H" #'workbench/open-home)
 (map! :leader
+      :desc "Close workspace" "TAB d" #'workbench/close-workspace
       :desc "Find an action" "?" #'workbench/find-action
       :desc "Show short menus" "+" #'workbench/toggle-key-menus
       :desc "Toggle project tree" "e" #'workbench/open-project-tree
@@ -240,6 +242,9 @@ session.  SPC h b b lists bindings regardless of this setting."
       :desc "Open project dashboard"  "p O" #'workbench/open-project-workspace-dwim
       :desc "Search project"          "p s" #'+default/search-project
       :desc "Save project files"      "p S" #'projectile-save-project-buffers)
+
+(map! :leader :when (equal (default-value 'workbench/profile) "work")
+      :desc "Open PACE" "w c" #'workbench/open-pace)
 
 ;; Escape on a graphical keyboard is distinct from Emacs' ESC (Meta)
 ;; prefix.  Leave existing commands and the terminal's ESC prefix intact.

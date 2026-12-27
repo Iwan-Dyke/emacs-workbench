@@ -2,6 +2,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(declare-function workbench-workspace-name "../system/workspace-registry")
 (declare-function image-size "ext:image.c" (spec &optional pixels frame) t)
 (unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
 ;; Browsing files and viewing image decks do not require the stage renderer.
@@ -322,12 +323,12 @@
 
 (defun workbench-slides--enter ()
   "Enter Slides while remembering the original workspace per frame."
-  (when (workbench-workspace-enter "slides")
+  (when (workbench-workspace-enter (workbench-workspace-name 'slides))
     (set-frame-parameter nil 'workbench-slides-from-library nil)))
 
 (defun workbench-slides--leave ()
   (set-frame-parameter nil 'workbench-slides-from-library nil)
-  (workbench-workspace-return "slides"))
+  (workbench-workspace-return (workbench-workspace-name 'slides)))
 
 (defun workbench-slides--dismiss-import ()
   "Dismiss a pending or failed import and restore the last verified deck."
@@ -593,6 +594,16 @@ The first visit outside a deck shows the example. Use a prefix to choose a file.
         (workbench-slides--import source)
       (when deck (workbench-slides--install deck pos))
       (workbench-slides--render))))
+
+(declare-function workbench-view-release "../tools/display")
+(defvar workbench-slide-library--name)
+
+(defun workbench-slides-close ()
+  "Release the viewer, thumbnails and catalogue, preserving source documents."
+  (workbench-view-release workbench-slides--name 'workbench-slides-mode)
+  (workbench-view-release workbench-slide-library--name 'workbench-slide-library-mode)
+  (dolist (frame (frame-list))
+    (set-frame-parameter frame 'workbench-slides-from-library nil)))
 
 (provide 'workbench-slides)
 ;;; slides.el ends here

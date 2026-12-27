@@ -44,7 +44,7 @@ assert_ai_escape() {
 test_ai_workspace() {
     info "── AI Workspace ──"
 
-    # The AI workspace should have been created during startup
+    # This journey requested the AI workspace through the explicit startup list.
     assert_true "ai workspace exists" \
         '(not (null (+workspace-exists-p "ai")))'
 

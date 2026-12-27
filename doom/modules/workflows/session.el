@@ -2,42 +2,29 @@
 
 (require 'subr-x)
 (require 'cl-lib)
-(declare-function workbench/open-files "../tools/files")
 (unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
 (defvar workbench--startup-origin)
 (defvar workbench-workspace-home-function)
 (declare-function workbench-workspace-update-routes "../tools/workspace-navigation")
 (load! "files-session")
-(declare-function workbench/open-default-ai-workspace "ai")
-(declare-function workbench/open-knot "knot")
+(declare-function workbench-workspace-enter "../tools/workspace-navigation")
+(declare-function workbench-workspace-available-p "../system/workspace-registry")
+(declare-function workbench-workspace-name "../system/workspace-registry")
+(declare-function workbench-workspace-for-name "../system/workspace-registry")
 (declare-function workbench/open-slides "slides")
-(declare-function workbench/open-slide-library "slides-library")
-(declare-function workbench/open-web "web-workspace")
-(declare-function workbench-org/open-weeknote "../workflows/org")
-(declare-function workbench-org/open-agenda "../workflows/org")
-(declare-function workbench-cc-open "command-centre")
-(declare-function workbench-delivery-overview "delivery")
-(declare-function workbench/open-repos "repos")
+(declare-function +workspace-kill "ext:workspaces")
+(declare-function +workspace/kill "ext:workspaces")
+(declare-function get-frame-persp "ext:persp-mode")
 (defvar workbench--workspace-destinations)
-(defvar workbench-cc--buffer-name)
+(declare-function workbench-workspace-notify "../system/workspace-registry")
 (defvar workbench/profile)
-(defvar workbench/command-centre-view)
 (defvar +workspaces-main)
-(defvar workbench-resume-projects)
-(declare-function workbench/resume "links-resume")
-
 (declare-function safe-persp-name "ext:persp-mode")
 (defvar workbench--workspace-directories)
 (defvar workbench--popup-terminal-configs)
 (defvar workbench--popup-terminal-buffers)
 (defvar workbench--popup-magit-configs)
 (defvar workbench--popup-magit-buffers)
-
-;; Session startup: the workspaces a fresh daemon opens, and the persp-mode
-;; tweaks that keep them stable. Composes the files browser (tools/files) and
-;; the default AI agent (workflows/ai) into the start-of-day layout (ADR 0042,
-;; ADR 0049). Future home for fuller session/layout restore (ADR 0013) and the
-;; default workspace set (ADR 0038).
 
 ;; Start clean each launch (ADR 0013) and keep the daemon's workspaces alive
 ;; across frame open/close (ADR 0023). By default Doom autosaves the session on
@@ -57,6 +44,12 @@
 Only rename Workbench-owned buffers with their original generated names.
 A user can keep buffers alive when closing a workspace.  Release the old
 names without killing those buffers or their terminal processes."
+  (when-let* ((id (workbench-workspace-for-name old))
+              (entry (alist-get id workbench--workspace-destinations)))
+    (when-let* (((not new)) (release (plist-get entry :close)))
+      (funcall release))
+    (setf (plist-get entry :live-name) new)
+    (unless new (setf (plist-get entry :phase) 'closed)))
   (workbench-workspace-update-routes old new)
   (when (and new (boundp '+workspaces-main) (equal old +workspaces-main))
     (setq +workspaces-main new))
@@ -83,122 +76,170 @@ names without killing those buffers or their terminal processes."
   (workbench--workspace-state-change persp (safe-persp-name persp)))
 
 (add-hook 'persp-renamed-functions #'workbench--workspace-state-change)
-(add-hook 'persp-before-kill-functions #'workbench--workspace-before-kill)
+;; Run after owner guards, including KNOT's pending-write check.
+(add-hook 'persp-before-kill-functions #'workbench--workspace-before-kill 80)
 
-(defvar workbench-startup-workspaces '(agenda knot repos files slide-library web ai)
-  "Ordered startup destinations after the profile home.
-Supported entries are agenda, weeknote, knot, repos, files, web, ai and either
-slides or slide-library.  KNOT still needs the personal startup grant.")
+(defvar workbench-startup-workspaces nil
+  "Optional ordered workspace IDs to initialise behind Home on first use.
+The default leaves all destinations unopened.  A personal KNOT startup
+still requires its explicit opt-in and the current profile's grant.")
 
-(defun workbench--resume-home-p ()
-  "Return non-nil only when the personal profile has opted in."
-  (and (equal workbench/profile "personal")
-       (equal (default-value 'workbench/profile) "personal")
-       (default-boundp 'workbench-resume-projects)
-       (default-value 'workbench-resume-projects)))
+(defun workbench--workspace-on-another-frame-p (name)
+  "Does another live client display NAME?"
+  (and (fboundp 'get-frame-persp)
+       (cl-some (lambda (frame)
+                  (and (not (eq frame (selected-frame)))
+                       (not (frame-parent frame))
+                       (frame-visible-p frame)
+                       (equal name (safe-persp-name (get-frame-persp frame)))))
+                (frame-list))))
 
-(defun workbench/open-home ()
-  "Return to the profile home.  Reuse the live PACE overview on work."
-  (interactive)
-  (+workspace-switch +workspaces-main t)
-  (when (workbench--resume-home-p) (workbench/resume))
-  (when (equal workbench/profile "work")
-    (let ((buffer (get-buffer workbench-cc--buffer-name)))
-      (if (and buffer (with-current-buffer buffer (derived-mode-p 'workbench-cc-mode)))
+(defun workbench-workspace-state (id)
+  "Describe ID from its registration and the actual Doom sessions.
+An open but hidden session is inactive.  No opening is done here."
+  (let* ((name (workbench-workspace-name id))
+         (phase (plist-get (alist-get id workbench--workspace-destinations) :phase)))
+    (cond ((memq phase '(failed opening)) phase)
+          ((and (fboundp '+workspace-exists-p) (+workspace-exists-p name))
+           (if (or (equal name (+workspace-current-name))
+                   (workbench--workspace-on-another-frame-p name))
+               'active 'inactive))
+          ((eq phase 'closed) 'closed)
+          (t 'registered))))
+
+(defun workbench-workspace-catalogue ()
+  "Describe registered destinations without initialising them.
+Status callbacks must use memory only.  Their errors are local to one row."
+  (cl-loop for (id . spec) in workbench--workspace-destinations
+           when (workbench-workspace-available-p id)
+           collect
+           (let* ((status (plist-get spec :status))
+                  (detail (and status
+                               (condition-case nil (funcall status)
+                                 (error "Status unknown")))))
+             (list :id id :label (plist-get spec :label) :icon (plist-get spec :icon)
+                   :description (plist-get spec :description) :key (plist-get spec :key)
+                   :state (workbench-workspace-state id)
+                   :status (when (stringp detail)
+                             (truncate-string-to-width
+                              (replace-regexp-in-string "[[:cntrl:]]+" " "
+                                                        (substring-no-properties detail)) 48))))))
+
+(defun workbench-workspace-activate (id &optional alternate)
+  "Resume ID, calling its command only when no usable session exists.
+ALTERNATE is an explicit startup entry point for a shared destination.
+A failed launch rolls back the new perspective, never a pre-existing one."
+  (unless (workbench-workspace-available-p id)
+    (user-error "Workspace unavailable for this profile"))
+  (let* ((entry (alist-get id workbench--workspace-destinations))
+         (name (workbench-workspace-name id))
+         (state (workbench-workspace-state id))
+         (origin (+workspace-current-name))
+         (existing (+workspace-exists-p name))
+         (frame (selected-frame)))
+    (cond
+     ((eq state 'opening) (user-error "Workspace is already opening"))
+     ((memq state '(active inactive)) (workbench-workspace-enter name))
+     (t
+      (setf (plist-get entry :phase) 'opening)
+      (condition-case err
           (progn
-            (switch-to-buffer buffer)
-            (when (eq workbench/command-centre-view 'delivery)
-              (workbench-delivery-overview)))
-        (workbench-cc-open)))))
+            (workbench-workspace-enter name)
+            (unless (equal name (+workspace-current-name))
+              (user-error "Could not switch to workspace"))
+            (set-buffer (window-buffer))
+            (funcall (or alternate (plist-get entry :command)))
+            (unless (equal name (+workspace-current-name))
+              (user-error "Workspace did not open"))
+            (setf (plist-get entry :phase) nil))
+        ((error quit)
+         (when (frame-live-p frame)
+           (with-selected-frame frame
+             (unless (equal origin (+workspace-current-name))
+               (+workspace-switch origin t))
+             (when (and (not existing) (+workspace-exists-p name)
+                        (not (workbench--workspace-on-another-frame-p name)))
+               (+workspace-kill name t))))
+         (setf (plist-get entry :phase) (if (eq (car err) 'quit) state 'failed))
+         (workbench-workspace-notify)
+         (signal (car err) (cdr err))))))
+    (workbench-workspace-notify)))
+
+(defun workbench-workspace-close (id)
+  "Close the registered session for ID, retaining unrelated buffers and drafts."
+  (unless (workbench-workspace-available-p id)
+    (user-error "Workspace unavailable for this profile"))
+  (let ((name (workbench-workspace-name id)))
+    (unless (+workspace-exists-p name) (user-error "Workspace is not open"))
+    (when (workbench--workspace-on-another-frame-p name)
+      (user-error "This workspace is open in another frame"))
+    ;; The owner releases its resources in `persp-before-kill-functions'.
+    ;; Let persp detach the rest, including unsaved files, without killing them.
+    (let ((current (equal name (+workspace-current-name))))
+      (unless (+workspace-kill name t) (user-error "Workspace could not be closed"))
+      (when current (funcall workbench-workspace-home-function)))
+    (workbench-workspace-notify)))
+
+(defun workbench/close-workspace ()
+  "Close a tool safely.  Keep Doom's usual close command for projects."
+  (interactive)
+  (let ((name (+workspace-current-name)))
+    (cond ((and (not current-prefix-arg) (equal name +workspaces-main))
+           (user-error "Home stays open. Select a workspace and press x to close it"))
+          ((and (not current-prefix-arg) (workbench-workspace-for-name name))
+           (workbench-workspace-close (workbench-workspace-for-name name)))
+          (t (call-interactively #'+workspace/kill)))))
+
+(defun workbench/open-pace ()
+  "Start or resume the work profile's Command Centre."
+  (interactive)
+  (workbench-workspace-activate 'pace))
 
 (defun workbench/open-weeknote-workspace ()
   "Open this week's note without replacing the active editor or team view."
   (interactive)
-  (+workspace-switch "weeknote" t)
-  (workbench-org/open-weeknote))
-
-(defun workbench--startup-destination (step)
-  "Open STEP using the same commands as the interactive workspaces."
-  (pcase step
-    ('agenda
-     (+workspace-switch "agenda" t)
-     (workbench-org/open-agenda))
-    ('weeknote (workbench/open-weeknote-workspace))
-    ('slides (workbench/open-slides))
-    ('slide-library (workbench/open-slide-library))
-    ('web (workbench/open-web))
-    ('knot (workbench/open-knot))
-    ('repos (workbench/open-repos))
-    ('files
-     (+workspace-switch "files" t)
-     (workbench/open-files))
-    ('ai (workbench/open-default-ai-workspace))
-    (_ (user-error "Unknown startup workspace"))))
-
-(defvar workbench--failed-startup-steps nil
-  "Destinations to retry even if their workspace was partially created.")
-
-(setq workbench-workspace-home-function #'workbench/open-home)
+  (workbench-workspace-activate 'weeknote))
 
 (defun workbench/open-startup-workspaces ()
-  "Prepare missing profile workspaces in order, then restore the caller.
-Isolate failed openers and leave existing editors and terminals alone."
+  "Open only explicitly requested destinations, then restore the caller."
   (interactive)
-  (unless (and (fboundp '+workspace-switch)
-               (fboundp '+workspace-current-name))
+  (unless (and (fboundp '+workspace-switch) (fboundp '+workspace-current-name))
     (user-error "Doom workspaces are not available"))
-  (let ((workbench--startup-origin (+workspace-current-name)))
+  (let* ((workbench--startup-origin (+workspace-current-name))
+         (knot (and (bound-and-true-p workbench-knot-startup)
+                    (equal (default-value 'workbench/profile) "personal")))
+         (steps (or workbench-startup-workspaces (and knot '(knot)))))
     (unwind-protect
-        (dolist (step (delete-dups (copy-sequence workbench-startup-workspaces)))
-          (condition-case err
-              (let ((name (or (alist-get step workbench--workspace-destinations)
-                              (user-error "Unknown startup workspace"))))
-                (when (and (or (not (eq step 'knot))
-                               (and (bound-and-true-p workbench-knot-startup)
-                                    (equal workbench/profile "personal")))
-                           (or (memq step workbench--failed-startup-steps)
-                               (not (+workspace-exists-p name))))
-                  (workbench--startup-destination step)
-                  (setq workbench--failed-startup-steps
-                        (delq step workbench--failed-startup-steps))))
-            (error
-             (cl-pushnew step workbench--failed-startup-steps)
-             (if (eq step 'knot)
-                 (message "Workbench: check personal KNOT configuration")
-               (message "Workbench: failed to open %s: %s" step (error-message-string err))))))
-      (+workspace-switch workbench--startup-origin t)
-      (+workspace/display))))
+        (dolist (step (delete-dups (copy-sequence steps)))
+          ;; Existing configurations use `slides' for the viewer, and
+          ;; `slide-library' for the library. Both own a single slides tab.
+          (let ((id (if (eq step 'slide-library) 'slides step)))
+            (when (or (not (eq id 'knot)) knot)
+              (condition-case nil
+                  (unless (memq (workbench-workspace-state id) '(inactive active))
+                    (workbench-workspace-activate id (and (eq step 'slides) #'workbench/open-slides)))
+                (error (message "Could not open %s. Retry from Home" step))))))
+      (unless (equal workbench--startup-origin (+workspace-current-name))
+        (+workspace-switch workbench--startup-origin t))
+      (when steps (+workspace/display)))))
 
 (defvar workbench--startup-workspaces-opened nil
-  "Whether startup workspaces have been opened for this Emacs process.")
+  "Non-nil after the first interactive frame of this daemon.")
 
 (defun workbench--open-startup-workspaces-on-frame (&rest _)
-  "Open startup workspaces once persp-mode is active and a graphic frame exists."
-  (when (and (not workbench--startup-workspaces-opened)
-             (display-graphic-p))
-    (condition-case err
-        (progn
-          (workbench/open-startup-workspaces)
-          (setq workbench--startup-workspaces-opened t)
-          (when (and (workbench--resume-home-p)
-                     (equal (+workspace-current-name) +workspaces-main)
-                     (not buffer-file-name) (not (buffer-modified-p)))
-            (condition-case nil
-                (workbench/resume)
-              (error (message "Workbench: check your Resume projects and local state"))))
-          ;; Remove self from the hook — no longer needed.
-          (remove-hook 'server-after-make-frame-hook
-                       #'workbench--open-startup-workspaces-on-frame))
-      (error
-       (message "Workbench startup workspaces failed: %s"
-                (error-message-string err))))))
+  "Show Home once.  Reconnecting clients keep their existing sessions."
+  (when (and (bound-and-true-p persp-mode) (not (frame-parent (selected-frame))))
+    (unless workbench--startup-workspaces-opened
+      (when (and (equal (+workspace-current-name) +workspaces-main)
+                 (not (buffer-local-value 'buffer-file-name (window-buffer)))
+                 (not (buffer-modified-p (window-buffer))))
+        (funcall workbench-workspace-home-function))
+      (workbench/open-startup-workspaces)
+      (setq workbench--startup-workspaces-opened t))))
 
-(add-hook! 'persp-mode-hook
-  (defun workbench--startup-workspaces-after-persp ()
-    "Open startup workspaces after persp-mode initialises."
-    (when (and persp-mode (not workbench--startup-workspaces-opened))
-      (if (display-graphic-p)
-          (workbench--open-startup-workspaces-on-frame)
-        ;; Daemon started headless — wait for first frame.
-        (add-hook 'server-after-make-frame-hook
-                  #'workbench--open-startup-workspaces-on-frame)))))
+(add-hook 'server-after-make-frame-hook #'workbench--open-startup-workspaces-on-frame 90)
+(unless (daemonp)
+  (add-hook 'window-setup-hook #'workbench--open-startup-workspaces-on-frame 90))
+
+(provide 'workbench-session)
+;;; session.el ends here

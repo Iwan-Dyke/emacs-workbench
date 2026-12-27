@@ -20,7 +20,7 @@
 (defvar workbench-repos-snapshot-functions)
 (defvar workbench-repos--stale-reason)
 (defvar workbench-resume-projects)
-(defvar +workspaces-main)
+(declare-function workbench-workspace-name "../system/workspace-registry")
 (declare-function +workspace-switch "ext:workspaces")
 (declare-function workbench-state-file "../tools/profile-state")
 (declare-function workbench-state-read-bytes "../tools/profile-state")
@@ -190,11 +190,11 @@ When removing from the UI, require EXPECTED to still be the saved stop."
 (add-hook 'workbench-repos-snapshot-functions #'workbench-links--after-repos)
 
 (defun workbench/resume ()
-  "Open pinned projects in personal Home, preserving the original buffer."
+  "Open the personal Resume workspace, preserving the original buffer."
   (interactive)
   (let ((data (workbench-links--resume)))
-    (unless (equal (+workspace-current-name) +workspaces-main)
-      (+workspace-switch +workspaces-main t))
+    (unless (equal (+workspace-current-name) (workbench-workspace-name 'resume))
+      (+workspace-switch (workbench-workspace-name 'resume) t))
     (set-buffer (window-buffer))
     (workbench-links-show
      "*Resume projects*" data #'workbench-links--resume

@@ -97,15 +97,36 @@ belongs to the original process, while sizing belongs to a visible window."
   (let ((buffer (vterm buffer-name)))
     (workbench--start-ai-terminal buffer (selected-window) tool command)))
 
+(declare-function workbench-workspace-name "../system/workspace-registry")
+(defvar workbench--agent-workspace-buffer nil
+  "The full-window agent, separate from project panes and user terminals.")
+
+(defun workbench-ai-home-status ()
+  "Show the configured agent without looking for executables or starting it."
+  (when-let* ((tool (default-value 'workbench/default-ai-tool)))
+    (capitalize tool)))
+
+(defun workbench-ai-close ()
+  "Terminate only the full-screen agent started in this workspace."
+  (when (buffer-live-p workbench--agent-workspace-buffer)
+    (with-current-buffer workbench--agent-workspace-buffer
+      (when (and workbench-ai-terminal-tool (derived-mode-p 'vterm-mode))
+        (when-let* ((process (get-buffer-process (current-buffer))))
+          (delete-process process))
+        (when (buffer-live-p workbench--agent-workspace-buffer)
+          (kill-buffer workbench--agent-workspace-buffer)))))
+  (setq workbench--agent-workspace-buffer nil))
+
 (defun workbench--open-agent-workspace (tool)
   "Open TOOL full-window in the \"ai\" workspace, relaunching dead sessions."
   (let* ((command (workbench--ai-command tool))
          (buffer-name (format "*%s*" tool))
          (running (workbench--terminal-for-reuse buffer-name)))
-    (+workspace-switch "ai" t)
+    (+workspace-switch (workbench-workspace-name 'ai) t)
     (if running
         (switch-to-buffer running)
       (workbench--launch-vterm-agent buffer-name tool command))
+    (setq workbench--agent-workspace-buffer (window-buffer))
     (delete-other-windows)))
 
 (defun workbench/open-default-ai-workspace ()

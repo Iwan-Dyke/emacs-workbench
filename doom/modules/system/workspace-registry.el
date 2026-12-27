@@ -9,6 +9,10 @@
 (defvar workbench-workspace-change-hook nil
   "Refresh visible catalogues after registration or a lifecycle change.")
 
+(defun workbench-workspace-notify ()
+  "Publish a change to the existing workspace catalogue."
+  (run-hooks 'workbench-workspace-change-hook))
+
 (cl-defun workbench-register-workspace
     (id &key (name (symbol-name id)) label description icon command
         (profiles workbench/valid-profiles) key status close)
@@ -47,7 +51,7 @@ Registration is safe before packages load and never runs those functions."
         (setcdr cell spec)
       (setq workbench--workspace-destinations
             (append workbench--workspace-destinations (list (cons id spec))))))
-  (run-hooks 'workbench-workspace-change-hook)
+  (workbench-workspace-notify)
   id)
 
 (defun workbench-workspace-name (id)
@@ -88,7 +92,7 @@ Registration is safe before packages load and never runs those functions."
   :description "Notes, graph and questions"
   :command 'workbench/open-knot :status 'workbench-knot-home-status)
 (workbench-register-workspace 'web :key "w" :label "Web" :icon 'globe
-  :description "Search and read in Emacs" :command 'workbench/open-web :close 'workbench-web-close)
+  :description "Search and read in Emacs" :command 'workbench/open-web :close 'workbench-web-close-workspace)
 (workbench-register-workspace 'slides :key "s" :label "Slides" :icon 'slides
   :description "Browse and present decks"
   :command 'workbench/open-slide-library :close 'workbench-slides-close)

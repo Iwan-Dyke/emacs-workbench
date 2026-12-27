@@ -28,6 +28,12 @@ test_startup_workspaces() {
     assert_true "startup workspaces flag is set" \
         '(bound-and-true-p workbench--startup-workspaces-opened)'
 
+    assert_true "an explicit ordered startup list still opens the original tools" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let ((workbench-startup-workspaces (quote (agenda knot repos files slide-library web ai))))
+             (execute-kbd-macro (kbd "SPC w s"))
+             (equal (+workspace-current-name) "Home")))'
+
     assert_true "agenda workspace exists" \
         '(not (null (+workspace-exists-p "agenda")))'
 
@@ -41,7 +47,7 @@ test_startup_workspaces() {
         '(not (null (+workspace-exists-p "repos")))'
 
     assert_true "the profile home leads the ordered startup workspaces" \
-        '(let ((home (if (equal workbench/profile "work") "PACE" "main")))
+        '(let ((home "Home"))
            (and (equal +workspaces-main home)
                 (equal (+workspace-list-names) (list home "agenda" "repos" "files" "slides" "web" "ai"))))'
 
@@ -75,13 +81,14 @@ test_startup_workspaces() {
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (let ((name (+workspace-current-name))
                  (agent (get-buffer (format "*%s*" workbench/default-ai-tool))))
-             (cl-letf (((symbol-function (quote workbench--startup-destination))
+               (let ((workbench-startup-workspaces (quote (agenda repos files slide-library web ai))))
+                (cl-letf (((symbol-function (quote workbench-workspace-activate))
                         (lambda (&rest _) (throw (quote duplicate) nil))))
                (catch (quote duplicate)
                  (workbench/open-startup-workspaces)
                  (and (equal (+workspace-current-name) name)
                       (buffer-live-p agent)
-                      (eq agent (get-buffer (format "*%s*" workbench/default-ai-tool))))))))'
+                      (eq agent (get-buffer (format "*%s*" workbench/default-ai-tool)))))))))'
 
     assert_true "home returns to the right profile without a second Jira request" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
@@ -93,7 +100,18 @@ test_startup_workspaces() {
                (call-interactively (key-binding (kbd "SPC w h")))
                (and (equal (+workspace-current-name) +workspaces-main)
                     (zerop refreshes)
-                    (if (equal workbench/profile "work")
-                        (eq (window-buffer) (get-buffer "*command-centre*"))
-                      (not (get-buffer "*command-centre*")))))))'
+                    (eq (buffer-local-value (quote major-mode) (window-buffer)) (quote workbench-home-mode))
+                    (not (get-buffer "*command-centre*"))))))'
+
+    if [[ "$PROFILE" == work ]]; then
+        test_open_pace
+    fi
+}
+
+test_open_pace() {
+    assert_true "selecting PACE on Home creates its own tab" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (execute-kbd-macro (kbd "p"))
+           (and (equal (+workspace-current-name) "PACE")
+                (eq (window-buffer) (get-buffer "*command-centre*"))))'
 }

@@ -28,6 +28,16 @@
         candidate))))
 
 (defvar workbench--workspace-directories) ; Shared with terminals and AI via system/core.
+(defvar workbench--recent-projects nil
+  "Recently visited checkout roots in this daemon, most recent first.")
+
+(defun workbench--remember-open-project (&rest _)
+  "Remember a visited workspace using only its registered directory."
+  (when-let* ((root (gethash (+workspace-current-name) workbench--workspace-directories)))
+    (setq workbench--recent-projects
+          (seq-take (cons root (remove root workbench--recent-projects)) 12))))
+
+(add-hook 'persp-activated-functions #'workbench--remember-open-project)
 
 (defun workbench/open-selected-path-as-project-workspace ()
   "Open the selected Dired or Dirvish path as a project workspace."
@@ -51,6 +61,7 @@ If another project owns the base name, append a numeric suffix."
            (name (or match (workbench--project-identity-name project-directory))))
       (+workspace-switch name (not match))
       (puthash name project-directory workbench--workspace-directories)
+      (workbench--remember-open-project)
       (unless (or match workbench--suppress-initial-dashboard)
         ;; Doom can initially display a buffer shared with another workspace.
         (let ((default-directory project-directory))

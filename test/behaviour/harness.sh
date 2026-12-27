@@ -159,6 +159,10 @@ prepare_environment() {
 #+title: Workbench behaviour test
 ORG
     printf '(setq workbench-jira-project "WB" workbench-jira-user "test@example.invalid" workbench-jira-team-id "test-team")\n' > "$DOOMDIR/profiles/local.el"
+    if [[ "$SUITE" = all || "$SUITE" = home ]]; then
+        cp "$REPO_ROOT/test/fixtures/home-probe.el" "$HOME/bin/"
+        printf '(load (expand-file-name "~/bin/home-probe.el") nil t)\n' >> "$DOOMDIR/profiles/local.el"
+    fi
     local command
     for command in codex claude kiro-cli jira colima docker curl; do
         printf '#!/bin/sh\nexit 0\n' > "$HOME/bin/$command"
@@ -265,8 +269,7 @@ start_daemon() {
 trigger_startup() {
     info "Opening frame to trigger startup hooks..."
 
-    # Open a frame — this triggers server-after-make-frame-hook which
-    # creates startup workspaces and shows the command centre.
+    # Open a frame to run the normal session hooks before any test actions.
     emacsclient --socket-name "$SOCKET" -c > "$RUN_DIR/frame.log" 2>&1 &
     CLIENT_PID=$!
 
@@ -274,7 +277,8 @@ trigger_startup() {
     while (( SECONDS < deadline )); do
         if [[ $(timeout "$TIMEOUT" emacsclient --socket-name "$SOCKET" --eval \
             '(bound-and-true-p workbench--startup-workspaces-opened)' 2>/dev/null) == t ]]; then
-            info "Startup workspaces opened"
+            info "Startup complete"
+            if [[ "$SUITE" = delivery ]]; then test_open_pace; fi
             return
         fi
         kill -0 "$CLIENT_PID" 2>/dev/null || break

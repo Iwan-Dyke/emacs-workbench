@@ -5,6 +5,7 @@
 (require 'button)
 (require 'cl-lib)
 (require 'subr-x)
+(declare-function workbench-workspace-name "../system/workspace-registry")
 (declare-function hl-line-mode "hl-line")
 (require 'seq)
 (unless (featurep 'workbench-web) (load! "../tools/web"))
@@ -58,8 +59,8 @@
 (defun workbench-web-leave ()
   "Keep the current page, returning to the caller on this frame."
   (interactive)
-  (if (equal (+workspace-current-name) "web")
-      (workbench-workspace-return "web")
+  (if (equal (+workspace-current-name) (workbench-workspace-name 'web))
+      (workbench-workspace-return (workbench-workspace-name 'web))
     (quit-window)))
 
 (defvar-local workbench-web--columns 0)
@@ -280,8 +281,8 @@
 (defun workbench-web-display-in-workspace (&optional address)
   "Visit approved ADDRESS, resume a page or show the local start screen.
 Restore the calling workspace if either the dashboard or EWW fails."
-  (let* ((existing (+workspace-exists-p "web"))
-         (entered (workbench-workspace-enter "web"))
+  (let* ((existing (+workspace-exists-p (workbench-workspace-name 'web)))
+         (entered (workbench-workspace-enter (workbench-workspace-name 'web)))
          shown)
     (unwind-protect
         (workbench-call-with-window-recovery
@@ -297,13 +298,21 @@ Restore the calling workspace if either the dashboard or EWW fails."
                   (unless (derived-mode-p 'workbench-web-mode) (workbench-web-mode))
                   (workbench-web--render)))
            (setq shown t)))
-      (when (and entered (not shown) (equal (+workspace-current-name) "web"))
-        (workbench-workspace-return "web")))))
+      (when (and entered (not shown) (equal (+workspace-current-name) (workbench-workspace-name 'web)))
+        (workbench-workspace-return (workbench-workspace-name 'web))))))
 
 (defun workbench/open-web ()
   "Resume the Web workspace. Inside Web, show the local start page."
   (interactive)
   (workbench-web-display-in-workspace))
+
+(declare-function workbench-view-release "../tools/display")
+
+(defun workbench-web-close-workspace ()
+  "Release only the current profile's Web tabs and local start page."
+  (dolist (buffer (workbench-web-tabs))
+    (workbench-view-release buffer 'eww-mode))
+  (workbench-view-release workbench-web--name 'workbench-web-mode))
 
 (provide 'workbench-web-workspace)
 ;;; web-workspace.el ends here

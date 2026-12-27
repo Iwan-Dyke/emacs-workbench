@@ -56,6 +56,12 @@ test_files_workspace() {
 test_files_frames() {
     info "── Files Across Frames ──"
 
+    assert_true "Files opens on demand from Home" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (execute-kbd-macro (kbd "f"))
+           (and (equal "files" (+workspace-current-name))
+                (progn (workbench/open-home) (equal "Home" (+workspace-current-name)))))'
+
     if ! timeout "$TIMEOUT" emacsclient --socket-name "$SOCKET" -c -n \
             -F '((name . "Files test frame"))' > "$RUN_DIR/second-frame.log" 2>&1; then
         fail "open second frame ($(cat "$RUN_DIR/second-frame.log"))"
