@@ -394,7 +394,8 @@
           (should (eq t (plist-get diagnostics :truncated)))
           (should (equal "error" (plist-get first :severity)))
           (should (equal (plist-get first :at) '(:line 1 :column 2)))
-          (should (= (length (plist-get first :message)) 320)))))))
+          (should (= (length (plist-get first :message)) 320))
+          (should (string-suffix-p "xxxxx…" (plist-get first :message))))))))
 
 (ert-deftest ai-context/errors-do-not-return-source-or-details ()
   (workbench-test-with-context
