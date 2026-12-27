@@ -1,9 +1,9 @@
 # Engineering programme
 
-The [21 December 2026 review](workbench-review.md) of `cb888d5` records
-the current architecture decisions, test matrix, measured Git timings
-and remaining integration risks. Earlier records describe the state at
-the time of each investigation.
+The [27 December 2026 review](hardening-review.md) of `100c011` covers the
+release gate, ownership, integration contracts and remaining risks. The
+[21 December review](workbench-review.md) records the earlier test matrix
+and measured Git timings at `cb888d5`.
 
 ## Scope and working rules
 
