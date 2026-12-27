@@ -22,6 +22,8 @@ class Boundaries(unittest.TestCase):
             # Load no fixtures. Parse these forms with the production inventory reader.
             (tree / "doom/modules/tools/example.el").write_text("""
 (defvar workbench-cc--data)
+(load! "../workflows/example")
+(require 'workbench-example-view)
 (defun workbench-example (session)
   (ignore '(workbench-delivery-render) 'workbench/open-slides)
   (add-hook 'after-save-hook #'workbench-delivery-render)
@@ -29,7 +31,10 @@ class Boundaries(unittest.TestCase):
   (setq workbench-cc--data (copy-tree workbench-repos--statuses))
   (setf (workbench-knot--model session) nil))
 """, encoding="utf-8")
+            with (tree / "doom/modules/tools/canvas-png.el").open("a", encoding="utf-8") as stream:
+                stream.write('(load! "canvas-ui")\n')
             (tree / "doom/modules/workflows/example.el").write_text("""
+(provide 'workbench-example-view)
 (defun workbench-example-view ()
   (workbench-example-cycle)
   (run-hooks 'workbench-knot-snapshot-installed-hook)
@@ -51,6 +56,9 @@ class Boundaries(unittest.TestCase):
             for name in ("workbench-delivery-render", "workbench/open-knot", "workbench-cc--data",
                          "workbench-repos--statuses", "workbench-knot--model", "workbench-jira--cache",
                          "workbench-async--processes", "workbench-knot-snapshot-installed-hook",
+                         "Upward load! from tools/example.el to workflows/example.el",
+                         "Upward require from tools/example.el to workflows/example.el",
+                         "tools/canvas-png.el reaches tools/canvas-ui.el",
                          "New direct cycle involving workflows/cycle.el"):
                 self.assertIn(name, check.stderr)
             self.assertNotIn("workbench/open-slides", check.stderr)

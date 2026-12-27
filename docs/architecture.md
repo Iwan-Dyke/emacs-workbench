@@ -115,12 +115,16 @@ its definition. `definitions.csv` lists size and distinct direct callers.
 references, recognized writes, subscriptions and publications. A reference
 can be the target of a write. `callbacks.csv` includes named function
 references and common quoted callbacks, including wiring in `doom/config.el`.
+`loads.csv` follows literal relative `load!` paths and named Workbench
+`require` dependencies to their providers. It includes conditional loads.
 Treat these as possible dependencies. They do not prove execution.
 
 The guard rejects duplicate owners, upward tool dependencies, extra
 publishers, unauthorized critical writers and new direct cycles. The three
 existing controller groups may shrink. Transitive layer checks include
-callbacks. Runtime aliases, generated code, mutation through a local binding,
+callbacks and loads. Canvas Draw and PNG export must work without loading
+the display lifecycle. Runtime aliases, computed paths, generated code,
+mutation through a local binding,
 and callbacks selected from data can escape this inventory. Use
 [behaviour tests](testing-strategy.md) to check those paths.
 

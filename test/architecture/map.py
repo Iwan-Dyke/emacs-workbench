@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inventory direct calls, callback references and named state. Python 3.9+."""
+"""Inventory direct calls, module loads, callbacks and named state. Python 3.9+."""
 import argparse
 import collections
 import csv
@@ -61,9 +61,21 @@ tests = collections.defaultdict(set)
 callers = collections.defaultdict(set)
 state = set()
 callbacks = set()
+loads = set()
+features = {target: mod(f) for f, _, _, target, kind in refs if kind == "provide" and mod(f)}
 for f, caller, start, target, kind in refs:
     source, dest = mod(f), defs.get(target)
     origin = "config.el" if f.endswith("/doom/config.el") else source
+    if origin and kind in ("load!", "require"):
+        if kind == "load!":
+            path = (Path(f).parent / target).with_suffix(".el")
+            module = mod(os.path.normpath(path))
+        else:
+            module = features.get(target)
+        if module not in stats:
+            raise SystemExit(f"Unresolved {kind} {target} from {origin}:{start}")
+        loads.add((origin, caller, start, module, kind))
+        continue
     if origin and target in owners:
         owner, category = owners[target]
         if kind in ("read", "write", "publish", "subscribe") or (kind == "call" and category == "slot"):
@@ -126,6 +138,7 @@ write("owners.csv", "symbol owner_module category",
       ((name, *value) for name, value in sorted(owners.items())))
 write("callbacks.csv", "caller_module caller_definition caller_start_line callee_module callee kind",
       sorted(callbacks))
+write("loads.csv", "caller_module caller_definition caller_start_line callee_module kind", sorted(loads))
 print(f"{len(owners)} state declarations, {sum(r[3]=='write' and r[0]!=r[4] for r in state)} "
       f"external writes, {sum(r[0]!=r[3] for r in callbacks)} cross-file callback references.")
 sizes = sorted(([end-start+1,mod(f),n,start,end,len(callers[n]),len(tests[n])] for f,n,start,k,cmd,end

@@ -33,6 +33,9 @@ buffer. Give each independent image its own buffer-local variable.
 
 - Pass logical dimensions to `workbench-canvas-image`. The optional fourth
   argument is the backing density from `workbench-canvas-pixel-scale`.
+  For one image shared by several windows, use `workbench-canvas-common-scale`
+  with the visible windows. Fit the smallest viewport and keep meaningful
+  alternate text for terminals.
   A fifth argument of `t` enables transform smoothing for dense artwork.
   Equal dimensions, density and smoothing reuse the original image.
 - `workbench-canvas-image-surface` wraps its pixels without a copy. Supply a
@@ -45,7 +48,7 @@ buffer. Give each independent image its own buffer-local variable.
 - `workbench-canvas-insert` refreshes once and applies the original image to
   the alternate text. Extra arguments are text properties such as `keymap`
   and `pointer`. For an in-place update of an already displayed image, paint
-  its surface and call `(canvas-refresh image t)` once.
+  its surface and call `(workbench-canvas-refresh image)` once.
 - Register `(workbench-canvas-watch redraw changed-p)` in the view's mode.
   The check takes a live window. The redraw function takes no arguments and
   uses cached data. `workbench-canvas-redraw` requests an immediate repaint.

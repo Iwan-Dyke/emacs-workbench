@@ -55,14 +55,28 @@ for group in groups.values():
     if not any(group <= {workflow(name) for name in allowed} for allowed in controllers):
         issues.append("New direct cycle involving " + ", ".join(sorted(group)))
 
+for caller in sorted(nodes):
+    if caller.startswith("tools/"):
+        for other in sorted(nodes[caller]):
+            if other.startswith("workflows/"):
+                issues.append(f"Upward call from {caller} to {other}")
+
 # A configured consumer is injected by config.el. The reusable tool must
 # never name a workflow itself, even as a callback or via a state variable.
-for row in rows("callbacks.csv"):
-    source, dest = row["caller_module"], row["callee_module"]
-    if source.startswith("tools/") and dest.startswith("workflows/"):
-        issues.append(f"Upward callback from {source} to {dest} via {row['callee']}")
-    if source in nodes and source != dest:
-        nodes[source].add(dest)
+for filename in ("callbacks.csv", "loads.csv"):
+    for row in rows(filename):
+        source, dest = row["caller_module"], row["callee_module"]
+        if source.startswith("tools/") and dest.startswith("workflows/"):
+            kind = "callback" if filename == "callbacks.csv" else row["kind"]
+            detail = f" via {row['callee']}" if "callee" in row else ""
+            issues.append(f"Upward {kind} from {source} to {dest}{detail}")
+        if source in nodes and source != dest:
+            nodes[source].add(dest)
+
+# Raw pixel storage and offline PNG export work without a display lifecycle.
+for source in ("tools/canvas-draw.el", "tools/canvas-png.el"):
+    for dest in sorted(reachable(source) & {"tools/display.el", "tools/canvas-ui.el"}):
+        issues.append(f"{source} reaches {dest}")
 
 owners = {row["symbol"]: row["owner_module"] for row in rows("owners.csv")}
 # Controllers share some view state by design. Restrict the lifecycle and
@@ -135,11 +149,6 @@ check("links-panel", forbid=("links-view", "links-resume", "links-feature"))
 check("links-resume", forbid=("links-feature", "delivery-store", "slides-library"))
 check("links-feature", forbid=("links-resume", "delivery-store", "slides-library"))
 
-for caller in sorted(nodes):
-    if caller.startswith("tools/"):
-        for other in sorted(nodes[caller]):
-            if other.startswith("workflows/"):
-                issues.append(f"Upward call from {caller} to {other}")
 if issues:
     sys.exit("\n".join(issues))
 print("PASS  dependencies, callbacks, cycle groups, publications and critical state writers")
