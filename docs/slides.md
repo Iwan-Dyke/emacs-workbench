@@ -81,6 +81,12 @@ read only metadata. Keep synced files locally available for offline use.
 
 ### Viewing options
 
+Opening or expanding a deck uses the local text reader. To view graphics
+for a deck you trust, focus the viewer with `Tab`, press `g` and confirm
+the file name. Declining keeps a modern deck in text mode. Legacy decks
+require approval because they have no local text reader. Approval applies
+to one conversion of the selected revision. A reload asks again.
+
 The scanner and text reader use Python 3.8+ and its standard library.
 For a static preview with the original graphics, install **LibreOffice**
 and **Poppler** where permitted. On a Mac with Homebrew, the optional
@@ -128,10 +134,11 @@ one configured source, or add a smaller branch with `a`. `c` restores the
 full scope. The reader limits input
 to 512 MiB and 1,500 slides, with separate XML and process output limits.
 
-Open trusted decks only. Workbench runs the converter locally with a
-temporary LibreOffice profile and macros disabled. It skips Office conversion
-for detected active content and external media in modern decks. This is
-not a sandbox. To avoid launching Office, set
+LibreOffice runs with your account's file and network permissions. The
+temporary profile keeps conversions separate from ordinary Office sessions
+and disables macros. It provides no process isolation. Detected active
+content or external media in modern files still prevent conversion even
+after approval. For untrusted files stay in text mode. To disable Office, set
 `(setq workbench-slides-powerpoint-graphics nil)` in your profile.
 No cloud account or upload is required. The current preview keeps a
 private temporary PDF and up to six page images for quick navigation.

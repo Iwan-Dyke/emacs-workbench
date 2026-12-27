@@ -14,10 +14,11 @@
 (defvar workbench-slides--index)
 (defvar workbench-slides--panel)
 (defvar workbench-slides--text)
+(defvar workbench/profile)
 
 (defcustom workbench-slides-powerpoint-graphics t
-  "Render selected PowerPoints locally with LibreOffice and Poppler when available.
-Set to nil for the text-only reader.  No Office tools run while browsing."
+  "Offer trusted LibreOffice rendering on interactive PowerPoint reload.
+Set to nil for text only.  Browsing and opening never launch Office."
   :group 'workbench :type 'boolean)
 
 (defconst workbench-slides--tools
@@ -54,6 +55,7 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
 (defun workbench-slides--explain (code)
   (pcase code
     ("tools" "Install LibreOffice and Poppler for graphical previews.")
+    ("trust" "Press g in the viewer to render this deck only if you trust it.")
     ("disabled" "PowerPoint graphics are disabled in this profile.")
     ("linked" "Active content or external media. Office rendering skipped.")
     ("mismatch" "The renderer returned a different slide count.")
@@ -105,10 +107,11 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
   "Identify the local FILE revision and preview preference without reading it."
   (when-let* ((attrs (file-attributes file))
               ((null (file-attribute-type attrs))))
-    (list (file-attribute-file-identifier attrs)
-          (file-attribute-size attrs) (file-attribute-modification-time attrs)
-          (file-attribute-status-change-time attrs)
-          workbench-slides-powerpoint-graphics)))
+    (list (vector (file-attribute-inode-number attrs) (file-attribute-device-number attrs)
+                  (file-attribute-size attrs)
+                  (car (time-convert (file-attribute-modification-time attrs) 1000000000))
+                  (car (time-convert (file-attribute-status-change-time attrs) 1000000000)))
+          workbench-slides-powerpoint-graphics workbench/profile)))
 
 (defun workbench-slides--same-revision-p (file stamp)
   "Return non-nil if the source and preview preference still match STAMP."
@@ -149,8 +152,8 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
               (cons file (workbench-slides--explain (if changed "changed" (plist-get result :error)))))))
     (workbench-slides--render)))
 
-(defun workbench-slides--import (file &optional reload)
-  "Open FILE asynchronously without leaving the viewer or changing other frames."
+(defun workbench-slides--import (file &optional reload offer)
+  "Open FILE asynchronously.  On interactive reload OFFER a one-use trust prompt."
   (workbench-slides--cancel-open)
   (let ((stamp (workbench-slides--stamp file))
         (stage (make-temp-file "workbench-slides-" t))
@@ -164,12 +167,22 @@ Set to nil for the text-only reader.  No Office tools run while browsing."
     ;; A redraw or interrupted launch can unwind before any callback owns the
     ;; stage. Never cancel a replacement that started during the redraw.
     (unwind-protect
-        (progn
+        (let* ((graphics (and enabled (executable-find "pdftoppm")))
+               (print-escape-newlines t)
+               (approved
+                (and offer graphics stamp
+                     (yes-or-no-p
+                      (format "Trust %S and render once in LibreOffice with your user permissions? "
+                              file))
+                     (car stamp))))
+          (when (and offer stamp (not (workbench-slides--same-revision-p file stamp)))
+            (user-error "%s" (workbench-slides--explain "changed")))
           (workbench-slides--render)
           (when (eq stage workbench-slides--opening)
             (workbench-slides--worker
              'slides-open "slide_powerpoint.py"
-             (list :file file :graphics (if (and enabled (executable-find "pdftoppm")) t :false))
+             (append (list :file file :graphics (if graphics t :false))
+                     (when approved (list :approved approved)))
              (lambda (result)
                (when (buffer-live-p owner)
                  (with-current-buffer owner

@@ -72,6 +72,11 @@ def presentation(path, *, hidden=False, media=False, active=False, target="slide
     return path
 
 
+def approval(path):
+    stat = path.stat()
+    return [stat.st_ino, stat.st_dev, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+
+
 class Slides(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -111,11 +116,34 @@ class Slides(unittest.TestCase):
                                            {"title": "Platform", "body": "Line 1"}])
         self.assertEqual(list(self.output.iterdir()), [])
 
+    def test_graphics_preference_alone_never_starts_office(self):
+        presentation(self.source)
+        with patch.object(powerpoint, "render", side_effect=AssertionError):
+            self.assertEqual(powerpoint.prepare(self.source, self.output, True)["fallback"], "trust")
+            for ext in (".ppt", ".pps"):
+                legacy = self.source.with_suffix(ext)
+                legacy.write_bytes(bytes.fromhex("d0cf11e0a1b11ae1"))
+                with self.assertRaisesRegex(powerpoint.DeckError, "trust"):
+                    powerpoint.prepare(legacy, self.output, True)
+
+    def test_only_the_confirmed_revision_can_run_office(self):
+        presentation(self.source)
+        previous = approval(self.source)
+        presentation(self.source.with_name("other.pptx"))
+        self.source.with_name("other.pptx").replace(self.source)
+        with patch.object(powerpoint, "render", side_effect=AssertionError):
+            for grant in (previous, True, "true"):
+                with self.assertRaisesRegex(powerpoint.DeckError, "changed"):
+                    powerpoint.prepare(self.source, self.output, True, grant)
+            self.assertEqual(powerpoint.prepare(self.source, self.output, False,
+                                                approval(self.source))["fallback"], "tools")
+
     def test_external_media_and_active_content_skip_office(self):
         for options in (dict(active=True), dict(media=True)):
             presentation(self.source, **options)
             with patch.object(powerpoint, "render", side_effect=AssertionError):
-                self.assertEqual(powerpoint.prepare(self.source, self.output)["fallback"], "linked")
+                self.assertEqual(powerpoint.prepare(self.source, self.output, True,
+                                                    approval(self.source))["fallback"], "linked")
 
     def test_soft_breaks_and_hidden_groups(self):
         slide = powerpoint.ET.fromstring("""
@@ -152,7 +180,7 @@ class Slides(unittest.TestCase):
         for result, reason in ((subprocess.TimeoutExpired([], 1), "render"),
                                ((3, self.output / "other.pdf"), "mismatch")):
             with patch.object(powerpoint, "render", side_effect=[result]):
-                deck = powerpoint.prepare(self.source, self.output)
+                deck = powerpoint.prepare(self.source, self.output, True, approval(self.source))
                 self.assertEqual(deck["fallback"], reason)
                 self.assertEqual(len(deck["slides"]), 2)
                 self.assertEqual(list(self.output.iterdir()), [])
@@ -166,7 +194,7 @@ class Slides(unittest.TestCase):
 
         with patch.object(powerpoint, "render", side_effect=change):
             with self.assertRaisesRegex(powerpoint.DeckError, "changed"):
-                powerpoint.prepare(self.source, self.output)
+                powerpoint.prepare(self.source, self.output, True, approval(self.source))
 
     def test_stop_before_opening_a_changed_snapshot_in_office(self):
         presentation(self.source)
@@ -174,7 +202,7 @@ class Slides(unittest.TestCase):
                           side_effect=lambda source, _: source.write_bytes(b"changed")), \
                 patch.object(powerpoint, "render", side_effect=AssertionError):
             with self.assertRaisesRegex(powerpoint.DeckError, "changed"):
-                powerpoint.prepare(self.source, self.output)
+                powerpoint.prepare(self.source, self.output, True, approval(self.source))
 
     def test_bounded_input_and_private_errors(self):
         presentation(self.source)

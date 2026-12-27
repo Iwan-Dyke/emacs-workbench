@@ -271,9 +271,9 @@
                                    pages :from-end t) 0))
            (t 0)))))
 
-(defun workbench-slides-reload ()
-  "Reload the saved deck, keeping the current slide when possible."
-  (interactive)
+(defun workbench-slides-reload (&optional offer)
+  "Reload the saved deck.  Interactively OFFER trusted PowerPoint rendering."
+  (interactive (list t))
   (when workbench-slides--opening (user-error "Already opening a presentation"))
   (when workbench-slides--preview-label
     (user-error "Press q and preview the saved note again"))
@@ -281,7 +281,7 @@
     (cond
      ((null file) (user-error "Open a deck first"))
      ((or workbench-slides--failure (plist-get workbench-slides--deck :powerpoint))
-      (workbench-slides--import file (equal file (plist-get workbench-slides--deck :file))))
+      (workbench-slides--import file (equal file (plist-get workbench-slides--deck :file)) offer))
      (t
       (let ((deck (workbench-slides--read file)))
         (cl-loop for page across (plist-get deck :slides)

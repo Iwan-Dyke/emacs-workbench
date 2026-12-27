@@ -188,7 +188,8 @@ def render(source, folder):
     return int(match[1]), pdf
 
 
-def prepare(file, output, graphics=True):
+def prepare(file, output, graphics=False, approved=None):
+    """Extract text by default. Only a one-open approval can launch Office."""
     path = Path(file)
     ext = path.suffix.lower()
     if (not path.is_absolute() or not path.is_file() or path.is_symlink()
@@ -197,11 +198,19 @@ def prepare(file, output, graphics=True):
     before = path.stat()
     if before.st_size > MAX_INPUT:
         raise DeckError("limits")
+    # The library, old clients and a profile preference cannot grant trust.
+    # Check before invoking Office, including for legacy binary presentations.
+    revision = [before.st_ino, before.st_dev, before.st_size,
+                before.st_mtime_ns, before.st_ctime_ns]
+    if approved is not None and (approved != revision or
+                                 any(type(value) is not int for value in approved)):
+        raise DeckError("changed")
 
     def verify_source():
         after = path.lstat()
         if (not os.path.samestat(before, after) or before.st_size != after.st_size
-                or before.st_mtime_ns != after.st_mtime_ns):
+                or before.st_mtime_ns != after.st_mtime_ns
+                or before.st_ctime_ns != after.st_ctime_ns):
             raise DeckError("changed")
 
     pages, safe = None, True
@@ -212,8 +221,10 @@ def prepare(file, output, graphics=True):
             if source.read(8) != bytes.fromhex("d0cf11e0a1b11ae1"):
                 raise DeckError("invalid")
 
-    fallback = "tools" if safe else "linked"
-    if graphics and safe:
+    fallback = "linked" if not safe else "tools"
+    if graphics is True and safe and approved is None:
+        fallback = "trust"
+    elif graphics is True and safe:
         try:
             with tempfile.TemporaryDirectory(dir=output) as scratch:
                 folder = Path(scratch).resolve()
@@ -243,9 +254,9 @@ def prepare(file, output, graphics=True):
 if __name__ == "__main__":
     try:
         request = json.load(sys.stdin)
-        result = prepare(request["file"], Path.cwd(), request["graphics"])
+        result = prepare(request["file"], Path.cwd(), request.get("graphics"), request.get("approved"))
     except DeckError as exc:
         result = {"error": str(exc)}
-    except (BadZipFile, ET.ParseError, ValueError, RuntimeError, LookupError, OSError):
+    except (BadZipFile, ET.ParseError, ValueError, TypeError, RuntimeError, LookupError, OSError):
         result = {"error": "invalid"}
     json.dump(result, sys.stdout, separators=(",", ":"))
