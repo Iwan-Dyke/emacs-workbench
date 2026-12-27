@@ -252,6 +252,39 @@
           (should shown)
           (should (equal (+workspace-current-name) "Home")))))))
 
+(ert-deftest session/activation-rejects-recursion-and-a-quit-restores-the-original-state ()
+  (workbench-test-with-workspaces
+    (let ((n 0))
+      (workbench-register-workspace 'demo :label "Test" :icon "T" :description "Synthetic"
+        :command (lambda ()
+                   (cl-incf n)
+                   (should (eq (workbench-workspace-state 'demo) 'opening))
+                   (should-error (workbench-workspace-activate 'demo) :type 'user-error)
+                   (when (= n 1) (signal 'quit nil))))
+      (should (condition-case nil (progn (workbench-workspace-activate 'demo) nil) (quit t)))
+      (should (equal '("Home") workbench-test--workspaces))
+      (should (eq (workbench-workspace-state 'demo) 'registered))
+      (workbench-workspace-activate 'demo)
+      (workbench-workspace-activate 'demo)
+      (should (= n 2))
+      (should (equal (+workspace-current-name) "demo")))))
+
+(ert-deftest session/rollback-error-cannot-leave-the-workspace-permanently-opening ()
+  (workbench-test-with-workspaces
+    (let ((n 0))
+      (workbench-register-workspace 'demo :label "Test" :icon "T" :description "Synthetic"
+        :command (lambda () (when (= 1 (cl-incf n)) (error "Failed to initialise"))))
+      (cl-letf (((symbol-function '+workspace-kill)
+                 (lambda (name &optional _keep)
+                   (setq workbench-test--workspaces (remove name workbench-test--workspaces))
+                   (error "Late cleanup error"))))
+        (should-error (workbench-workspace-activate 'demo)))
+      (should (equal (+workspace-current-name) "Home"))
+      (should (eq 'failed (workbench-workspace-state 'demo)))
+      (workbench-workspace-activate 'demo)
+      (should (eq 'active (workbench-workspace-state 'demo)))
+      (should (= n 2)))))
+
 (ert-deftest session/startup-restores-workspace-after-quit ()
   (let ((workbench-startup-workspaces '(weeknote))
         (workbench-test--current-workspace "editing"))

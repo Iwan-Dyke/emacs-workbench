@@ -156,15 +156,18 @@ A failed launch rolls back the new perspective, never a pre-existing one."
               (user-error "Workspace did not open"))
             (setf (plist-get entry :phase) nil))
         ((error quit)
-         (when (frame-live-p frame)
-           (with-selected-frame frame
-             (unless (equal origin (+workspace-current-name))
-               (+workspace-switch origin t))
-             (when (and (not existing) (+workspace-exists-p name)
-                        (not (workbench--workspace-on-another-frame-p name)))
-               (+workspace-kill name t))))
-         (setf (plist-get entry :phase) (if (eq (car err) 'quit) state 'failed))
-         (workbench-workspace-notify)
+         ;; A failing teardown hook must not leave the re-entry guard set.
+         ;; If Doom retained the tab, it still owns its buffers and layout.
+         (unwind-protect
+             (when (frame-live-p frame)
+               (with-selected-frame frame
+                 (unless (equal origin (+workspace-current-name))
+                   (+workspace-switch origin t))
+                 (when (and (not existing) (+workspace-exists-p name)
+                            (not (workbench--workspace-on-another-frame-p name)))
+                   (+workspace-kill name t))))
+           (setf (plist-get entry :phase) (if (eq (car err) 'quit) state 'failed))
+           (workbench-workspace-notify))
          (signal (car err) (cdr err))))))
     (workbench-workspace-notify)))
 
