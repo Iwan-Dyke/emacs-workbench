@@ -9,6 +9,8 @@ test_home() {
                 (wb-home-step (function wb-home-appearance)))'
     assert_true "SPC w t switches Matrix presentation without losing Home, selection or icons" \
         '(wb-home-step (function wb-home-themes))'
+    assert_true "Wayne Tech, Imperial and TARDIS keep the same Home focus, controls and tabs" \
+        '(wb-home-step (function wb-home-consoles))'
     # Return control to the server before asking it to inspect the new client.
     eval_or_fail "Attach a terminal" '(wb-home-step (function wb-home-tty-start))'
     for _ in {1..40}; do

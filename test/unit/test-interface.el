@@ -67,6 +67,8 @@
   "workbench/themes contains available themes."
   (should (listp workbench/themes))
   (should (memq 'workbench-wayne-tech workbench/themes))
+  (should (memq 'workbench-imperial workbench/themes))
+  (should (memq 'workbench-tardis workbench/themes))
   (should (memq 'workbench-matrix workbench/themes))
   (should (memq 'workbench-matrix-terminal workbench/themes)))
 
@@ -77,6 +79,8 @@
     (dolist (pair '(("Matrix / Terminal" . workbench-matrix-terminal)
                     ("Matrix / Graphical" . workbench-matrix)
                     ("Wayne Tech" . workbench-wayne-tech)
+                    ("Imperial" . workbench-imperial)
+                    ("TARDIS OS / Twelve" . workbench-tardis)
                     ("local-favourite" . local-favourite)))
       (cl-letf (((symbol-function 'completing-read)
                  (lambda (_ choices &rest _)

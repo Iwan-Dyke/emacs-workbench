@@ -8,7 +8,8 @@
              (expand-file-name "themes/" doom-user-dir))
 
 (defvar workbench/themes
-  '(workbench-wayne-tech workbench-matrix workbench-matrix-terminal)
+  '(workbench-wayne-tech workbench-imperial workbench-tardis
+    workbench-matrix workbench-matrix-terminal)
   "List of workbench themes available for switching.")
 
 (defvar workbench/default-theme nil
@@ -49,6 +50,8 @@
   "Name THEME in the picker without changing its profile identifier."
   (pcase theme
     ('workbench-wayne-tech "Wayne Tech")
+    ('workbench-imperial "Imperial")
+    ('workbench-tardis "TARDIS OS / Twelve")
     ('workbench-matrix "Matrix / Graphical")
     ('workbench-matrix-terminal "Matrix / Terminal")
     (_ (symbol-name theme))))

@@ -202,7 +202,7 @@ can retire the other client's listing and close its dedicated frame."
                  (member extension (bound-and-true-p dirvish-video-exts))
                  (member extension (bound-and-true-p dirvish-font-exts)))
              (not (file-directory-p file)))
-    '(info . "Media preview off. Choose Matrix / Graphical with SPC w t.")))
+    '(info . "Media preview off. Choose a graphical theme with SPC w t.")))
 
 (after! dirvish
   ;; This first dispatcher runs in new and already open Dirvish sessions.

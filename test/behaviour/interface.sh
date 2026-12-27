@@ -363,8 +363,22 @@ test_theme() {
                     (apply (function +)
                            (cl-mapcar (lambda (v weight) (* weight (linear v)))
                                       (color-values color) (quote (0.2126 0.7152 0.0722)))))
-                  (board-luminance (role)
-                    (luminance (format "#%06x" (logand #xffffff (workbench-cc-canvas--colour role)))))
+                  (pixel-luminance (pixel)
+                    (luminance (format "#%06x" (logand #xffffff pixel))))
+                  (readable (ink fill)
+                    (>= (/ (+ 0.05 (pixel-luminance ink)) (+ 0.05 (pixel-luminance fill))) 4.5))
+                  (board (role) (workbench-cc-canvas--colour role))
+                  (console-contrast (palette)
+                    (and
+                     (not (= (plist-get palette :active) (plist-get palette :bad)))
+                     (seq-every-p
+                      (lambda (role)
+                        (readable (plist-get palette role) (plist-get palette :focus)))
+                      (quote (:fg :muted :accent :active :good :warn :bad)))
+                     (seq-every-p
+                      (lambda (ink)
+                        (readable ink (workbench-canvas-mix (board :focused) ink 0.15)))
+                      (list (board :decoration) (board :dim)))))
                   (select-theme (theme)
                     (cl-letf (((symbol-function (quote completing-read))
                                (lambda (&rest _) (workbench--theme-label theme))))
@@ -380,14 +394,15 @@ test_theme() {
                           (and (>= (/ (+ 0.05 fill) (+ 0.05 background)) 3)
                                (>= (/ (+ 0.05 fill) (+ 0.05 text)) 4.5)
                                (or (not (eq theme (quote workbench-matrix)))
-                                   (>= (/ (+ 0.05 (board-luminance :dim))
-                                          (+ 0.05 (board-luminance :focused))) 4.5))
+                                   (readable (board :dim) (board :focused)))
+                               (or (not (get theme (quote workbench-canvas-design)))
+                                   (console-contrast (workbench-canvas-palette)))
                                (seq-every-p
                                 (lambda (face)
                                   (>= (/ (+ 0.05 (luminance (face-foreground face nil t)))
                                          (+ 0.05 background)) 4.5))
                                 (quote (shadow font-lock-comment-face line-number)))))))
-                    (quote (workbench-wayne-tech workbench-matrix workbench-matrix-terminal)))
+                    workbench/themes)
                  (select-theme original)))))'
 
     if [[ $(timeout "$TIMEOUT" emacsclient --socket-name "$SOCKET" --eval \

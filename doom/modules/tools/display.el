@@ -25,7 +25,7 @@ The number of backing pixels per display pixel is a separate decision."
 (defun workbench-view-check-graphics ()
   "Explain how to restore graphics before changing a local view preference."
   (when (workbench-view-text-only-p)
-    (user-error "Text only. Choose Matrix / Graphical with SPC w t")))
+    (user-error "Text only. Choose a graphical theme with SPC w t")))
 
 ;; Doom uses an actual PBM image to size these two segments, even when
 ;; modeline icons are off. Keep the rest of the user's modeline in place.
