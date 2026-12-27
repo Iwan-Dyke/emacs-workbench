@@ -42,6 +42,15 @@ Fall back to the selected window while preparing a hidden view."
         (setq smallest window)))
     (or smallest (selected-window))))
 
+(defun workbench-view-release (name mode)
+  "Release a generated view NAME owned by MODE, keeping files and user buffers."
+  (when-let* ((buffer (get-buffer name)))
+    (with-current-buffer buffer
+      (when (and (or (derived-mode-p mode) (eq mode workbench--view-mode))
+                 (not buffer-file-name) (not (get-buffer-process buffer))
+                 (or buffer-read-only (not (buffer-modified-p))))
+        (kill-buffer buffer)))))
+
 (defvar-local workbench-view--resize-timer nil
   "Pending resize of this view, shared by all windows showing it.")
 

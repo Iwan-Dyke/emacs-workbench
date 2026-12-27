@@ -90,6 +90,7 @@
          (workbench-cc--data nil)
          (workbench-cc--fetch-failure-count 0)
          (workbench-jira--timer nil)
+         (workbench-jira--timer-clients nil)
          (workbench-jira--cache '(:tickets ((:key "OLD-1")) :done nil :next nil))
          (workbench-jira--cache-time nil)
          (hook-calls 0)
@@ -109,6 +110,7 @@
          (workbench-cc--data nil)
          (workbench-cc--fetch-failure-count 0)
          (workbench-jira--timer nil)
+         (workbench-jira--timer-clients nil)
          (workbench-jira--cache '(:tickets ((:key "OLD-1"))
                                            :done ((:key "DONE-1")) :next ((:key "NEXT-1"))))
          (workbench-jira--cache-time nil)
@@ -128,6 +130,7 @@
         (workbench-cc--data nil)
         (workbench-cc--fetch-failure-count 0)
         (workbench-jira--timer nil)
+         (workbench-jira--timer-clients nil)
         (workbench-jira--cache '(:tickets ((:key "OLD-1"))
                                           :done ((:key "PERSONAL-1")) :next nil))
         (workbench-jira--cache-time nil)
@@ -149,6 +152,7 @@
          (workbench-cc--data nil)
          (workbench-cc--fetch-failure-count 0)
          (workbench-jira--timer nil)
+         (workbench-jira--timer-clients nil)
          (original '(:tickets ((:key "OLD-1")) :done nil :next nil))
          (workbench-jira--cache original)
          (workbench-jira--cache-time '(1 0 0 0))
@@ -175,6 +179,7 @@
          (workbench-cc--data nil)
          (workbench-cc--fetch-failure-count 0)
          (workbench-jira--timer nil)
+         (workbench-jira--timer-clients nil)
          (workbench-jira-external-refresh-p nil)
          (workbench-jira-project "TEST")
          (workbench-jira-user "tester")
@@ -289,15 +294,15 @@
       (should (equal (workbench-jira-cache-tickets) '((:key "WB-9"))))
       (should (equal (plist-get (workbench-jira-cache) :done) '((:key "WB-3")))))))
 
-(ert-deftest cc-lifecycle/startup-frame-starts-periodic-refresh ()
-  "The startup path installs the same refresh lifecycle as manual opening."
+(ert-deftest cc-lifecycle/explicit-opening-starts-periodic-refresh ()
+  "Opening PACE takes over even when a manual timer is already running."
   (workbench-test-with-command-centre
    (let ((refreshes 0)
          (workbench-jira-refresh-interval 123))
      (workbench-jira-start-timer)
      (cl-letf (((symbol-function 'workbench-cc-refresh)
                 (lambda () (cl-incf refreshes))))
-       (workbench-cc--show-on-frame))
+       (workbench-cc-open))
      (should (= refreshes 1))
      (should (timerp workbench-cc--timer))
      (should (= (timer--repeat-delay workbench-cc--timer) 123))
@@ -332,9 +337,10 @@
        (workbench-cc--maybe-refresh))
      (should (= refreshes 1)))))
 
-(ert-deftest cc-lifecycle/killing-owner-cleans-timers-and-restores-jira ()
-  "Killing the canonical CC buffer cancels its timers and returns Jira ownership."
+(ert-deftest cc-lifecycle/killing-owner-cleans-timers-and-restores-agenda ()
+  "Killing the canonical CC buffer returns Jira ownership to a live subscriber."
   (workbench-test-with-command-centre
+   (workbench-jira-start-timer 'agenda)
    (switch-to-buffer (get-buffer-create workbench-cc--buffer-name))
    (workbench-cc-mode)
    (setq workbench-cc--data '(:time "now"))
@@ -435,19 +441,34 @@
        (should (eq fallback workbench-jira--timer))
        (should (= workbench-cc--fetch-failure-count 2))))))
 
-(ert-deftest cc-lifecycle/startup-waits-for-a-live-owner-before-handoff ()
-  "A daemon without a frame keeps Jira's own refresh service available."
+(ert-deftest cc-lifecycle/configuration-alone-does-not-start-background-work ()
   (workbench-test-with-command-centre
-   (let ((workbench/profile "work")
-         (initial-buffer-choice nil)
-         (+dashboard-functions nil))
-     (workbench-jira-start-timer)
-     (let ((jira-timer workbench-jira--timer))
-       (cl-letf (((symbol-function 'daemonp) (lambda () "workbench-work"))
-                 ((symbol-function 'advice-add) #'ignore))
-         (workbench-cc--startup))
-       (should (eq jira-timer workbench-jira--timer))
-       (should-not workbench-jira-external-refresh-p)))))
+   (workbench-jira--sync-timer)
+   (should-not workbench-jira--timer)
+   (should-not workbench-cc--timer)
+   (should-not workbench-jira-external-refresh-p)
+   (workbench-jira-start-timer 'agenda)
+   (let ((jira-timer workbench-jira--timer))
+     (workbench-jira-start-timer 'agenda)
+     (should (eq jira-timer workbench-jira--timer))
+     (workbench-jira-stop-timer 'agenda)
+     (should-not workbench-jira--timer)
+     (should-not (memq jira-timer timer-list)))))
+
+(ert-deftest cc-lifecycle/close-stops-collection-and-releases-fallback ()
+  (workbench-test-with-command-centre
+   (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+     (workbench-cc-mode))
+   (dotimes (_ 3) (workbench-cc--record-refresh nil))
+   (should (timerp workbench-jira--timer))
+   (let (cancelled)
+     (cl-letf (((symbol-function 'workbench-async-cancel) (lambda (key) (push key cancelled))))
+       (workbench-cc-close))
+     (should (memq 'cc cancelled)))
+   (should-not (get-buffer workbench-cc--buffer-name))
+   (should-not workbench-jira--timer)
+   (should-not workbench-cc--timer)
+   (should-not workbench-jira--timer-clients)))
 
 (ert-deftest cc-data/infra-status-allows-missing-tools ()
   "Collect infrastructure status even when optional commands are absent."
@@ -765,7 +786,7 @@
           (workbench-cc--data '(:time "today")))
       (with-current-buffer notes (insert "Draft") (set-buffer-modified-p nil))
       (cl-letf (((symbol-function 'workbench-cc-refresh) #'ignore))
-        (dolist (open '(workbench-cc-open workbench-cc--show-on-frame workbench-cc-redraw))
+        (dolist (open '(workbench-cc-open workbench-cc-redraw))
           (should-error (funcall open) :type 'user-error)
           (should (equal (with-current-buffer notes (buffer-string)) "Draft")))))))
 

@@ -40,6 +40,7 @@
 
 (ert-deftest workflow-bug/6-command-centre-takes-over-the-jira-timer ()
   (let ((workbench-jira--timer nil)
+        (workbench-jira--timer-clients nil)
         (workbench-cc--timer nil)
         (workbench-cc--buffer-name " *test-refresh-owner*")
         (workbench-jira-external-refresh-p nil)
@@ -47,11 +48,11 @@
         (workbench-jira-user "user@example.invalid"))
     (unwind-protect
         (progn
-          (workbench-jira--maybe-start-timer)
+          (workbench-jira-start-timer 'agenda)
           (should (timerp workbench-jira--timer))
           (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
             (workbench-cc-mode)
-            (workbench-jira--maybe-start-timer)
+            (workbench-jira-start-timer 'agenda)
             (should (timerp workbench-cc--timer))
             (should-not workbench-jira--timer))
           (kill-buffer workbench-cc--buffer-name)

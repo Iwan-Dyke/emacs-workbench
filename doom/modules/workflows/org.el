@@ -22,6 +22,9 @@
 (declare-function workbench-jira-error-p "../tools/jira")
 (declare-function workbench-jira-days-since-update "../tools/jira")
 (declare-function workbench-jira-cache-fresh-p "../tools/jira")
+(declare-function workbench-jira-start-timer "../tools/jira")
+(declare-function workbench-jira-stop-timer "../tools/jira")
+(declare-function workbench-view-release "../tools/display")
 
 (declare-function workbench-jira-stale-p "../tools/jira")
 (defvar workbench-jira-status-wip)
@@ -210,6 +213,17 @@ if it cannot safely regenerate the file.  Return written, edited or unchanged."
            (setq workbench-org--outdated t)
            (display-warning 'workbench "Today needs a refresh. Press r in Agenda." :warning)))))))
 
+(defun workbench-org--release-today ()
+  (workbench-jira-stop-timer 'agenda))
+
+(defun workbench-org-close-agenda ()
+  "Release only the generated Today buffer, leaving its source notes alone."
+  (when-let* ((buffer (and (boundp 'org-agenda-buffer-name)
+                           (get-buffer org-agenda-buffer-name))))
+    (with-current-buffer buffer
+      (when (and workbench-org--today (equal workbench-org--today (workbench-org--series)))
+        (workbench-view-release buffer 'org-agenda-mode)))))
+
 (defun workbench-org--watch-today ()
   "Watch the buffer created by our Today command, leaving other agendas alone."
   (when-let* ((buffer (and (boundp 'org-agenda-buffer-name)
@@ -217,6 +231,10 @@ if it cannot safely regenerate the file.  Return written, edited or unchanged."
     (with-current-buffer buffer
       (when-let* ((series (workbench-org--series)))
         (setq workbench-org--today series workbench-org--outdated nil)
+        (when (workbench-org--jira-enabled-p)
+          (workbench-jira-start-timer 'agenda)
+          (add-hook 'kill-buffer-hook #'workbench-org--release-today nil t)
+          (add-hook 'change-major-mode-hook #'workbench-org--release-today nil t))
         (add-hook 'window-buffer-change-functions #'workbench-org--on-display nil t)))))
 
 (defun workbench-org--mark-today ()
@@ -429,7 +447,7 @@ while their project's design_decisions directory remains present."
   "Open the org agenda dispatcher."
   (interactive)
   (org-agenda nil "d")
-  (when (workbench-org--jira-enabled-p) (workbench-org--watch-today)))
+  (workbench-org--watch-today))
 
 (defun workbench-org/open-jira-file ()
   "Open jira.org directly."

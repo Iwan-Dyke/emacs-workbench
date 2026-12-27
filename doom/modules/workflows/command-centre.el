@@ -4,7 +4,6 @@
 ;; local workflow planning without changing the individual or legacy views.
 ;; ADR 0058.
 
-(defvar +dashboard-functions)
 (declare-function workbench-cc-canvas-available-p "command-centre-surface")
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
@@ -29,7 +28,9 @@
 (declare-function workbench-cc-canvas-clear "command-centre-canvas")
 (declare-function workbench-cc--collect-jira-canvas "command-centre-data")
 (declare-function workbench-jira--config-form "../tools/jira")
-(declare-function workbench-jira--maybe-start-timer "../tools/jira")
+(declare-function workbench-jira-start-timer "../tools/jira")
+(declare-function workbench-async-cancel "../tools/async-eval")
+(declare-function workbench-view-release "../tools/display")
 (declare-function workbench-jira-begin-refresh "../tools/jira")
 (declare-function workbench-jira-refresh-consumer "../tools/jira")
 (declare-function workbench-jira-error-p "../tools/jira")
@@ -73,7 +74,6 @@
 ;;; ── Lifecycle ──────────────────────────────────────────────────────────────
 
 (defvar workbench-cc--buffer-name "*command-centre*")
-(defvar +workspaces-main)
 (defvar workbench-cc--timer nil "Auto-refresh timer.")
 (defvar workbench-cc--data nil "Cached dashboard data.")
 
@@ -210,13 +210,13 @@ plist on success, or nil on failure."
       (progn
         (setq workbench-cc--fetch-failure-count 0
               workbench-jira-external-refresh-p t)
-        (workbench-jira-stop-timer))
+        (workbench-jira-stop-timer 'pace-fallback))
     (cl-incf workbench-cc--fetch-failure-count)
     (when (and (>= workbench-cc--fetch-failure-count 3)
                (not workbench-jira--timer))
       (message "Command centre: enabling Jira timer fallback")
       (setq workbench-jira-external-refresh-p nil)
-      (workbench-jira--maybe-start-timer))))
+      (workbench-jira-start-timer 'pace-fallback))))
 
 (defvar workbench-cc--latest-refresh nil
   "Request token of the most recently started dashboard refresh.")
@@ -347,7 +347,7 @@ Continue when hidden so Org consumers receive current personal tickets."
                          #'workbench-cc--maybe-refresh))
       (setq workbench-cc--fetch-failure-count 0
             workbench-jira-external-refresh-p t)
-      (workbench-jira-stop-timer))
+      (workbench-jira-stop-timer 'pace-fallback))
     (add-hook 'kill-buffer-hook #'workbench-cc--cancel-timer-on-kill nil t)))
 
 (after! evil
@@ -394,71 +394,29 @@ Continue when hidden so Org consumers receive current personal tickets."
       (workbench-cc-refresh))))
 
 (defun workbench-cc--cancel-timer-on-kill ()
-  "Clean up command centre timers and return refresh ownership to Jira."
+  "Release this dashboard, handing Jira back only to live clients."
   (workbench-delivery--cancel-detail)
   (workbench-delivery--cancel-people)
   (workbench-delivery--cancel-history)
+  (workbench-async-cancel 'cc)
   (when (timerp workbench-cc--timer)
     (cancel-timer workbench-cc--timer))
-  (setq workbench-cc--timer nil
+  (setq workbench-cc--timer nil workbench-cc--latest-refresh nil
         workbench-jira-external-refresh-p nil)
-  (workbench-jira--maybe-start-timer))
+  (workbench-jira-stop-timer 'pace-fallback))
 
-(defun workbench-cc--startup ()
-  "Show command centre on startup (work profile only).
-Suppresses Doom's dashboard immediately but defers SVG rendering until after
-startup workspaces have been created. This avoids a race where session.el
-switches back to the dashboard workspace and buries the command centre buffer."
-  (when (string= workbench/profile "work")
-    ;; Jira keeps its own timer until a live command centre takes ownership.
-    (setq +dashboard-functions nil
-          initial-buffer-choice nil)
-    ;; Prevent Doom from reopening the dashboard buffer on workspace switch
-    (advice-add '+dashboard-init-h :override #'ignore)
-    (if (daemonp)
-        ;; Daemon: hook after startup workspaces via an advice that fires once.
-        (advice-add 'workbench/open-startup-workspaces :after
-                    #'workbench-cc--after-startup-workspaces)
-      ;; Non-daemon fallback
-      (add-hook 'window-setup-hook #'workbench-cc--show-on-frame))))
+(defun workbench-cc-close ()
+  "Closing PACE releases its renderer and collectors, retaining cached evidence."
+  (workbench-view-release workbench-cc--buffer-name 'workbench-cc-mode))
 
-(defun workbench-cc--after-startup-workspaces (&rest _)
-  "Show the command centre after startup workspaces have been created.
-Self-removing — runs once then removes itself. Deferred with `run-at-time'
-so it executes after all frame/persp hooks have settled."
-  (advice-remove 'workbench/open-startup-workspaces
-                 #'workbench-cc--after-startup-workspaces)
-  (let ((frame (selected-frame)))
-    (run-at-time 0.1 nil
-                 (lambda ()
-                   (when (frame-live-p frame)
-                     (with-selected-frame frame
-                       (when (equal (+workspace-current-name) +workspaces-main)
-                         (workbench-cc--show-on-frame))))))))
-
-(defun workbench-cc--show-on-frame ()
-  "Render and show the command centre in the new frame.
-Uses async fetch so the frame is responsive immediately.
-Target the named home even if the user has reordered their workspaces."
-  (remove-hook 'server-after-make-frame-hook #'workbench-cc--show-on-frame)
-  (when (and (bound-and-true-p +workspaces-main) (fboundp '+workspace-switch))
-    (+workspace-switch +workspaces-main t))
-  ;; Switching away is sufficient. A same-named buffer may belong to the user.
-  ;; Show a placeholder buffer immediately so the user sees something
-  (let ((buf (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode)))
-    (with-current-buffer buf
-      (let ((inhibit-read-only t))
-        (erase-buffer)
-        (insert "Command centre loading...")))
-    (switch-to-buffer buf)
-    (workbench-cc-mode))
-  (when (eq (workbench-cc--effective-view) 'delivery)
-    (workbench-cc--render-current))
-  ;; Fetch data without blocking
-  (workbench-cc-refresh))
-
-;; Run early so it suppresses doom dashboard before it renders
-(add-hook 'doom-init-ui-hook #'workbench-cc--startup -90)
+(defun workbench-cc-home-status ()
+  "Describe only the most recent verified delivery snapshot."
+  (let ((last (plist-get workbench-cc--data :last-good)))
+    (cond ((or (> workbench-cc--fetch-failure-count 0)
+               (plist-get workbench-cc--data :failures))
+           (if last (format-time-string "Partial · %H:%M" last) "Unavailable"))
+          (last (format-time-string "Cached %H:%M" last))
+          ((timerp workbench-cc--timer) "No verified update"))))
 
 (defun workbench-cc--needs-resize-p (window)
   "Return non-nil if WINDOW still displays an outdated dashboard layout."

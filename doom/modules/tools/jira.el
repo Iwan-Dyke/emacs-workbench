@@ -389,30 +389,32 @@ three fetch calls and returns the result as a plist."
   (unless (input-pending-p)
     (workbench-jira-refresh)))
 
-(defun workbench-jira-start-timer ()
-  "Start the automatic refresh timer."
+(defvar workbench-jira--timer-clients nil
+  "Explicit timer clients.  Merely configuring Jira never requests collection.")
+
+(defun workbench-jira--sync-timer ()
+  "Keep one timer while requested and no dashboard owns the collection."
+  (if (and workbench-jira--timer-clients workbench-jira-project workbench-jira-user
+           (not workbench-jira-external-refresh-p))
+      (unless (timerp workbench-jira--timer)
+        (setq workbench-jira--timer
+              (run-at-time workbench-jira-refresh-interval workbench-jira-refresh-interval
+                           #'workbench-jira--maybe-refresh)))
+    (when (timerp workbench-jira--timer)
+      (cancel-timer workbench-jira--timer)
+      (setq workbench-jira--timer nil))))
+
+(defun workbench-jira-start-timer (&optional client)
+  "Request background refresh for CLIENT, or for the interactive user."
   (interactive)
-  (workbench-jira-stop-timer)
-  (setq workbench-jira--timer
-        (run-at-time workbench-jira-refresh-interval
-                     workbench-jira-refresh-interval
-                     #'workbench-jira--maybe-refresh)))
+  (cl-pushnew (or client 'manual) workbench-jira--timer-clients)
+  (workbench-jira--sync-timer))
 
-(defun workbench-jira-stop-timer ()
-  "Stop the automatic refresh timer."
+(defun workbench-jira-stop-timer (&optional client)
+  "Release CLIENT's demand for refresh.  Interactive use stops all requests."
   (interactive)
-  (when workbench-jira--timer
-    (cancel-timer workbench-jira--timer)
-    (setq workbench-jira--timer nil)))
-
-(defun workbench-jira--maybe-start-timer ()
-  "Start the timer if Jira is configured and has no external owner."
-  (when (and workbench-jira-project workbench-jira-user
-             (not workbench-jira-external-refresh-p))
-    (workbench-jira-start-timer)))
-
-;; Start the timer when Jira is configured (skip in batch/child Emacs)
-(unless noninteractive
-  (add-hook 'doom-init-ui-hook #'workbench-jira--maybe-start-timer))
+  (setq workbench-jira--timer-clients
+        (and client (delq client workbench-jira--timer-clients)))
+  (workbench-jira--sync-timer))
 
 (provide 'workbench-jira)
