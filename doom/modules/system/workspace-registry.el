@@ -24,8 +24,8 @@ releases resources owned by the workspace, never the user's editing buffers.
 Registration is safe before packages load and never runs those functions."
   (unless (and id (symbolp id) (not (keywordp id))
                (cl-every (lambda (s) (and (stringp s) (not (string-blank-p s))
-                                          (not (string-match-p "[\n\r\t]" s))))
-                         (list name label description))
+                                          (not (string-match-p "[[:cntrl:]]" s))))
+                         (list name label description (if (symbolp icon) (symbol-name icon) icon)))
                (not (member name '("Home" "nil")))
                (or (and icon (symbolp icon)) (stringp icon))
                (or (and command (symbolp command)) (functionp command))

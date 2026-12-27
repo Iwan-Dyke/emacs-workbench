@@ -38,6 +38,9 @@
       (should-error (apply #'workbench-register-workspace 'example
                            :label "Example" :description "Synthetic" :icon "Z"
                            :command #'ignore option)))
+    (dolist (bad '(nil "" " " "a\nb" 90))
+      (should-error (workbench-register-workspace 'example :label "Example"
+                      :description "Synthetic" :icon bad :command #'ignore)))
     (should-not (assq 'example workbench--workspace-destinations))))
 
 ;;; test-workspace-registry.el ends here

@@ -4,7 +4,6 @@
 (require 'subr-x)
 
 (defvar workbench/profile)
-(defvar workbench/command-centre-view)
 (defvar workbench/default-ai-tool)
 (defvar workbench-ai-terminal-tool)
 (declare-function workbench--project-ai-window "../workflows/ai")
@@ -177,8 +176,7 @@
          (visible (when-let* (((fboundp 'workbench--project-ai-window))
                               (window (workbench--project-ai-window)))
                     (buffer-local-value 'workbench-ai-terminal-tool (window-buffer window))))
-         (pace (and (equal (default-value 'workbench/profile) "work")
-                    (eq (default-value 'workbench/command-centre-view) 'delivery))))
+         (pace (equal (default-value 'workbench/profile) "work")))
     `(("Everyday"
        ,(workbench-actions--assistant agent visible "SPC a p" 'workbench/toggle-project-ai "a")
        ("C-t" workbench/toggle-popup-terminal "Toggle terminal" "open close popup shell" "SPC t p" "t")
