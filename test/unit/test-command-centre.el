@@ -188,6 +188,61 @@
        (dolist (timer (list workbench-cc--timer workbench-jira--timer))
          (when (timerp timer) (cancel-timer timer))))))
 
+(defvar workbench/profile)
+
+(ert-deftest cc-cache/late-board-and-jira-replies-cannot-cross-queues ()
+  (workbench-test-with-command-centre
+    (let* ((workbench/profile "work")
+           (workbench/command-centre-view 'ic)
+           (events 0)
+           (workbench-jira-after-refresh-hook (list (lambda () (cl-incf events)))))
+      (dolist (start '(workbench-cc-refresh workbench-jira-refresh))
+        (dolist (change '(workbench/profile workbench-jira-project workbench-jira-user
+                          workbench-jira-team-id))
+          (let (reply)
+            (cl-letf (((symbol-function 'workbench-async-eval)
+                       (lambda (_key _form fn &rest _) (setq reply fn))))
+              (funcall start))
+            (cl-progv (list change) '("changed")
+              (funcall reply '(:tickets ((:key "TEST-3")))))
+            (should-not workbench-jira--cache)
+            (should-not workbench-jira--cache-time)
+            (should (zerop events))))))))
+
+(ert-deftest cc-cache/buffer-local-profile-cannot-start-collection ()
+  (workbench-test-with-command-centre
+    (let ((workbench/profile "personal") (workbench/command-centre-view 'ic)
+          (workbench-cc--latest-refresh 17) started)
+      (with-temp-buffer
+        (setq-local workbench/profile "work")
+        (cl-letf (((symbol-function 'workbench-async-eval)
+                   (lambda (&rest _) (setq started t)))
+                  ((symbol-function 'workbench-cc--collect-all) (lambda () (setq started t)))
+                  ((symbol-function 'workbench-jira--fetch-tickets) (lambda () (setq started t)))
+                  ((symbol-function 'workbench-jira--fetch-next) #'ignore)
+                  ((symbol-function 'workbench-jira--fetch-done) #'ignore))
+          (should-error (workbench-cc-refresh) :type 'user-error)
+          (should-error (workbench-jira-refresh) :type 'user-error)
+          (should-error (workbench-cc-refresh-sync) :type 'user-error)
+          (should-error (workbench-jira-refresh-sync) :type 'user-error)
+          (should-not started)
+          (should (= workbench-cc--latest-refresh 17)))))))
+
+(ert-deftest cc-cache/synchronous-results-also-recheck-the-queue-before-publishing ()
+  (workbench-test-with-command-centre
+    (let ((workbench/profile "work") (workbench/command-centre-view 'ic))
+      (cl-letf (((symbol-function 'workbench-cc--collect-all)
+                 (lambda () (setq workbench-jira-project "NEW") '(:tickets ((:key "TEST-1")))))
+                ((symbol-function 'workbench-jira--fetch-tickets)
+                 (lambda () (setq workbench-jira-user "other") '((:key "NEW-1"))))
+                ((symbol-function 'workbench-jira--fetch-next) #'ignore)
+                ((symbol-function 'workbench-jira--fetch-done) #'ignore)
+                ((symbol-function 'workbench-cc--render-current) #'ignore))
+        (workbench-cc-refresh-sync)
+        (workbench-jira-refresh-sync)
+        (should-not workbench-cc--data)
+        (should-not workbench-jira--cache)))))
+
 (ert-deftest cc-cache/older-board-result-cannot-restore-finished-tickets ()
   (workbench-test-with-command-centre
     (let ((workbench/command-centre-view 'team-lead) board jira)

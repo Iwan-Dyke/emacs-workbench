@@ -31,6 +31,7 @@
 (declare-function workbench-jira--config-form "../tools/jira")
 (declare-function workbench-jira--maybe-start-timer "../tools/jira")
 (declare-function workbench-jira-begin-refresh "../tools/jira")
+(declare-function workbench-jira-refresh-consumer "../tools/jira")
 (declare-function workbench-jira-error-p "../tools/jira")
 (declare-function workbench-jira-merge-cache "../tools/jira")
 (declare-function workbench-jira-stop-timer "../tools/jira")
@@ -188,7 +189,8 @@ plist on success, or nil on failure."
                                    ('team-lead '(workbench-cc--collect-team-lead))
                                    (_ '(workbench-cc--collect-all)))))
                     result))))
-    (workbench-async-eval 'cc form callback 60 "Command centre")))
+    (workbench-async-eval 'cc form (workbench-jira-refresh-consumer callback)
+                          60 "Command centre")))
 
 (defvar workbench-cc--fetch-failure-count 0
   "Count of consecutive CC fetch failures. Used to re-enable Jira timer fallback.")
@@ -281,16 +283,19 @@ plist on success, or nil on failure."
   (message "Command centre: fetching data...")
   (let ((view (workbench-cc--effective-view))
         (request (workbench-jira-begin-refresh)))
-    (setq workbench-cc--latest-refresh request
-          workbench-cc--data
-          (pcase view
-            ('delivery (workbench-delivery--sync request))
-            ('jira-canvas (workbench-cc--collect-jira-canvas))
-            ('team-lead (workbench-cc--collect-team-lead))
-            (_ (workbench-cc--collect-all))))
-    (workbench-cc--merge-personal-data view workbench-cc--data request)
-    (workbench-cc--render-current)
-    (workbench-cc--report-refresh view (get-buffer workbench-cc--buffer-name))))
+    (setq workbench-cc--latest-refresh request)
+    (funcall
+     (workbench-jira-refresh-consumer
+      (lambda (data)
+        (setq workbench-cc--data data)
+        (workbench-cc--merge-personal-data view data request)
+        (workbench-cc--render-current)
+        (workbench-cc--report-refresh view (get-buffer workbench-cc--buffer-name))))
+     (pcase view
+       ('delivery (workbench-delivery--sync request))
+       ('jira-canvas (workbench-cc--collect-jira-canvas))
+       ('team-lead (workbench-cc--collect-team-lead))
+       (_ (workbench-cc--collect-all))))))
 
 (defun workbench-cc-redraw ()
   "Redraw the command centre from cached data (instant)."

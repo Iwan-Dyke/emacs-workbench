@@ -247,8 +247,29 @@ Relative date strings are left unknown."
 (defvar workbench-jira--field-updates nil
   "Plist mapping each queue to its last successful (REQUEST . TIME).")
 
+(defun workbench-jira--queue-scope (&optional starting)
+  "Identify the configured queue.  Refuse a redirected buffer when STARTING."
+  (let ((keys '(workbench/profile workbench-jira-project workbench-jira-user
+                workbench-jira-team-id)))
+    (if (cl-every (lambda (key)
+                    (or (not (local-variable-p key))
+                        (and (default-boundp key) (boundp key)
+                             (equal (symbol-value key) (default-value key)))))
+                  keys)
+        (mapcar (lambda (key) (and (default-boundp key) (default-value key))) keys)
+      (when starting (user-error "Use the daemon's Jira profile for this refresh")))))
+
+(defun workbench-jira-refresh-consumer (callback)
+  "Bind CALLBACK to the queue that requested a refresh.
+Check again before publication, including hooks that update Org."
+  (let ((scope (workbench-jira--queue-scope t)))
+    (lambda (result)
+      (when (equal scope (workbench-jira--queue-scope))
+        (funcall callback result)))))
+
 (defun workbench-jira-begin-refresh ()
   "Allocate an ordering token before starting a Jira collection."
+  (workbench-jira--queue-scope t)
   (cl-incf workbench-jira--request-number))
 
 (defvar workbench-jira--timer nil
@@ -311,11 +332,12 @@ Pass the token from `workbench-jira-begin-refresh' for deferred results."
   "Refresh the Jira cache synchronously, publishing only successful queues."
   (interactive)
   (let ((request (workbench-jira-begin-refresh)))
-    (workbench-jira-merge-cache
+    (funcall
+     (workbench-jira-refresh-consumer
+      (lambda (result) (workbench-jira-merge-cache result request)))
      (list :tickets (workbench-jira--fetch-tickets)
            :done (workbench-jira--fetch-done)
-           :next (workbench-jira--fetch-next))
-     request)))
+           :next (workbench-jira--fetch-next)))))
 
 (defun workbench-jira--config-form ()
   "Return a form that sets Jira collection configuration in a child Emacs."
@@ -353,7 +375,8 @@ three fetch calls and returns the result as a plist."
                     result))))
     (workbench-async-eval
      'jira form
-     (lambda (data) (workbench-jira-merge-cache data request))
+     (workbench-jira-refresh-consumer
+      (lambda (data) (workbench-jira-merge-cache data request)))
      60 "Jira refresh")))
 
 (defun workbench-jira-ensure-cache (&optional field)
