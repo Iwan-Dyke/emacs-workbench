@@ -130,6 +130,69 @@ test_additional_keybindings() {
         "workbench/open-project-workspace-dwim"
 }
 
+test_action_search() {
+    info "── Finding commands by intent ──"
+    assert_true "Space, Ctrl-X and the typing leader open the same finder" \
+        '(with-temp-buffer
+           (emacs-lisp-mode)
+           (cl-every
+            (lambda (state)
+              (evil-change-state state)
+              (let ((leader (if (eq state (quote insert)) "M-SPC" "SPC")))
+                (and (eq (key-binding (kbd (concat leader " ?"))) (quote workbench/find-action))
+                     (eq (key-binding (kbd "C-x ?")) (quote workbench/find-action))
+                     (eq (key-binding (kbd (concat leader " a C-g")) nil t) (quote keyboard-quit)))))
+            (quote (normal insert visual))))'
+
+    assert_true "one row teaches the default assistant and shows profile-specific shortcuts" \
+        '(with-temp-buffer
+           (emacs-lisp-mode)
+           (evil-normal-state)
+           (let* ((rows (workbench-actions--choices))
+                  (label (concat "Open AI beside code · " (capitalize workbench/default-ai-tool)))
+                  (item (cdr (assoc label rows))))
+             (and (= (cl-count label rows :key (function car) :test (function equal)) 1)
+                  (eq (workbench-action-command item) (quote workbench/toggle-project-ai))
+                  (equal (workbench-action-keys item)
+                         (if (equal workbench/profile "work")
+                             (list "SPC a p" "SPC a k" "SPC t k")
+                           (list "SPC a p" "SPC a x" "SPC t x")))
+                  (eq (not (null (assoc "Resume personal projects" rows)))
+                      (equal workbench/profile "personal"))
+                  (not (assoc "Read ticket details and comments" rows))
+                  (not (assoc "Show the KNOT graph" rows)))))'
+
+    assert_true "real completion starts typing, splits right from Insert and closes only the split" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (save-window-excursion
+             (let ((editor (generate-new-buffer " *action test*")))
+               (unwind-protect
+                   (progn
+                     (delete-other-windows)
+                     (switch-to-buffer editor)
+                     (emacs-lisp-mode)
+                     (evil-normal-state)
+                     (execute-kbd-macro (vconcat (kbd "SPC ?") "start typing" (kbd "RET") "one two"))
+                     (and (eq evil-state (quote insert))
+                          (equal (buffer-string) "one two")
+                          (progn
+                            (execute-kbd-macro (vconcat (kbd "C-x ?") "split right" (kbd "RET")))
+                            (and (= (length (window-list)) 2) (window-in-direction (quote right))))
+                          (progn
+                            (execute-kbd-macro (vconcat (kbd "M-SPC ?") "close pane" (kbd "RET")))
+                            (and (one-window-p t) (eq (window-buffer) editor)))
+                          (progn
+                            (execute-kbd-macro (vconcat (kbd "C-x ?") "leave insert" (kbd "RET")))
+                            (eq evil-state (quote normal)))
+                          (progn
+                            (execute-kbd-macro (kbd "SPC ? RET"))
+                            (and (one-window-p t) (eq (window-buffer) editor)
+                                 (equal (buffer-string) "one two")))))
+                 (when (buffer-live-p editor)
+                   (with-current-buffer editor (set-buffer-modified-p nil))
+                   (kill-buffer editor))))))'
+}
+
 test_evil_states() {
     info "── Evil States ──"
 
@@ -174,6 +237,9 @@ test_vterm_bindings() {
     assert_true "vterm insert keys resolve to workbench navigation and paste" \
         '(with-current-buffer (format "*%s*" workbench/default-ai-tool)
            (and (eq evil-state (quote insert))
+                (eq (key-binding (kbd "C-x ?")) (quote workbench/find-action))
+                (eq (key-binding (kbd "M-SPC ?")) (quote workbench/find-action))
+                (eq (key-binding (kbd "M-SPC a p")) (quote workbench/toggle-project-ai))
                 (equal (mapcar (lambda (key) (key-binding (kbd key)))
                                (list "C-h" "C-j" "C-k" "C-l" "C-t" "C-y"))
                        (quote (workbench/window-left evil-window-down evil-window-up

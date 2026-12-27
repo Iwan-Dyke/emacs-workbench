@@ -50,4 +50,5 @@
 (load! "modules/workflows/project-links")
 (load! "modules/workflows/session")
 (load! "modules/workflows/command-centre")
+(load! "modules/system/action-search")
 (load! "modules/system/keybindings")

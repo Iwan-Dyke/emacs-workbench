@@ -131,6 +131,7 @@ else
     test_command_centre
     test_keybindings
     test_additional_keybindings
+    test_action_search
     test_evil_states
     test_vterm_bindings
     test_window_navigation

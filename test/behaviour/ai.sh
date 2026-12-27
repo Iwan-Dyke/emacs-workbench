@@ -92,11 +92,19 @@ test_ai_workspace() {
         ;; emacsclient evaluates in its server buffer even with a frame selected.
         (set-buffer (window-buffer))
         (condition-case err
-          (progn (workbench/toggle-project-ai) "ok")
+          (progn
+            (evil-normal-state)
+            (execute-kbd-macro (vconcat (kbd "SPC ?") "open ai" (kbd "RET")))
+            (let ((pane (workbench--project-ai-window)))
+              (when (and (window-live-p pane)
+                         (equal (buffer-local-value (quote workbench-ai-terminal-tool)
+                                                    (window-buffer pane))
+                                workbench/default-ai-tool))
+                "ok")))
           (error (format "ERROR: %S" err))))' ai_result || return
 
     if [[ "$ai_result" == '"ok"' ]]; then
-        pass "AI pane toggle on succeeds"
+        pass "Searching for open ai starts the profile assistant beside code"
     else
         fail "AI pane toggle on (got: $ai_result)"
         return
@@ -105,13 +113,16 @@ test_ai_workspace() {
     sleep 2
 
     # Toggle off
-    eval_or_fail "toggle AI pane off" '
+    assert_true "Ctrl-X ? in the assistant offers to hide the open pane and keeps the session" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
         (+workspace-switch "ai-test")
-        ;; emacsclient evaluates in its server buffer even with a frame selected.
-        (set-buffer (window-buffer))
-        (workbench/toggle-project-ai)
-        t)'
+        (with-selected-window (workbench--project-ai-window)
+          (let ((agent (current-buffer)))
+            (and (eq evil-state (quote insert))
+                 (assoc (concat "Hide AI pane · " (capitalize workbench/default-ai-tool))
+                        (workbench-actions--choices))
+                 (progn (execute-kbd-macro (vconcat (kbd "C-x ?") "hide ai" (kbd "RET")))
+                        (and (not (workbench--project-ai-window)) (buffer-live-p agent)))))))'
 
     sleep 1
 

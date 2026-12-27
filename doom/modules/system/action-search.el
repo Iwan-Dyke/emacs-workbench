@@ -1,0 +1,350 @@
+;;; system/action-search.el --- Find actions by intent and learn their keys -*- lexical-binding: t; -*-
+
+(require 'cl-lib)
+(require 'subr-x)
+
+(defvar workbench/profile)
+(defvar workbench/command-centre-view)
+(defvar workbench/default-ai-tool)
+(defvar workbench-ai-terminal-tool)
+(declare-function workbench--project-ai-window "../workflows/ai")
+(defvar evil-state)
+(defvar doom-leader-alt-key)
+(defvar orderless-component-separator)
+(defvar orderless-matching-styles)
+(defvar orderless-smart-case)
+(defvar orderless-style-dispatchers)
+(defvar vertico-count)
+(defvar vertico-resize)
+
+;; Each entry names an existing binding, the command it must resolve to,
+;; a short action, optional search terms and optional equivalent shortcuts.
+;; Never install bindings here.  In particular, "i" in a file must never
+;; offer a Jira action.  Checking the active binding handles transient views
+;; which share a major mode but have completely different controls.
+(defconst workbench-actions--local
+  '(("i" workbench-delivery-inspect "Read ticket details and comments" "jira feature story")
+    ("p" workbench-delivery-people "Show people and workflows" "team allocation")
+    ("C-c e" workbench/feature-links "Follow a feature to code and tests" "jira decisions")
+    ("/" workbench-delivery-find "Find a Jira ticket" "search issue story")
+    ("?" workbench-delivery-help "Show PACE shortcuts" "keys help")
+    ("?" workbench-cc-canvas-help "Show board shortcuts" "jira keys help")
+    ("RET" workbench-repos-open-project "Open selected repo" "project dashboard")
+    ("o" workbench/open-project-workspace-full-layout "Open project with coding layout" "selected repo")
+    ("/" workbench-repos-search "Search repos by name" "find filter")
+    ("i" workbench-repos-info "Inspect selected repo" "details status")
+    ("?" workbench-repos-help "Show Repos shortcuts" "keys help")
+    ("r" workbench--dashboard-open-readme "Read the project README")
+    ("R" workbench/refresh-project-dashboard "Refresh project dashboard")
+    ("RET" workbench-links-visit "Follow the selected link")
+    ("t" workbench-links-trace "Trace the selected link")
+    ("f" workbench/trace-from "Trace from another function")
+    ("o" workbench/trace-preview "Preview the selected location")
+    ("C-c t" workbench/ai-codex-transcript "Show the Codex transcript" "history")
+    ("<escape>" evil-normal-state "Leave insert mode" "stop typing normal escape")
+    ("C-c <escape>" vterm-send-escape "Send Escape to the terminal" "agent menu cancel")
+    ("C-u" workbench/ai-scroll-up "Scroll up through the AI response" "history")
+    ("C-c 1" workbench-knot-tab "Browse the KNOT library")
+    ("C-c 2" workbench-knot-tab "Show the KNOT graph")
+    ("C-c 3" workbench-knot-tab "Ask KNOT Questions")
+    ("C-c C-g" workbench-knot-return "Return from the KNOT reader" "back")
+    ("C-c C-p" workbench-knot-preview-slides "Preview note as slides")
+    ("?" workbench-knot-help "Show KNOT shortcuts" "keys help")
+    ("/" workbench-slide-library-search "Find a PowerPoint" "search slides deck")
+    ("a" workbench-slide-library-add "Add a slides folder")
+    ("RET" workbench-slide-library-open "Open selected slide or deck")
+    ("o" workbench-slides-open-file "Open slides from a file" "PowerPoint")
+    ("T" workbench-slide-library-toggle-thumbnails "Toggle slide thumbnails")
+    ("?" workbench-slide-library-help "Show library shortcuts" "keys help")
+    ("/" workbench-slides-jump "Jump to a slide")
+    ("f" workbench-slides-present "Present full screen")
+    ("?" workbench-slides-guide "Show presentation shortcuts" "keys help")
+    ("o" workbench/web-open-url "Open a web address" "url browser")
+    ("/" workbench/web-search "Search the web" "browser")
+    ("b" workbench-web-pages "Switch web pages" "tabs browser")
+    ("?" workbench-web-actions "Show web page actions" "keys help")
+    ("RET" org-agenda-switch-to "Visit the selected agenda item")))
+
+(defconst workbench-actions--groups
+  '(("Team delivery"
+     ("y" workbench-delivery-yesterday "Review yesterday's delivery" "progress completed")
+     ("n" workbench-delivery-next "Choose next work" "ready queue")
+     ("f" workbench-delivery-stories "Show feature stories" "jira children")
+     ("T" workbench-delivery-tasks "Show workflow tasks")
+     ("W" workbench-delivery-create "Create a workflow" "new team")
+     ("F" workbench-delivery-feature "Link a feature to a workflow" "assign project")
+     ("m" workbench-delivery-move "Move a person to a workflow" "assign member engineer")
+     ("s" workbench-delivery-support "Support another workflow" "temporary person engineer")
+     ("t" workbench-delivery-signals "Check delivery signals" "violations warnings")
+     ("b" workbench-delivery-board "Show the Jira board" "kanban")
+     ("o" workbench-delivery-overview "Return to the PACE overview" "back home"))
+    ("Projects and files"
+     ("SPC p O" workbench/open-project-workspace-dwim "Open project without panes" "lightweight dashboard")
+     ("SPC w d" workbench/show-project-dashboard "Show project dashboard" "repo info")
+     ("SPC p p" projectile-switch-project "Switch project")
+     ("SPC f f" find-file "Open a file" "find path" "C-x C-f")
+     ("SPC f r" recentf-open-files "Open a recent file" "history")
+     ("SPC f m" workbench/open-files "Open file manager" "directory dired folders")
+     ("SPC e" workbench/open-project-tree "Toggle the file tree" "explorer sidebar treemacs" "e")
+     ("SPC b b" persp-switch-to-buffer "Switch buffer in this workspace" "open files")
+     ("C-x b" switch-to-buffer "Switch buffer across workspaces" "open files")
+     ("SPC b k" kill-current-buffer "Close current buffer" "file kill"))
+    ("Panes"
+     ("SPC w 3" split-window-right "Split right" "window pane vertical side by side" "C-x 3")
+     ("SPC w 2" split-window-below "Split below" "window pane horizontal down" "C-x 2")
+     ("SPC w 1" delete-other-windows "Keep only this pane" "window maximise maximize focus" "C-x 1")
+     ("SPC w 0" workbench/close-pane "Close this pane" "window remove split")
+     ("SPC w =" balance-windows "Balance panes" "window equal size" "C-x +")
+     ("SPC w r" workbench/resize-mode "Resize panes" "window width height")
+     ("C-h" workbench/window-left "Focus left pane" "move window")
+     ("C-j" evil-window-down "Focus pane below" "move window")
+     ("C-k" evil-window-up "Focus pane above" "move window")
+     ("C-l" workbench/window-right "Focus right pane" "move window")
+     ("C-x o" other-window "Focus the next pane" "move window"))
+    ("Code"
+     ("C-o" evil-jump-backward "Go back to the last location" "jump")
+     ("M-g g" goto-line "Go to line number" "jump")
+     ("SPC c d" +lookup/definition "Go to definition" "jump function")
+     ("SPC c D" +lookup/references "Find references" "usages callers")
+     ("SPC a t" workbench/trace "Trace code flow and impact" "callers tests chiasmus")
+     ("SPC c x" +default/diagnostics "Show errors and warnings" "diagnostics problems")
+     ("SPC c f" +format/region-or-buffer "Format code" "indent selection")
+     ("SPC s s" +default/search-buffer "Search this buffer" "find text file")
+     ("SPC g b" magit-branch-checkout "Switch Git branch" "checkout"))
+    ("Tools"
+     ("SPC w b" workbench/open-web "Open the web browser" "eww")
+     ("SPC s w" workbench/web-search "Search the web" "browser")
+     ("SPC w l" workbench/open-slide-library "Browse PowerPoint slides" "presentation deck library")
+     ("SPC w v" workbench/open-slides "Present slides" "presentation deck viewer")
+     ("SPC n k" workbench/open-knot "Open KNOT" "knowledge notes graph questions")
+     ("SPC n a" workbench-org/open-agenda "Open today's agenda" "calendar tasks")
+     ("SPC n c" org-capture "Capture a note" "meeting decision")
+     ("SPC n f" org-roam-node-find "Find a note" "search roam")
+     ("SPC w n" workbench/open-weeknote-workspace "Open this week's note" "weeknote"))
+    ("Workspaces"
+     ("SPC TAB n" +workspace/new "New workspace" "create tab")
+     ("SPC TAB r" +workspace/rename "Rename workspace" "tab")
+     ("SPC TAB `" +workspace/other "Return to last workspace" "back tab")
+     ("SPC w s" workbench/open-startup-workspaces "Reopen startup workspaces" "restore tabs")
+     ("SPC t t" workbench/open-terminal-workspace "Open terminal workspace" "new shell")
+     ("SPC w t" workbench/switch-theme "Switch theme" "colours appearance")
+     ("SPC w p" workbench/show-profile "Show current profile" "persona"))
+    ("Help"
+     ("SPC +" workbench/toggle-key-menus "Switch short or full key menus" "show all hints shortcuts")
+     ("SPC h k" describe-key "Explain a key" "shortcut binding help")
+     ("SPC h b b" describe-bindings "List all key bindings" "shortcuts cheat sheet help")
+     ("SPC :" execute-extended-command "Run any Emacs command" "M-x advanced" "M-x"))))
+
+(defun workbench-actions--assistant (tool visible key command &rest aliases)
+  "Label a TOOL shortcut using the VISIBLE project pane on this frame."
+  (let ((hide (equal tool visible)))
+    (append (list key command
+                  (concat (if hide "Hide AI pane · " "Open AI beside code · ") (capitalize tool))
+                  (concat "assistant agent pane toggle " (if hide "close" "show")
+                          (when (eq command 'workbench/toggle-project-ai) " default")))
+            aliases)))
+
+(defun workbench-actions--start ()
+  "Lead with the configured assistant and the current profile's home."
+  (let* ((tool (default-value 'workbench/default-ai-tool))
+         (agent (if (member tool '("codex" "kiro" "claude")) tool "default"))
+         (visible (when-let* (((fboundp 'workbench--project-ai-window))
+                              (window (workbench--project-ai-window)))
+                    (buffer-local-value 'workbench-ai-terminal-tool (window-buffer window))))
+         (pace (and (equal (default-value 'workbench/profile) "work")
+                    (eq (default-value 'workbench/command-centre-view) 'delivery))))
+    `(("Everyday"
+       ,(workbench-actions--assistant agent visible "SPC a p" 'workbench/toggle-project-ai "a")
+       ("C-t" workbench/toggle-popup-terminal "Toggle terminal" "open close popup shell" "SPC t p" "t")
+       ("SPC w g" workbench/open-repos "Browse repositories" "repos git open")
+       ("SPC TAB ." +workspace/switch-to "Switch workspace" "jump tab")
+       ("SPC w h" workbench/open-home ,(if pace "Go home to PACE" "Go home")
+        ,(if pace "jira team delivery dashboard" "dashboard"))
+       ("SPC p o" workbench/open-project-workspace-full-layout "Open project with coding layout" "tree pane")
+       ("SPC p f" projectile-find-file "Find a project file" "search" "SPC SPC")
+       ("SPC p s" +default/search-project "Search project code" "find text grep" "SPC /")
+       ("SPC g g" workbench/toggle-popup-magit "Toggle Git status" "open magit changes diff")
+       ,@(unless buffer-read-only
+           '(("SPC f s" save-buffer "Save changes" "file write note" "C-x C-s")))
+       ,@(when (equal (default-value 'workbench/profile) "personal")
+           '(("SPC w u" workbench/resume "Resume personal projects" "unfinished")
+             ("SPC w m" workbench/remember-project "Remember a next step" "save stop"))))
+      ("AI assistants"
+       ("SPC a a" workbench/open-default-ai-workspace ,(concat "Open AI workspace · " (capitalize agent))
+        "agent default full screen")
+       ,(workbench-actions--assistant "codex" visible "SPC a x" 'workbench/toggle-project-codex "SPC t x")
+       ,(workbench-actions--assistant "kiro" visible "SPC a k" 'workbench/toggle-project-kiro "SPC t k")
+       ,(workbench-actions--assistant "claude" visible "SPC a c" 'workbench/toggle-project-claude "SPC t c")
+       ("SPC a v" workbench/preview-ai-context "Preview AI context" "share project privacy")
+       ("SPC a r" workbench/copy-ai-review-prompt "Copy a code review prompt" "ai assistant")))))
+
+(defun workbench-actions--binding (key command)
+  "Resolve KEY in the current state, including a local remap of COMMAND."
+  (let* ((leader (and (string-prefix-p "SPC " key)
+                      (memq (bound-and-true-p evil-state) '(insert emacs))
+                      (bound-and-true-p doom-leader-alt-key)))
+         (label (if leader (concat leader (substring key 3)) key))
+         (sequence (kbd label))
+         (target (key-binding sequence)))
+    ;; PACE remaps Evil's s to support.  KNOT remaps save-buffer in the
+    ;; opposite direction, so the original or the effective binding can match.
+    (when (and (commandp target)
+               (or (eq target command) (eq (key-binding sequence nil t) command)))
+      (cons label target))))
+
+(cl-defstruct (workbench-action (:constructor workbench-action--make))
+  group command keys terms)
+
+(defun workbench-actions--add (rows group entry)
+  "Add a verified shortcut for ENTRY to ROWS under GROUP.
+Identical titles denote the same action.  Prefer the most local binding
+and show alternate routes, including the profile's named assistant."
+  (pcase-let* ((`(,key ,command ,title . ,rest) entry)
+               (bindings (delq nil (mapcar (lambda (name)
+                                             (workbench-actions--binding name command))
+                                           (cons key (cdr rest)))))
+               (target (cdar bindings)))
+    (when target
+      (let* ((keys (cl-loop for (name . cmd) in bindings when (eq cmd target) collect name))
+             (row (cdr (assoc title rows)))
+             (terms (string-join (cons (or (car rest) "") keys) " ")))
+        (if row
+            (setf (workbench-action-keys row) (append (workbench-action-keys row) keys)
+                  (workbench-action-terms row) (concat (workbench-action-terms row) " " terms))
+          (push (cons title (workbench-action--make
+                             :group group :command target :keys keys
+                             :terms terms))
+                rows)))))
+  rows)
+
+(defun workbench-actions--editing ()
+  "Offer editing commands only where text entry makes sense."
+  (unless buffer-read-only
+    `(("Editing"
+       ("i" evil-insert "Start typing" "edit insert mode")
+       ("<escape>" evil-exit-visual-state "Leave selection mode" "stop visual normal escape")
+       ("v" evil-visual-char "Select text" "visual mode mark")
+       ("V" evil-visual-line "Select a line" "visual mode mark")
+       ("C-x h" mark-whole-buffer "Select all text" "highlight mark buffer")
+       ,@(when (use-region-p)
+           '(("M-w" kill-ring-save "Copy selection" "text clipboard yank")))
+       ("p" evil-paste-after ,(if (use-region-p) "Paste over selection" "Paste after cursor")
+        "text clipboard yank")
+       ("u" evil-undo "Undo last edit")
+       ("C-x u" undo "Undo last edit")
+       ("C-r" evil-redo "Redo last edit")
+       ("M-;" comment-dwim "Comment or uncomment" "code selection")
+       ("M-%" query-replace "Find and replace text" "search change")
+       ("C-x F" company-files "Complete a file path")
+       ("C-x S" company-yasnippet "Complete a snippet")))))
+
+(defun workbench-actions--choices ()
+  "Take a fresh snapshot of available actions.  Do not open any tools."
+  (let (rows)
+    (dolist (group (append (list (cons "On this screen" workbench-actions--local))
+                           (workbench-actions--start) (workbench-actions--editing)
+                           workbench-actions--groups))
+      (dolist (entry (cdr group))
+        (setq rows (workbench-actions--add rows (car group) entry))))
+    (nreverse rows)))
+
+(defun workbench-actions--key-label (key)
+  (string-replace "<escape>" "Esc"
+                  (string-replace "C-" "Ctrl-" (string-replace "M-" "Alt-" key))))
+
+(defun workbench-actions--affix (rows candidates)
+  "Show the active shortcut and, where they fit, equivalent keys."
+  (let* ((width (window-body-width))
+         (pad (if (>= width 74) "%-16s  " "%-12s  ")))
+    (mapcar
+     (lambda (title)
+       (let* ((keys (workbench-action-keys (cdr (assoc title rows))))
+              (key (format pad (workbench-actions--key-label (car keys))))
+              (other (mapconcat #'workbench-actions--key-label (cdr keys) "   "))
+              (gap (max 3 (- 37 (string-width title)))))
+         (list title (propertize key 'face 'font-lock-keyword-face)
+               (if (and (cdr keys)
+                        (< (+ (length key) (string-width title) gap (length other) 4) width))
+                   (propertize (concat (make-string gap ?\s) other) 'face 'shadow)
+                 ""))))
+     candidates)))
+
+(defun workbench-actions--words (input)
+  "Split INPUT into words, keeping shortcuts like SPC tx or Ctrl-t together."
+  (let ((case-fold-search t)
+        (text (string-trim input)))
+    (cond ((string-match "\\`\\(?:space\\|spc\\) +\\(.+\\)\\'" text)
+           (let ((keys (match-string 1 text)))
+             (list (concat "SPC " (if (string-match-p "\\`[[:alpha:]]\\{2\\}\\'" keys)
+                                      (string-join (split-string keys "" t) " ")
+                                    keys)))))
+          ((string-match-p "\\`\\(?:ctrl[-+ ]\\|C-\\)" text)
+           (list (replace-regexp-in-string "\\bctrl[-+ ]" "C-" text t t)))
+          (t (split-string text)))))
+
+(defun workbench-actions--match (rows word)
+  "Match one literal WORD against titles, synonyms and keys.
+Keep completion candidates clean so TAB inserts only visible text."
+  (let ((term (concat (when (string-equal (downcase word) "ai") "\\b")
+                      (regexp-quote word)))
+        (case-fold-search t) extra)
+    (pcase-dolist (`(,title . ,row) rows)
+      (when (and (not (string-match-p term title))
+                 (string-match-p term (workbench-action-terms row)))
+        (push title extra)))
+    (if extra (concat term "\\|\\`" (regexp-opt extra) "\\'") term)))
+
+(defun workbench-actions--table (rows)
+  "Group and annotate plain action names using Emacs completion metadata."
+  (lambda (string predicate action)
+    (if (eq action 'metadata)
+        `(metadata
+          (category . workbench-action)
+          (display-sort-function . identity)
+          (cycle-sort-function . identity)
+          (group-function . ,(lambda (title transform)
+                               (if transform title (workbench-action-group (cdr (assoc title rows))))))
+          (affixation-function . ,(apply-partially #'workbench-actions--affix rows)))
+      (complete-with-action action rows string predicate))))
+
+(defun workbench-actions--read (rows)
+  "Read an action without storing the query or changing other prompts."
+  (let ((orderless-matching-styles (list (apply-partially #'workbench-actions--match rows)))
+        (orderless-component-separator #'workbench-actions--words)
+        (orderless-style-dispatchers nil)
+        (orderless-smart-case nil)
+        (completion-ignore-case t)
+        (vertico-count (max 4 (min 14 (/ (frame-height) 3))))
+        (vertico-resize t)
+        (prompt (concat "Find an action  "
+                        (when (>= (frame-width) 84)
+                          (propertize "↑↓ choose   RET run   Ctrl-g cancel    " 'face 'shadow)))))
+    ;; An empty default keeps Return on a blank prompt from starting a tool.
+    (cdr (assoc (completing-read prompt (workbench-actions--table rows) nil t nil t "")
+                rows))))
+
+(defun workbench-actions--run (row)
+  "Invoke ROW as if its verified shortcut was pressed, including key-aware tabs."
+  (let* ((key (vconcat (kbd (car (workbench-action-keys row)))))
+         (command (workbench-action-command row))
+         (this-command command)
+         (real-this-command command)
+         (last-command-event (aref key (1- (length key)))))
+    (unless (eq command (key-binding key))
+      (user-error "The shortcut changed. Find the action again"))
+    (command-execute command nil key)))
+
+(defun workbench/find-action ()
+  "Search actions by intent, learn their shortcuts and run one with Return."
+  (interactive)
+  (when (minibufferp) (user-error "Finish the current prompt first"))
+  (let ((source (current-buffer))
+        (origin (selected-window)))
+    (when-let* ((row (workbench-actions--read (workbench-actions--choices))))
+      (unless (and (eq origin (selected-window)) (eq source (current-buffer))
+                   (eq source (window-buffer origin)))
+        (user-error "The active pane changed. Find the action again"))
+      (workbench-actions--run row))))
+
+(provide 'workbench-action-search)
+;;; action-search.el ends here

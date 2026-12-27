@@ -36,7 +36,102 @@
 (declare-function workbench/window-left "interface")
 (declare-function workbench/window-right "interface")
 
+;; Discovery uses real prefixes.  Changing what which-key displays never
+;; unbinds a key or consumes the next event.
+(defvar which-key-idle-delay)
+(defvar which-key-replacement-alist)
+(defvar which-key-highlighted-command-list)
+(defvar workbench/profile)
+(defvar workbench/default-ai-tool)
+(defvar +dashboard-menu-sections)
+(defvar doom-leader-map)
+
+(defcustom workbench-short-key-menus t
+  "Offer a short first page for Space and Ctrl-X.
+Set this to nil to display the full menus.  SPC + switches for this
+session.  SPC h b b lists bindings regardless of this setting."
+  :type 'boolean :group 'workbench)
+
+(defun workbench/toggle-key-menus ()
+  "Switch the Space and Ctrl-X hints between short and full for this session."
+  (interactive)
+  (setq workbench-short-key-menus (not workbench-short-key-menus))
+  (message "%s key menus. Press SPC + to switch back"
+           (if workbench-short-key-menus "Short" "Full")))
+
+(defconst workbench--space-hints
+  '(("?" . "Find an action") ("+" . "Show full menus")
+    ("a" . "AI assistants") ("t" . "Terminals")
+    ("p" . "Projects") ("g" . "Git") ("f" . "Files") ("b" . "Buffers")
+    ("e" . "Toggle file tree") ("c" . "Code") ("n" . "Notes & KNOT")
+    ("s" . "Search") ("w" . "Windows & tools") ("TAB" . "Workspaces")
+    ("SPC" . "Find project file") ("/" . "Search project")
+    ("h" . "Help") (":" . "All commands") ("q" . "Quit")))
+
+(defconst workbench--control-x-hints
+  '(("Find an action" . "Find an action")
+    ("find-file" . "Open file") ("save-buffer" . "Save changes")
+    ("workbench-knot-save" . "Save KNOT note") ("write-file" . "Save as")
+    ("consult-buffer" . "Switch buffer") ("switch-to-buffer" . "Switch buffer")
+    ("kill-buffer" . "Close buffer") ("mark-whole-buffer" . "Select all")
+    ("undo" . "Undo") ("other-window" . "Next pane")
+    ("split-window-below" . "Split below") ("split-window-right" . "Split right")
+    ("+vterm/split-below" . "Terminal below") ("+vterm/split-right" . "Terminal right")
+    ("balance-windows" . "Balance panes") ("delete-other-windows" . "Keep only this pane")
+    ("+workspace/close-window-or-workspace" . "Close pane or workspace")
+    ("company-files" . "Complete file path") ("company-yasnippet" . "Complete snippet")))
+
+(defun workbench--key-hint (pair)
+  "Give a compact label to a which-key PAIR or omit it from the popup."
+  (cond
+   ((member (cdr pair) '("keyboard-quit" "doom/escape"))
+    (when (string-suffix-p " <escape>" (car pair))
+      (cons (string-replace "<escape>" "Esc" (car pair)) "Cancel")))
+   ((not workbench-short-key-menus) pair)
+   (t
+    (pcase (split-string (car pair))
+      (`("C-x" "ESC" "ESC") nil)
+      (`("C-x" ,_)
+       (when-let* ((hint (cdr (assoc (cdr pair) workbench--control-x-hints))))
+         (cons (car pair) hint)))
+      (`(,_ ,key)
+       (when-let* ((hint (cdr (assoc key workbench--space-hints))))
+         (cons (car pair) hint)))
+      (`(,_ "a" ,(and key (or "a" "p")))
+       (let ((tool (default-value 'workbench/default-ai-tool)))
+         (if (member tool '("codex" "kiro" "claude"))
+             (cons (car pair) (concat (if (equal key "a") "Workspace · " "Default pane · ")
+                                      (capitalize tool)))
+           pair)))
+      (`(,_ "w" ,(or "m" "u"))
+       (and (equal (default-value 'workbench/profile) "personal") pair))
+      (_ pair)))))
+
+(setq which-key-idle-delay 0.35)
+(with-eval-after-load 'which-key
+  (add-to-list 'which-key-highlighted-command-list '("\\`Find an action\\'" . success))
+  ;; Doom chains replacements.  A second copy after a config reload would
+  ;; filter the labels produced by the first one as unknown commands.
+  (setq which-key-replacement-alist
+        (seq-remove (lambda (rule) (eq (cdr-safe rule) #'workbench--key-hint))
+                    which-key-replacement-alist))
+  (add-to-list 'which-key-replacement-alist
+               (cons (list (rx string-start
+                               (or (seq "C-x " (or (+ (not " ")) "ESC ESC"))
+                                   (seq (optional "M-") "SPC "
+                                        (or (+ (not " ")) "a a" "a p" "w m" "w u"
+                                            (seq (+ (not " ")) " " (or "<escape>" "C-g")))))
+                               string-end))
+                     #'workbench--key-hint)))
+
+(when (boundp '+dashboard-menu-sections)
+  (add-to-list '+dashboard-menu-sections
+               '("Find an action" :icon "?" :action workbench/find-action :key "SPC ?")))
+
+(map! :desc "Find an action" "C-x ?" #'workbench/find-action)
 (map! :leader
+      :desc "Find an action" "?" #'workbench/find-action
+      :desc "Show short menus" "+" #'workbench/toggle-key-menus
       :desc "Toggle project tree" "e" #'workbench/open-project-tree
       :desc "Search web in Emacs" "s w" #'workbench/web-search
 
@@ -49,7 +144,7 @@
        :desc "Show profile" "p" #'workbench/show-profile
        :desc "Show default AI tool" "a" #'workbench/show-default-ai-tool
        :desc "Open startup workspaces" "s" #'workbench/open-startup-workspaces
-       :desc "Close this pane" "0" #'delete-window
+       :desc "Close this pane" "0" #'workbench/close-pane
        :desc "Keep only this pane" "1" #'delete-other-windows
        :desc "Split below" "2" #'split-window-below
        :desc "Split right" "3" #'split-window-right
@@ -85,7 +180,7 @@
        :desc "Toggle Codex pane" "x" #'workbench/toggle-project-codex
        :desc "Toggle Kiro pane" "k" #'workbench/toggle-project-kiro
        :desc "Toggle Claude pane" "c" #'workbench/toggle-project-claude
-       :desc "Share or stop sharing this project" "s" #'workbench/toggle-ai-context
+       :desc "Start/stop project sharing" "s" #'workbench/toggle-ai-context
        :desc "Preview AI context" "v" #'workbench/preview-ai-context
        :desc "Trace flow and impact" "t" #'workbench/trace
        :desc "Copy code review prompt" "r" #'workbench/copy-ai-review-prompt)
@@ -99,6 +194,21 @@
       :desc "Open project dashboard"  "p O" #'workbench/open-project-workspace-dwim
       :desc "Search project"          "p s" #'+default/search-project
       :desc "Save project files"      "p S" #'projectile-save-project-buffers)
+
+;; Escape on a graphical keyboard is distinct from Emacs' ESC (Meta)
+;; prefix.  Leave existing commands and the terminal's ESC prefix intact.
+(defun workbench--prefix-cancel (map)
+  "Let Esc or C-g back out of MAP without an undefined-key error."
+  (when (keymapp map)
+    (dolist (key (list [escape] (kbd "C-g")))
+      (unless (lookup-key map key)
+        (define-key map key #'keyboard-quit)))))
+
+(workbench--prefix-cancel ctl-x-map)
+(when (boundp 'doom-leader-map)
+  (workbench--prefix-cancel doom-leader-map)
+  (dolist (group '("a" "b" "c" "f" "g" "h" "n" "p" "q" "s" "t" "w" "TAB"))
+    (workbench--prefix-cancel (lookup-key doom-leader-map (kbd group)))))
 
 (defun workbench--align-insert-keys (map)
   "Let Open and Save reach the local Emacs bindings beneath Evil MAP.

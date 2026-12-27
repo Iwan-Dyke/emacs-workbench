@@ -113,6 +113,12 @@ From the Treemacs tree, return to the editing window."
     (shrink-window-horizontally workbench/resize-step))
   (workbench--resize-message))
 
+(defun workbench/close-pane ()
+  "Close one pane.  Never let a window remap delete the last workspace."
+  (interactive)
+  (when (one-window-p t) (user-error "This is the only pane"))
+  (delete-window))
+
 (defun workbench/resize-down ()
   "Move the selected window's horizontal divider down by `workbench/resize-step'."
   (interactive)

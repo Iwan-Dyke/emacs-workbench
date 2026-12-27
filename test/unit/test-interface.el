@@ -6,6 +6,16 @@
 
 (workbench-test-load-module "modules/system/interface.el")
 
+(ert-deftest interface/close-pane-stops-at-the-last-window ()
+  (save-window-excursion
+    (delete-other-windows)
+    (let ((original (selected-window)))
+      (select-window (split-window-below))
+      (workbench/close-pane)
+      (should (eq (selected-window) original))
+      (should-error (workbench/close-pane) :type 'user-error)
+      (should (window-live-p original)))))
+
 ;;; ── Resize mode ────────────────────────────────────────────────────────────
 
 (ert-deftest interface/resize-exit-clears-map ()
