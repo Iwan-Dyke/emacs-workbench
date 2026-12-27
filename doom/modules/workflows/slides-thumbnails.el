@@ -4,6 +4,9 @@
 (require 'image)
 (require 'seq)
 (require 'subr-x)
+(declare-function workbench-view-text-only-p "../tools/display")
+(declare-function workbench-view-graphics-p "../tools/display")
+(declare-function workbench-view-check-graphics "../tools/display")
 (declare-function image-size "ext:image.c" (spec &optional pixels frame) t)
 (declare-function image-flush "ext:image.c" (spec &optional frame) t)
 (defvar workbench-slide-library--page-starts)
@@ -50,6 +53,7 @@
 (defun workbench-slide-library-toggle-thumbnails ()
   "Switch this library between thumbnails and compact slide titles."
   (interactive)
+  (workbench-view-check-graphics)
   (let ((library (if (derived-mode-p 'workbench-slides-mode)
                      (if-let* ((pair (workbench-slide-library--pair)))
                          (window-buffer (car pair))
@@ -66,7 +70,7 @@
               (workbench-slide-thumbnails--source)
               ((>= workbench-slide-library--width 28))
               (windows (get-buffer-window-list (current-buffer) nil 'visible))
-              ((cl-every (lambda (win) (display-graphic-p (window-frame win))) windows))
+              ((cl-every (lambda (win) (workbench-view-graphics-p (window-frame win))) windows))
               ((image-type-available-p 'png)))
     (let* ((cols (max 8 (min 16 (/ workbench-slide-library--width 4))))
            (unit (cl-loop for win in windows minimize (window-font-width win)))
@@ -140,6 +144,9 @@
 
 (defun workbench-slide-thumbnails--receive (job pages status)
   "Install PAGES from JOB only if this batch still owns the outline."
+  ;; A theme switch can beat the deferred resize by one process reply.
+  (when (and (eq job workbench-slide-thumbnails--job) (workbench-view-text-only-p))
+    (workbench-slide-thumbnails--stop))
   (when (eq job workbench-slide-thumbnails--job)
     (setq workbench-slide-thumbnails--job nil)
     (unwind-protect
@@ -190,7 +197,8 @@
 
 (defun workbench-slide-thumbnails--update ()
   "Prioritise the latest viewport and avoid retrying failed pages on redisplay."
-  (when (and workbench-slide-thumbnails--size (not workbench-slide-thumbnails--job))
+  (when (and workbench-slide-thumbnails--size (not workbench-slide-thumbnails--job)
+             (not (workbench-view-text-only-p)))
     (let* ((visible (workbench-slide-thumbnails--visible))
            (missing (seq-remove (lambda (n) (assq n workbench-slide-thumbnails--cache)) visible))
            (pages (cl-loop for n in (seq-take missing 8) for expected from (or (car missing) 0)
@@ -204,7 +212,8 @@
 (defun workbench-slide-thumbnails--schedule (&rest _)
   "Coalesce scroll and resize notifications.  Never run Poppler in redisplay."
   (cond
-   ((not (and workbench-slide-thumbnails--size workbench-slide-library--page-starts
+   ((not (and (not (workbench-view-text-only-p))
+              workbench-slide-thumbnails--size workbench-slide-library--page-starts
               (> (hash-table-count workbench-slide-library--page-starts) 0)))
     (workbench-slide-thumbnails--stop))
    ((not (or workbench-slide-thumbnails--timer workbench-slide-thumbnails--job))

@@ -5,6 +5,8 @@
 (require 'seq)
 (require 'subr-x)
 (unless (featurep 'workbench-async-eval) (load! "../tools/async-eval"))
+(declare-function workbench-view-graphics-p "../tools/display")
+(declare-function workbench-view-text-only-p "../tools/display")
 (declare-function workbench-async-run "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
 (declare-function workbench-slides--render "slides")
@@ -58,6 +60,9 @@ Set to nil for text only.  Browsing and opening never launch Office."
     ("tools" "Install LibreOffice and Poppler for graphical previews.")
     ("trust" "Press g in the viewer to render this deck only if you trust it.")
     ("disabled" "PowerPoint graphics are disabled in this profile.")
+    ("terminal" (if (workbench-view-text-only-p)
+                    "Choose Matrix / Graphical with SPC w t to enable previews."
+                  "Press g to request a preview of a trusted deck."))
     ("linked" "Active content or external media. Office rendering skipped.")
     ("mismatch" "The renderer returned a different slide count.")
     ("changed" "The presentation changed while opening. Try again.")
@@ -157,7 +162,8 @@ Set to nil for text only.  Browsing and opening never launch Office."
   (workbench-slides--cancel-open)
   (let ((stamp (workbench-slides--stamp file))
         (stage (make-temp-file "workbench-slides-" t))
-        (enabled workbench-slides-powerpoint-graphics)
+        (disabled (cond ((not workbench-slides-powerpoint-graphics) "disabled")
+                        ((workbench-view-text-only-p) "terminal")))
         (owner (current-buffer))
         submitted)
     (push stage workbench-slides--temporary)
@@ -167,7 +173,7 @@ Set to nil for text only.  Browsing and opening never launch Office."
     ;; A redraw or interrupted launch can unwind before any callback owns the
     ;; stage. Never cancel a replacement that started during the redraw.
     (unwind-protect
-        (let* ((graphics (and enabled (executable-find "pdftoppm")))
+        (let* ((graphics (and (not disabled) (executable-find "pdftoppm")))
                (print-escape-newlines t)
                (approved
                 (and offer graphics stamp
@@ -186,10 +192,10 @@ Set to nil for text only.  Browsing and opening never launch Office."
              (lambda (result)
                (when (buffer-live-p owner)
                  (with-current-buffer owner
-                   (unless enabled
+                   (when disabled
                      (dolist (key '(:error :fallback))
                        (when (equal (plist-get result key) "tools")
-                         (setf (plist-get result key) "disabled"))))
+                         (setf (plist-get result key) disabled))))
                    (workbench-slides--finish-open file stage result reload stamp))))
              stage)
             (setq submitted t)))
@@ -247,7 +253,7 @@ Set to nil for text only.  Browsing and opening never launch Office."
   (when (and workbench-slides--cache (not workbench-slides--text)
              (not (plist-get page :raster-failed))
              (image-type-available-p 'png)
-             (seq-some (lambda (w) (display-graphic-p (window-frame w)))
+             (seq-some (lambda (w) (workbench-view-graphics-p (window-frame w)))
                        (get-buffer-window-list (current-buffer) nil 'visible)))
     (if (and (plist-get page :image) (file-readable-p (plist-get page :image)))
         (progn (workbench-slides--remember-image workbench-slides--index) nil)

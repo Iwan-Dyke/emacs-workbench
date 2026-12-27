@@ -5,6 +5,7 @@
 (require 'subr-x)
 (require 'json)
 (unless (featurep 'workbench-profile-state) (load! "../tools/profile-state"))
+(declare-function workbench-view-graphics-p "../tools/display")
 (declare-function workbench-state-file "../tools/profile-state")
 (declare-function workbench-state-read-bytes "../tools/profile-state")
 (declare-function workbench-state-write-bytes "../tools/profile-state")
@@ -399,7 +400,7 @@ The interactive folder list is separate and private to the active profile."
   "Keep search and return visible even in a narrow pane."
   (let ((strip (if workbench-slide-library--roots "  / search" "  a add folder"))
         (end "   ? keys   q back"))
-    (dolist (hint (append (when (and workbench-slide-thumbnails--source (display-graphic-p)
+    (dolist (hint (append (when (and workbench-slide-thumbnails--source (workbench-view-graphics-p)
                                      workbench-slide-library--page-starts
                                      (> (hash-table-count workbench-slide-library--page-starts) 0))
                             '("T thumbnails"))

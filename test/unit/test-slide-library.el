@@ -568,6 +568,53 @@
       (workbench-test-index (list :path file :root state :size 0 :modified 0))
       (should-error (workbench-slide-library-open) :type 'user-error))))
 
+(ert-deftest slide-library/terminal-skips-office-thumbnails-and-image-decoding ()
+  (workbench-test-with-temp-file file "synthetic"
+    (let ((custom-enabled-themes '(workbench-matrix-terminal))
+          (workbench-slides-powerpoint-graphics t))
+      (with-temp-buffer
+        (workbench-slides-mode)
+        (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) t))
+                  ((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list (selected-window))))
+                  ((symbol-function 'yes-or-no-p) (lambda (&rest _) (ert-fail "Unexpected prompt")))
+                  ((symbol-function 'create-image) (lambda (&rest _) (ert-fail "Image decoded")))
+                  ((symbol-function 'workbench-slides--worker)
+                   (lambda (_key _script input done _stage)
+                     (should (eq :false (plist-get input :graphics)))
+                     (should-not (plist-member input :approved))
+                     (funcall done (list :slides [(:title "Title" :body "Body" :image "foo.png")]
+                                         :fallback "tools")))))
+          (workbench-slides--import file nil t)
+          (should (equal (plist-get workbench-slides--deck :fallback) "terminal"))
+          (should (string-search "Body" (buffer-string)))
+          (should-not workbench-slides--image)
+          (should-error (workbench-slides-toggle-text) :type 'user-error)
+          (should-not workbench-slides--text)
+          (let ((workbench-slide-library-thumbnails t)
+                (workbench-slide-library--width 58)
+                (workbench-slide-thumbnails--source temporary-file-directory))
+            (should-not (workbench-slide-thumbnails--layout))
+            (should-error (workbench-slide-library-toggle-thumbnails) :type 'user-error)
+            (should workbench-slide-library-thumbnails)))))))
+
+(ert-deftest slide-library/terminal-retires-a-late-thumbnail-batch ()
+  (with-temp-buffer
+    (let* ((custom-enabled-themes '(workbench-matrix-terminal))
+           (job (make-temp-file "wb-slide-reply" t))
+           (workbench-slide-thumbnails--job job)
+           (workbench-slide-thumbnails--size '(8 80 45))
+           (workbench-slide-thumbnails--source temporary-file-directory))
+      (unwind-protect
+          (cl-letf (((symbol-function 'workbench-slide-thumbnails--visible)
+                     (lambda () (ert-fail "Unexpected thumbnail scheduling"))))
+            (workbench-slide-thumbnails--receive job '(0) 0)
+            (workbench-slide-thumbnails--update)
+            (should-not (file-exists-p job))
+            (should-not (or workbench-slide-thumbnails--job workbench-slide-thumbnails--timer
+                            workbench-slide-thumbnails--cache))
+            (should (equal workbench-slide-thumbnails--source temporary-file-directory)))
+        (when (file-directory-p job) (delete-directory job t))))))
+
 (ert-deftest slide-library/office-requires-one-confirmed-revision ()
   (workbench-test-with-temp-file file "example"
     (with-temp-buffer

@@ -8,7 +8,7 @@ test_slides() {
         '(lookup-key doom-leader-map "wv")' "workbench/open-slides"
     assert_equal "SPC w l → PowerPoint library" \
         '(lookup-key doom-leader-map "wl")' "workbench/open-slide-library"
-    assert_true "open the sample, turn a page, read it as text and return" \
+    assert_true "Slides keeps the selected page through Matrix themes, local text and return" \
         '(with-selected-frame (seq-find (lambda (frame)
                                          (and (display-graphic-p frame) (frame-visible-p frame)
                                               (not (frame-parent frame))))
@@ -32,6 +32,20 @@ test_slides() {
                                   (<= (car (image-size image t)) (window-body-width nil t))
                                   (<= (cdr (image-size image t)) (window-body-height nil t)))
                            (not workbench-slides--image))))
+                  (let ((original (car custom-enabled-themes))
+                        (deck workbench-slides--deck)
+                        (canvas (workbench-canvas-available-p)))
+                    (unwind-protect
+                        (progn
+                          (workbench--load-theme (quote workbench-matrix-terminal))
+                          (sit-for 0.35)
+                          (and (not (or workbench-slides--image workbench-slides--text))
+                               (string-search "The hospital shift" (buffer-string))
+                               (progn (workbench--load-theme (quote workbench-matrix))
+                                      (sit-for 0.35)
+                                      (eq (not (null canvas)) (not (null workbench-slides--image))))
+                               (= 1 workbench-slides--index) (eq deck workbench-slides--deck)))
+                      (workbench--load-theme original)))
                   (progn (call-interactively (key-binding "f"))
                          (not header-line-format))
                   (progn (call-interactively (key-binding "v"))

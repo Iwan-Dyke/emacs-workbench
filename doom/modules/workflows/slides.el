@@ -2,6 +2,9 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(declare-function workbench-view-text-only-p "../tools/display")
+(declare-function workbench-view-graphics-p "../tools/display")
+(declare-function workbench-view-check-graphics "../tools/display")
 (declare-function workbench-workspace-name "../system/workspace-registry")
 (declare-function image-size "ext:image.c" (spec &optional pixels frame) t)
 (unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
@@ -51,6 +54,13 @@
   (expand-file-name "../../examples/after-hours.org" (file-name-directory load-file-name)))
 (defconst workbench-slides--example-markdown
   (expand-file-name "../../examples/pipeline.md" (file-name-directory load-file-name)))
+(defface workbench-slides-stage
+  '((((type graphic)) :background "#0b1729" :foreground "#fff6e6"))
+  "Backdrop around the authored slide." :group 'workbench)
+(defface workbench-slides-title
+  '((t :height 1.5 :weight bold))
+  "Heading when reading a presentation as text." :group 'workbench)
+
 (defvar workbench-slides--name "*Workbench Slides*")
 (defvar-local workbench-slides--deck nil)
 (defvar-local workbench-slides--index 0)
@@ -86,7 +96,7 @@
               (windows (get-buffer-window-list (current-buffer) nil 'visible))
               (supported (if (plist-get (aref (workbench-slides--pages) workbench-slides--index)
                                         :image)
-                             #'display-graphic-p
+                             #'workbench-view-graphics-p
                            #'workbench-canvas-available-p))
               ((cl-every (lambda (w) (funcall supported (window-frame w))) windows)))
     (list (cl-loop for w in windows minimize (- (window-body-width w t) 8))
@@ -136,10 +146,11 @@
   (let ((spec (cdr workbench-slides--image))
         (office (plist-get workbench-slides--deck :powerpoint)))
     (concat
-     (propertize "  Slides" 'face '(:weight bold :height 1.5))
+     (propertize "  Slides" 'face 'workbench-slides-title)
      (cond ((eq (plist-get spec :type) 'canvas)
             (format "     Canvas   %d × %d pixels" (plist-get spec :data-width)
                     (plist-get spec :data-height)))
+           ((workbench-view-text-only-p) "     Matrix / Terminal")
            (spec "     Image") (workbench-slides--text "     Text")
            (t "     Text fallback"))
      "\n\n"
@@ -148,9 +159,12 @@
      (if office "            /             Jump by title or number\n\n"
        "            /             Jump by title    1–4          Follow choice\n\n")
      "  Present   f             Controls          F11          Full screen\n"
-     "            b             Blank / resume    v            Text / auto\n\n"
+     "            b             Blank / resume    "
+     (if (workbench-view-text-only-p) "SPC w t      Change theme" "v            Text / auto")
+     "\n\n"
      "  Browse    TAB           Focus tree        L            Slide library\n"
-     (when (workbench-slide-library--pair) "            T             Toggle thumbnails in the tree\n")
+     (when (and (not (workbench-view-text-only-p)) (workbench-slide-library--pair))
+       "            T             Toggle thumbnails in the tree\n")
      "            o             Open deck\n"
      (if workbench-slides--preview-label
          (concat "  Preview   " workbench-slides--preview-label
@@ -169,8 +183,10 @@
     (user-error "Open Slides with SPC w v first"))
   (let* ((inhibit-read-only t)
          (page (workbench-slides--page))
-         (text (concat (propertize (or (plist-get page :title) "") 'face '(:height 1.5 :weight bold))
+         (text (concat (propertize (or (plist-get page :title) "") 'face 'workbench-slides-title)
                        "\n\n" (plist-get page :body))))
+    (when (workbench-view-text-only-p)
+      (setq workbench-slides--image nil))
     (erase-buffer)
     (setq header-line-format (and workbench-slides--controls (not workbench-slides--panel)
                                   '(:eval (workbench-slides--header)))
@@ -312,6 +328,7 @@
 (defun workbench-slides-toggle-text ()
   "Switch between native text and automatic Canvas display."
   (interactive)
+  (workbench-view-check-graphics)
   (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
   (setq workbench-slides--text (not workbench-slides--text))
   (workbench-slides--render))
@@ -463,7 +480,9 @@ slides already loaded in the viewer, never source buffers or speaker notes."
                         (unless (plist-get workbench-slides--deck :powerpoint)
                           (workbench-slides--hint "e" (if workbench-slides--preview-label "note" "source")))
                         (unless workbench-slides--preview-label (workbench-slides--hint "g" "reload"))
-                        (workbench-slides--hint "v" (if workbench-slides--text "auto" "text"))))
+                        (if (workbench-view-text-only-p)
+                            (workbench-slides--hint "SPC w t" "theme")
+                          (workbench-slides--hint "v" (if workbench-slides--text "auto" "text")))))
       (when (and hint (<= (+ (string-width header) (string-width hint)) room))
         (setq header (concat header hint))))
     (concat header quit)))
@@ -510,7 +529,7 @@ slides already loaded in the viewer, never source buffers or speaker notes."
               evil-normal-state-cursor '(nil) line-spacing nil word-wrap t
               mode-line-format nil header-line-format '(:eval (workbench-slides--header)))
   (when (display-graphic-p)
-    (face-remap-add-relative 'default :background "#0b1729" :foreground "#fff6e6"))
+    (face-remap-add-relative 'default 'workbench-slides-stage))
   (workbench-canvas-watch #'workbench-slides--render
                           (lambda (_) (not (equal workbench-slides--geometry (workbench-slides--fit))))))
 

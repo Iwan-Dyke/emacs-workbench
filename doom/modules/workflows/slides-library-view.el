@@ -27,6 +27,8 @@
 (defvar workbench-slide-library--notice)
 (defvar workbench-slide-library--total)
 (defvar workbench-slide-thumbnails--size)
+(declare-function workbench-view-graphics-p "../tools/display")
+(declare-function workbench-view-text-only-p "../tools/display")
 (declare-function workbench-slide-thumbnails--layout "slides-thumbnails")
 (declare-function workbench-slide-thumbnails--cell "slides-thumbnails")
 (declare-function workbench-slide-thumbnails--schedule "slides-thumbnails")
@@ -124,10 +126,14 @@
     (when workbench-slide-library--help
       (insert "\n  " (propertize "Find a presentation" 'face 'bold) "\n")
       (workbench-insert-groups
-       '("RET  Open" "TAB  Expand or fold" "h/l  Parent or child" "j/k  Move"
-         "t  Tree or all files" "T  Thumbnails" "/  Match name and path" "f  Filter folder" "c  Clear"
-         "s  Sort files" "i  Details" "o  Open file" "a  Add folder" "D  Forget folder"
-         "r  Rescan" "R  Scan one source" "[ / ]  Page" "C-c v  Toggle Canvas" "+/-/0  Zoom" "?  Hide help" "q  Return")
+       (append '("RET  Open" "TAB  Expand or fold" "h/l  Parent or child" "j/k  Move"
+                 "t  Tree or all files")
+               (when (workbench-view-graphics-p) '("T  Thumbnails"))
+               '("/  Match name and path" "f  Filter folder" "c  Clear" "s  Sort files"
+                 "i  Details" "o  Open file" "a  Add folder" "D  Forget folder"
+                 "r  Rescan" "R  Scan one source" "[ / ]  Page")
+               (if (workbench-view-text-only-p) '("SPC w t  Theme") '("C-c v  Toggle Canvas"))
+               '("+/-/0  Zoom" "?  Hide help" "q  Return"))
        workbench-slide-library--width))
     (when workbench-slide-library--notice
       (insert "  " (propertize workbench-slide-library--notice 'face 'warning) "\n"))
@@ -188,7 +194,7 @@
 
 (defun workbench-slide-library--symbol (folder open)
   "Add a small folder or presentation glyph when the dashboard fonts exist."
-  (when (and (display-graphic-p) (>= workbench-slide-library--width 30))
+  (when (and (workbench-view-graphics-p) (>= workbench-slide-library--width 30))
     (let ((icon (workbench-icon 'nerd-icons-mdicon
                                 (cond ((not folder) "nf-md-file_powerpoint_outline")
                                       (open "nf-md-folder_open_outline")
@@ -329,7 +335,7 @@ Only format one page of matches, even when thousands of decks are indexed."
     (when select
       (setcar before (if (natnump select) (workbench-slide-library--key (nth index rows)) select)))
     (workbench-slide-library--summary workbench-slide-library--matches)
-    (workbench-panel-style-selection (display-graphic-p))
+    (workbench-panel-style-selection (workbench-view-graphics-p))
     (if (null rows)
         (workbench-slide-library--empty)
       (insert "\n" (workbench-slide-library--display-line nil) "\n\n")
