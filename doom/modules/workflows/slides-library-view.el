@@ -52,7 +52,7 @@
 (declare-function workbench-canvas-disc "../tools/canvas-path")
 
 (defun workbench-slide-library--columns ()
-  (max 12 (min 148 (- (workbench-panel-columns (workbench-view-window (current-buffer))) 3))))
+  (max 12 (- (workbench-panel-columns (workbench-view-window (current-buffer)) 151) 3)))
 
 (defun workbench-slide-library--paint (brush width summary)
   "Use the same responsive, theme-aware summary as the Repos workspace."
@@ -100,7 +100,7 @@
     (unless (workbench-panel-insert
              (lambda (_) 89)
              (lambda (brush w) (workbench-slide-library--paint brush w label))
-             (concat "Slide library   " label) 'list)
+             (concat "Slide library   " label) t)
       (insert "  " (propertize "Slide library" 'face 'bold) "\n  " label "\n"))
     (setq workbench-slide-library--width (workbench-slide-library--columns)
           workbench-slide-thumbnails--size (workbench-slide-thumbnails--layout))

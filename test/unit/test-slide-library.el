@@ -172,7 +172,7 @@
 (ert-deftest slide-library/deep-unicode-outlines-fit-and-stay-one-line ()
   (workbench-test-with-library
     (let ((workbench-slide-library--deck "/library/Deep/Slides.pptx"))
-      (dolist (width '(12 22 35 49 50 51 66 67 91 92 148))
+      (dolist (width '(12 22 35 49 50 51 66 67 91 92 148 290 376))
         (let ((workbench-slide-library--width width))
           (dolist (row '(nil (:kind folder :depth 120 :path "/library/東京の長いタイトル\n/" :count 9)
                          (:depth 121 :path "/library/Deep/Slides.pptx" :modified 1 :size 100)
@@ -244,7 +244,7 @@
                 ((symbol-function 'display-graphic-p) (lambda (frame) (not (eq frame 'tty))))
                 ((symbol-function 'window-font-width) (lambda (win) (if (eq win 'small) 9 14)))
                 ((symbol-function 'image-type-available-p) (lambda (type) (eq type 'png))))
-        (dolist (width '(12 27 28 41 48 50 68 95 148))
+        (dolist (width '(12 27 28 41 48 50 68 95 148 290 376))
           (let* ((workbench-slide-library--width width)
                  (workbench-slide-thumbnails--size (workbench-slide-thumbnails--layout))
                  (row '(:page 0 :kind slide :title "Long title with line\nbreaks and 東京" :depth 120))
@@ -514,7 +514,7 @@
 (ert-deftest slide-library/narrow-cells-fit-with-wide-glyphs-and-hide-optional-columns ()
   (workbench-test-with-library
     (let ((row (workbench-test-deck "Long/path/Audit/東京の長いタイトル\npresentation.pptx")))
-      (dolist (width '(12 28 48 63 65 85 99 148))
+      (dolist (width '(12 28 48 63 65 85 99 148 290 376))
         (let* ((workbench-slide-library--width width)
                (line (workbench-slide-library--line row)))
           (should (<= (string-width line) width))

@@ -82,6 +82,19 @@ test_repos_workspace() {
                                  (eq workbench-repos--current-filter (quote clean))))))
                (workbench-repos-reset-filters))))'
 
+    assert_true "Repos fills a single pane and shares its Canvas background with native rows" \
+        '(with-selected-window (get-buffer-window "*repos*" t)
+           (or (not (workbench-canvas-available-p))
+               (let* ((margins (window-margins))
+                      (body (window-body-width nil t))
+                      (image (car (image-size workbench-panel--image t))))
+                 (and (not (bound-and-true-p solaire-mode))
+                      (<= (or (car margins) 0) 2)
+                      (<= (or (cdr margins) 0) 2)
+                      ;; Two safety pixels plus fractional zoom rounding.
+                      (<= 1 (- body image) 4)
+                      (= workbench-repos--rendered-width (window-body-width))))))'
+
     assert_true "larger text keeps every Repos row on one line and preserves checkout through view changes" \
         '(with-selected-window (get-buffer-window "*repos*" t)
            (save-window-excursion

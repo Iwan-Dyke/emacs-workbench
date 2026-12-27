@@ -15,6 +15,7 @@
 (declare-function workbench-workspace-enter "../tools/workspace-navigation")
 (declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
 (declare-function workbench-view-highlight-rows "../tools/display")
+(declare-function face-remap-add-relative "face-remap")
 (declare-function workbench-canvas--resize "../tools/canvas-ui")
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
 (declare-function workbench-panel-toggle "dashboard-canvas")
@@ -174,6 +175,8 @@
 (define-derived-mode workbench-repos-mode special-mode "Repos"
   "Major mode for the workbench repos dashboard."
   (workbench-view-highlight-rows #'workbench-repos--path-at-point)
+  ;; The inline vtable heading ends just before the row's safety padding.
+  (face-remap-add-relative 'header-line :extend t)
   (workbench-canvas-watch #'workbench-repos--redraw-if-ready #'workbench-repos--needs-resize-p)
   (workbench-repos--update-header)
   (setq-local cursor-type nil cursor-in-non-selected-windows nil evil-normal-state-cursor '(nil))

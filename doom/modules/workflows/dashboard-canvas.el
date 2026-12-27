@@ -35,7 +35,7 @@
 (defvar-local workbench-panel--image nil)
 (defvar-local workbench-panel--layout nil)
 (defvar-local workbench-panel--hits nil)
-(defvar-local workbench-panel--column-limit nil)
+(defvar-local workbench-panel--rows-p nil)
 (defvar-local workbench-panel--margins nil
   "Applied (WINDOW ORIGINAL INSTALLED EXTRA) entries for this buffer.")
 
@@ -109,8 +109,8 @@ Keep the rule out of search, selection and the underlying text."
          (equal (nth 2 saved) (window-margins w))
          saved)))
 
-(defun workbench-panel--fit (windows limit)
-  "Plan one centred body for WINDOWS, with a maximum of about LIMIT columns.
+(defun workbench-panel--fit (windows)
+  "Fill the narrowest of WINDOWS, leaving at most two columns on each side.
 Margins use frame columns even when the text has been scaled.  Measure
 before our own margins so repeated resize checks cannot shrink the view."
   (let (target width panes margins)
@@ -122,8 +122,7 @@ before our own margins so repeated resize checks cannot shrink the view."
              (pixels (+ (window-body-width w t) (if saved (* 2 unit (nth 3 saved)) 0)))
              (columns (/ pixels font))
              (gutter (cond ((> columns 90) 2) ((> columns 60) 1) (t 0)))
-             (extra (max gutter (/ (- pixels (* limit font)) (* 2 unit))))
-             (body (- pixels (* 2 unit extra))))
+             (body (- pixels (* 2 unit gutter))))
         (push (list w original unit pixels) panes)
         (when (or (null width) (< body width))
           (setq target w width body))))
@@ -173,7 +172,7 @@ window parameter. Clear them before measuring either half of a split."
 
 (defun workbench-panel--set-margins (&optional plan)
   "Apply PLAN, or give back only the margins this buffer still owns."
-  (when (or plan workbench-panel--margins workbench-panel--column-limit)
+  (when (or plan workbench-panel--margins workbench-panel--rows-p)
     (dolist (w (get-buffer-window-list (current-buffer) nil t))
       (unless (assq w plan) (workbench-panel--release w))))
   (pcase-dolist (`(,w ,original ,wanted ,extra) plan)
@@ -199,8 +198,7 @@ centres its own page, so it keeps its independent logical width."
               (windows (get-buffer-window-list (current-buffer) nil 'visible))
               ((seq-every-p (lambda (w) (workbench-canvas-available-p (window-frame w))) windows))
               (target (workbench-view-window (current-buffer))))
-    (let* ((fit (and workbench-panel--column-limit
-                     (workbench-panel--fit windows workbench-panel--column-limit)))
+    (let* ((fit (and workbench-panel--rows-p (workbench-panel--fit windows)))
            (frame (window-frame (or (car fit) target)))
            (zoom (workbench-panel--zoom frame))
            (scale (/ zoom 100.0))
@@ -262,13 +260,13 @@ Return nil if a full render is needed instead."
           t)
       (error nil))))
 
-(defun workbench-panel-insert (height paint alternate &optional layout)
+(defun workbench-panel-insert (height paint alternate &optional rows)
   "Insert a Canvas overview or return nil to request a native rendering.
 HEIGHT maps design width to logical height.  PAINT receives the brush
 and design width.  ALTERNATE remains readable in the underlying buffer.
-LAYOUT is table, project or list for a panel above native rows.  Measure
-those rows after insertion so the header and body share the same edges."
-  (setq workbench-panel--column-limit (pcase layout ('table 216) ('project 176) ('list 148))
+With ROWS, span the pane above native content.  Measure rows after
+insertion so the header, buttons and row highlights share the same edges."
+  (setq workbench-panel--rows-p rows
         workbench-panel--layout (workbench-panel--geometry)
         workbench-panel--hits nil)
   (if (not workbench-panel--layout)

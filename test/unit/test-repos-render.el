@@ -648,7 +648,7 @@ This test verifies both are present and data appears after the footer."
 
 (ert-deftest repos-render/wide-layout-shares-extra-room-with-commit-subjects ()
   (require 'vtable)
-  (pcase-dolist (`(,width ,minimum) '((144 38) (154 42) (184 54) (216 66)))
+  (pcase-dolist (`(,width ,minimum) '((144 38) (154 42) (184 54) (216 80) (290 114) (376 151)))
     (with-temp-buffer
       (setq workbench-repos--rendered-width width)
       (let* ((subject (make-string minimum ?X))
@@ -663,7 +663,7 @@ This test verifies both are present and data appears after the footer."
   (let ((workbench-repos--statuses
          (append (make-list 12 '(:state clean :behind 1 :ahead 0 :upstream "origin/main"))
                  (make-list 115 '(:state dirty :behind 0 :ahead 0)))))
-    (dolist (width '(38 55 68 80 106 121 140 154 160 184 216))
+    (dolist (width '(38 55 68 80 106 121 140 154 160 184 216 290 376))
       (with-temp-buffer
         (setq workbench-repos--rendered-width width)
         (workbench-repos--render-footer 18 t)

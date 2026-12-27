@@ -52,6 +52,12 @@ buffer. Give each independent image its own buffer-local variable.
 - Register `(workbench-canvas-watch redraw changed-p)` in the view's mode.
   The check takes a live window. The redraw function takes no arguments and
   uses cached data. `workbench-canvas-redraw` requests an immediate repaint.
+- For a Canvas header above a native table or list, pass `t` as the fourth
+  argument to [`workbench-panel-insert`](../doom/modules/workflows/dashboard-canvas.el).
+  Measure rows with `workbench-panel-columns` **after** insertion. The header
+  and rows fill the pane with up to two columns of padding on each side.
+  When the same buffer appears in two windows, both fit the narrower one.
+  An optional column limit applies only to the text fallback.
 
 Test the painter with `workbench-canvas-make-surface` in batch Emacs.
 Use `just test` for the unit suite and `just test-behaviour personal` to

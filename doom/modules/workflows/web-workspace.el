@@ -174,7 +174,7 @@
     (let ((graphic (workbench-panel-insert
                     (lambda (_) 174)
                     (lambda (brush width) (workbench-web--paint brush width profile provider))
-                    (concat name "   Workbench Web   " provider) 'list)))
+                    (concat name "   Workbench Web   " provider) t)))
       (setq workbench-web--columns (workbench-web--width) workbench-web--rows nil
             header-line-format (if (> workbench-web--columns 68)
                                    "   j/k  Move     RET  Open     a  Address     b  Tabs     q  Return"

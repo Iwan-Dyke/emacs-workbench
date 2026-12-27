@@ -23,7 +23,6 @@
 (declare-function workbench-panel-columns "dashboard-canvas")
 (declare-function evil-local-set-key "ext:evil-core")
 (defvar +workspaces-main)
-(defvar solaire-mode-real-buffer-fn)
 (defvar workbench--startup-workspaces-opened)
 (defvar workbench/profile)
 (defvar workbench--recent-projects)
@@ -346,8 +345,6 @@ With ONLY-CHANGES, skip repainting another client's unchanged Home."
   ;; Home paints the selected destination itself. A global current-line
   ;; overlay would replace its bright background and leave black on black.
   (setq-local hl-line-range-function #'workbench-view-empty-range)
-  ;; Use the same theme background for Home's gutters as for its Canvas.
-  (setq-local solaire-mode-real-buffer-fn #'always)
   (use-local-map (copy-keymap workbench-home-mode-map))
   (setq-local default-directory (expand-file-name "~/") mode-line-format nil
               cursor-type nil truncate-lines nil line-spacing nil

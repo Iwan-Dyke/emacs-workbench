@@ -18,6 +18,7 @@
 (declare-function workbench-view-graphics-p "display")
 (declare-function workbench-view--cancel-resize "display")
 (declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
+(defvar solaire-mode-real-buffer-fn)
 
 (defun workbench-canvas-available-p (&optional frame)
   "Return non-nil when this Emacs can show a canvas image on FRAME."
@@ -115,7 +116,10 @@ Hidden dashboards also come through this check when shown again."
 CHECK receives a live window and returns non-nil if a repaint is needed.
 Text scale changes call FN immediately."
   (when workbench-canvas--redraw (workbench-view--cancel-resize))
-  (setq-local workbench-canvas--redraw fn
+  ;; Canvas paints the theme's default background. Ask Doom's Solaire
+  ;; to use it for the surrounding native rows and gutters as well.
+  (setq-local solaire-mode-real-buffer-fn #'always
+              workbench-canvas--redraw fn
               workbench-canvas--needs-redraw check
               workbench-canvas--text-only (workbench-view-text-only-p))
   (add-hook 'text-scale-mode-hook #'workbench-canvas-redraw nil t))

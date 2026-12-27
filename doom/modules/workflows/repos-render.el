@@ -208,7 +208,7 @@
      (concat "Repositories  " workbench-repos--current-search "  "
              (mapconcat (lambda (entry) (format "%d %s" (cdr entry) (car entry)))
                         (plist-get counts :filters) "  "))
-     'table)))
+     t)))
 
 (defun workbench-repos--separator ()
   "Insert a visual separator."
@@ -313,25 +313,32 @@
          (counts (workbench-repos--names rows))
          (compact (< width 68))
          (tiny (< width 44))
-         ;; At 144 columns give the subject a useful phrase, then share
-         ;; extra room between the subject, names and metadata gutters.
-         (extra (max 0 (- width 144)))
-         (pad (/ extra 20))
-         (status-width (if tiny 8 (+ 12 pad)))
-         (sync-width (if (< width 36) 8 (+ 11 pad)))
-         (age-width (+ 18 pad))
-         (subject (and (>= width 144)
-                       (seq-some (lambda (row) (not (string-empty-p (or (plist-get row :last-msg) ""))))
-                                 rows)))
+         ;; On wide displays align the two identifiers with the first
+         ;; two filter cards. Each short field takes half a card, less
+         ;; the two-column separator. The subject uses the remaining space.
+         (slot (/ width 6))
+         (half-slot (- (/ slot 2) 2))
+         (status-width (if tiny 8 (max 12 half-slot)))
+         (sync-width (if (< width 36) 8 (max 11 half-slot)))
+         (age-width (max 18 half-slot))
+         ;; Start at a readable phrase and reserve two fifths of any
+         ;; additional columns for the commit subject.
+         (subject-budget
+          (when (and (>= width 144)
+                     (seq-some (lambda (row) (not (string-empty-p (or (plist-get row :last-msg) ""))))
+                               rows))
+            (+ 38 (/ (* (- width 144) 2) 5))))
          ;; Reserve the pip, separators and breathing room.
          (room (- width status-width sync-width (cond (wide (+ 16 age-width)) (compact 6) (t 7))))
-         (names (if subject (- room 2 38 (/ (* extra 2) 5)) room))
-         (name-width (if compact (max 5 names) (min (if wide 42 30) (/ names 2))))
+         (names (if subject-budget
+                    (min (* 2 (max 34 (- slot 2))) (- room 2 subject-budget))
+                  room))
+         (name-width (cond (compact (max 5 names)) (wide (/ names 2)) (t (min 30 (/ names 2)))))
          (branch-width (- names name-width))
          subject-width)
     ;; Protect the original 34-column allowance when a checkout actually
     ;; needs it. Measure the complete snapshot to keep filters from jumping.
-    (when subject
+    (when subject-budget
       (dolist (row rows)
         (let ((name (plist-get row :name)))
           (setq name-width (max name-width

@@ -103,7 +103,7 @@
                                   (plist-get overview :description) (plist-get git :branch)
                                   (and git (symbol-name (plist-get git :state)))))
                   "  ")
-     'project)))
+     t)))
 
 (provide 'workbench-project-dashboard-paint)
 ;;; project-dashboard-paint.el ends here

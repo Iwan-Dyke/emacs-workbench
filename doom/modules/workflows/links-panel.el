@@ -91,7 +91,7 @@
 
 (defun workbench-links--heading ()
   (unless (workbench-panel-insert (lambda (w) (if (< w 880) 160 106))
-                                  #'workbench-links--paint (workbench-links--title) 'list)
+                                  #'workbench-links--paint (workbench-links--title) t)
     (let ((data workbench-links--data) (columns (workbench-links--width)))
       (dolist (pair '((:eyebrow font-lock-keyword-face) (:title bold) (:caption shadow)))
         (insert "  " (workbench-links--fit (plist-get data (car pair)) columns (cadr pair)) "\n"))
@@ -151,7 +151,7 @@
                  (cdar workbench-links--positions) (point-min))))
 
 (defun workbench-links--width ()
-  (max 18 (min 148 (- (workbench-panel-columns (workbench-view-window (current-buffer))) 5))))
+  (max 18 (- (workbench-panel-columns (workbench-view-window (current-buffer)) 153) 5)))
 
 (defun workbench-links--resize-p (window)
   (or (workbench-panel--changed window)
