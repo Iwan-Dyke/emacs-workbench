@@ -73,7 +73,11 @@ buffers and lifetimes.
 
 ### PACE
 
-`command-centre.el` retains the refresh owner. `delivery-data.el` passes
+`command-centre.el` retains the refresh owner. Both that owner and the
+standalone Jira timer use `workbench-jira-refresh-consumer` to bind replies
+to the daemon profile, project, user and team. The check runs before the
+shared cache and its Org export hook. Request numbers still determine which
+fields can supersede an earlier result. `delivery-data.el` passes
 a page reader to `delivery-stories.el`. A partial window keeps verified
 children without claiming completeness. `delivery-facts.el` normalises
 issue evidence and ages. `delivery-ownership.el` indexes direct plans,

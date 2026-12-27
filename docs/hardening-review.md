@@ -15,6 +15,7 @@ users need a compatible installation.
 | Area | Finding at the baseline | Change and regression evidence |
 | --- | --- | --- |
 | PACE and Jira | Installing ticket detail changed an already published dashboard. A reply could return after the work profile changed. | `command-centre.el` publishes a replacement snapshot. `delivery-api.el` and `delivery-session.el` check the profile on both sides of a request. `test-delivery-api.el` holds the previous snapshot and exercises late replies. |
+| Shared Jira cache and Org | A delayed refresh could reach a different queue and trigger its export hook. A file error could log a private path. | `jira.el` binds sync and async results to the original profile, project, user and team. `test-command-centre.el` verifies refusal before token allocation and publication. `test-org.el` checks both warning paths and continuation of other hooks. |
 | Repos | Scan and fetch both advanced the cache generation. KNOT declared two Repos variables and reported zero divergence for an unverified comparison. | `repos-cache.el` reserves generations and returns a copy for one exact path. KNOT and Resume share it. `test-repos.el`, `test-repos-queue.el` and `test-knot.el` cover stale rows, unknown counts and overlapping work. The queue still owns pacing and cooldown. |
 | KNOT | Private imports, matching exception strings and searching for a quotation could change retry or provenance behaviour. | [The versioned contract](../design_decisions/0084-version-the-knot-editor-boundary.md) delegates those decisions to KNOT. `test/knot` checks installed code, denied versions, unlocated evidence, conflicts, retries, Questions and motion. |
 | KNOT lifetime | A pending read could be lost or duplicated. An unchanged reply could clear stale state without a matching base. A large reply had no complete-transfer limit. | `knot-data.el` owns the daemon model, timers and monitor. It rechecks grants, retires timer and watch identities, and requires the sent signature. `test-knot.el` rejects late and oversized results and keeps the prior evidence and refresh time. Reader drafts and frame-specific requests retain their own lifetimes. |
@@ -29,7 +30,7 @@ users need a compatible installation.
 Use `just test-architecture` and the [module inventory](architecture.md).
 The same 120 Lisp modules expose 260 explicit interactive definitions.
 Direct cross-module pairs went from 454 to 463 and call sites from 2,282 to
-2,322. Additional explicit calls include the Repos cache lookup, profile
+2,324. Additional explicit calls include the Repos cache lookup, profile
 validation, private process handling and shared Canvas primitives. Both
 inventories show zero direct calls from tools into workflows.
 
