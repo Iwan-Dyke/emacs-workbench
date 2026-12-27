@@ -33,6 +33,13 @@ class Boundaries(unittest.TestCase):
 """, encoding="utf-8")
             with (tree / "doom/modules/tools/canvas-png.el").open("a", encoding="utf-8") as stream:
                 stream.write('(load! "canvas-ui")\n')
+            with (tree / "doom/modules/workflows/home-canvas.el").open("a", encoding="utf-8") as stream:
+                stream.write("""
+(defun workbench-example-home-render ()
+  (add-hook 'after-save-hook #'workbench-repos-refresh)
+  (ignore workbench--workspace-destinations)
+  (setq workbench--recent-projects nil))
+""")
             (tree / "doom/modules/workflows/example.el").write_text("""
 (provide 'workbench-example-view)
 (defun workbench-example-view ()
@@ -59,6 +66,9 @@ class Boundaries(unittest.TestCase):
                          "Upward load! from tools/example.el to workflows/example.el",
                          "Upward require from tools/example.el to workflows/example.el",
                          "tools/canvas-png.el reaches tools/canvas-ui.el",
+                         "home-canvas reaches", "workflows/repos.el",
+                         "home-canvas accesses workbench--workspace-destinations",
+                         "Unexpected writer of workbench--recent-projects",
                          "New direct cycle involving workflows/cycle.el"):
                 self.assertIn(name, check.stderr)
             self.assertNotIn("workbench/open-slides", check.stderr)

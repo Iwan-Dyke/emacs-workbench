@@ -79,6 +79,10 @@ for source in ("tools/canvas-draw.el", "tools/canvas-png.el"):
         issues.append(f"{source} reaches {dest}")
 
 owners = {row["symbol"]: row["owner_module"] for row in rows("owners.csv")}
+# Home's renderer receives data and actions from the controller. It must not
+# fetch live application state, even through a callback, load or shared variable.
+home_drawing = {workflow("dashboard-canvas"), "tools/display.el"}
+home_drawing.update(name for name in nodes if name.startswith("tools/canvas-"))
 # Controllers share some view state by design. Restrict the lifecycle and
 # cache writers that control privacy, freshness and cancellation.
 exclusive = {
@@ -87,7 +91,8 @@ exclusive = {
     "workbench-trace--scope", "workbench-web--tabs", "workbench-slides--deck",
     "workbench-slides--opening", "workbench-repos--statuses", "workbench-repos--scan-time",
     "workbench-repos--stale-reason", "workbench-repos--refresh-generation",
-    "workbench-repos--fetch-in-progress",
+    "workbench-repos--fetch-in-progress", "workbench--recent-projects",
+    "workbench--agent-workspace-buffer", "workbench--ai-launch-timer",
 }
 writers = {symbol: {owners.get(symbol)} for symbol in exclusive}
 for slot in ("model", "reader", "signature", "generation", "pending", "writer"):
@@ -99,6 +104,8 @@ for symbol in sorted(writers.keys() - owners.keys()):
 for row in rows("state.csv"):
     source, dest = row["caller_module"], row["owner_module"]
     symbol, access = row["symbol"], row["access"]
+    if source == workflow("home-canvas") and source != dest and dest not in home_drawing:
+        issues.append(f"home-canvas accesses {symbol} owned by {dest}")
     if source.startswith("tools/") and dest.startswith("workflows/"):
         issues.append(f"Upward {access} of {symbol} in {source} owned by {dest}")
     if access == "publish" and source != dest:
@@ -121,6 +128,7 @@ def check(name, *, allow=None, forbid=()):
         issues.append(f"{name} reaches " + ", ".join(sorted(bad)))
 
 
+check("home-canvas", allow=home_drawing)
 for module in ("knot-types", "knot-snapshot", "knot-config", "slides-content"):
     check(module, allow=())
 check("knot-data", allow=("tools/async-eval.el", workflow("knot-config"),
