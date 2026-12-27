@@ -89,6 +89,19 @@
         (should workbench-dashboard-canvas)
         (should-not (local-variable-p 'workbench-dashboard-canvas))))))
 
+(ert-deftest home/background-text-view-measures-its-own-window-during-a-resize ()
+  (save-window-excursion
+    (delete-other-windows)
+    (let* ((other (split-window-right (/ (window-width) 3)))
+           (workbench-dashboard-canvas nil)
+           (workbench-home--dimensions (workbench-home--size)))
+      (should-not (workbench-home--changed (selected-window)))
+      ;; The resize scheduler checks the other client before selecting it.
+      (should (workbench-home--changed other))
+      (setq workbench-home--dimensions
+            (with-selected-window other (workbench-home--size)))
+      (should-not (workbench-home--changed other)))))
+
 (ert-deftest home/graphical-text-centres-the-real-rows-and-respects-buffer-zoom ()
   (with-temp-buffer
     (let ((workbench/profile "personal") (text-scale-mode nil)

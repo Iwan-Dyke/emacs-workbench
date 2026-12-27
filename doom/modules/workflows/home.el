@@ -93,11 +93,13 @@ Personal Home also includes the existing Resume pins."
     ('active "In use") ('inactive "Resume") ('closed "Closed")
     ('failed "Retry") ('opening "Opening") (_ "Not opened")))
 
-(defun workbench-home--size ()
-  (list (workbench-panel-columns) (window-body-height nil t)))
+(defun workbench-home--size (&optional window)
+  "Measure WINDOW even when another client has input focus."
+  (list (workbench-panel-columns window) (window-body-height window t)
+        (window-body-height window)))
 
 (defun workbench-home--changed (window)
-  (or (not (equal workbench-home--dimensions (workbench-home--size)))
+  (or (not (equal workbench-home--dimensions (workbench-home--size window)))
       (workbench-panel--changed window)))
 
 (defun workbench-home--text-pair (margin width left right)
