@@ -12,6 +12,7 @@
 (declare-function workbench-insert-groups "../tools/display")
 (declare-function workbench--dashboard-preview "project-dashboard-data")
 (declare-function workbench-panel-columns "dashboard-canvas")
+(declare-function workbench-panel-heading "dashboard-canvas")
 (declare-function workbench-view-window "../tools/display")
 
 ;;; ── Icons ──────────────────────────────────────────────────────────────────
@@ -107,8 +108,10 @@
 
 (defun workbench--dashboard-render-heading (icon text)
   "Insert ICON and TEXT as a section heading."
-  (insert "  " (if (string-empty-p icon) "" (concat icon " "))
-          (propertize text 'face 'workbench-dashboard-heading) "\n"))
+  (if workbench-panel--image
+      (workbench-panel-heading text (- (workbench-panel-columns (workbench-view-window (current-buffer))) 2))
+    (insert "  " (if (string-empty-p icon) "" (concat icon " "))
+            (propertize text 'face 'workbench-dashboard-heading) "\n")))
 
 ;;; ── Section Renderers ──────────────────────────────────────────────────────
 
@@ -339,6 +342,9 @@
                                    (markdown-mode))))
                           (font-lock-ensure))
                         (buffer-string))))
-        (insert rendered)
+        (let ((start (point)))
+          (insert rendered)
+          (when workbench-panel--image
+            (add-text-properties start (point) '(line-prefix "  " wrap-prefix "  "))))
         (unless (string-suffix-p "\n" rendered)
           (insert "\n"))))))

@@ -6,6 +6,7 @@
 (declare-function workbench-panel-hit "dashboard-canvas")
 (declare-function workbench-panel-emblem "dashboard-design")
 (declare-function workbench-panel-frame "dashboard-design")
+(declare-function workbench-canvas-grid "../tools/canvas-ui")
 (declare-function workbench-canvas-label-at "../tools/canvas-ui")
 (declare-function workbench-canvas-box "../tools/canvas-ui")
 (declare-function magit-status "ext:magit-status")
@@ -71,7 +72,8 @@
          (size (plist-get overview :size))
          (show-types (or types size))
          (side (and show-types (>= width 650)))
-         (left (if side (/ (- width 14) 2) (- width 4)))
+         (cells (workbench-canvas-grid (- width 4) (if side 2 1) 10))
+         (types-cell (if side (cadr cells) (car cells)))
          (mark (if (< width 465) 0 (workbench-panel-emblem brush 5 30 34)))
          (offset (if (> mark 0) (+ mark 13) 0)))
     (workbench-canvas-label-at brush 2 (plist-get overview :name) (+ 5 offset) 22 (- width 138 offset) :fg)
@@ -81,12 +83,12 @@
     (workbench-canvas-label-at brush 0 (plist-get overview :path) (+ 5 offset) 47 (- width 10 offset) :muted)
     (when-let* ((desc (plist-get overview :description)))
       (workbench-canvas-label-at brush 1 desc 5 70 (- width 10) :fg))
-    (workbench--dashboard-paint-git brush (plist-get data :git) 2 top left)
+    (workbench--dashboard-paint-git brush (plist-get data :git) 2 top (cdar cells))
     (when show-types
       (workbench--dashboard-paint-types brush types size
-                                        (if side (+ left 12) 2)
+                                        (+ 2 (car types-cell))
                                         (if side top (+ top 119))
-                                        (if side (- width left 14) left)))))
+                                        (cdr types-cell)))))
 
 (defun workbench--dashboard-panel (data)
   "Insert an optional summary with the native text equivalent of DATA."
@@ -100,7 +102,8 @@
      (string-join (delq nil (list (plist-get overview :name) (plist-get overview :path)
                                   (plist-get overview :description) (plist-get git :branch)
                                   (and git (symbol-name (plist-get git :state)))))
-                  "  "))))
+                  "  ")
+     'project)))
 
 (provide 'workbench-project-dashboard-paint)
 ;;; project-dashboard-paint.el ends here

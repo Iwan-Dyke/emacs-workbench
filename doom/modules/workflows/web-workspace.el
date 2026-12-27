@@ -44,6 +44,7 @@
 (declare-function workbench-web-remove-mark "web-browser")
 (declare-function workbench-panel-hit "dashboard-canvas")
 (declare-function workbench-panel-columns "dashboard-canvas")
+(declare-function workbench-panel-heading "dashboard-canvas")
 (declare-function workbench-panel-style-selection "dashboard-canvas")
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-save-selections "../tools/display")
@@ -103,7 +104,7 @@
     (workbench-panel-hit 24 102 w 48 #'workbench/web-go)))
 
 (defun workbench-web--width ()
-  (max 16 (- (workbench-panel-columns (workbench-view-window (current-buffer))) 2)))
+  (max 16 (- (workbench-panel-columns (workbench-view-window (current-buffer)) 112) 2)))
 
 (defun workbench-web--resize (window)
   (or (workbench-panel--changed window)
@@ -111,7 +112,7 @@
 
 (defun workbench-web--row (id key label detail action)
   "Add one native dashboard button. ID remains stable after resizing."
-  (let* ((columns (min workbench-web--columns 110))
+  (let* ((columns workbench-web--columns)
          (start (point))
          (room (- columns 10))
          (secondary (and detail (>= columns 68)))
@@ -133,10 +134,8 @@
     (insert "\n")))
 
 (defun workbench-web--heading (title)
-  (let ((width (min 108 workbench-web--columns)))
-    (insert "\n   " (propertize title 'face 'font-lock-keyword-face) "  "
-            (propertize (make-string (max 0 (- width 6 (string-width title))) ?─) 'face 'shadow)
-            "\n")))
+  (insert "\n")
+  (workbench-panel-heading title workbench-web--columns 3))
 
 (defun workbench-web--selected ()
   (when-let* ((button (button-at (point)))) (button-get button 'workbench-id)))
@@ -171,15 +170,15 @@
                          (concat "Search with " (if (equal host "html.duckduckgo.com") "DuckDuckGo" host)))
                      "Direct addresses only"))
          (name (concat (upcase profile) "   /   EWW")))
-    (setq workbench-web--columns (workbench-web--width) workbench-web--rows nil
-          header-line-format (if (> workbench-web--columns 68)
-                                 "   j/k  Move     RET  Open     a  Address     b  Tabs     q  Return"
-                               "   j/k Move   RET Open   q Return"))
     (erase-buffer)
     (let ((graphic (workbench-panel-insert
                     (lambda (_) 174)
                     (lambda (brush width) (workbench-web--paint brush width profile provider))
-                    (concat name "   Workbench Web   " provider))))
+                    (concat name "   Workbench Web   " provider) 'list)))
+      (setq workbench-web--columns (workbench-web--width) workbench-web--rows nil
+            header-line-format (if (> workbench-web--columns 68)
+                                   "   j/k  Move     RET  Open     a  Address     b  Tabs     q  Return"
+                                 "   j/k Move   RET Open   q Return"))
       (workbench-panel-style-selection graphic)
       (unless graphic
         (insert "\n   " (propertize "Workbench Web" 'face 'bold)

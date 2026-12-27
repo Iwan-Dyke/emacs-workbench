@@ -19,6 +19,7 @@
 (declare-function workbench-panel-hit "dashboard-canvas")
 (declare-function workbench-panel-emblem "dashboard-design")
 (declare-function workbench-panel-frame "dashboard-design")
+(declare-function workbench-canvas-grid "../tools/canvas-ui")
 (declare-function workbench-canvas-label-at "../tools/canvas-ui")
 (declare-function workbench-panel-style-selection "dashboard-canvas")
 (declare-function workbench-repos--search "repos-data")
@@ -77,7 +78,7 @@
 (defun workbench-repos--width (&optional window)
   "Fit the table to all visible copies of the buffer displayed by WINDOW."
   (let ((buffer (if window (window-buffer window) (current-buffer))))
-    (min 184 (workbench-panel-columns (workbench-view-window buffer)))))
+    (workbench-panel-columns (workbench-view-window buffer) 184)))
 
 (defun workbench-repos--path-at-point ()
   "Return the repo path at point, or nil."
@@ -99,16 +100,16 @@
   (let ((inhibit-read-only t)
         (selected (workbench-view-save-selections #'workbench-repos--path-at-point))
         (starts (workbench-view-save-starts #'workbench-repos--path-at-point)))
-    (setq workbench-repos--rendered-width (workbench-repos--width))
     (erase-buffer)
-    (when (and workbench-repos--statuses workbench-repos--stale-reason)
-      (workbench-insert-groups
-       (mapcar (lambda (label) (propertize label 'face 'warning))
-               (list (if (eq workbench-repos--stale-reason 'scan)
-                         "Scan failed." "Status refresh failed.")
-                     "Showing cached rows." "Press [r] to retry."))
-       workbench-repos--rendered-width))
     (let ((graphic (and workbench-repos--statuses (workbench-repos--summary-panel on-filter))))
+      (setq workbench-repos--rendered-width (workbench-repos--width))
+      (when (and workbench-repos--statuses workbench-repos--stale-reason)
+        (workbench-insert-groups
+         (mapcar (lambda (label) (propertize label 'face 'warning))
+                 (list (if (eq workbench-repos--stale-reason 'scan)
+                           "Scan failed." "Status refresh failed.")
+                       "Showing cached rows." "Press [r] to retry."))
+         workbench-repos--rendered-width))
       (setq-local line-spacing (when graphic 0.16))
       (workbench-panel-style-selection graphic)
       (unless graphic
@@ -162,11 +163,9 @@
   "Draw clickable status filters with BRUSH and COUNTS within WIDTH."
   (let* ((compact (< width 660))
          (columns (if compact 3 6))
-         (gap 7)
-         (space (- width 4))
+         (cells (workbench-canvas-grid (- width 4) columns (if (< width 900) 7 10)))
          (mark (if compact 0 (workbench-panel-emblem brush 4 30 34)))
          (offset (if (> mark 0) (+ mark 13) 0))
-         (cell (/ (- space (* (1- columns) gap)) columns))
          (search (unless (string-empty-p workbench-repos--current-search)
                    (concat "Matching " workbench-repos--current-search "    ")))
          (summary (format "%s%d eligible for pull    %d with stashes"
@@ -181,10 +180,10 @@
                               (if compact 4 (- width 184)) (if compact 65 45)
                               180 :muted (unless compact 'right))
     (cl-loop for (key . n) in (plist-get counts :filters) for i from 0
-             for col = (% i columns)
-             for x = (+ 2 (* col (+ cell gap)))
+             for cell = (nth (% i columns) cells)
+             for x = (+ 2 (car cell))
              for y = (+ (if compact 83 64) (* (/ i columns) 62))
-             for w = (if (= col (1- columns)) (- width 2 x) cell)
+             for w = (cdr cell)
              for active = (eq key workbench-repos--current-filter)
              for tone = (and (> n 0) (pcase key
                                        ('unknown :bad) ((or 'dirty 'behind) :warn)
@@ -208,7 +207,8 @@
      (lambda (brush width) (workbench-repos--paint brush width counts on-filter))
      (concat "Repositories  " workbench-repos--current-search "  "
              (mapconcat (lambda (entry) (format "%d %s" (cdr entry) (car entry)))
-                        (plist-get counts :filters) "  ")))))
+                        (plist-get counts :filters) "  "))
+     'table)))
 
 (defun workbench-repos--separator ()
   "Insert a visual separator."
@@ -312,13 +312,16 @@
          (counts (workbench-repos--names (or workbench-repos--statuses repos)))
          (compact (< width 68))
          (tiny (< width 44))
-         (status-width (if tiny 8 12))
-         (sync-width (if (< width 36) 8 11))
-         ;; Reserve the pip, separators and breathing room.  The wide
-         ;; layout also has a timestamp and double-width separators.
-         ;; Keep the branch and checkout readable before offering the subject.
-         (subject-width (when (>= width 144) (- width 127)))
-         (names (- width status-width sync-width (cond (wide 34) (compact 6) (t 7))
+         ;; At 144 columns give the subject a useful phrase, then share
+         ;; extra room between the subject, names and metadata gutters.
+         (extra (max 0 (- width 144)))
+         (pad (/ extra 20))
+         (status-width (if tiny 8 (+ 12 pad)))
+         (sync-width (if (< width 36) 8 (+ 11 pad)))
+         (age-width (+ 18 pad))
+         (subject-width (when (>= width 144) (+ 38 (/ (* extra 2) 5))))
+         ;; Reserve the pip, separators and breathing room.
+         (names (- width status-width sync-width (cond (wide (+ 16 age-width)) (compact 6) (t 7))
                    (if subject-width (+ subject-width 2) 0)))
          (name-width (if compact (max 5 names) (min (if wide 42 30) (/ names 2))))
          (branch-width (- names name-width)))
@@ -368,7 +371,7 @@
                                                   'workbench-repos-behind
                                                 'workbench-repos-dim))))
             (when wide
-              (list :name "Last Commit" :width 18
+              (list :name "Last Commit" :width age-width
                     :getter (lambda (repo _table)
                               (propertize (or (plist-get repo :last-commit) "") 'face 'workbench-repos-dim))))
             (when subject-width
@@ -414,16 +417,17 @@ The commands themselves remain available in every layout."
                                              " " label (when count (format " (%d)" count))))))
          (groups
           (if graphic
-              (cl-loop for keys in '(("o" "/" "s" "r" "U" "F" "u" "p" "P" "?")
-                                     ("o" "/" "s" "r" "U" "F" "p" "?")
-                                     ("o" "/" "U" "F" "?") ("/" "F" "?"))
+              (cl-loop for keys in '(("RET" "o" "/" "i" "r" "F" "u" "P" "?")
+                                     ("RET" "o" "/" "i" "r" "F" "?")
+                                     ("RET" "/" "F" "?") ("/" "F" "?")
+                                     ("RET" "/" "?"))
                        for row = (mapcar (lambda (key) (cdr (assoc key labels))) keys)
                        when (<= (cl-loop for item in row sum (+ 2 (string-width item)))
                                 (- workbench-repos--rendered-width 2))
                        return row
                        finally return (list (cdr (assoc "?" labels))))
             (mapcar #'cdr labels))))
-    (workbench-repos--insert-groups groups (if graphic 184 78))))
+    (workbench-repos--insert-groups groups (if graphic workbench-repos--rendered-width 78))))
 
 (provide 'workbench-repos-render)
 ;;; repos-render.el ends here

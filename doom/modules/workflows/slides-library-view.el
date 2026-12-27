@@ -100,8 +100,10 @@
     (unless (workbench-panel-insert
              (lambda (_) 89)
              (lambda (brush w) (workbench-slide-library--paint brush w label))
-             (concat "Slide library   " label))
+             (concat "Slide library   " label) 'list)
       (insert "  " (propertize "Slide library" 'face 'bold) "\n  " label "\n"))
+    (setq workbench-slide-library--width (workbench-slide-library--columns)
+          workbench-slide-thumbnails--size (workbench-slide-thumbnails--layout))
     (when (or workbench-slide-library--folder (not (string-empty-p workbench-slide-library--query)))
       (insert "  " (propertize
                     (string-join
@@ -328,8 +330,6 @@ Only format one page of matches, even when thousands of decks are indexed."
          first)
     (erase-buffer)
     (setq workbench-slide-library--page-starts (make-hash-table :test 'eql)
-          workbench-slide-library--width (workbench-slide-library--columns)
-          workbench-slide-thumbnails--size (workbench-slide-thumbnails--layout)
           workbench-slide-library--total count
           workbench-slide-library--offset (* size (/ (or index 0) size)))
     (when select

@@ -35,6 +35,9 @@
 (defvar-local workbench-panel--image nil)
 (defvar-local workbench-panel--layout nil)
 (defvar-local workbench-panel--hits nil)
+(defvar-local workbench-panel--column-limit nil)
+(defvar-local workbench-panel--margins nil
+  "Applied (WINDOW ORIGINAL INSTALLED EXTRA) entries for this buffer.")
 
 (defvar-local workbench-panel--selection-remap nil)
 
@@ -69,28 +72,122 @@
    frame (and (bound-and-true-p text-scale-mode)
               (expt (or (bound-and-true-p text-scale-mode-step) 1.2) text-scale-mode-amount))))
 
-(defun workbench-panel-columns (&optional window)
+(defun workbench-panel--columns (window)
   "Return usable text columns in WINDOW, including native text scaling."
   (if (and (bound-and-true-p text-scale-mode) (display-graphic-p (window-frame window)))
       ;; A bare string-pixel-width ignores the buffer's face remapping.
       (max 1 (floor (window-body-width window t) (max 1 (window-font-width window))))
     (window-body-width window)))
 
+(defun workbench-panel-columns (&optional window text-limit)
+  "Fit native rows to WINDOW or all visible copies of a graphical panel.
+TEXT-LIMIT preserves the view's existing line length in text mode."
+  (if-let* ((workbench-panel--margins)
+            (windows (get-buffer-window-list (current-buffer) nil 'visible)))
+      (cl-loop for w in windows minimize (workbench-panel--columns w))
+    (let ((columns (workbench-panel--columns window)))
+      (if text-limit (min columns text-limit) columns))))
+
+(defun workbench-panel-heading (title columns &optional indent)
+  "Insert TITLE and a muted rule up to COLUMNS, with INDENT spaces.
+Keep the rule out of search, selection and the underlying text."
+  (let* ((pad (or indent 2))
+         (rule (- columns pad (string-width title) 2)))
+    (insert (make-string pad ?\s) (propertize title 'face 'font-lock-keyword-face))
+    (when (> rule 2)
+      (insert "  " (propertize " " 'face 'shadow 'display (make-string rule ?─))))
+    (insert "\n")))
+
+(defun workbench-panel--fit (windows limit)
+  "Plan one centred body for WINDOWS, with a maximum of about LIMIT columns.
+Margins use frame columns even when the text has been scaled.  Measure
+before our own margins so repeated resize checks cannot shrink the view."
+  (let (target width panes margins)
+    (dolist (w windows)
+      (let* ((unit (frame-char-width (window-frame w)))
+             (font (if (bound-and-true-p text-scale-mode) (max 1 (window-font-width w)) unit))
+             (current (window-margins w))
+             (entry (assq w workbench-panel--margins))
+             (owned (and entry (equal current (nth 2 entry))))
+             (original (if owned (nth 1 entry) current))
+             (pixels (+ (window-body-width w t) (if owned (* 2 unit (nth 3 entry)) 0)))
+             (columns (/ pixels font))
+             (gutter (cond ((> columns 90) 2) ((> columns 60) 1) (t 0)))
+             (extra (max gutter (/ (- pixels (* limit font)) (* 2 unit))))
+             (body (- pixels (* 2 unit extra))))
+        (push (list w original unit pixels) panes)
+        (when (or (null width) (< body width))
+          (setq target w width body))))
+    ;; A shared buffer has a single image. Centre it independently in each
+    ;; frame, rounding down the margin so the image can never wrap.
+    (pcase-dolist (`(,w ,original ,unit ,pixels) panes)
+      (let* ((extra (/ (- pixels width) (* 2 unit)))
+             (installed (if (zerop extra) original
+                          (cons (+ extra (or (car original) 0))
+                                (+ extra (or (cdr original) 0))))))
+        (push (list w original installed extra) margins)))
+    (list target width margins)))
+
+(defvar workbench-panel--flexible (cons 0 0)
+  "Distinct by identity so we never unset another mode's min-margins.")
+
+(defun workbench-panel--release-copy (frame)
+  "Remove dashboard gutters inherited by a new or repurposed pane on FRAME.
+Emacs copies both margins and min-margins when splitting.  Release that
+copy before the resize check, including a body shrunk to zero pixels."
+  (dolist (w (window-list frame 'nomini))
+    (when (eq (window-parameter w 'min-margins) workbench-panel--flexible)
+      (with-current-buffer (window-buffer w)
+        (when (or (not (assq w workbench-panel--margins))
+                  (zerop (window-body-width w t)))
+          (set-window-parameter w 'min-margins nil)
+          (when-let* ((source (cl-find (window-margins w) workbench-panel--margins
+                                       :key #'caddr :test #'equal))
+                      (original (nth 1 source)))
+            (set-window-margins w (car original) (cdr original))))))))
+
+(add-hook 'window-size-change-functions #'workbench-panel--release-copy -10)
+
+(defun workbench-panel--set-margins (&optional plan)
+  "Apply PLAN, or give back only the margins this buffer still owns."
+  (pcase-dolist (`(,w ,original ,installed ,_) workbench-panel--margins)
+    (when (and (not (assq w plan)) (window-live-p w)
+               (eq (window-buffer w) (current-buffer)))
+      (when (eq (window-parameter w 'min-margins) workbench-panel--flexible)
+        (set-window-parameter w 'min-margins nil))
+      (when (and (equal (window-margins w) installed) (not (equal original installed)))
+        (set-window-margins w (car original) (cdr original)))))
+  (pcase-dolist (`(,w ,_ ,wanted ,extra) plan)
+    ;; Decorative space must never become a minimum window width.
+    (when (and (> extra 0) (not (window-parameter w 'min-margins)))
+      (set-window-parameter w 'min-margins workbench-panel--flexible))
+    (unless (equal (window-margins w) wanted)
+      (set-window-margins w (car wanted) (cdr wanted))))
+  (setq workbench-panel--margins plan)
+  (when plan
+    (add-hook 'change-major-mode-hook #'workbench-panel--set-margins nil t)
+    (add-hook 'kill-buffer-hook #'workbench-panel--set-margins nil t)))
+
 (defun workbench-panel--geometry ()
-  "Fit every visible copy, falling back to text for mixed terminals."
+  "Fit every visible copy, falling back to text for mixed terminals.
+Mixed dashboards use the same measure for Canvas and native rows.  Home
+centres its own page, so it keeps its independent logical width."
   (when-let* ((workbench-dashboard-canvas)
               (windows (get-buffer-window-list (current-buffer) nil 'visible))
               ((seq-every-p (lambda (w) (workbench-canvas-available-p (window-frame w))) windows))
-              (target (workbench-view-window (current-buffer)))
-              (frame (window-frame target))
-              (zoom (workbench-panel--zoom frame))
-              (scale (/ zoom 100.0))
-              (available (- (window-body-width target t) 6))
-              (width (min 1480 (floor available scale)))
-              ((and (>= width 330)
-                    (seq-every-p (lambda (w) (>= (window-body-height w t) (* scale 370))) windows))))
-    (list width zoom (workbench-canvas-common-scale windows)
-          custom-enabled-themes (face-background 'default frame) (face-foreground 'default frame))))
+              (target (workbench-view-window (current-buffer))))
+    (let* ((fit (and workbench-panel--column-limit
+                     (workbench-panel--fit windows workbench-panel--column-limit)))
+           (frame (window-frame (or (car fit) target)))
+           (zoom (workbench-panel--zoom frame))
+           (scale (/ zoom 100.0))
+           (width (if fit (floor (- (nth 1 fit) 2) scale)
+                    (min 1480 (floor (- (window-body-width target t) 6) scale)))))
+      (when (and (>= width 330)
+                 (seq-every-p (lambda (w) (>= (window-body-height w t) (* scale 370))) windows))
+        (list width zoom (workbench-canvas-common-scale windows)
+              custom-enabled-themes (face-background 'default frame) (face-foreground 'default frame)
+              (nth 2 fit))))))
 
 (defun workbench-panel-hit (x y width height command)
   "Register a logical rectangle running COMMAND in the clicked window."
@@ -142,14 +239,17 @@ Return nil if a full render is needed instead."
           t)
       (error nil))))
 
-(defun workbench-panel-insert (height paint alternate)
+(defun workbench-panel-insert (height paint alternate &optional layout)
   "Insert a Canvas overview or return nil to request a native rendering.
 HEIGHT maps design width to logical height.  PAINT receives the brush
-and design width.  ALTERNATE remains readable in the underlying buffer."
-  (setq workbench-panel--layout (workbench-panel--geometry)
+and design width.  ALTERNATE remains readable in the underlying buffer.
+LAYOUT is table, project or list for a panel above native rows.  Measure
+those rows after insertion so the header and body share the same edges."
+  (setq workbench-panel--column-limit (pcase layout ('table 216) ('project 176) ('list 148))
+        workbench-panel--layout (workbench-panel--geometry)
         workbench-panel--hits nil)
   (if (not workbench-panel--layout)
-      (setq workbench-panel--image nil)
+      (progn (workbench-panel--set-margins) (setq workbench-panel--image nil))
     (condition-case nil
         (pcase-let* ((`(,w ,zoom ,k . ,_) workbench-panel--layout)
                      (unit (/ zoom 100.0))
@@ -157,12 +257,14 @@ and design width.  ALTERNATE remains readable in the underlying buffer."
                      (h (round (* (funcall height w) unit))))
           (setq workbench-panel--image (workbench-canvas-image workbench-panel--image width h k))
           (funcall paint (workbench-panel--brush t) w)
+          (workbench-panel--set-margins (nth 6 workbench-panel--layout))
           (workbench-canvas-insert workbench-panel--image alternate
                                    'keymap workbench-panel--map 'pointer 'arrow
                                    'cursor-intangible t)
           (insert "\n")
           t)
       (error
+       (workbench-panel--set-margins)
        (setq workbench-panel--image nil workbench-panel--hits nil)
        (message "Workbench: Canvas unavailable, using text")
        nil))))
@@ -176,7 +278,11 @@ and design width.  ALTERNATE remains readable in the underlying buffer."
 
 (defun workbench-panel--changed (_window)
   "Return non-nil if the cached presentation has gone out of date."
-  (not (equal workbench-panel--layout (workbench-panel--geometry))))
+  (or (not (equal workbench-panel--layout (workbench-panel--geometry)))
+      ;; Showing a buffer again can reset margins without changing its size.
+      (seq-some (lambda (entry)
+                  (not (equal (window-margins (car entry)) (nth 2 entry))))
+                workbench-panel--margins)))
 
 (provide 'workbench-dashboard-canvas)
 ;;; dashboard-canvas.el ends here
