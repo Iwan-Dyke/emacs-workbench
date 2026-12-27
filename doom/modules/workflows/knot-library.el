@@ -3,6 +3,7 @@
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
 
+(declare-function workbench-view-graphics-p "../tools/display")
 (declare-function workbench-knot--active-p "knot-data")
 (declare-function workbench-knot--get "knot-data")
 (declare-function workbench-knot--node "knot-data")
@@ -252,18 +253,20 @@
                      ((gethash "author" node) (list (gethash "author" node)))))
          (kind (and (not subject) (gethash "kind" node)))
          (action (if subject (list 'browse 'facet (list 'subject id)) (list 'read id)))
-         (begin (point)) (wide (> width 82)) (case-fold-search t)
+         (begin (point)) (wide (> width 82)) (graphic (workbench-view-graphics-p))
+         (case-fold-search t)
          (title-width (if wide (- width 53) (max 12 (- width 11))))
          (info (workbench-knot--excerpt s node words (max 12 (- width 28)))))
     (insert "   " (propertize (if subject "●  " "▤  ")
                               'face (if subject 'font-lock-string-face 'font-lock-function-name-face)))
     (insert (workbench-knot--mark-words
              (propertize (workbench-knot--one-line title title-width t)
-                         'face '(:inherit variable-pitch :weight bold :height 1.23)) words))
+                         'face (if graphic '(:inherit variable-pitch :weight bold :height 1.23)
+                                 'bold)) words))
     (when wide
       (when kind
         (insert "   " (propertize (concat " " (workbench-knot--one-line kind 16) " ")
-                                  'face (if (display-graphic-p)
+                                  'face (if graphic
                                             (list :inherit 'font-lock-string-face :height 0.87
                                                   :background (workbench-knot--tone 'font-lock-string-face .10))
                                           'font-lock-string-face))))
@@ -271,10 +274,11 @@
         (insert (workbench-knot--right-gap 31)
                 (workbench-knot--mark-words
                  (propertize (workbench-knot--one-line (string-join meta "  ·  ") 28)
-                             'face '(:inherit shadow :height 0.89)) words))))
+                             'face (if graphic '(:inherit shadow :height 0.89) 'shadow)) words))))
     (insert (workbench-knot--right-gap 3) "\n      ")
     (insert (workbench-knot--mark-words
-             (propertize info 'face '(:inherit (variable-pitch shadow) :height 1.04)) words))
+             (propertize info 'face (if graphic '(:inherit (variable-pitch shadow) :height 1.04)
+                                      'shadow)) words))
     (if (> width 42) (insert (workbench-knot--right-gap 19)) (insert "\n      "))
     (workbench-knot--row-button begin action title)
     (workbench-knot--link "Graph" (list 'show id) nil "Focus this record on the map")

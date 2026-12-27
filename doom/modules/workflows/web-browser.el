@@ -6,6 +6,7 @@
 (require 'seq)
 (require 'subr-x)
 (unless (featurep 'workbench-web-saved) (load! "../tools/web-saved"))
+(declare-function workbench-view-graphics-p "../tools/display")
 (declare-function workbench-web-saved "../tools/web-saved")
 (declare-function workbench-web-save-mark "../tools/web-saved")
 (declare-function workbench-web-https-p "../tools/web")
@@ -271,7 +272,7 @@
           (define-key map (vector area 'mouse-1) click))))
     ;; Strings returned from :eval still undergo mode-line percent expansion.
     (setq label (string-replace "%" "%%" label))
-    (when (and (display-graphic-p) (string-prefix-p " " label))
+    (when (and (workbench-view-graphics-p) (string-prefix-p " " label))
       (setq label (copy-sequence label))
       (put-text-property 0 1 'display '(space :width 1 :height 1.65 :ascent 70) label))
     (propertize label 'face (or face (if action 'mode-line-emphasis 'shadow))

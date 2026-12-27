@@ -57,7 +57,7 @@
          (gauge (max 4 (min 24 (- width 20))))
          (filled (min gauge (round (* gauge (/ (float (or count 0)) (max 1 limit)))))))
     (insert "\n  " (workbench-cc--icon 'nerd-icons-mdicon "nf-md-view_dashboard" 'font-lock-keyword-face)
-            " " (propertize (workbench-cc--greeting) 'face '(:weight bold :height 1.3))
+            " " (propertize (workbench-cc--greeting) 'face 'workbench-dashboard-title)
             "\n")
     (workbench-insert-groups
      (list (propertize (if workbench-jira-team-name

@@ -8,6 +8,7 @@
 (defvar workbench--dashboard-actions)
 (defvar workbench-panel--image)
 
+(declare-function workbench-view-graphics-p "../tools/display")
 (declare-function workbench-insert-groups "../tools/display")
 (declare-function workbench--dashboard-preview "project-dashboard-data")
 (declare-function workbench-panel-columns "dashboard-canvas")
@@ -20,7 +21,7 @@
 ;; Cannot defalias to workbench-icon due to different face-application strategy.
 (defun workbench--dashboard-icon (fn name &rest args)
   "Call nerd-icons FN with NAME and ARGS, returning empty string if unavailable."
-  (or (and (not workbench-panel--image) (fboundp fn)
+  (or (and (not workbench-panel--image) (fboundp fn) (workbench-view-graphics-p)
            (let ((glyph (apply fn name args)))
              (and (stringp glyph) (seq-every-p #'char-displayable-p glyph) glyph)))
       ""))

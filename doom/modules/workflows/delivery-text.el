@@ -14,6 +14,7 @@
 (defvar workbench-delivery--positions)
 (defvar workbench-delivery--new-page)
 (defvar workbench-delivery--detail-error)
+(declare-function workbench-view-text-only-p "../tools/display")
 (declare-function workbench-cc--prepare-text "command-centre-surface")
 (declare-function workbench-delivery--lists-text "delivery-lists")
 (declare-function workbench-delivery--allocate-text "delivery-people-view")
@@ -434,7 +435,8 @@
     (erase-buffer)
     (setq-local header-line-format nil)
     (workbench-cc--prepare-text (max 0 (min 10 (/ (- width 60) 7))))
-    (setq-local cursor-type 'bar line-spacing (if (< width 72) 0.09 0.22))
+    (setq-local cursor-type 'bar
+                line-spacing (unless (workbench-view-text-only-p) (if (< width 72) 0.09 0.22)))
     (when (< width 72) (setq-local wrap-prefix "  "))
     (pcase workbench-delivery--page
       ('overview

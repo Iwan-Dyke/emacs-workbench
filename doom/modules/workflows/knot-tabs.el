@@ -5,6 +5,7 @@
 
 (require 'button)
 
+(declare-function workbench-view-graphics-p "../tools/display")
 (declare-function workbench-canvas-mix "../tools/canvas-draw")
 (declare-function workbench-knot--colour "knot-canvas")
 (declare-function workbench-knot--toggle-reading "knot-context")
@@ -87,7 +88,7 @@
                                                 (workbench-knot--colour face) amount))))
 
 (defun workbench-knot--chip-face (active &optional header)
-  (if (display-graphic-p)
+  (if (workbench-view-graphics-p)
       (let* ((bg (cond (active (workbench-knot--tone 'font-lock-function-name-face 0.14))
                        (header (face-background 'header-line nil t))
                        (t (workbench-knot--tone 'default 0.08))))
@@ -167,7 +168,7 @@
 
 (defun workbench-knot--rule ()
   "Keep rows separate without imposing a colour scheme or fixed pixel width."
-  (when (display-graphic-p)
+  (when (workbench-view-graphics-p)
     (insert "   " (propertize " " 'display '(space :align-to (- right 3))
                                 'face (list :strike-through (workbench-knot--tone 'default .14)))))
   (insert "\n"))
@@ -196,7 +197,10 @@
   (propertize " " 'display (list 'space :align-to (list '- 'right width))))
 
 (defun workbench-knot--page-title (label &optional count)
-  (insert "\n   " (propertize label 'face '(:inherit variable-pitch :height 1.58 :weight bold)))
+  (insert "\n   " (propertize label 'face
+                              (if (workbench-view-graphics-p)
+                                  '(:inherit variable-pitch :height 1.58 :weight bold)
+                                'workbench-dashboard-title)))
   (when count (insert "    " (propertize count 'face 'shadow)))
   (insert "\n\n"))
 

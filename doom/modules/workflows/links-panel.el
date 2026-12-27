@@ -2,6 +2,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(declare-function workbench-view-graphics-p "../tools/display")
 (declare-function workbench-canvas-palette "../tools/canvas-ui")
 (declare-function workbench-canvas-label-at "../tools/canvas-ui")
 (declare-function workbench-canvas-box "../tools/canvas-ui")
@@ -31,7 +32,7 @@
         (overlay-put workbench-links--overlay 'priority 32))
       (if (not pos) (delete-overlay workbench-links--overlay)
         (let* ((end (next-single-property-change pos 'workbench-row nil (point-max)))
-               (face (if (display-graphic-p)
+               (face (if (workbench-view-graphics-p)
                          (list :background
                                (format "#%06x" (logand #xffffff (plist-get (workbench-canvas-palette) :focus)))
                                :extend t)

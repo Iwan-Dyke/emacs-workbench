@@ -7,6 +7,7 @@
 (require 'text-property-search)
 (declare-function workbench-cc--prepare-text "command-centre-surface")
 (declare-function workbench-view-buffer "../tools/display")
+(declare-function workbench-view-text-only-p "../tools/display")
 (declare-function workbench-view-save-selections "../tools/display")
 (declare-function workbench-view-restore-selections "../tools/display")
 (declare-function workbench-icon "../tools/display")
@@ -222,7 +223,9 @@ A ticket can appear under both In Progress and Attention."
           (tickets (plist-get data :tickets)))
       (erase-buffer)
       (workbench-cc--prepare-text)
-      (insert "\n  " (propertize (workbench-cc--greeting) 'face '(:weight bold :height 1.2))
+      (insert "\n  " (propertize (workbench-cc--greeting) 'face
+                                 (if (workbench-view-text-only-p) 'workbench-dashboard-title
+                                   '(:weight bold :height 1.2)))
               "\n  " (propertize (or (plist-get data :time) "") 'face 'shadow) "\n\n")
       (workbench-cc--insert-queue
        :wip

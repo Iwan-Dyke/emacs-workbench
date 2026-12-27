@@ -6,6 +6,7 @@
 (require 'cl-lib)
 (require 'seq)
 (declare-function workbench-view-window "../tools/display")
+(declare-function workbench-view-text-only-p "../tools/display")
 (declare-function workbench-view-save-selections "../tools/display")
 (declare-function workbench-view-restore-selections "../tools/display")
 (declare-function workbench-view-save-starts "../tools/display")
@@ -236,7 +237,7 @@
     (insert "  "
             (workbench-repos--icon 'nerd-icons-octicon "nf-oct-repo" 'font-lock-keyword-face)
             " "
-            (propertize "REPOS" 'face '(:weight bold :height 1.3))
+            (propertize "REPOS" 'face 'workbench-dashboard-title)
             "\n\n")
     (workbench-repos--insert-groups
      (list (concat (propertize (format "%d" total) 'face '(:weight bold))
@@ -404,6 +405,8 @@ The commands themselves remain available in every layout."
                                  ("F" matches)
                                  ("u" (length all))
                                  ("P" (length (workbench-repos--pullable all))))
+                   when (and (equal key "C-c v") (workbench-view-text-only-p))
+                   do (setq key "SPC w t" label "theme")
                    collect (cons key (concat (propertize (format "[%s]" key)
                                                          'face 'font-lock-keyword-face)
                                              " " label (when count (format " (%d)" count))))))

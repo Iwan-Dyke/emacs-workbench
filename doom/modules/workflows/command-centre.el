@@ -5,6 +5,8 @@
 ;; ADR 0058.
 
 (unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
+(declare-function workbench-view-text-only-p "../tools/display")
+(declare-function workbench-view-graphics-p "../tools/display")
 (declare-function workbench-cc-canvas-available-p "command-centre-surface")
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
@@ -88,7 +90,7 @@ The wide layout needs room for its repository status and timestamp columns."
   (let ((width (window-body-width window t))
         (frame (window-frame window)))
     (list width (window-body-height window t)
-          (and (>= width 680) (display-graphic-p frame) (image-type-available-p 'svg)
+          (and (>= width 680) (workbench-view-graphics-p frame) (image-type-available-p 'svg)
                (max 1 (or (and (fboundp 'frame-scale-factor) (frame-scale-factor frame)) 1))))))
 
 (defun workbench-cc--render (data)
@@ -137,35 +139,38 @@ The canvas board needs a graphical frame and Emacs with the `canvas' image type.
          (workbench-cc--render workbench-cc--data))))))
 
 (defvar workbench-cc--theme-timer nil)
-(defvar workbench-cc--theme-stamp 0 "Time of the last theme redraw.")
 
 (defun workbench-cc--theme-changed ()
-  "Rebuild an existing image from cache after its embedded colours change."
-  (setq workbench-cc--theme-stamp (float-time))
-  (when (and (eq workbench/command-centre-view 'delivery)
-             (get-buffer-window workbench-cc--buffer-name t))
-    (workbench-cc--render-current))
-  (when-let* ((data workbench-cc--data)
-              ((eq workbench/command-centre-view 'ic))
-              (buffer (get-buffer workbench-cc--buffer-name)))
+  "Re-evaluate the display medium and colours without collecting Jira data."
+  (when (timerp workbench-cc--theme-timer)
+    (cancel-timer workbench-cc--theme-timer)
+    (setq workbench-cc--theme-timer nil))
+  (when-let* ((buffer (get-buffer workbench-cc--buffer-name)))
     (with-current-buffer buffer
-      (when (and (derived-mode-p 'workbench-cc-mode)
-                 (consp workbench-cc--last-viewport)
-                 (nth 2 workbench-cc--last-viewport))
-        (apply #'workbench-cc--render-svg data workbench-cc--last-viewport)))))
+      (when (derived-mode-p 'workbench-cc-mode)
+        (cond
+         ((get-buffer-window buffer 'visible)
+          (workbench-cc--render-current))
+         ;; Recolour a cached, hidden SVG at its original dimensions.  Never
+         ;; size it to an unrelated window or spawn a dashboard on theme load.
+         ((and workbench-cc--data (eq workbench/command-centre-view 'ic)
+               (consp workbench-cc--last-viewport) (nth 2 workbench-cc--last-viewport))
+          (if (workbench-view-text-only-p)
+              (progn
+                (workbench-cc--render-compact workbench-cc--data)
+                (setq workbench-cc--last-viewport nil))
+            (apply #'workbench-cc--render-svg workbench-cc--data workbench-cc--last-viewport))))))))
 
 (defun workbench-cc--theme-changed-soon (&rest _)
-  "Redraw after a plain `load-theme' unless Doom's hook already did."
+  "Coalesce plain theme changes.  Doom's synchronous hook supersedes this."
   (when (timerp workbench-cc--theme-timer) (cancel-timer workbench-cc--theme-timer))
   (setq workbench-cc--theme-timer
-        (run-with-idle-timer
-         0.3 nil
-         (lambda ()
-           (when (> (- (float-time) workbench-cc--theme-stamp) 1.0)
-             (workbench-cc--theme-changed))))))
+        (and (get-buffer workbench-cc--buffer-name)
+             (run-at-time 0.15 nil #'workbench-cc--theme-changed))))
 
 (add-hook 'doom-load-theme-hook #'workbench-cc--theme-changed)
 (add-hook 'enable-theme-functions #'workbench-cc--theme-changed-soon)
+(add-hook 'disable-theme-functions #'workbench-cc--theme-changed-soon)
 
 (defun workbench-cc--async-collect (callback)
   "Run data collection asynchronously, calling CALLBACK with the result plist.

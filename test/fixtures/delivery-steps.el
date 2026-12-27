@@ -79,6 +79,28 @@
                   (<= (cdr (image-size image t)) (window-body-height nil t))))
          (wb-delivery-seen "Reconciliation"))))
 
+(defun wb-delivery-themes ()
+  "Keep the same ticket, cached snapshot and fetch count across the two views."
+  (let ((original (car custom-enabled-themes))
+        (data workbench-cc--data)
+        (batch (wb-delivery-calls "batch"))
+        (canvas (workbench-cc-canvas-available-p)))
+    (unwind-protect
+        (and (wb-delivery-key "j" "l")
+             (equal (workbench-delivery--key) "WB-102")
+             (progn (workbench--load-theme 'workbench-matrix-terminal)
+                    (not (or workbench-delivery--canvas workbench-cc-canvas--image line-spacing)))
+             (wb-delivery-seen "Restore the overnight import")
+             (equal (workbench-delivery--key) "WB-102")
+             (progn (workbench--load-theme 'workbench-matrix)
+                    (eq (not (null canvas)) (not (null workbench-delivery--canvas))))
+             (equal (workbench-delivery--key) "WB-102")
+             (eq data workbench-cc--data)
+             (= batch (wb-delivery-calls "batch"))
+             (wb-delivery-key "h" "k")
+             (equal (workbench-delivery--key) "WB-10"))
+      (workbench--load-theme original))))
+
 (defun wb-delivery-resize ()
   (if (not (workbench-cc-canvas-available-p))
       (wb-delivery-seen "Ingestion")

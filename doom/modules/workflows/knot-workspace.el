@@ -120,9 +120,9 @@
 
 (defun workbench-knot--theme (&rest _)
   (when workbench-knot--current
-    ;; Moving markers cache theme colours for a single animation.
-    (when (processp (workbench-knot--simulation workbench-knot--current))
-      (workbench-knot--freeze workbench-knot--current))
+    ;; Both the small graph's timer and the live solver own old Canvas
+    ;; geometry. Neither may paint after switching to the text graph.
+    (workbench-knot--freeze workbench-knot--current)
     (dolist (view (workbench-knot--views workbench-knot--current))
       (when (buffer-live-p view) (with-current-buffer view (setq workbench-knot--panel-key nil))))
     (workbench-knot--redraw workbench-knot--current)))

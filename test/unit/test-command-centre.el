@@ -810,6 +810,25 @@
       (should-not workbench-jira-external-refresh-p)
       (should (equal (plist-get workbench-cc--data :time) "now")))))
 
+(ert-deftest cc-ui/terminal-excludes-svg-and-clears-a-previously-hidden-image ()
+  (workbench-test-with-command-centre
+    (let ((custom-enabled-themes '(workbench-matrix-terminal))
+          (workbench/command-centre-view 'ic)
+          (workbench-cc--data '(:time "today" :infra (:containers ("test")))))
+      (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) 950))
+                ((symbol-function 'display-graphic-p) (lambda (&optional _) t))
+                ((symbol-function 'image-type-available-p) (lambda (_) t))
+                ((symbol-function 'workbench-cc--render-svg) (lambda (&rest _) (ert-fail "SVG"))))
+        (should-not (nth 2 (workbench-cc--viewport (selected-window))))
+        (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+          (workbench-cc-mode)
+          (setq workbench-cc--last-viewport '(900 300 1))
+          (workbench-cc--theme-changed)
+          (should (string-search "Docker" (buffer-string)))
+          (should-not (nth 2 workbench-cc--last-viewport)))
+        (setq custom-enabled-themes '(workbench-matrix))
+        (should (nth 2 (workbench-cc--viewport (selected-window))))))))
+
 (ert-deftest cc-ui/theme-switch-recolours-only-an-existing-image-without-refetch ()
   (workbench-test-with-command-centre
     (let ((workbench/command-centre-view 'ic)
