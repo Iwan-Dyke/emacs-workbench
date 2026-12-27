@@ -1,5 +1,6 @@
-"""Check dependency direction from the conservative direct call map."""
+"""Guard dependencies, publications and the writers of critical state."""
 
+from collections import defaultdict
 import csv
 from pathlib import Path
 import sys
@@ -8,11 +9,21 @@ if len(sys.argv) != 2:
     sys.exit("Usage: python3 test/architecture/boundaries.py INVENTORY_DIRECTORY")
 
 root = Path(sys.argv[1])
-with (root / "modules.csv").open(encoding="utf-8") as stream:
-    nodes = {row["module"]: set() for row in csv.DictReader(stream)}
-with (root / "edges.csv").open(encoding="utf-8") as stream:
-    for row in csv.DictReader(stream):
-        nodes[row["caller_module"]].add(row["callee_module"])
+
+
+def rows(name):
+    with (root / name).open(encoding="utf-8") as stream:
+        yield from csv.DictReader(stream)
+
+
+nodes = {}
+groups = defaultdict(set)
+for row in rows("modules.csv"):
+    nodes[row["module"]] = set()
+    if row["cycle_group"]:
+        groups[row["cycle_group"]].add(row["module"])
+for row in rows("edges.csv"):
+    nodes[row["caller_module"]].add(row["callee_module"])
 
 
 def reachable(start):
@@ -30,6 +41,56 @@ def workflow(name):
 
 
 issues = []
+
+# Permit shrinking or dissolving the established controller groups, but do
+# not allow new direct cycles or absorbing independent modules into a group.
+controllers = [
+    {"knot-" + part for part in "context graph library mouse physics questions reader tabs ui".split()},
+    {"command-centre", "command-centre-canvas", "command-centre-team", "command-centre-text",
+     "delivery", "delivery-actions", "delivery-people", "delivery-session"},
+    {"slides", "slides-library", "slides-library-preview", "slides-library-tree",
+     "slides-library-view", "slides-powerpoint", "slides-thumbnails"},
+]
+for group in groups.values():
+    if not any(group <= {workflow(name) for name in allowed} for allowed in controllers):
+        issues.append("New direct cycle involving " + ", ".join(sorted(group)))
+
+# A configured consumer is injected by config.el. The reusable tool must
+# never name a workflow itself, even as a callback or via a state variable.
+for row in rows("callbacks.csv"):
+    source, dest = row["caller_module"], row["callee_module"]
+    if source.startswith("tools/") and dest.startswith("workflows/"):
+        issues.append(f"Upward callback from {source} to {dest} via {row['callee']}")
+    if source in nodes and source != dest:
+        nodes[source].add(dest)
+
+owners = {row["symbol"]: row["owner_module"] for row in rows("owners.csv")}
+# Controllers share some view state by design. Restrict the lifecycle and
+# cache writers that control privacy, freshness and cancellation.
+exclusive = {
+    "workbench-async--processes", "workbench-jira--cache", "workbench-jira--cache-time",
+    "workbench-cc--data", "workbench-cc--latest-refresh", "workbench-context--share",
+    "workbench-trace--scope", "workbench-web--tabs", "workbench-slides--deck",
+    "workbench-slides--opening", "workbench-repos--statuses", "workbench-repos--scan-time",
+    "workbench-repos--stale-reason", "workbench-repos--refresh-generation",
+    "workbench-repos--fetch-in-progress",
+}
+writers = {symbol: {owners.get(symbol)} for symbol in exclusive}
+for slot in ("model", "reader", "signature", "generation", "pending", "writer"):
+    writers["workbench-knot--" + slot] = {workflow("knot-data")}
+writers["workbench-knot--writer"].add(workflow("knot-reader"))
+writers["workbench-knot--current"] = {workflow("knot-workspace")}
+for symbol in sorted(writers.keys() - owners.keys()):
+    issues.append("Missing state declaration for " + symbol)
+for row in rows("state.csv"):
+    source, dest = row["caller_module"], row["owner_module"]
+    symbol, access = row["symbol"], row["access"]
+    if source.startswith("tools/") and dest.startswith("workflows/"):
+        issues.append(f"Upward {access} of {symbol} in {source} owned by {dest}")
+    if access == "publish" and source != dest:
+        issues.append(f"Unexpected publisher of {symbol} in {source}, owned by {dest}")
+    if access == "write" and symbol in writers and source not in writers[symbol]:
+        issues.append(f"Unexpected writer of {symbol} in {source}:{row['caller_start_line']}")
 
 
 def check(name, *, allow=None, forbid=()):
@@ -81,4 +142,4 @@ for caller in sorted(nodes):
                 issues.append(f"Upward call from {caller} to {other}")
 if issues:
     sys.exit("\n".join(issues))
-print("PASS  tool boundaries, KNOT, Slides, PACE, project context, Trace and local links")
+print("PASS  dependencies, callbacks, cycle groups, publications and critical state writers")

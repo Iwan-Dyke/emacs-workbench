@@ -1,0 +1,66 @@
+"""Prove that real boundary checks reject indirect coupling in the checked-out modules."""
+import csv
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+
+
+class Boundaries(unittest.TestCase):
+    def test_detects_writes_callbacks_and_slots_but_skips_data_and_declarations(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tree = Path(folder)
+            shutil.copytree(ROOT / "doom/modules", tree / "doom/modules",
+                            ignore=shutil.ignore_patterns("*.elc", "*.eln"))
+            shutil.copyfile(ROOT / "doom/config.el", tree / "doom/config.el")
+            (tree / "test/unit").mkdir(parents=True)
+            # Load no fixtures. Parse these forms with the production inventory reader.
+            (tree / "doom/modules/tools/example.el").write_text("""
+(defvar workbench-cc--data)
+(defun workbench-example (session)
+  (ignore '(workbench-delivery-render) 'workbench/open-slides)
+  (add-hook 'after-save-hook #'workbench-delivery-render)
+  (funcall 'workbench/open-knot)
+  (setq workbench-cc--data (copy-tree workbench-repos--statuses))
+  (setf (workbench-knot--model session) nil))
+""", encoding="utf-8")
+            (tree / "doom/modules/workflows/example.el").write_text("""
+(defun workbench-example-view ()
+  (workbench-example-cycle)
+  (run-hooks 'workbench-knot-snapshot-installed-hook)
+  (setf (plist-get workbench-jira--cache :tickets) nil)
+  (puthash 'example nil workbench-async--processes))
+""", encoding="utf-8")
+            (tree / "doom/modules/workflows/cycle.el").write_text("""
+(defun workbench-example-cycle () (workbench-example-view))
+""", encoding="utf-8")
+            subprocess.run([sys.executable, "-I", HERE / "map.py", "out"], cwd=tree,
+                           stdout=subprocess.PIPE, check=True)
+            check = subprocess.run([sys.executable, "-I", HERE / "boundaries.py", "out"],
+                                   cwd=tree, capture_output=True, text=True)
+            self.assertNotEqual(0, check.returncode)
+            for name in ("workbench-delivery-render", "workbench/open-knot", "workbench-cc--data",
+                         "workbench-repos--statuses", "workbench-knot--model", "workbench-jira--cache",
+                         "workbench-async--processes", "workbench-knot-snapshot-installed-hook",
+                         "New direct cycle involving workflows/cycle.el"):
+                self.assertIn(name, check.stderr)
+            self.assertNotIn("workbench/open-slides", check.stderr)
+            with (tree / "out/callbacks.csv").open(encoding="utf-8") as stream:
+                self.assertTrue(any(row["caller_module"] == "config.el" and
+                                    row["callee"] == "workbench-web-display-in-workspace"
+                                    for row in csv.DictReader(stream)))
+            with (tree / "doom/modules/tools/example.el").open("a", encoding="utf-8") as stream:
+                stream.write("(defvar workbench-cc--data nil)\n")
+            duplicate = subprocess.run([sys.executable, "-I", HERE / "map.py", "out"],
+                                       cwd=tree, capture_output=True, text=True)
+            self.assertNotEqual(0, duplicate.returncode)
+            self.assertIn("Multiple state owners for workbench-cc--data", duplicate.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

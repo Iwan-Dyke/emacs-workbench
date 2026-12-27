@@ -7,6 +7,7 @@ inventory=$(mktemp -d)
 trap 'rm -rf "$inventory"' EXIT
 python3 -I test/architecture/map.py "$inventory"
 python3 -I test/architecture/boundaries.py "$inventory"
+python3 -I test/architecture/test_checks.py
 
 modules=(doom/modules/*/*.el)
 for module in "${modules[@]}"; do

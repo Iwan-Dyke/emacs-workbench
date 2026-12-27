@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild a conservative Workbench *direct reference* map. Python 3.9+."""
+"""Inventory direct calls, callback references and named state. Python 3.9+."""
 import argparse
 import collections
 import csv
@@ -16,14 +16,16 @@ args = parser.parse_args()
 out = args.output.resolve()
 out.mkdir(parents=True, exist_ok=True)
 if args.input:
-    meta, definitions, refs = json.loads(args.input.read_text())
+    inventory = json.loads(args.input.read_text())
 else:
     with tempfile.TemporaryDirectory() as tmpdir:
         raw = Path(tmpdir) / "references.json"
         subprocess.run([os.environ.get("EMACS", "emacs"), "-Q", "--batch", "-l",
                         str(Path(__file__).resolve().with_name("scan.el"))],
                        check=True, env=dict(os.environ, WORKBENCH_INVENTORY_JSON=str(raw)))
-        meta, definitions, refs = json.loads(raw.read_text())
+        inventory = json.loads(raw.read_text())
+
+meta, definitions, refs, *extra = inventory
 
 def mod(path):
     return path.split("/doom/modules/")[-1] if "/doom/modules/" in path else None
@@ -38,6 +40,13 @@ stats = {mod(f): (lines, funcs, commands)
          for f, lines, forms, funcs, commands, tests in meta if mod(f)}
 defcounts = collections.Counter(n for f,n,*_ in definitions if mod(f))
 defs = {n: mod(f) for f,n,*_ in definitions if mod(f) and defcounts[n]==1}
+owners = {}
+for file, name, line, kind in extra[0] if extra else []:
+    if not mod(file):
+        continue
+    if name in owners:
+        raise SystemExit(f"Multiple state owners for {name}: {owners[name][0]}, {mod(file)}:{line}")
+    owners[name] = (mod(file), kind)
 print(f"{len(stats)} Lisp modules, {sum(v[0] for v in stats.values())} lines,"
       f" {sum(v[1] for v in stats.values())} definitions,"
       f" {sum(v[2] for v in stats.values())} explicit commands.")
@@ -48,8 +57,18 @@ reverse = {k: set() for k in stats}
 edges = collections.defaultdict(list)
 tests = collections.defaultdict(set)
 callers = collections.defaultdict(set)
+state = set()
+callbacks = set()
 for f, caller, start, target, kind in refs:
     source, dest = mod(f), defs.get(target)
+    origin = "config.el" if f.endswith("/doom/config.el") else source
+    if origin and target in owners:
+        owner, category = owners[target]
+        if kind in ("read", "write", "publish", "subscribe") or (kind == "call" and category == "slot"):
+            access = "reference" if kind in ("call", "read") else kind
+            state.add((origin, caller, start, access, owner, target, category))
+    if origin and dest and kind in ("function", "callback"):
+        callbacks.add((origin, caller, start, dest, target, kind))
     if not dest:
         continue
     if not source:
@@ -99,6 +118,14 @@ write("edges.csv","caller_module callee_module sites distinct_callees reverse_si
        for (a,b),calls in sorted(edges.items())))
 write("calls.csv","caller_module caller_definition caller_start_line callee_module callee",
       ([a,src,line,b,dst] for (a,b),calls in sorted(edges.items()) for src,line,dst in sorted(set(calls))))
+write("state.csv", "caller_module caller_definition caller_start_line access owner_module symbol category",
+      sorted(state))
+write("owners.csv", "symbol owner_module category",
+      ((name, *value) for name, value in sorted(owners.items())))
+write("callbacks.csv", "caller_module caller_definition caller_start_line callee_module callee kind",
+      sorted(callbacks))
+print(f"{len(owners)} state declarations, {sum(r[3]=='write' and r[0]!=r[4] for r in state)} "
+      f"external writes, {sum(r[0]!=r[3] for r in callbacks)} cross-file callback references.")
 sizes = sorted(([end-start+1,mod(f),n,start,end,len(callers[n]),len(tests[n])] for f,n,start,k,cmd,end
                 in definitions if mod(f)), reverse=True)
 write("definitions.csv", "form_lines module definition start end direct_callers unit_test_callers",sizes)

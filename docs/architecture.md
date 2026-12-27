@@ -109,10 +109,20 @@ The map reads Lisp forms without starting Doom. `modules.csv` lists
 files and groups of mutually reachable modules. `edges.csv` counts
 cross-file calls. `calls.csv` gives the caller and the start line of
 its definition. `definitions.csv` lists size and distinct direct callers.
-A group shows coupling. The map omits shared state, generated accessors,
-quoted callbacks and runtime dispatch. Use [behaviour tests](testing-strategy.md)
-to check those paths. The guard enforces specific boundaries and permits
-interaction among the remaining view controllers.
+
+`owners.csv` records initialized variables and struct slots. A bare
+`defvar` in a consumer declares an existing variable. `state.csv` records
+references, recognized writes, subscriptions and publications. A reference
+can be the target of a write. `callbacks.csv` includes named function
+references and common quoted callbacks, including wiring in `doom/config.el`.
+Treat these as possible dependencies. They do not prove execution.
+
+The guard rejects duplicate owners, upward tool dependencies, extra
+publishers, unauthorized critical writers and new direct cycles. The three
+existing controller groups may shrink. Transitive layer checks include
+callbacks. Runtime aliases, generated code, mutation through a local binding,
+and callbacks selected from data can escape this inventory. Use
+[behaviour tests](testing-strategy.md) to check those paths.
 
 The strict compiler runs one batch process per module using the test
 helper. This catches missing declarations and macros before a combined
