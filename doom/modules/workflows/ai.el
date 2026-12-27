@@ -73,7 +73,7 @@ answer while hidden.  Leave scrollback and other windows alone."
 
 (defvar-local workbench--ai-launch-timer nil)
 (defvar workbench--agent-workspace-buffer nil
-  "The full-window agent created here, separate from project panes and user terminals.")
+  "Full-screen agent buffer owned by the AI workspace.")
 
 (defun workbench--cancel-ai-launch ()
   "Release the pending PTY handoff when its owning terminal goes away."
