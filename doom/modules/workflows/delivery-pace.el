@@ -116,7 +116,7 @@ Never run a clock on completed work or revive one on a failed refresh."
     ('violation :bad)
     ('over-range :warn)
     ((or 'unknown 'nil) :muted)
-    (_ :accent)))
+    (_ :active)))
 
 (provide 'workbench-delivery-pace)
 ;;; delivery-pace.el ends here

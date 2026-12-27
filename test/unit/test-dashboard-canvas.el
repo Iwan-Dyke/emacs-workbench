@@ -154,7 +154,7 @@
     (cl-letf (((symbol-function 'workbench-canvas-label-at)
                (lambda (_brush _font label &rest _) (push label labels)))
               ((symbol-function 'workbench-canvas-box) #'ignore))
-      (workbench--dashboard-paint-types nil types size 0 0 400))
+      (workbench--dashboard-paint-types (workbench-canvas-make-brush) types size 0 0 400))
     (should (member "40 of 42 files    1200 lines" labels))
     (with-temp-buffer
       (workbench--dashboard-render-languages types)

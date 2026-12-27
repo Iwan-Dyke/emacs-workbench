@@ -3,6 +3,8 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'seq)
+(unless (featurep 'workbench-dashboard-design) (load! "dashboard-design"))
+(declare-function workbench-panel-emblem "dashboard-design")
 (defvar workbench-jira-status-wip)
 (declare-function workbench-cc-canvas-available-p "command-centre-surface")
 (declare-function workbench-cc-canvas--fonts "command-centre-canvas-paint")
@@ -92,11 +94,12 @@
                 (list "Due next 7 days" "Due 7d" (workbench-delivery--count-label model :due))
                 (list "Done past 7 days" "Done 7d" (workbench-delivery--count-label model :recent) :good)))
          (slot (/ w (float (length counts)))))
-    ;; A small motif showing three lines of work meeting at the top.
-    (workbench-delivery--box brush pad 16 36 36 :focus 10)
-    (dotimes (i 3)
-      (workbench-delivery--box brush (+ pad 8 (* 8 i)) 25 4 (nth i '(18 12 16))
-                                (nth i '(:accent :good :accent)) 2))
+    (when (zerop (workbench-panel-emblem brush pad 34 36 38))
+      ;; The standard mark shows three lines of work meeting at the top.
+      (workbench-delivery--box brush pad 16 36 36 :focus 10)
+      (dotimes (i 3)
+        (workbench-delivery--box brush (+ pad 8 (* 8 i)) 25 4 (nth i '(18 12 16))
+                                 (nth i '(:accent :good :accent)) 2)))
     (funcall label brush (if narrow 3 2)
              (if (and narrow (> n 1))
                  (format "%d of %d    %s" (1+ (plist-get layout :position)) n (plist-get model :name))
@@ -191,7 +194,7 @@
                (second (seq-find (lambda (i) (not (equal (plist-get i :key)
                                                           (plist-get first :key)))) next))
                (known (plist-get row :queue-known))
-               (stage (pcase state ('active :accent) ('unknown :warn) ('done :good) (_ :muted)))
+               (stage (pcase state ('active :active) ('unknown :warn) ('done :good) (_ :muted)))
                (value (cond ((plist-get row :conflict) "Story planned elsewhere. Check the Feature link.")
                             ((plist-get row :mismatch) "Check the Feature link on current work")
                             ((plist-get flow :exception)
@@ -302,7 +305,7 @@ cells. Under 870 units stack metadata and keep the title legible."
                            ((plist-get issue :prepared) :good) (t :muted)))
                (key (plist-get issue :key))
                (summary (or (plist-get issue :summary) "Summary unavailable"))
-               (stage-tone (pcase state ('active :accent) ('done :good) (_ :muted)))
+               (stage-tone (pcase state ('active :active) ('done :good) (_ :muted)))
                (note (and (eq state 'active) (workbench-delivery--marker issue t)))
                (value (or (workbench-delivery--signal (plist-get issue :evidence) :value)
                           (and (not (eq state 'done))
@@ -583,7 +586,7 @@ FULL lifts the line limit. Work outside the Feature carries its own tag."
                    (hint (if bad "Type violation"
                            (or (workbench-delivery--pace-label pace t) type))))
               (funcall label brush 0 (car group) 35 (+ y dy) 107
-                       (pcase (car group) ("Done" :good) ("Next" :fg) (_ :accent)))
+                       (pcase (car group) ("Done" :good) ("Next" :fg) (_ :active)))
               (funcall label brush 1 (concat (plist-get ticket :key) "   " type
                                              (when (and bad (not wide)) (concat " · " hint))
                                              "     " (plist-get ticket :summary))

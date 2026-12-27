@@ -6,6 +6,10 @@
 
 (require 'cl-lib)
 (require 'seq)
+(unless (featurep 'workbench-dashboard-design) (load! "dashboard-design"))
+(declare-function workbench-panel-emblem "dashboard-design")
+(declare-function workbench-canvas-make-brush "../tools/canvas-ui" (&rest args) t)
+(declare-function workbench-canvas-palette "../tools/canvas-ui")
 
 (declare-function workbench-cc-canvas--wip-state "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--stale-p "command-centre-canvas-model")
@@ -114,15 +118,18 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
                                    bar radius colour))))
 
 (defun workbench-cc-canvas--board-icon (surface x y unit)
-  "Draw a small three-lane board at X, Y."
-  (let ((size (round (* 38 unit)))
-        (top (+ y (round (* 9 unit)))))
-    (workbench-canvas-round-rect surface x y size size (round (* 10 unit)) (workbench-cc-canvas--colour :focused))
-    (cl-loop for height in '(20 12 16) for left in '(9 17 25)
-             do (workbench-canvas-round-rect
-                 surface (+ x (round (* left unit))) top (round (* 4 unit)) (round (* height unit))
-                 (round (* 2 unit))
-                 (workbench-cc-canvas--colour (if (= left 17) :ok :select))))))
+  "Draw the dashboard emblem or a small three-lane board at X, Y."
+  (let ((brush (workbench-canvas-make-brush
+                :surface surface :scale unit :colours (workbench-canvas-palette)))
+        (size (round (* 38 unit))) (top (+ y (round (* 9 unit)))))
+    (when (zerop (workbench-panel-emblem brush (/ (float x) unit) (+ 19 (/ (float y) unit)) 38 38))
+      (workbench-canvas-round-rect surface x y size size (round (* 10 unit))
+                                   (workbench-cc-canvas--colour :focused))
+      (cl-loop for height in '(20 12 16) for left in '(9 17 25)
+               do (workbench-canvas-round-rect
+                   surface (+ x (round (* left unit))) top (round (* 4 unit)) (round (* height unit))
+                   (round (* 2 unit))
+                   (workbench-cc-canvas--colour (if (= left 17) :ok :select)))))))
 
 (defun workbench-cc-canvas--subtitle (info range warning face width)
   "Fit INFO into WIDTH, prioritising WARNING, the visible RANGE and update time."

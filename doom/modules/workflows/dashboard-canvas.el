@@ -5,6 +5,7 @@
 (require 'cl-lib)
 (require 'seq)
 (unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
+(unless (featurep 'workbench-dashboard-design) (load! "dashboard-design"))
 (declare-function workbench-canvas-insert "../tools/canvas-ui")
 (declare-function workbench-canvas-available-p "../tools/canvas-ui")
 (declare-function workbench-canvas-common-scale "../tools/canvas-ui")
@@ -16,6 +17,7 @@
 (declare-function workbench-canvas-make-brush "../tools/canvas-ui" (&rest args) t)
 (declare-function workbench-canvas-image "../tools/canvas-ui")
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
+(declare-function workbench-canvas-refresh "../tools/canvas-ui")
 (declare-function workbench-canvas-redraw "../tools/canvas-ui")
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-font-zoom "../tools/display")
@@ -119,6 +121,27 @@
     (define-key map [mouse-1] #'workbench-panel-click)
     map))
 
+(defun workbench-panel--brush (&optional clear)
+  "Wrap the current panel's pixels. CLEAR starts a full repaint."
+  (let ((zoom (nth 1 workbench-panel--layout))
+        (k (nth 2 workbench-panel--layout))
+        (palette (workbench-canvas-palette)))
+    (workbench-canvas-make-brush
+     :surface (workbench-canvas-image-surface workbench-panel--image
+                                              (and clear (plist-get palette :bg)))
+     :fonts (workbench-canvas-fonts k zoom) :colours palette :scale (* (/ zoom 100.0) k))))
+
+(defun workbench-panel-repaint (paint)
+  "Run PAINT on an unchanged panel, preserving its text and click targets.
+Return nil if a full render is needed instead."
+  (when (and workbench-panel--image workbench-panel--layout)
+    (condition-case nil
+        (progn
+          (funcall paint (workbench-panel--brush))
+          (workbench-canvas-refresh workbench-panel--image)
+          t)
+      (error nil))))
+
 (defun workbench-panel-insert (height paint alternate)
   "Insert a Canvas overview or return nil to request a native rendering.
 HEIGHT maps design width to logical height.  PAINT receives the brush
@@ -131,15 +154,9 @@ and design width.  ALTERNATE remains readable in the underlying buffer."
         (pcase-let* ((`(,w ,zoom ,k . ,_) workbench-panel--layout)
                      (unit (/ zoom 100.0))
                      (width (round (* w unit)))
-                     (h (round (* (funcall height w) unit)))
-                     (palette (workbench-canvas-palette)))
+                     (h (round (* (funcall height w) unit))))
           (setq workbench-panel--image (workbench-canvas-image workbench-panel--image width h k))
-          (funcall paint
-                   (workbench-canvas-make-brush
-                    :surface (workbench-canvas-image-surface workbench-panel--image
-                                                             (plist-get palette :bg))
-                    :fonts (workbench-canvas-fonts k zoom) :colours palette :scale (* unit k))
-                   w)
+          (funcall paint (workbench-panel--brush t) w)
           (workbench-canvas-insert workbench-panel--image alternate
                                    'keymap workbench-panel--map 'pointer 'arrow
                                    'cursor-intangible t)

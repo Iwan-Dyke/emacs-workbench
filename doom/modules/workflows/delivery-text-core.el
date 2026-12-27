@@ -114,7 +114,7 @@
     (workbench-delivery--ink
      (concat "   " (workbench-delivery--pace-label pace t))
      (pcase (workbench-delivery--pace-tone pace)
-       (:bad 'error) (:warn 'warning) (:accent 'font-lock-keyword-face) (_ 'shadow)))))
+       (:bad 'error) (:warn 'warning) (:active 'font-lock-keyword-face) (_ 'shadow)))))
 
 (provide 'workbench-delivery-text-core)
 ;;; delivery-text-core.el ends here
