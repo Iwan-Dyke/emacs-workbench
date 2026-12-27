@@ -900,6 +900,26 @@
         (should-not (workbench-knot--debounce s))
         (should-not (workbench-knot--poll s))))))
 
+(ert-deftest knot/immediate-refresh-consumes-the-file-event-only-once ()
+  (workbench-test-knot--worker ""
+    (let ((workbench-knot-debounce 60) (reads 0))
+      (cl-letf (((symbol-function 'workbench-knot--request)
+                 (lambda (_ _payload started _callback)
+                   (cl-incf reads) (funcall started 'reader))))
+        (workbench-knot--changed s)
+        (let ((event (workbench-knot--debounce s)))
+          (workbench-knot-refresh)
+          (should (= 1 reads))
+          (should-not (memq event timer-list))
+          (funcall (timer--function event))
+          (should-not (workbench-knot--pending s))
+          ;; A later edit still owns its own delayed read.
+          (workbench-knot--changed s)
+          (let ((later (workbench-knot--debounce s)))
+            (funcall (timer--function event))
+            (should (eq later (workbench-knot--debounce s)))
+            (should-not (workbench-knot--pending s))))))))
+
 (ert-deftest knot/unchanged-replies-require-the-sent-signature ()
   (workbench-test-knot--worker ""
     (let ((old (workbench-knot--model s)) sent finish)

@@ -194,8 +194,16 @@ Independent frames and write jobs must never cancel each other."
               (push (cons dir descriptor) (workbench-knot--watches s))
               (push (cons dir identity) (workbench-knot--watch-ids s)))))))))
 
+(defun workbench-knot--cancel-debounce (s)
+  "Retire the file change timer for S before it can queue another read."
+  (when-let* ((timer (workbench-knot--debounce s)))
+    (setf (workbench-knot--debounce s) nil)
+    (cancel-timer timer)))
+
 (defun workbench-knot--refresh (s &optional force)
   (when (workbench-knot--active-p s)
+    ;; A read requested now also covers any already observed file events.
+    (workbench-knot--cancel-debounce s)
     (cond
      ((not (workbench-knot--granted-p s))
       (workbench-knot--unwatch s)
@@ -232,12 +240,14 @@ Independent frames and write jobs must never cancel each other."
   (when (workbench-knot--active-p s)
     (cl-incf (workbench-knot--generation s))
     (setf (workbench-knot--pending s) nil)
-    (when-let* ((timer (workbench-knot--debounce s))) (cancel-timer timer))
-    (setf (workbench-knot--debounce s)
-          (run-at-time (max 0.05 workbench-knot-debounce) nil
-                       (lambda ()
-                         (setf (workbench-knot--debounce s) nil)
-                         (workbench-knot--refresh s))))))
+    (workbench-knot--cancel-debounce s)
+    (let (timer)
+      (setq timer (run-at-time (max 0.05 workbench-knot-debounce) nil
+                               (lambda ()
+                                 (when (eq timer (workbench-knot--debounce s))
+                                   (setf (workbench-knot--debounce s) nil)
+                                   (workbench-knot--refresh s)))))
+      (setf (workbench-knot--debounce s) timer))))
 
 (defun workbench-knot--monitor (s)
   (when (workbench-knot--granted-p s)
@@ -260,10 +270,9 @@ Independent frames and write jobs must never cancel each other."
 
 (defun workbench-knot--stop-monitor (s)
   "Release the watches, polling and workers owned by session S."
-  (dolist (timer (list (workbench-knot--debounce s) (workbench-knot--poll s)))
-    (when timer (cancel-timer timer)))
-  (setf (workbench-knot--debounce s) nil (workbench-knot--poll s) nil
-        (workbench-knot--pending s) nil)
+  (workbench-knot--cancel-debounce s)
+  (when-let* ((timer (workbench-knot--poll s))) (cancel-timer timer))
+  (setf (workbench-knot--poll s) nil (workbench-knot--pending s) nil)
   (workbench-knot--unwatch s)
   (let ((jobs (list (workbench-knot--reader s) (workbench-knot--writer s))))
     (setf (workbench-knot--reader s) nil (workbench-knot--writer s) nil)
