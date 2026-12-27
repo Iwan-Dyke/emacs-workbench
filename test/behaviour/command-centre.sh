@@ -340,27 +340,46 @@ test_cc_refresh() {
                                               (not (frame-parent frame))))
                                        (frame-list))
            (save-window-excursion
+             ;; The resize timer uses the active view and its cache. Both
+             ;; must belong to this fixture, even if the last test used PACE.
              (let ((workbench-cc--buffer-name "*test-tall-cc*")
-                   (svg (image-type-available-p (quote svg))))
+                   (workbench/command-centre-view (quote ic))
+                   (workbench-cc--data nil)
+                   svg)
                (unwind-protect
                    (progn
                      (delete-other-windows)
                      (switch-to-buffer (get-buffer-create workbench-cc--buffer-name))
                      ;; Fixed data can fit in one tall frame. Force overflow
                      ;; for both the two-column SVG and the native text view.
-                     (let ((height (window-body-height nil t)))
-                       (if svg
-                           (workbench-cc--render-svg
-                            (list :time "today" :infra
-                                  (list :containers (make-list (max 90 (ceiling height 8)) "fixture")))
-                            (max 680 (window-body-width nil t)) height 1)
-                         (workbench-cc--render
-                          (list :time "today" :commits (make-list (max 90 (* 2 (window-body-height)))
-                                (quote (:repo "Workbench" :time "now" :msg "Review")))))))
+                     (setq svg (and (>= (window-body-width nil t) 680)
+                                    (image-type-available-p (quote svg)))
+                           workbench-cc--data
+                           (if svg
+                               (list :time "today" :infra
+                                     (list :containers
+                                           (make-list (max 90 (ceiling (window-body-height nil t) 8))
+                                                      "fixture")))
+                             (list :time "today" :commits
+                                   (make-list (max 90 (* 2 (window-body-height)))
+                                              (quote (:repo "Workbench" :time "now" :msg "Review"))))))
+                     ;; Expand from a split, then wait for the real deferred
+                     ;; repaint before checking overflow and scrolling.
+                     (let ((other (split-window-below)))
+                       (workbench-cc--render-current)
+                       (delete-window other))
+                     (workbench-cc--on-resize)
+                     (let ((deadline (+ (float-time) 2)))
+                       (while (and workbench-view--resize-timer (< (float-time) deadline))
+                         (sit-for 0.03)))
                      (redisplay t)
-                     (and (> (count-lines (point-min) (point-max)) 20)
+                     (and (not workbench-view--resize-timer)
+                          (equal workbench-cc--last-viewport (workbench-cc--viewport (selected-window)))
+                          (> (count-lines (point-min) (point-max)) 20)
                           (not (pos-visible-in-window-p (1- (point-max))))
-                          (if svg (get-text-property (point-min) (quote display))
+                          (if svg
+                              (let ((slice (get-text-property (point-min) (quote display))))
+                                (eq (image-property (cadr slice) :type) (quote svg)))
                             (and (not (nth 2 workbench-cc--last-viewport))
                                  (string-search "Review" (buffer-string))))
                           (progn (scroll-up-command) (redisplay t)
