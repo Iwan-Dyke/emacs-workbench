@@ -41,6 +41,10 @@ class Boundaries(unittest.TestCase):
 """, encoding="utf-8")
             subprocess.run([sys.executable, "-I", HERE / "map.py", "out"], cwd=tree,
                            stdout=subprocess.PIPE, check=True)
+            modules = tree / "doom/modules"
+            with (tree / "out/modules.csv").open(encoding="utf-8") as stream:
+                self.assertEqual({str(path.relative_to(modules)) for path in modules.rglob("*.el")},
+                                 {row["module"] for row in csv.DictReader(stream)})
             check = subprocess.run([sys.executable, "-I", HERE / "boundaries.py", "out"],
                                    cwd=tree, capture_output=True, text=True)
             self.assertNotEqual(0, check.returncode)

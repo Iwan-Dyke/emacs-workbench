@@ -128,7 +128,8 @@
 (dolist (file (append (list (expand-file-name "doom/config.el"))
                       (directory-files-recursively "doom/modules" "\\.el\\'")
                       (directory-files-recursively "test/unit" "test-.*\\.el\\'")))
-  (wb-audit-read-file file))
+  ;; Emacs 30 can return relative paths for a relative directory.
+  (wb-audit-read-file (expand-file-name file)))
 (with-temp-file (getenv "WORKBENCH_INVENTORY_JSON")
   (insert (json-encode
            (vector (vconcat (nreverse wb-audit-files))

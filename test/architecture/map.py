@@ -38,6 +38,8 @@ def write(name, fields, rows):
 
 stats = {mod(f): (lines, funcs, commands)
          for f, lines, forms, funcs, commands, tests in meta if mod(f)}
+if not stats:
+    raise SystemExit("No Lisp modules found in the inventory")
 defcounts = collections.Counter(n for f,n,*_ in definitions if mod(f))
 defs = {n: mod(f) for f,n,*_ in definitions if mod(f) and defcounts[n]==1}
 owners = {}
