@@ -160,8 +160,9 @@
 (defun workbench-delivery--overview-keys ()
   "Describe the navigation level without relying on colour or indentation."
   (if (consp workbench-delivery--target)
-      '("j/k" "move" "h/q" "back" "i" "ticket" "RET" "evidence")
-    '("j/k" "workflows" "Tab" "toggle" "S-Tab" "all" "l/RET" "tickets" "i" "Feature" "T" "Tasks")))
+      '("j/k" "move" "h/q" "back" "i" "ticket" "RET" "evidence" "SPC ?" "actions")
+    '("j/k" "workflows" "Tab" "toggle" "S-Tab" "all" "l/RET" "tickets" "i" "Feature"
+      "T" "Tasks" "SPC ?" "actions")))
 
 (defun workbench-delivery--tree-row (row)
   "Insert ROW and its expandable children."

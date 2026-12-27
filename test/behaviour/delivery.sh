@@ -24,6 +24,15 @@ test_delivery() {
               (= 0 (wb-delivery-calls "detail")) (= 0 (wb-delivery-calls "unexpected")))'
     delivery_check "the Org cache gets only personal WIP" \
         '(equal (workbench-delivery--keys (workbench-jira-cache-tickets)) (quote ("WB-101")))'
+    delivery_check "the finder respects PACE remaps and opens the selected Feature in Emacs" \
+        '(let ((rows (workbench-actions--choices)))
+           (and (assoc "Support another workflow" rows)
+                (not (assoc "Start typing" rows))
+                (eq (key-binding "?") (quote workbench-delivery-help))
+                (progn (execute-kbd-macro (vconcat (kbd "SPC ?") "ticket details" (kbd "RET")))
+                       (eq workbench-delivery--page (quote source)))
+                (equal (workbench-delivery--key) "WB-10")
+                (wb-delivery-key "q") (wb-delivery-overview-p)))'
     delivery_check "Enter or l enters tickets, i inspects the selection, h or q returns to its Feature" \
         '(wb-delivery-branch)'
     delivery_check "Tab pins separate reports and Shift-Tab folds all after a refresh" \

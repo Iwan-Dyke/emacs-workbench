@@ -138,10 +138,11 @@
 
 (defun workbench-links--strip ()
   (let ((w (window-body-width)))
-    (if (< w 74) "  j/k move   RET open   q back"
+    (if (< w 74) (concat "  j/k move   RET open   q back" (when (> w 49) "   SPC ? actions"))
       (concat "  j/k move    RET open    "
               (if workbench-links--remove "D remove step" "t trace code")
-              "    r reread    q back" (if (> w 96) "    C-c v text    +/- scale" "")))))
+              "    r reread    q back" (when (> w 82) "    SPC ? actions")
+              (when (> w 112) "    C-c v text    +/- scale")))))
 
 (define-derived-mode workbench-links-mode special-mode "Project links"
   (buffer-disable-undo)
