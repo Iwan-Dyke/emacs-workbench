@@ -40,11 +40,13 @@ separate terminal from `a` on Home. `Ctrl-t` still toggles the popup shell.
 | Close the selected session | `x` and confirm. From within a tool use `SPC TAB d` |
 | Refresh the local display | `R`. Use the tool itself for fresh data |
 | Adjust size or switch to text | `+`, `-`, `0` to reset, `Ctrl-c v` for this buffer |
+| Switch the whole profile between text and graphics | `SPC w t`, then choose [Matrix / Terminal or Matrix / Graphical](profiles.md#matrix-themes) |
 | Find an action | `?` here, `SPC ?` in normal mode or `Ctrl-x ?` while typing |
 
 On Emacs 32, Home uses the same Canvas toolkit as the other dashboards.
 It fits one, two or three columns to the window. Older builds, terminals
-and very small windows get clickable text rows. Set
+and very small windows get text rows. Use `j` and `k` to move vertically,
+`Enter` to open, or press a row's letter. Set
 `(setq workbench-dashboard-canvas nil)` in your local profile for text by default.
 
 ## Read the status

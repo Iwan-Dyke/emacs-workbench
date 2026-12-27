@@ -66,7 +66,7 @@ or `h j k l`, then Enter. `x` asks before ending a session. `q` goes back.
 | `SPC w l` | [Browse local PowerPoints](slides.md#local-powerpoints). `a` adds a folder, `h/l` navigates the tree, `TAB` folds or expands, `T` toggles thumbnails, `/` searches and `RET` opens a deck or slide |
 | `SPC w v` | [Present a PowerPoint in Dired, a saved Org or Slidev slide at point, or resume Slides](slides.md). Use `L` for the library, `d` for demos, `o` to open and `?` for help |
 | `SPC w p`, `SPC w a` | Show profile or default agent |
-| `SPC w t` | Switch theme |
+| `SPC w t` | Choose [Matrix / Terminal, Matrix / Graphical or Wayne Tech](profiles.md#matrix-themes) |
 | `SPC w r` | Resize with `h l` for width, `j k` for height, `=` to balance, `Esc` to exit |
 | `SPC f m`, `SPC e` | Open Dired or toggle the project tree |
 | `SPC p o`, `SPC p O` | Open the full coding layout or just the project workspace |

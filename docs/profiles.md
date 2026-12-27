@@ -23,10 +23,60 @@ frame leaves its daemon available for reconnection.
 | Personal | `workbench-personal` | Codex | [Home](home.md), `u` for Resume |
 | Work | `workbench-work` | Kiro via `kiro-cli` | [Home](home.md), `p` for PACE |
 
-Use `SPC w p` and `SPC w a` to check the active profile and agent. Both
-profiles start with Wayne Tech. `SPC w t` switches themes at runtime.
+Use `SPC w p` and `SPC w a` to check the active profile and agent.
 `M-x workbench-cc-open` opens Command Centre on demand. Personal defaults
 to the individual view.
+
+## Matrix themes
+
+Press **`SPC w t`** in normal mode, type `terminal` or `graphical` and press
+Enter. The picker names the current theme. You can also search for `matrix`
+with `SPC ?`. Both profiles still start with **Wayne Tech** unless configured.
+
+| Matrix / Terminal | Matrix / Graphical |
+| --- | --- |
+| ![Home as a green-on-black text menu](images/matrix-terminal.png) | ![The same selection on the Home tile grid](images/matrix-graphical.png) |
+| Text rows, keyboard hints and a bright selection on black, even in a desktop window. | Canvas tiles, diagrams and slide previews where supported, with dark green surfaces and softer text. |
+
+Switching themes applies to the current profile's daemon and all its frames.
+It preserves your place, open shells and per-view choices. A dashboard you
+set to text with `Ctrl-c v` stays in text when you return to Graphical.
+Press `Ctrl-c v` again there to restore automatic layout. Canvas requires
+a graphical Emacs 32 build with Canvas support.
+
+Terminal uses text for PACE, the KNOT graph, slide titles and available
+slide text. It skips automatic media previews, thumbnail jobs and Office
+rendering. A picture-only deck needs a graphical view to see the artwork.
+Switch to Graphical and use `g` to request a [trusted PowerPoint preview](slides.md).
+Explicit file visits, exports and web image choices remain yours.
+
+### Run inside a terminal
+
+```bash
+workbench terminal personal
+workbench terminal work
+```
+
+This opens Home in the calling terminal using the profile's usual daemon.
+Omitting the profile selects personal. Use `Ctrl-x Ctrl-c` to detach the
+client. Run the command again to reconnect. The terminal always uses text.
+Choose Graphical in a shared daemon to keep Canvas in desktop windows at
+the same time. `Ctrl-t` still toggles your popup shell inside Workbench.
+
+### Remember a theme
+
+`SPC w t` lasts for the current session. To start Work in Terminal and
+Personal in Graphical, put this in your untracked `doom/profiles/local.el`.
+
+```elisp
+(setq workbench/default-theme
+      (if (equal workbench/profile "work")
+          'workbench-matrix-terminal
+        'workbench-matrix))
+```
+
+The existing `workbench-matrix` name selects Graphical. Remove the override
+to restore the default on the next daemon start.
 
 ## Local settings
 

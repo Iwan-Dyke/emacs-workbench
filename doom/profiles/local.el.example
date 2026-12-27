@@ -5,6 +5,11 @@
 
 (setq user-full-name "Your Name")
 
+;; SPC w t switches the running profile. To change its startup theme,
+;; choose workbench-matrix (graphical), workbench-matrix-terminal (text)
+;; or leave the default workbench-wayne-tech.
+;; (setq workbench/default-theme 'workbench-matrix-terminal)
+
 ;; Both daemons read this file. Keep Jira settings in a work-only guard.
 ;; Jira CLI handles authentication. Use p in Command Centre to add people.
 ;; (when (equal workbench/profile "work")
