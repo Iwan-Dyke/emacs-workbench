@@ -1,8 +1,21 @@
 ;;; test-dashboard-canvas.el --- Project and Repos dashboard contracts -*- lexical-binding: t; -*-
 
 (require 'test-helper)
+(require 'face-remap)
 (workbench-test-load-module "modules/workflows/repos")
 (workbench-test-load-module "modules/workflows/project-dashboard")
+
+(ert-deftest dashboard-canvas/monitor-and-local-text-zoom-compose-once ()
+  (let ((height 27) (text-scale-mode t) (text-scale-mode-step 1.2)
+        (text-scale-mode-amount 0))
+    (cl-letf (((symbol-function 'frame-char-height) (lambda (_) height)))
+      (should (= 150 (workbench-panel--zoom nil)))
+      (setq text-scale-mode-amount 1)
+      (should (= 175 (workbench-panel--zoom nil)))
+      (setq height 18)
+      (should (= 115 (workbench-panel--zoom nil)))
+      (setq text-scale-mode nil)
+      (should (= 100 (workbench-panel--zoom nil))))))
 
 (ert-deftest dashboard-canvas/common-density-follows-the-least-capable-frame ()
   (let ((workbench-dashboard-canvas t) (windows '(narrow wide)))

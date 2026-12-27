@@ -297,10 +297,12 @@
     (dom-set-attribute svg 'height (round (* height scale)))
     svg))
 
-(defun workbench-cc--render-svg (data width height scale)
-  "Display DATA for WIDTH and HEIGHT at SCALE, slicing long boards for scrolling."
+(defun workbench-cc--render-svg (data width height scale &optional zoom)
+  "Fit DATA into WIDTH and HEIGHT at backing SCALE and logical type ZOOM."
   (let* ((buf (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode))
-         (svg (workbench-cc--svg-document data width height scale))
+         (unit (/ (or zoom 100) 100.0))
+         (svg (workbench-cc--svg-document data (floor width unit) (floor height unit)
+                                         (* scale unit)))
          (extent (/ (dom-attr svg 'height) (float scale)))
          (tall (> extent height)))
     (with-current-buffer buf
@@ -311,7 +313,7 @@
         (erase-buffer)
         (setq-local truncate-lines t line-prefix nil wrap-prefix nil)
         (if tall
-            (insert-sliced-image image nil nil (ceiling extent 22) 1)
+            (insert-sliced-image image nil nil (ceiling extent (* 22 unit)) 1)
           (insert-image image))
         (workbench-view-restore-selections
          rows (lambda (row)

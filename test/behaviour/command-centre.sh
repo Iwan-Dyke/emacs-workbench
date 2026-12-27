@@ -352,8 +352,7 @@ test_cc_refresh() {
                      (switch-to-buffer (get-buffer-create workbench-cc--buffer-name))
                      ;; Fixed data can fit in one tall frame. Force overflow
                      ;; for both the two-column SVG and the native text view.
-                     (setq svg (and (>= (window-body-width nil t) 680)
-                                    (image-type-available-p (quote svg)))
+                     (setq svg (nth 2 (workbench-cc--viewport (selected-window)))
                            workbench-cc--data
                            (if svg
                                (list :time "today" :infra

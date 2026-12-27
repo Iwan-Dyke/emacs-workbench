@@ -24,6 +24,7 @@
 (declare-function workbench-cc-canvas--windows "command-centre-surface")
 (declare-function workbench-cc--prepare-text "command-centre-surface")
 (declare-function workbench-view-window "../tools/display")
+(declare-function workbench-view-font-zoom "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-cc--open-ticket "command-centre-text")
 (declare-function workbench-cc--infra-pip "command-centre-text")
@@ -61,7 +62,7 @@ are never sent to the message log by this option."
   "Zoom percentage at the start of the current trackpad gesture.")
 
 (defun workbench-cc-canvas--viewport (window)
-  "Return logical image dimensions, scale and footer width for WINDOW.
+  "Return logical dimensions, backing scale, footer columns and type zoom.
 All windows on the board share one image.  The narrowest window can be
 taller than another copy, so compute the available height independently."
   (let* ((windows (or (workbench-cc-canvas--windows) (list window)))
@@ -71,7 +72,8 @@ taller than another copy, so compute the available height independently."
                           minimize (- (window-body-height w t)
                                       (* rows (frame-char-height (window-frame w)))))))
     (list (max 1 (- (window-body-width window t) 4))
-          (max 1 height) (workbench-cc-canvas--pixel-scale (window-frame window)) width)))
+          (max 1 height) (workbench-cc-canvas--pixel-scale (window-frame window)) width
+          (workbench-view-font-zoom (window-frame window)))))
 
 (defun workbench-cc-canvas--hints (width &optional embedded)
   "Return command hints for WIDTH cells, including the EMBEDDED board exit."
@@ -135,7 +137,8 @@ taller than another copy, so compute the available height independently."
          (selected (plist-get state :selected))
          (previous (plist-get state :layout))
          (layout (workbench-cc-canvas--layout model width height k selected
-                                              (or previous retained) page workbench-cc-canvas-zoom)))
+                                              (or previous retained) page workbench-cc-canvas-zoom
+                                              (nth 4 workbench-cc--last-viewport))))
     (workbench-cc-canvas--paint
      (workbench-canvas-image-surface image) model layout selected previous)
     (setq workbench-cc-canvas--state (plist-put state :layout layout))

@@ -18,6 +18,7 @@
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 (declare-function workbench-canvas-redraw "../tools/canvas-ui")
 (declare-function workbench-view-window "../tools/display")
+(declare-function workbench-view-font-zoom "../tools/display")
 (declare-function workbench-view-check-graphics "../tools/display")
 (declare-function text-scale-set "face-remap")
 (declare-function text-scale-increase "face-remap")
@@ -62,11 +63,9 @@
 
 (defun workbench-panel--zoom (frame)
   "Follow FRAME's type size and the buffer's native text scaling."
-  (let* ((step (if (bound-and-true-p text-scale-mode) text-scale-mode-amount 0))
-         (height (* (frame-char-height frame)
-                    (expt (or (bound-and-true-p text-scale-mode-step) 1.2) step))))
-    (cond ((< height 16) 85) ((< height 20) 100) ((< height 23) 115)
-          ((< height 27) 130) ((< height 31) 150) ((< height 36) 175) (t 200))))
+  (workbench-view-font-zoom
+   frame (and (bound-and-true-p text-scale-mode)
+              (expt (or (bound-and-true-p text-scale-mode-step) 1.2) text-scale-mode-amount))))
 
 (defun workbench-panel-columns (&optional window)
   "Return usable text columns in WINDOW, including native text scaling."

@@ -7,6 +7,7 @@
 (unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
 (declare-function workbench-view-text-only-p "../tools/display")
 (declare-function workbench-view-graphics-p "../tools/display")
+(declare-function workbench-view-font-zoom "../tools/display")
 (declare-function workbench-cc-canvas-available-p "command-centre-surface")
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
@@ -85,13 +86,16 @@
   "Last dashboard viewport, or column count for a text team board.")
 
 (defun workbench-cc--viewport (window)
-  "Return the available pixel dimensions and SVG scale for WINDOW.
+  "Return pixel dimensions, SVG backing scale and type zoom for WINDOW.
 The wide layout needs room for its repository status and timestamp columns."
-  (let ((width (window-body-width window t))
-        (frame (window-frame window)))
+  (let* ((width (window-body-width window t))
+         (frame (window-frame window))
+         (zoom (max 100 (workbench-view-font-zoom frame))))
     (list width (window-body-height window t)
-          (and (>= width 680) (workbench-view-graphics-p frame) (image-type-available-p 'svg)
-               (max 1 (or (and (fboundp 'frame-scale-factor) (frame-scale-factor frame)) 1))))))
+          (and (>= (* 100 width) (* 680 zoom))
+               (workbench-view-graphics-p frame) (image-type-available-p 'svg)
+               (max 1 (or (and (fboundp 'frame-scale-factor) (frame-scale-factor frame)) 1)))
+          zoom)))
 
 (defun workbench-cc--render (data)
   "Render individual DATA for the actual window displaying the dashboard."

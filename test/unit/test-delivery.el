@@ -454,6 +454,18 @@
                     (should (and (>= x 0) (>= y 0) (<= (+ x w) width) (<= (+ y h) height)))
                     (should (workbench-cc-canvas--inside-p (cdr pair) x y))))))))))))
 
+(ert-deftest delivery/scaled-view-follows-font-and-keeps-manual-zoom-and-selection ()
+  (let ((model '(:rows ((:id "A") (:id "B") (:id "C") (:id "D") (:id "E") (:id "F")))))
+    (dolist (k '(1 2))
+      (dolist (layout '(workbench-delivery--rows-layout workbench-delivery--layout))
+        (let* ((viewport (list 1920 1050 k 150 150))
+               (automatic (funcall layout viewport model "F" nil nil))
+               (manual (funcall layout viewport model "F" 100 nil)))
+          (should (= 150 (plist-get automatic :zoom)))
+          (should (= 100 (plist-get manual :zoom)))
+          (should (assoc "F" (plist-get automatic :hits)))))
+      (should-not (workbench-delivery--rows-layout (list 430 900 k 38 150) model "A" nil nil)))))
+
 (ert-deftest delivery/rows-fit-every-workflow-in-one_column-at-every-scale ()
   (let ((model '(:rows ((:id "A") (:id "B") (:id "C")))))
     (dolist (width '(700 910 1280 1800 2560))

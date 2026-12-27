@@ -14,6 +14,14 @@ By default consult the enabled themes, independent of startup preferences."
 Frame ownership, geometry and explicit file exports are independent of this."
   (and (not (workbench-view-text-only-p)) (display-graphic-p frame)))
 
+(defun workbench-view-font-zoom (frame &optional text-scale)
+  "Choose a supported UI percentage for FRAME and optional buffer TEXT-SCALE.
+The native row height already accounts for desktop and monitor font sizing.
+The number of backing pixels per display pixel is a separate decision."
+  (let ((height (* (frame-char-height frame) (or text-scale 1))))
+    (cond ((< height 16) 85) ((< height 20) 100) ((< height 23) 115)
+          ((< height 27) 130) ((< height 31) 150) ((< height 36) 175) (t 200))))
+
 (defun workbench-view-check-graphics ()
   "Explain how to restore graphics before changing a local view preference."
   (when (workbench-view-text-only-p)

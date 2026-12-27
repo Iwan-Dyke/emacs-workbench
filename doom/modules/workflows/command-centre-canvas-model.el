@@ -217,9 +217,9 @@ first card."
   "Can WIDTH and HEIGHT hold a single lane and a card at scale UNIT?"
   (and (>= width (* 190 unit)) (>= height (* 198 unit))))
 
-(defun workbench-cc-canvas--fit (width height &optional preferred lanes)
+(defun workbench-cc-canvas--fit (width height &optional preferred lanes type-zoom)
   "Choose a zoom for logical WIDTH and HEIGHT, respecting PREFERRED and LANES.
-Auto fit shows all the lanes at up to 100% when possible.  In a narrow
+Auto fit shows all the lanes at up to TYPE-ZOOM when possible.  In a narrow
 split, page through a readable subset.  Temporarily cap larger presets
 so resizing cannot hide the selected card."
   (let* ((levels (reverse workbench-cc-canvas--zoom-levels))
@@ -227,7 +227,8 @@ so resizing cannot hide the selected card."
          (budget (/ (* 100 width) workbench-cc-canvas--lane-width))
          (fit (/ budget (or lanes (length workbench-cc-canvas--queues))))
          (target (cond ((memq preferred levels) preferred)
-                       ((>= fit (car workbench-cc-canvas--zoom-levels)) (min fit 100))
+                       ((>= fit (car workbench-cc-canvas--zoom-levels))
+                        (min fit (max 100 (or type-zoom 100))))
                        ;; If some lanes are hidden, shrink one step if it reveals another.
                        ((> (/ budget 85) (/ budget 100)) 85)
                        (t 100))))
@@ -281,15 +282,15 @@ Keep ROW in view and retain the scroll PREVIOUS-OFFSET while it fits."
           :more (when (> total slots)
                   (list (+ x pad) (- (+ y h) pad footer) cw footer)))))
 
-(defun workbench-cc-canvas--layout (model width height k &optional selected previous page zoom)
+(defun workbench-cc-canvas--layout (model width height k &optional selected previous page zoom type-zoom)
   "Lay MODEL out on a WIDTH by HEIGHT canvas at device scale K.
-ZOOM is a percentage.  It changes the grid and typography without changing
-the image dimensions or the conversion between mouse and image coordinates.
+ZOOM overrides the automatic TYPE-ZOOM. It changes grid and type without
+changing image dimensions or the conversion from mouse to image coordinates.
 Prefer all lanes.  On splits slide a readable subset into view.
 Rectangles are (X Y WIDTH HEIGHT).  Keep SELECTED visible, retaining
 the scroll positions from PREVIOUS unless PAGE overrides a lane offset."
   (let* ((zoom (workbench-cc-canvas--fit (/ width k) (/ height k) zoom
-                                          (length (plist-get model :columns))))
+                                          (length (plist-get model :columns)) type-zoom))
          (unit (/ (* k zoom) 100.0))
          (columns (plist-get model :columns))
          (count (length columns))

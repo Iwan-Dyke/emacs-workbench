@@ -565,6 +565,12 @@
                  (when (>= width 36) (should (string-search "0 fit" (car lines))))
                  (dolist (line lines) (should (< (string-width line) width))))))))
 
+(ert-deftest cc-canvas/automatic-zoom-honours-the-frame-font-and-lane-budget ()
+  (should (= 150 (workbench-cc-canvas--fit 3840 2050 nil 4 150)))
+  (should (= 85 (workbench-cc-canvas--fit 3840 2050 85 4 150)))
+  (should (= 100 (workbench-cc-canvas--fit 800 600 nil 4 150)))
+  (should (= 100 (workbench-cc-canvas--fit 3840 2050 nil 4 100))))
+
 (ert-deftest cc-canvas/shared-board-fits-both-the-narrowest-and-the-shortest-window ()
   (let ((workbench-cc--buffer-name (buffer-name))
         (workbench-cc-canvas-pixel-scale 2))
@@ -579,12 +585,12 @@
                (lambda (w &optional _) (if (eq w 'short) 320 700)))
               ((symbol-function 'window-frame) #'identity)
               ((symbol-function 'frame-char-height) (lambda (_) 20)))
-      (should (equal (workbench-cc-canvas--viewport 'narrow) '(436 260 2 55)))
+      (should (equal (workbench-cc-canvas--viewport 'narrow) '(436 260 2 55 115)))
       ;; A second frame can require unscaled pixels even when the first
       ;; one is narrowest, has reliable transforms and requests density 2.
       (cl-letf (((symbol-function 'window-system)
                  (lambda (frame) (if (eq frame 'short) 'ns 'x))))
-        (should (equal (workbench-cc-canvas--viewport 'narrow) '(436 260 1 55)))))))
+        (should (equal (workbench-cc-canvas--viewport 'narrow) '(436 260 1 55 115)))))))
 
 (ert-deftest cc-canvas/mixed-terminal-and-gui-need-a-common-renderer ()
   (let ((workbench-cc--buffer-name (buffer-name)) (windows '(graphic tty)))

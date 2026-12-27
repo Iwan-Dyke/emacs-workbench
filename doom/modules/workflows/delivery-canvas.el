@@ -58,11 +58,11 @@
 PREFERRED is a zoom percentage. EXPANDED shows a branch under the cards.
 AUTO keeps multiple workflows visible as a compact tree in a narrow split.
 Return nil for a native tree when even one complete card cannot fit."
-  (pcase-let* ((`(,width ,height ,k ,columns) viewport)
+  (pcase-let* ((`(,width ,height ,k ,columns ,type-zoom) viewport)
                (rows (plist-get model :rows))
                (target (max 1 (min 3 (length rows) (floor width (* 0.85 370)))))
                (levels (reverse workbench-cc-canvas--zoom-levels))
-               (limit (or preferred 115))
+               (limit (or preferred (max 115 (or type-zoom 100))))
                (zoom (cl-loop for z in levels
                               for unit = (/ z 100.0)
                               when (and (<= z limit) (>= height (* (if expanded 724 566) unit))
@@ -156,11 +156,11 @@ Use the native text tree when a split would require automatic 75% zoom."
 Keep SELECTED and its ticket KEY visible. Respect PREFERRED zoom, PEOPLE,
 the OPENED workflow IDs and each table's scroll position in OFFSETS.
 All targets share the geometry used for drawing."
-  (pcase-let* ((`(,width ,height ,k ,columns) viewport)
+  (pcase-let* ((`(,width ,height ,k ,columns ,type-zoom) viewport)
                (rows (plist-get model :rows))
                (pos (or (cl-position selected rows :key (lambda (r) (plist-get r :id)) :test #'equal) 0))
                (levels (reverse workbench-cc-canvas--zoom-levels))
-               (limit (or preferred (if (< width 1420) 100 115)))
+               (limit (or preferred (max (if (< width 1420) 100 115) (or type-zoom 100))))
                (measure
                 (lambda (z)
                   (let* ((unit (/ z 100.0)) (pad (round (* 18 unit)))
@@ -177,7 +177,10 @@ All targets share the geometry used for drawing."
                         (when (if rows (nth pos sizes) (>= room (* 340 unit)))
                           (list z unit pad gap top cw room sizes)))))))
                (choices (delq nil (mapcar measure levels)))
-               (choice (if preferred (car choices) (workbench-delivery--fit-rows choices))))
+               ;; On dense displays page through the headings instead of
+               ;; shrinking the text back down to fit the entire team.
+               (choice (if (or preferred (> limit 115)) (car choices)
+                         (workbench-delivery--fit-rows choices))))
     (when choice
       (pcase-let* ((`(,zoom ,unit ,pad ,gap ,top ,cw ,room ,sizes) choice)
                    (hs (mapcar (lambda (size) (if size (round (* unit (plist-get size :height)))

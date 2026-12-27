@@ -849,7 +849,7 @@
           (run-hooks 'doom-load-theme-hook)
           (should (= (length draws) 1)))))))
 
-(defun workbench-test--svg (data width scale)
+(defun workbench-test--svg (data width scale &optional zoom)
   "Capture the DOM handed to Emacs without depending on an image library."
   (workbench-test-with-command-centre
     (let (document)
@@ -858,8 +858,22 @@
                  (lambda (svg &rest _) (setq document svg) 'image))
                 ((symbol-function 'insert-image) #'ignore)
                 ((symbol-function 'insert-sliced-image) #'ignore))
-        (workbench-cc--render-svg data width 960 scale)
+        (workbench-cc--render-svg data width 960 scale zoom)
         document))))
+
+(ert-deftest cc-svg/font-zoom-scales-type-without-overflow-or-double-backing-scale ()
+  (dolist (backing '(1 2))
+    (let ((svg (workbench-test--svg '(:time "today") 1920 backing 150)))
+      (should (= (dom-attr svg 'width) (* 1920 backing)))
+      (should (string-prefix-p "0 0 1280 " (dom-attr svg 'viewBox)))))
+  (let ((width 1019) (custom-enabled-themes '(workbench-matrix)))
+    (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) width))
+              ((symbol-function 'frame-char-height) (lambda (&rest _) 27))
+              ((symbol-function 'display-graphic-p) (lambda (&optional _) t))
+              ((symbol-function 'image-type-available-p) (lambda (_) t)))
+      (should-not (nth 2 (workbench-cc--viewport (selected-window))))
+      (setq width 1020)
+      (should (nth 2 (workbench-cc--viewport (selected-window)))))))
 
 (ert-deftest cc-svg/wide-views-use-available-width-for-names-and-standup ()
   (let* ((name "some-extremely-lengthy-repo-name-here")
