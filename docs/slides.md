@@ -29,9 +29,10 @@ These are full HD exports from the same Canvas painter used in Emacs.
 
 1. Press `SPC w l`, then `a`. Choose an existing folder. Repeat for other
    folders in this profile. A single `~/Documents/Slides/` works too.
-2. Click a folder to unfold it. Click a PowerPoint name to open it, then
-   click a **thumbnail or title** to jump straight to that slide. The small
-   arrows expand or collapse branches while keeping focus in the tree.
+2. Click a folder to unfold it. Press `RET` on a PowerPoint name to open
+   the viewer. For graphics and thumbnails, press `g` and approve that
+   conversion only if you trust the file. Click a **title or thumbnail**
+   to jump to a slide. The small arrows fold branches in the tree.
 3. In the preview, use `j/k` to turn pages. The triangle marks the current
    slide. `TAB` focuses that slide in the tree. `q` closes the preview
    and returns to your original row. Press `q` again to leave Slides.
@@ -81,8 +82,8 @@ read only metadata. Keep synced files locally available for offline use.
 
 ### Viewing options
 
-Opening or expanding a deck uses the local text reader. To view graphics
-for a deck you trust, focus the viewer with `Tab`, press `g` and confirm
+Opening or expanding a modern deck uses the local text reader. For graphics
+on a trusted deck, press `RET` on its name, press `g` in the viewer and confirm
 the file name. Declining keeps a modern deck in text mode. Legacy decks
 require approval because they have no local text reader. Approval applies
 to one conversion of the selected revision. A reload asks again.
@@ -134,7 +135,7 @@ one configured source, or add a smaller branch with `a`. `c` restores the
 full scope. The reader limits input
 to 512 MiB and 1,500 slides, with separate XML and process output limits.
 
-LibreOffice runs with your account's file and network permissions. The
+LibreOffice runs with your account's [file and network permissions](../design_decisions/0085-require-trust-before-office-conversion.md). The
 temporary profile keeps conversions separate from ordinary Office sessions
 and disables macros. It provides no process isolation. Detected active
 content or external media in modern files still prevent conversion even
