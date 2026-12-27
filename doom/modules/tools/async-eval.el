@@ -119,7 +119,7 @@ marker inside a result string is just data."
   "Run COMMAND as an argument list without a shell in `default-directory'.
 Replace any existing job with the same KEY.  Send optional INPUT on stdin.
 CALLBACK receives the exit code and combined output, or a symbol and an
-empty string on startup failure, TIMEOUT in seconds or LIMIT in characters.
+empty string on startup failure, TIMEOUT in seconds or LIMIT in UTF-8 bytes.
 LABEL identifies the process.  A cancelled job never delivers a result.
 When PRIVATE, discard stderr separately and omit raw error text from
 runner messages.  Call STARTED, if supplied, with the registered process
@@ -130,7 +130,7 @@ before sending any input.  Even a send can run a completion sentinel."
                     (lambda (status text)
                       (condition-case nil (funcall callback status text)
                         (error (message "%s: callback failed" label))))))
-        proc sink)
+        (received 0) proc sink)
     (condition-case err
         (progn
           (when private
@@ -145,7 +145,7 @@ before sending any input.  Even a send can run a completion sentinel."
                            (lambda (process chunk)
                              (when (buffer-live-p output)
                                (with-current-buffer output
-                                 (if (<= (+ (buffer-size) (length chunk)) limit)
+                                 (if (<= (cl-incf received (string-bytes chunk)) limit)
                                      (insert chunk)
                                    (when (workbench-async--cancel key process)
                                      (workbench-async--deliver callback 'limit "" label)))))))
@@ -192,7 +192,8 @@ Read FORM from stdin to keep configuration out of process arguments."
            (funcall callback (workbench-async--extract-result text label))
          (message "%s: process ended with %s" label status)
          (funcall callback nil)))
-     :label label :timeout (or timeout 60) :input (workbench-async--request form))))
+     :label label :timeout (or timeout 60) :input (workbench-async--request form)
+     :private t)))
 
 (provide 'workbench-async-eval)
 ;;; tools/async-eval.el ends here

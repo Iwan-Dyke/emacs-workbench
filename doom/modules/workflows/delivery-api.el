@@ -85,10 +85,14 @@ Never propagate server error pages, credentials or diagnostic text."
       ("429" 'rate)
       (_ 'network)))))
 
+(defun workbench-delivery--work-profile-p ()
+  (and (equal (default-value 'workbench/profile) "work")
+       (equal workbench/profile "work")))
+
 (defun workbench-delivery--api-get (job resource callback)
   "Read a fixed Jira RESOURCE asynchronously for JOB. Deliver to CALLBACK.
 Do not load .curlrc, accept redirects, invoke a shell or write response files."
-  (let ((connection (and (equal workbench/profile "work")
+  (let ((connection (and (workbench-delivery--work-profile-p)
                          (workbench-delivery--connection))))
     (if (not (consp connection))
         (funcall callback (or connection 'configuration))
@@ -101,9 +105,11 @@ Do not load .curlrc, accept redirects, invoke a shell or write response files."
                "--header" "Accept: application/json" "--write-out" "\n%{http_code}"
                "--config" "-")
          (lambda (exit output)
-           (funcall callback (workbench-delivery--api-response exit output)))
+           (funcall callback (if (workbench-delivery--work-profile-p)
+                                 (workbench-delivery--api-response exit output)
+                               'configuration)))
          :input (concat (cdr connection) "url = \"" (car connection) "/rest/api/3/" resource "\"\n")
-         :timeout 15 :limit 4194320 :label "Jira read")))))
+         :timeout 15 :limit 4194320 :label "Jira read" :private t)))))
 
 (defun workbench-delivery--api-people (query offset callback)
   "Find assignable people for one project. Send QUERY at OFFSET to CALLBACK."

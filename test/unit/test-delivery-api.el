@@ -34,6 +34,7 @@
                  (lambda (job args callback &rest opts)
                    (let ((input (plist-get opts :input)))
                      (should (eq job 'delivery-people))
+                     (should (plist-get opts :private))
                      (should (equal (seq-take args 2) '("curl" "-q")))
                      (should (member "=https" args))
                      (should-not (seq-intersection args '("-L" "--location" "--insecure" "-X")
@@ -76,6 +77,21 @@
                               (cdr settings))))
     (setenv "JIRA_INSTALLATION" "Local")
     (should (eq 'configuration (workbench-delivery--connection)))))
+
+(ert-deftest delivery-api/local-variable-cannot-impersonate-work-or-accept-late-results ()
+  (test-delivery-api--work
+    (let ((workbench/profile "personal"))
+      (with-temp-buffer
+        (setq-local workbench/profile "work")
+        (cl-letf (((symbol-function 'workbench-delivery--connection)
+                   (lambda () (ert-fail "Consulted work settings"))))
+          (should (eq 'configuration (workbench-delivery--api-people "" 0 #'identity))))))
+    (let (finish)
+      (cl-letf (((symbol-function 'workbench-async-run)
+                 (lambda (_key _args callback &rest _) (setq finish callback))))
+        (workbench-delivery--api-people "" 0 #'identity))
+      (let ((workbench/profile "personal"))
+        (should (eq 'configuration (funcall finish 0 "[]\n200")))))))
 
 (ert-deftest delivery-api/no-cross-profile-requests-or-invalid-keys ()
   (test-delivery-api--work
