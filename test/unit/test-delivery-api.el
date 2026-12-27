@@ -278,6 +278,29 @@
           (should (= 1 reads))
           (should (= 2 (length replies))))))))
 
+(ert-deftest delivery-api/cli-detail-cannot-cross-profile-boundaries ()
+  (test-delivery-api--work
+    (with-temp-buffer
+      (let ((owner (current-buffer)) (workbench-cc--latest-refresh 1) finish)
+        (setq workbench-delivery--ticket "WB-1" workbench-delivery--page 'source)
+        (cl-letf (((symbol-function 'workbench-cc--owner-p) (lambda (b) (eq b owner)))
+                  ((symbol-function 'workbench-delivery-render) #'ignore)
+                  ((symbol-function 'workbench-async-eval) (lambda (_ _ cb &rest _) (setq finish cb))))
+          (workbench-delivery--request-detail)
+          (should finish)
+          (let ((workbench/profile "personal"))
+            (funcall finish '(:key "WB-1" :full t :comment-state empty))
+            (should-not workbench-cc--data)
+            (should-not workbench-delivery--pending)
+            (setq finish nil)
+            (with-temp-buffer
+              (setq-local workbench/profile "work" workbench-delivery--ticket "WB-1"
+                          workbench-delivery--page 'source)
+              (workbench-delivery--request-detail)
+              (should-not finish)
+              (let ((workbench/command-centre-view 'delivery))
+                (should-not (eq 'delivery (workbench-cc--effective-view)))))))))))
+
 (ert-deftest delivery-api/stale-raw-response-cannot-trigger-a-comment-fetch ()
   (test-delivery-api--work
     (with-temp-buffer

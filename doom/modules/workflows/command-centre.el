@@ -36,6 +36,7 @@
 (declare-function workbench-jira-stop-timer "../tools/jira")
 
 (declare-function workbench-delivery-render "delivery")
+(declare-function workbench-delivery--work-profile-p "delivery-api")
 (declare-function workbench-delivery--collect-form "delivery-session")
 (declare-function workbench-delivery--sync "delivery-session")
 (declare-function workbench-delivery--merge "delivery-data")
@@ -110,7 +111,7 @@ The wide layout needs room for its repository status and timestamp columns."
   "Return the view to use, falling back from `jira-canvas' to `team-lead'.
 The canvas board needs a graphical frame and Emacs with the `canvas' image type."
   (cond ((and (eq workbench/command-centre-view 'delivery)
-              (not (equal workbench/profile "work"))) 'ic)
+              (not (workbench-delivery--work-profile-p))) 'ic)
         ((and (eq workbench/command-centre-view 'jira-canvas)
               (not (workbench-cc-canvas-available-p))) 'team-lead)
         (t workbench/command-centre-view)))

@@ -8,6 +8,7 @@
 (defvar workbench-delivery--pending)
 (defvar workbench-delivery--ticket)
 (declare-function workbench-delivery--read-issue "delivery-data")
+(declare-function workbench-delivery--work-profile-p "delivery-api")
 (declare-function workbench-delivery--ink "delivery-text-core")
 (declare-function workbench-delivery--muted "delivery-text-core")
 (declare-function workbench-delivery--ticket-body "delivery-ticket")
@@ -206,7 +207,8 @@ Reject a late response even if the user has since selected the same key."
          (request (cons key generation)))
     (when (and workbench-delivery--pending (not (equal workbench-delivery--pending request)))
       (workbench-delivery--cancel-detail))
-    (when (and (memq workbench-delivery--page '(detail source)) key
+    (when (and (workbench-delivery--work-profile-p)
+               (memq workbench-delivery--page '(detail source)) key
                (not workbench-delivery--pending)
                (or force thread (not (plist-get cached :full)) (plist-get cached :unavailable)))
       (setq workbench-delivery--pending request workbench-delivery--detail-error nil)
@@ -216,7 +218,8 @@ Reject a late response even if the user has since selected the same key."
          (when (workbench-cc--owner-p owner)
            (with-current-buffer owner
              (when (eq request workbench-delivery--pending)
-               (if (not (and (eq generation workbench-cc--latest-refresh)
+               (if (not (and (workbench-delivery--work-profile-p)
+                             (eq generation workbench-cc--latest-refresh)
                              (equal key workbench-delivery--ticket)))
                    (setq workbench-delivery--pending nil)
                  (workbench-delivery--accept-detail key result)
@@ -251,7 +254,7 @@ Reject a late response even if the user has since selected the same key."
 (defun workbench-delivery--request-history (&optional force)
   "Read recent resolutions once for the plan. FORCE skips a fresh answer.
 A different owner, account set, project or refresh invalidates the reply."
-  (let* ((accounts (and (equal workbench/profile "work") (workbench-delivery--history-accounts)))
+  (let* ((accounts (and (workbench-delivery--work-profile-p) (workbench-delivery--history-accounts)))
          (scope (and accounts (workbench-delivery--scope)))
          (request (list workbench-cc--latest-refresh scope accounts))
          (owner (current-buffer))
@@ -274,7 +277,7 @@ A different owner, account set, project or refresh invalidates the reply."
            (with-current-buffer owner
              (when (eq request workbench-delivery--resolutions-pending)
                (setq workbench-delivery--resolutions-pending nil)
-               (when (and workbench-delivery--active (equal workbench/profile "work")
+               (when (and workbench-delivery--active (workbench-delivery--work-profile-p)
                           (eq (car request) workbench-cc--latest-refresh)
                           (equal scope (workbench-delivery--scope))
                           (equal accounts (workbench-delivery--history-accounts)))
@@ -304,7 +307,7 @@ A different owner, account set, project or refresh invalidates the reply."
 (defun workbench-delivery-read-board-ticket (key &optional more)
   "Read KEY from the standalone Canvas board, optionally extending MORE.
 This older view does not own a delivery plan or its evidence cache."
-  (unless (equal workbench/profile "work") (user-error "Jira details require the work profile"))
+  (unless (workbench-delivery--work-profile-p) (user-error "Jira details require the work profile"))
   (let ((owner (get-buffer workbench-cc--buffer-name)) (help-window-select t)
         (request (list key)) buffer)
     (with-help-window "*Jira ticket*"
@@ -320,7 +323,8 @@ This older view does not own a delivery plan or its evidence cache."
      (lambda (issue waiting)
        (when (and (buffer-live-p buffer) (workbench-cc--owner-p owner))
          (with-current-buffer buffer
-           (when (eq request workbench-delivery--pending)
+           (when (and (eq request workbench-delivery--pending)
+                      (workbench-delivery--work-profile-p))
              (let ((inhibit-read-only t)
                    (ok (equal key (plist-get issue :key)))
                    (saved (point)))
