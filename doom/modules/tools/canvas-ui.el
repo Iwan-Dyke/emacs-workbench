@@ -42,6 +42,16 @@ WINDOWS share a buffer. A preference cannot override a backend limitation."
   (cl-loop for window in windows
            minimize (workbench-canvas-pixel-scale (window-frame window) preferred)))
 
+(defun workbench-canvas-grid (width columns gap)
+  "Divide WIDTH into COLUMNS separated by GAP in logical pixels.
+Return (OFFSET . WIDTH) pairs for both paint and hit testing.  Rounding
+edges rather than cell sizes keeps both ends flush at fractional zoom."
+  (let ((space (- width (* gap (1- columns)))))
+    (cl-loop for i below columns
+             for start = (/ (* i space) columns)
+             for end = (/ (* (1+ i) space) columns)
+             collect (cons (+ start (* i gap)) (- end start)))))
+
 (defun workbench-canvas-image (previous width height &optional density smoothing)
   "Reuse PREVIOUS or create a private Canvas of WIDTH by HEIGHT logical pixels.
 DENSITY is the number of backing pixels per logical pixel, default 1.

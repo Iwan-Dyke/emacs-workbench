@@ -5,6 +5,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(declare-function workbench-canvas-grid "../tools/canvas-ui")
 (declare-function workbench-delivery-signals "delivery")
 (declare-function workbench-delivery-workflow "delivery")
 (declare-function workbench-delivery--make-brush "delivery-paint")
@@ -73,7 +74,7 @@ Return nil for a native tree when even one complete card cannot fit."
       (let* ((unit (/ zoom 100.0))
              (slots (min target (max 1 (floor width (* 370 unit)))))
              (pad (round (* 18 unit))) (gap (round (* 14 unit)))
-             (cw (floor (- width (* 2 pad) (* gap (1- slots))) slots))
+             (cells (workbench-canvas-grid (- width (* 2 pad)) slots gap))
              (top (round (* unit 138)))
              (ch (round (* unit 415)))
              (bottom (+ top ch gap))
@@ -82,8 +83,8 @@ Return nil for a native tree when even one complete card cannot fit."
                                    :test #'equal) 0))
              (first (max 0 (min (- (length rows) slots) (* slots (/ pos slots)))))
              (visible (seq-take (nthcdr first rows) slots))
-             (cards (cl-loop for r in visible for n from 0
-                             collect (cons r (list (+ pad (* n (+ cw gap))) top cw ch))))
+             (cards (cl-loop for r in visible for (x . w) in cells
+                             collect (cons r (list (+ pad x) top w ch))))
              (hits (mapcar (lambda (card) (cons (plist-get (car card) :id) (cdr card))) cards)))
         (when (>= area (* 66 unit))
           (push (cons (if expanded #'workbench-delivery-workflow #'workbench-delivery-signals)
@@ -164,7 +165,7 @@ All targets share the geometry used for drawing."
                (measure
                 (lambda (z)
                   (let* ((unit (/ z 100.0)) (pad (round (* 18 unit)))
-                         (gap (round (* 13 unit))) (top (round (* 140 unit)))
+                         (gap (round (* 14 unit))) (top (round (* 140 unit)))
                          (cw (- width (* 2 pad))) (room (- height top (round (* 12 unit)))))
                     (when (and (or (>= z 85) (eql preferred 75))
                                (<= z limit) (>= cw (* 663 unit)))
