@@ -775,7 +775,12 @@
 
 (ert-deftest slide-library/preview-cleanup-does-not-require-image-support ()
   (let ((cache (make-temp-file "slides-test-" t)))
-    (cl-letf (((symbol-function 'clear-image-cache) nil))
+    (cl-letf (((symbol-function 'clear-image-cache) nil)
+              ((symbol-function 'image-flush) nil))
+      (with-temp-buffer
+        (setq workbench-slide-thumbnails--cache '((0 image :type png)))
+        (workbench-slide-thumbnails--reset)
+        (should-not workbench-slide-thumbnails--cache))
       (workbench-test-with-viewer
         (push cache workbench-slides--temporary)
         (setq workbench-slides--deck

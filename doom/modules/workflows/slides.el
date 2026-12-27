@@ -2,6 +2,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(declare-function image-size "ext:image.c" (spec &optional pixels frame) t)
 (unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
 ;; Browsing files and viewing image decks do not require the stage renderer.
 (autoload 'workbench-slides--paint

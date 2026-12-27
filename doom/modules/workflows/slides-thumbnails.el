@@ -4,6 +4,8 @@
 (require 'image)
 (require 'seq)
 (require 'subr-x)
+(declare-function image-size "ext:image.c" (spec &optional pixels frame) t)
+(declare-function image-flush "ext:image.c" (spec &optional frame) t)
 (defvar workbench-slide-library--page-starts)
 (defvar workbench-slide-library--width)
 (declare-function workbench-slide-library--check-buffer "slides-library")
@@ -25,7 +27,8 @@
 
 (defun workbench-slide-thumbnails--flush (image)
   "Release the native image as well as the Lisp cache entry."
-  (when (eq (car-safe image) 'image) (image-flush image t)))
+  (when (and (eq (car-safe image) 'image) (fboundp 'image-flush))
+    (image-flush image t)))
 
 (defun workbench-slide-thumbnails--stop ()
   (when workbench-slide-thumbnails--timer

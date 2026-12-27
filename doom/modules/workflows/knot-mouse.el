@@ -2,6 +2,7 @@
 
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+(autoload 'mwheel-scroll "mwheel" nil t)
 
 (declare-function workbench-knot--active-p "knot-data")
 (declare-function workbench-knot--node "knot-data")

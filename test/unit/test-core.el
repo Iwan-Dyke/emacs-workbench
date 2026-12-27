@@ -8,7 +8,8 @@
     (let ((doom-user-dir (file-name-as-directory dir)))
       (dolist (file '("outer" "inner"))
         (let ((path (expand-file-name (concat file ".el") dir)))
-          (with-temp-file path (insert "(error \"Loaded obsolete bytecode\")\n"))
+          (with-temp-file path
+            (insert ";;; -*- lexical-binding: t; -*-\n(error \"Loaded obsolete bytecode\")\n"))
           (should (byte-compile-file path))
           (with-temp-file path
             (insert (if (equal file "outer") "(load! \"inner\")\n" "(ignore)\n")))))

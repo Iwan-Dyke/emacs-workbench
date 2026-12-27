@@ -4,6 +4,7 @@
 ;; dashboard, acquire a timer or fetch a second copy of the Jira queues.
 (require 'cl-lib)
 (require 'seq)
+(autoload 'mwheel-scroll "mwheel" nil t)
 (declare-function workbench/feature-links "links-feature")
 (load! "delivery-plan")
 (load! "delivery-store")
