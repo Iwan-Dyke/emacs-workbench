@@ -54,6 +54,19 @@
         (should (eq image (get-text-property 1 'display)))
         (should (equal (buffer-string) "Reference text"))))))
 
+(ert-deftest canvas-ui/replacing-a-view-retires-its-paint-callbacks ()
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (let (calls)
+        (workbench-canvas-watch (lambda () (push 'old calls)) #'identity)
+        (workbench-canvas--resize)
+        (should (timerp workbench-view--resize-timer))
+        (workbench-canvas-watch (lambda () (push 'new calls)) #'identity)
+        (run-hooks 'text-scale-mode-hook)
+        (should (equal '(new) calls))
+        (should-not workbench-view--resize-timer)))))
+
 (ert-deftest canvas-ui/watch-only-redraws-live-changed-views ()
   (save-window-excursion
     (with-temp-buffer

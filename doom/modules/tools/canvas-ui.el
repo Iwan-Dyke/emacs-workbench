@@ -13,6 +13,7 @@
 (declare-function workbench-canvas-mix "canvas-draw")
 (declare-function workbench-canvas-make-surface "canvas-draw")
 (declare-function workbench-view-resize "display")
+(declare-function workbench-view--cancel-resize "display")
 (declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
 
 (defun workbench-canvas-available-p (&optional frame)
@@ -86,9 +87,10 @@ Use the original spec as the display property so repaints update in place."
   "Call FN in this buffer after a resize, visibility or theme change.
 CHECK receives a live window and returns non-nil if a repaint is needed.
 Text scale changes call FN immediately."
+  (when workbench-canvas--redraw (workbench-view--cancel-resize))
   (setq-local workbench-canvas--redraw fn
               workbench-canvas--needs-redraw check)
-  (add-hook 'text-scale-mode-hook fn nil t))
+  (add-hook 'text-scale-mode-hook #'workbench-canvas-redraw nil t))
 
 (defun workbench-canvas-redraw ()
   "Run the current view's repaint callback, if registered."

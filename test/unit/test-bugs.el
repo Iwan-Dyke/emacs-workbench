@@ -232,7 +232,12 @@
             (workbench-cc--on-resize)
             (should (timerp first))
             (should (eq first cancelled))
-            (should-not (eq first workbench-view--resize-timer)))
+            (let ((latest workbench-view--resize-timer))
+              (should-not (eq first latest))
+              ;; A callback already dequeued by the event loop must not
+              ;; clear the replacement timer or paint the old layout.
+              (funcall (timer--function first))
+              (should (eq latest workbench-view--resize-timer))))
           (should (zerop renders))
           (funcall (timer--function workbench-view--resize-timer))
           (should (= renders 1))

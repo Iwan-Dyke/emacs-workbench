@@ -51,10 +51,11 @@ Fall back to the selected window while preparing a hidden view."
     (cancel-timer workbench-view--resize-timer)
     (setq workbench-view--resize-timer nil)))
 
-(defun workbench-view--finish-resize (name buffer check redraw)
-  "Redraw BUFFER if it still owns NAME and CHECK warrants REDRAW.
+(defun workbench-view--finish-resize (name buffer timer check redraw)
+  "Redraw BUFFER if it still owns NAME and TIMER and CHECK warrants REDRAW.
 The original window may have closed or switched buffers in the meantime."
-  (when (buffer-live-p buffer)
+  (when (and (buffer-live-p buffer)
+             (eq timer (buffer-local-value 'workbench-view--resize-timer buffer)))
     (with-current-buffer buffer
       (setq workbench-view--resize-timer nil)
       (when-let* (((eq buffer (get-buffer name)))
@@ -74,10 +75,11 @@ The event can come from a different frame, including a deleted frame."
         (workbench-view--cancel-resize)
         (add-hook 'kill-buffer-hook #'workbench-view--cancel-resize nil t)
         (add-hook 'change-major-mode-hook #'workbench-view--cancel-resize nil t)
-        (setq workbench-view--resize-timer
-              (run-at-time delay nil
-                           (lambda ()
-                             (workbench-view--finish-resize name buffer check redraw))))))))
+        (let (timer)
+          (setq timer (run-at-time delay nil
+                                   (lambda ()
+                                     (workbench-view--finish-resize name buffer timer check redraw)))
+                workbench-view--resize-timer timer))))))
 
 (defface workbench-dashboard-line
   '((t :inherit hl-line))
