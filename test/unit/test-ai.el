@@ -341,7 +341,8 @@ This is correct behaviour (ensures full-frame), documenting it."
 
 (ert-deftest ai/launch-vterm-agent-calls-vterm-with-buffer-name ()
   "workbench--launch-vterm-agent creates a vterm buffer with the given name."
-  (let ((vterm-buffer-name nil)
+  (let ((workbench--agent-workspace-buffer nil)
+        (vterm-buffer-name nil)
         (resize-called nil)
         (timer-scheduled nil))
     (cl-letf (((symbol-function 'vterm)
@@ -354,6 +355,31 @@ This is correct behaviour (ensures full-frame), documenting it."
       (should (equal vterm-buffer-name "*test-agent*"))
       (should resize-called)
       (should timer-scheduled))))
+
+(ert-deftest ai/close-releases-pending-handoff-and-leaves-borrowed-vterm-alone ()
+  (let ((workbench--agent-workspace-buffer nil)
+        (workbench/ai-commands '(("fixture" . "fixture"))))
+    (with-temp-buffer
+      (let ((borrowed (current-buffer)))
+        (setq major-mode 'vterm-mode workbench-ai-terminal-tool "fixture")
+        (cl-letf (((symbol-function 'workbench--terminal-for-reuse) (lambda (_) borrowed))
+                  ((symbol-function 'switch-to-buffer) #'ignore)
+                  ((symbol-function 'delete-other-windows) #'ignore))
+          (workbench--open-agent-workspace "fixture")
+          (workbench-ai-close)
+          (should (buffer-live-p borrowed)))))
+    (let ((owned (generate-new-buffer " *pending-agent*")))
+      (unwind-protect
+          (cl-letf (((symbol-function 'vterm) (lambda (_) owned))
+                    ((symbol-function 'workbench--vterm-resize) #'ignore))
+            (with-current-buffer owned (setq major-mode 'vterm-mode))
+            (workbench--launch-vterm-agent "*pending*" "fixture" "fixture")
+            (let ((timer (buffer-local-value 'workbench--ai-launch-timer owned)))
+              (should (timerp timer))
+              (workbench-ai-close)
+              (should-not (memq timer timer-list))
+              (should-not (buffer-live-p owned))))
+        (when (buffer-live-p owned) (kill-buffer owned))))))
 
 (ert-deftest ai-pane-width/preserve-unlocked-tree-and-stacked-editors ()
   "Opening an agent must leave the side window outside the editor split."

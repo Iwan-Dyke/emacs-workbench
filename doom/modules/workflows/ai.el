@@ -71,35 +71,51 @@ answer while hidden.  Leave scrollback and other windows alone."
                (process-live-p (get-buffer-process (current-buffer))))
       (set-window-point window (save-excursion (vterm-reset-cursor-point) (point))))))
 
+(defvar-local workbench--ai-launch-timer nil)
+(defvar workbench--agent-workspace-buffer nil
+  "The full-window agent created here, separate from project panes and user terminals.")
+
+(defun workbench--cancel-ai-launch ()
+  "Release the pending PTY handoff when its owning terminal goes away."
+  (when (timerp workbench--ai-launch-timer)
+    (cancel-timer workbench--ai-launch-timer))
+  (setq workbench--ai-launch-timer nil))
+
+(defun workbench--ai-finish-launch (buffer process command)
+  "Send COMMAND only if PROCESS still owns BUFFER after PTY setup."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (setq workbench--ai-launch-timer nil)
+      (when (and process (eq process (get-buffer-process buffer)))
+        (when-let* ((visible (get-buffer-window buffer t)))
+          (workbench--vterm-resize buffer visible))
+        (vterm-send-string command)
+        (vterm-send-return)))))
+
 (defun workbench--start-ai-terminal (buffer window tool command)
   "Run setup for TOOL and send COMMAND once to the new terminal in BUFFER.
 WINDOW can be hidden or reused while the pty is settling.  The launch
 belongs to the original process, while sizing belongs to a visible window."
   (with-current-buffer buffer
     (setq-local workbench-ai-terminal-tool tool)
+    (workbench--cancel-ai-launch)
+    (add-hook 'kill-buffer-hook #'workbench--cancel-ai-launch nil t)
+    (add-hook 'change-major-mode-hook #'workbench--cancel-ai-launch nil t)
     (add-hook 'window-buffer-change-functions #'workbench--ai-restore-live-cursor nil t)
-    (run-hooks 'workbench-ai-terminal-hook))
-  (workbench--vterm-resize buffer window)
-  (let ((process (get-buffer-process buffer)))
-    (run-at-time
-     0.05 nil
-     (lambda ()
-       (when (and process (buffer-live-p buffer)
-                  (eq process (get-buffer-process buffer)))
-         (with-current-buffer buffer
-           (when-let* ((visible (get-buffer-window buffer t)))
-             (workbench--vterm-resize buffer visible))
-           (vterm-send-string command)
-           (vterm-send-return)))))))
+    (run-hooks 'workbench-ai-terminal-hook)
+    (workbench--vterm-resize buffer window)
+    (setq workbench--ai-launch-timer
+          (run-at-time 0.05 nil
+                       (apply-partially #'workbench--ai-finish-launch
+                                        buffer (get-buffer-process buffer) command)))))
 
 (defun workbench--launch-vterm-agent (buffer-name tool command)
   "Launch TOOL with validated COMMAND in a fresh vterm named BUFFER-NAME."
   (let ((buffer (vterm buffer-name)))
+    (setq workbench--agent-workspace-buffer buffer)
     (workbench--start-ai-terminal buffer (selected-window) tool command)))
 
 (declare-function workbench-workspace-name "../system/workspace-registry")
-(defvar workbench--agent-workspace-buffer nil
-  "The full-window agent, separate from project panes and user terminals.")
 
 (defun workbench-ai-home-status ()
   "Show the configured agent without looking for executables or starting it."
@@ -111,6 +127,7 @@ belongs to the original process, while sizing belongs to a visible window."
   (when (buffer-live-p workbench--agent-workspace-buffer)
     (with-current-buffer workbench--agent-workspace-buffer
       (when (and workbench-ai-terminal-tool (derived-mode-p 'vterm-mode))
+        (workbench--cancel-ai-launch)
         (when-let* ((process (get-buffer-process (current-buffer))))
           (delete-process process))
         (when (buffer-live-p workbench--agent-workspace-buffer)
@@ -126,7 +143,6 @@ belongs to the original process, while sizing belongs to a visible window."
     (if running
         (switch-to-buffer running)
       (workbench--launch-vterm-agent buffer-name tool command))
-    (setq workbench--agent-workspace-buffer (window-buffer))
     (delete-other-windows)))
 
 (defun workbench/open-default-ai-workspace ()

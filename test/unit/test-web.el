@@ -4,6 +4,35 @@
 (workbench-test-load-module "modules/workflows/web-workspace")
 (load (expand-file-name "test/fixtures/web.el" workbench-test-root) nil t)
 
+(ert-deftest web/closing-a-workbench-page-stops-only-its-pending-response ()
+  (let* ((workbench/profile "personal")
+         (workbench-web--tabs nil)
+         (page (generate-new-buffer " *managed-page*"))
+         (other (generate-new-buffer " *ordinary-page*"))
+         jobs buffers)
+    (unwind-protect
+        (progn
+          (with-current-buffer page
+            (setq major-mode 'eww-mode workbench-web--managed workbench/profile)
+            (push page workbench-web--tabs)
+            (add-hook 'kill-buffer-hook #'workbench-web--forget nil t))
+          (dolist (target (list other page))
+            (let ((response (generate-new-buffer " *synthetic-http*")))
+              (with-current-buffer response
+                (setq-local url-callback-function 'eww-render
+                            url-callback-arguments (list nil "https://example.invalid" nil target)))
+              (push response buffers)
+              (push (make-pipe-process :name "test-response" :noquery t :buffer response) jobs)))
+          (workbench-web-close-workspace)
+          (should-not (buffer-live-p page))
+          (should-not (process-live-p (car jobs)))
+          (should-not (buffer-live-p (car buffers)))
+          (should (process-live-p (cadr jobs)))
+          (should (buffer-live-p other)))
+      (dolist (job jobs) (when (process-live-p job) (delete-process job)))
+      (dolist (buffer (append buffers (list page other)))
+        (when (buffer-live-p buffer) (kill-buffer buffer))))))
+
 (ert-deftest web/startup-is-local-even-without-a-search-provider ()
   (workbench-test-fresh-emacs
    '(progn

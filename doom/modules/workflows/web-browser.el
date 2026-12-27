@@ -29,6 +29,8 @@
 (declare-function shr-previous-link "shr")
 (defvar eww-data)
 (defvar url-http-response-status)
+(defvar url-callback-function)
+(defvar url-callback-arguments)
 (defvar eww-history)
 (defvar eww-history-position)
 (defvar eww-mode-hook)
@@ -56,6 +58,23 @@
   (seq-filter #'workbench-web--owned-p workbench-web--tabs))
 
 (defun workbench-web--forget ()
+  ;; URL creates a fresh transport buffer, including after a redirect.
+  ;; Only stop an in-flight EWW response explicitly targeting this page.
+  ;; Idle pooled connections and ordinary EWW tabs have no such owner.
+  (let ((page (current-buffer)))
+    (when (workbench-web--owned-p page)
+      (dolist (job (process-list))
+        (when-let* ((response (process-buffer job))
+                    ((buffer-live-p response)) ((not (eq response page))))
+          (with-current-buffer response
+            (when (and (not buffer-file-name)
+                       (local-variable-p 'url-callback-function)
+                       (eq url-callback-function 'eww-render)
+                       (local-variable-p 'url-callback-arguments)
+                       (memq page url-callback-arguments))
+              (set-process-sentinel job #'ignore)
+              (delete-process job)
+              (kill-buffer response)))))))
   (setq workbench-web--tabs (delq (current-buffer) workbench-web--tabs))
   (force-mode-line-update t))
 
