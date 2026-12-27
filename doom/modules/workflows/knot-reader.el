@@ -118,7 +118,10 @@
          (history-add-new-input nil)
          (title (string-trim (read-string "Title  " nil t)))
          (format (completing-read "Format  " '("markdown" "org") nil t nil t "markdown")))
+    ;; org-id-uuid in org-macs calls org-time-convert-to-list.  A cold KNOT
+    ;; session no longer inherits this dependency from an open Org Agenda.
     (require 'org-macs)
+    (require 'org-compat)
     (workbench-knot--save-place s)
     (delete-other-windows)
     (switch-to-buffer (generate-new-buffer "*KNOT draft*"))
