@@ -64,22 +64,37 @@ After installing this update or changing local settings, save your work
 and run `workbench restart personal` or `workbench restart work` once for
 each running profile. Moving windows afterwards needs no restart.
 
-## Matrix themes
+## Themes
 
-Press **`SPC w t`** in normal mode, type `terminal` or `graphical` and press
-Enter. The picker names the current theme. You can also search for `matrix`
-with `SPC ?`. Both profiles still start with **Wayne Tech** unless configured.
+Press **`SPC w t`**, type part of the theme name and press Enter. Both profiles
+start with **Wayne Tech** unless you [set a different default](#remember-a-theme).
+If you forget the shortcut, search for `theme` with `SPC ?`. The action finder
+also recognises `Batman`, `Empire`, `Doctor Who` and `Matrix`.
+
+| Wayne Tech | Imperial | TARDIS OS / Twelve |
+| --- | --- | --- |
+| [![Graphite Home with a rooftop signal and a gold outline](images/home.png)](images/home.png) | [![Black Home with a red fleet schematic and targeting brackets](images/imperial.png)](images/imperial.png) | [![Deep blue Home with amber dials and cyan traces](images/tardis.png)](images/tardis.png) |
+| `workbench-wayne-tech` | `workbench-imperial` | `workbench-tardis` |
+
+Open a screenshot to see it at full size. On a graphical Emacs 32 build
+with Canvas, Home draws these details at the window's scale. The illustration
+shrinks or disappears before it can crowd your controls. Project dashboards,
+Repos and PACE use the same colours and emblems. A terminal or a build without
+Canvas keeps the theme colours and uses the text layout.
+
+The picker changes every frame of the current profile. It preserves open
+shells, your selection and each dashboard's `Ctrl-c v` preference. If you
+had chosen text for one dashboard, press `Ctrl-c v` there to restore automatic
+layout after choosing a graphical theme.
+
+### Matrix themes
+
+Type `terminal` or `graphical` in the theme picker to choose the Matrix variant.
 
 | Matrix / Terminal | Matrix / Graphical |
 | --- | --- |
 | ![Home as a green-on-black text menu](images/matrix-terminal.png) | ![The same selection on the Home tile grid](images/matrix-graphical.png) |
 | Text rows, keyboard hints and a bright selection on black, even in a desktop window. | Phosphor green on black with Canvas tiles, diagrams and icons. Slides and image previews retain their original colours. |
-
-Switching themes applies to the current profile's daemon and all its frames.
-It preserves your place, open shells and per-view choices. A dashboard you
-set to text with `Ctrl-c v` stays in text when you return to Graphical.
-Press `Ctrl-c v` again there to restore automatic layout. Canvas requires
-a graphical Emacs 32 build with Canvas support.
 
 Terminal uses text for PACE, the KNOT graph, slide titles and available
 slide text. It skips automatic media previews, thumbnail jobs and Office
@@ -97,23 +112,24 @@ workbench terminal work
 This opens Home in the calling terminal using the profile's usual daemon.
 Omitting the profile selects personal. Use `Ctrl-x Ctrl-c` to detach the
 client. Run the command again to reconnect. The terminal always uses text.
-Choose Graphical in a shared daemon to keep Canvas in desktop windows at
+Choose a graphical theme in a shared daemon to keep Canvas in desktop windows at
 the same time. `Ctrl-t` still toggles your popup shell inside Workbench.
 
 ### Remember a theme
 
-`SPC w t` lasts for the current session. To start Work in Terminal and
-Personal in Graphical, put this in your untracked `doom/profiles/local.el`.
+`SPC w t` lasts for the current session. To start Work in Imperial and
+Personal in TARDIS OS, put this in your untracked `doom/profiles/local.el`.
 
 ```elisp
 (setq workbench/default-theme
       (if (equal workbench/profile "work")
-          'workbench-matrix-terminal
-        'workbench-matrix))
+          'workbench-imperial
+        'workbench-tardis))
 ```
 
-The existing `workbench-matrix` name selects Graphical. Remove the override
-to restore the default on the next daemon start.
+You can substitute `workbench-matrix` for Matrix / Graphical or
+`workbench-matrix-terminal` for Matrix / Terminal. Remove the override to
+restore Wayne Tech on the next daemon start.
 
 ## Local settings
 

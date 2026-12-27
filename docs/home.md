@@ -40,7 +40,7 @@ separate terminal from `a` on Home. `Ctrl-t` still toggles the popup shell.
 | Close the selected session | `x` and confirm. From within a tool use `SPC TAB d` |
 | Refresh the local display | `R`. Use the tool itself for fresh data |
 | Adjust size or switch to text | `+`, `-`, `0` to reset, `Ctrl-c v` for this buffer |
-| Switch the whole profile between text and graphics | `SPC w t`, then choose [Matrix / Terminal or Matrix / Graphical](profiles.md#matrix-themes) |
+| Change the profile's theme | `SPC w t` opens the [theme picker](profiles.md#themes). Choose Matrix / Terminal for text everywhere. |
 | Find an action | `?` here, `SPC ?` in normal mode or `Ctrl-x ?` while typing |
 
 Home [adjusts to each monitor](profiles.md#moving-between-screens) automatically.
