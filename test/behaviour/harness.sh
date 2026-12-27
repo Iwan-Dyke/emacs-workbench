@@ -209,6 +209,8 @@ SH
         touch "$HOME/delivery-clock"
         printf '(setq workbench-jira-team-name "Example Data Engineering" workbench-jira-team-wip-limit 3 workbench-delivery-time-zone "UTC")\n' >> "$DOOMDIR/profiles/local.el"
     fi
+    # Use the same client for the nested terminal as for the graphical frame.
+    ln -s "$(command -v emacsclient)" "$HOME/bin/test-emacsclient" || die "Cannot stage emacsclient"
     # Retain the invoking Just binary even if the login shell drops local tools.
     if command -v just >/dev/null 2>&1; then
         ln -s "$(command -v just)" "$HOME/bin/just" || die "Cannot expose just to the test daemon"

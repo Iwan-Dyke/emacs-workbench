@@ -15,6 +15,12 @@
 (declare-function +workspace-kill "ext:workspaces")
 (declare-function +workspace/kill "ext:workspaces")
 (declare-function get-frame-persp "ext:persp-mode")
+(declare-function +workspaces-associate-frame-fn "ext:workspaces")
+(declare-function persp-activate "ext:persp-mode")
+(declare-function persp-add-new "ext:persp-mode")
+(declare-function persp-set-frame-buffer-predicate "ext:persp-mode")
+(defvar persp-emacsclient-init-frame-behaviour-override)
+(defvar persp-init-frame-behaviour)
 (defvar workbench--workspace-destinations)
 (declare-function workbench-workspace-notify "../system/workspace-registry")
 (defvar workbench/profile)
@@ -26,6 +32,19 @@
 (defvar workbench--popup-magit-configs)
 (defvar workbench--popup-magit-buffers)
 
+(defun workbench--associate-client-frame (frame &optional new)
+  "Give a `workbench terminal' client Home without a spare numbered tab.
+Leave ordinary graphical frames and editor requests to Doom."
+  (if (and (frame-parameter frame 'workbench-tty) (not (display-graphic-p frame)))
+      (progn
+        ;; Restoring another client's pixel layout into this TTY can fail.
+        ;; Home's regular server hook supplies its own buffer and selection.
+        (let ((persp-init-frame-behaviour nil))
+          (persp-activate (persp-add-new +workspaces-main) frame t))
+        (persp-set-frame-buffer-predicate frame)
+        (set-frame-parameter frame 'workspace +workspaces-main))
+    (+workspaces-associate-frame-fn frame new)))
+
 ;; Start clean each launch (ADR 0013) and keep the daemon's workspaces alive
 ;; across frame open/close (ADR 0023). By default Doom autosaves the session on
 ;; kill and tears a frame's workspace down with the frame, which fights the
@@ -34,6 +53,9 @@
 ;; workspaces and deleting the dashboard. Disable both.
 (after! persp-mode
   (setq persp-auto-save-opt 0)
+  (when (eq (bound-and-true-p persp-emacsclient-init-frame-behaviour-override)
+            #'+workspaces-associate-frame-fn)
+    (setq persp-emacsclient-init-frame-behaviour-override #'workbench--associate-client-frame))
   (unless (fboundp '+workspaces-delete-associated-workspace-h)
     (display-warning 'workbench "Doom workspace cleanup hook not found — frame/workspace lifecycle may misbehave" :warning))
   (remove-hook 'delete-frame-functions #'+workspaces-delete-associated-workspace-h)

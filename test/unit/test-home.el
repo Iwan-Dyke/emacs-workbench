@@ -56,6 +56,38 @@
       (should (equal (plist-get a :id) "/test/client/app/"))
       (should (equal (plist-get b :id) "/test/server/app/")))))
 
+(ert-deftest home/terminal-fits-narrow-displays-and-preserves-preferences-and-buttons ()
+  (let ((custom-enabled-themes '(workbench-matrix-terminal))
+        (workbench-dashboard-canvas t) opened)
+    (with-temp-buffer
+      (workbench-home-mode)
+      (setq workbench-home--tiles
+            '((:id one :label "Example" :description "Ready to open" :key "z" :state registered)
+              (:id two :label "Other" :key "b" :state failed :status "Status unknown"))
+            workbench-home--summary "0 of 2 open   ·   0 unsaved files"
+            workbench-home--selected 'one)
+      (cl-letf (((symbol-function 'workbench-workspace-activate) (lambda (id) (setq opened id))))
+        (dolist (width '(24 40 64 80 112 156))
+          (cl-letf (((symbol-function 'workbench-panel-columns) (lambda (&rest _) width)))
+            (workbench-home--render)
+            (should-not (text-property-not-all (point-min) (point-max) 'display nil))
+            (should-not workbench-home--layout)
+            (should (equal (funcall hl-line-range-function) '(1 . 1)))
+            (should (eq (get-text-property (point) 'workbench-home-id) 'one))
+            (save-excursion
+              (goto-char (point-min))
+              (while (not (eobp))
+                (end-of-line)
+                (should (< (current-column) width))
+                (forward-line 1)))))
+        (workbench-home-down)
+        (should (eq 'two (workbench-home--target)))
+        (button-activate (button-at (point)))
+        (should (eq opened 'two))
+        (should-error (workbench-panel-toggle) :type 'user-error)
+        (should workbench-dashboard-canvas)
+        (should-not (local-variable-p 'workbench-dashboard-canvas))))))
+
 (ert-deftest home/text-buttons-run-only-the-chosen-command-and-keep-the-stable-id ()
   (let ((workbench--workspace-destinations nil) (workbench-workspace-change-hook nil)
         (workbench-test--workspaces '("Home")) (workbench/profile "personal")

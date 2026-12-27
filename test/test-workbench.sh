@@ -33,8 +33,13 @@ case "$last_arg" in
             exit 1
         fi
         ;;
-    -c)
+    -c | -t)
         [[ $1 == --socket-name && $2 == "workbench-$WORKBENCH_PROFILE" ]] || exit 2
+        [[ $3 == --alternate-editor && -z $4 ]] || exit 2
+        if [[ $last_arg == -t ]]; then
+            [[ $# == 7 && $5 == -F && $6 == '((workbench-tty . t))' ]] || exit 2
+        fi
+        printf '%s\n' "$last_arg" > "$WORKBENCH_TEST_DIR/frame"
         printf '%s\n' "$WORKBENCH_PROFILE" > "$WORKBENCH_TEST_DIR/attached"
         ;;
     *)
@@ -93,7 +98,12 @@ for profile in personal work; do
     [[ $(<"$fixture_dir/attached") == "$profile" ]]
     "$fixture_dir/bin/workbench" "$profile"
     [[ $(<"$fixture_dir/attached") == "$profile" ]]
+    [[ $(<"$fixture_dir/frame") == -c ]]
+    "$fixture_dir/bin/workbench" terminal "$profile"
+    [[ $(<"$fixture_dir/attached") == "$profile" && $(<"$fixture_dir/frame") == -t ]]
 done
+"$fixture_dir/bin/workbench" terminal
+[[ $(<"$fixture_dir/attached") == personal && $(<"$fixture_dir/frame") == -t ]]
 "$fixture_dir/bin/workbench" start
 [[ $(<"$fixture_dir/attached") == personal ]]
 

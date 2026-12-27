@@ -224,6 +224,92 @@
     (should (eq 'ai workbench-home--selected))
     (wb-home-empty)))
 
+(defun wb-home-themes ()
+  "Use the actual picker and the same Home on both sides of the switch."
+  (wb-home-empty)
+  (let ((original workbench/default-theme)
+        (home (current-buffer))
+        (icons (bound-and-true-p doom-modeline-icon))
+        (canvas (workbench-canvas-available-p)))
+    (unwind-protect
+        (progn
+          (wb-home-keys "g g l")
+          (wb-home-keys "SPC w t t e r m i n a l RET")
+          (sit-for 0.4)
+          (should (eq home (window-buffer)))
+          (should (eq (car custom-enabled-themes) 'workbench-matrix-terminal))
+          (should-not (or workbench-home--layout workbench-panel--image
+                          (text-property-not-all (point-min) (point-max) 'display nil)))
+          (should (eq 'repos (get-text-property (point) 'workbench-home-id)))
+          (should (eq (get-text-property (point) 'face) 'workbench-selected-row))
+          ;; Directly exercise the Emacs 31+ redisplay hook. Redisplay itself
+          ;; catches errors, which can otherwise leave this check looking good.
+          (when (fboundp 'global-hl-line-window-redisplay)
+            (global-hl-line-window-redisplay (selected-window)))
+          (should-not (seq-some (lambda (o) (eq (overlay-get o 'face) 'hl-line))
+                                (overlays-at (point))))
+          (should-not (bound-and-true-p doom-modeline-icon))
+          (should-not (and (fboundp 'doom-modeline-segment--bar) (doom-modeline-segment--bar)))
+          (wb-home-keys "j")
+          (should (eq 'ai (workbench-home--target)))
+          (wb-home-keys "SPC w t g r a p h i c a l RET")
+          (sit-for 0.4)
+          (should (eq (car custom-enabled-themes) 'workbench-matrix))
+          (should (eq icons (bound-and-true-p doom-modeline-icon)))
+          (should (eq home (window-buffer)))
+          (should (eq (not (null canvas)) (not (null workbench-home--layout))))
+          (should (eq workbench-home--selected 'ai))
+          ;; A local choice survives a round trip through the text-only theme.
+          (wb-home-keys "C-c v")
+          (should-not workbench-dashboard-canvas)
+          (workbench--load-theme 'workbench-matrix-terminal)
+          (sit-for 0.3)
+          (should-error (workbench-panel-toggle) :type 'user-error)
+          (workbench--load-theme 'workbench-matrix)
+          (sit-for 0.3)
+          (should-not (or workbench-dashboard-canvas workbench-home--layout))
+          (wb-home-keys "C-c v")
+          (should (eq (not (null canvas)) (not (null workbench-home--layout))))
+          (wb-home-empty))
+      (workbench--load-theme original)
+      (setq workbench/default-theme original))))
+
+(defvar wb-home-client nil)
+
+(defun wb-home-tty-start ()
+  "Attach a real terminal to the isolated server, never a named user socket."
+  (wb-home-empty)
+  (should (file-name-absolute-p server-name))
+  (let ((process-environment (cons "TERM=xterm-256color" process-environment)))
+    (setq wb-home-client
+          (make-process :name "Home TTY" :connection-type 'pty :noquery t :filter #'ignore
+                        :command (list (expand-file-name "~/bin/test-emacsclient")
+                                       "--socket-name" server-name "-F" "((workbench-tty . t))" "-t")))
+    (set-process-window-size wb-home-client 26 84)))
+
+(defun wb-home-tty-frame ()
+  (seq-find (lambda (f) (frame-parameter f 'workbench-tty)) (frame-list)))
+
+(defun wb-home-tty-check ()
+  (let ((home (current-buffer)) (selected workbench-home--selected)
+        (frame (wb-home-tty-frame)))
+    (unwind-protect
+        (progn
+          (should frame)
+          (with-selected-frame frame
+            (set-buffer (window-buffer))
+            (wb-home-empty)
+            (should-not (or (display-graphic-p) (eq home (current-buffer))
+                            workbench-home--layout workbench-panel--image))
+            (wb-home-keys "g g j")
+            (should (eq 'repos (workbench-home--target)))))
+      (when (and frame (frame-live-p frame)) (delete-frame frame t))
+      (when (process-live-p wb-home-client) (delete-process wb-home-client)))
+    (should (eq home (window-buffer)))
+    (should (eq selected (buffer-local-value 'workbench-home--selected home)))
+    (set-buffer home)
+    (wb-home-empty)))
+
 (defun wb-home-project ()
   (wb-home-empty)
   (let* ((root (getenv "WORKBENCH_TEST_ROOT"))

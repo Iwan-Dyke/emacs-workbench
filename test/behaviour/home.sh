@@ -7,6 +7,17 @@ test_home() {
     assert_true "Home preserves focus in Canvas, zoom and native text" \
         '(progn (load (expand-file-name "~/bin/home-steps.el") nil t)
                 (wb-home-step (function wb-home-appearance)))'
+    assert_true "SPC w t switches Matrix presentation without losing Home, selection or icons" \
+        '(wb-home-step (function wb-home-themes))'
+    # Return control to the server before asking it to inspect the new client.
+    eval_or_fail "Attach a terminal" '(wb-home-step (function wb-home-tty-start))'
+    for _ in {1..40}; do
+        if [[ $(timeout 3 emacsclient --socket-name "$SOCKET" --eval \
+                '(not (null (wb-home-tty-frame)))' 2>/dev/null) == t ]]; then break; fi
+        sleep 0.1
+    done
+    assert_true "A terminal client shares the daemon, with its own Home and no numbered tab" \
+        '(wb-home-step (function wb-home-tty-check))'
     assert_true "Denied grants leave only Home and do not open KNOT readers" \
         '(wb-home-step (function wb-home-permissions))'
     local pair name key

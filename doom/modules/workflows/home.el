@@ -17,6 +17,7 @@
 (declare-function workbench/find-action "../system/action-search")
 (defvar workbench-action-local-entries)
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
+(declare-function workbench-view-empty-range "../tools/display")
 (declare-function workbench-panel--changed "dashboard-canvas")
 (declare-function workbench-panel-columns "dashboard-canvas")
 (declare-function evil-local-set-key "ext:evil-core")
@@ -98,46 +99,84 @@ Personal Home also includes the existing Resume pins."
   (or (not (equal workbench-home--dimensions (workbench-home--size)))
       (workbench-panel--changed window)))
 
-(defun workbench-home--text-row (item)
-  (let* ((id (plist-get item :id)) (state (plist-get item :state))
+(defun workbench-home--text-pair (margin width left right)
+  "Keep LEFT and RIGHT in WIDTH columns, stacking them on narrow terminals."
+  (let ((gap (- width (string-width left) (string-width right))))
+    (insert margin (truncate-string-to-width left width nil nil "…")
+            (if (>= gap 2) (make-string gap ?\s) (concat "\n" margin))
+            (truncate-string-to-width right width nil nil "…") "\n")))
+
+(define-button-type 'workbench-home-destination
+  'face nil 'follow-link t 'mouse-face 'highlight)
+
+(defun workbench-home--text-row (item margin width)
+  "Draw ITEM as a text button using MARGIN and WIDTH. Return its selected position."
+  (let* ((id (plist-get item :id))
+         (state (plist-get item :state))
          (current (equal workbench-home--selected id))
-         (label (plist-get item :label)) (key (plist-get item :key))
-         (status (plist-get item :status))
-         (width (max 20 (workbench-panel-columns)))
-         (start (point)))
-    (insert (if current " › " "   ")
-            (propertize (format "%-3s" (or key "")) 'face 'font-lock-keyword-face))
-    (insert-text-button label 'follow-link t 'face (if current 'highlight 'bold)
-                        'action (lambda (_) (workbench-home-visit id)))
-    (when (and state (> width 71))
-      (insert (make-string (max 2 (- 23 (current-column))) ?\s) (plist-get item :description)))
-    (let ((tail (string-join (delq nil (list (and state (workbench-home--state-label state))
-                                             status)) " · ")))
-      (if (> (+ (current-column) 2 (string-width tail)) width)
-          (insert "\n      ")
-        (insert (make-string (max 2 (- (min width 90) (current-column) (string-width tail) 2)) ?\s)))
-      (insert (propertize tail 'face (if (eq state 'failed) 'warning 'shadow))))
-    (insert "\n")
-    (put-text-property start (point) 'workbench-home-id id)
-    (when current (add-face-text-property start (point) 'highlight t))
-    (and current start)))
+         (key (plist-get item :key))
+         (name (plist-get item :label))
+         (purpose (plist-get item :description))
+         (status (string-join (delq nil (list (plist-get item :status)
+                                             (and state (workbench-home--state-label state))))
+                              "  /  "))
+         (lead (concat (if current " > " "   ")
+                       (propertize (if key (format "[%s]  " key) "     ")
+                                   'face 'font-lock-keyword-face)
+                       (propertize name 'face 'bold)))
+         (column (if (< width 92) 22 26))
+         (room (- width 3 (string-width status)))
+         (start (+ (point) (length margin))))
+    (when (and purpose (>= room (+ column 16)) (<= (+ 2 (string-width lead)) column))
+      (setq lead (concat lead (make-string (- column (string-width lead)) ?\s)
+                         (truncate-string-to-width purpose (- room column) nil nil "…"))))
+    (workbench-home--text-pair
+     margin width lead
+     (propertize status 'face (pcase state
+                                ('failed 'warning) ((or 'active 'inactive) 'success)
+                                (_ 'shadow))))
+    (make-text-button start (1- (point)) :type 'workbench-home-destination
+                      'workbench-home-id id 'help-echo (or purpose name)
+                      'action (lambda (_) (workbench-home-visit id)))
+    (when current
+      (add-face-text-property start (1- (point)) 'workbench-selected-row)
+      start)))
 
 (defun workbench-home--text ()
-  "Offer the same destinations and shortcuts without graphical dependencies."
+  "Use native text, fixed columns and the same actions on a TTY or a desktop."
   (setq workbench-home--columns 1 workbench-panel--image nil workbench-panel--hits nil)
-  (insert (propertize (format "\n   Home    /    %s\n" (capitalize (default-value 'workbench/profile)))
-                      'face 'bold)
-          "   " workbench-home--summary "\n\n"
-          (propertize "   Workspaces                         SPC ?  Find an action\n\n"
-                      'face 'font-lock-keyword-face))
-  (let (selected)
-    (dolist (item workbench-home--tiles)
-      (when-let* ((at (workbench-home--text-row item))) (setq selected at)))
-    (when workbench-home--projects
-      (insert (propertize "\n   Pinned and recent\n\n" 'face 'font-lock-keyword-face))
-      (dolist (item workbench-home--projects)
-        (when-let* ((at (workbench-home--text-row item))) (setq selected at))))
-    (insert "\n   j/k  Move    Enter  Open    x  Close    q  Back    R  Redraw\n")
+  (let* ((columns (workbench-panel-columns))
+         (width (max 1 (min 104 (- columns 2))))
+         (margin (make-string (max 0 (/ (- columns width) 2)) ?\s))
+         (height (window-body-height))
+         (roomy (and (>= width 72) (>= height (+ 15 (* 2 (length (workbench-home--items)))))))
+         (rule (concat margin (propertize (make-string width ?─) 'face 'shadow) "\n"))
+         (title (concat (propertize ">_ " 'face 'font-lock-keyword-face)
+                        (propertize "Workbench / Home" 'face 'bold)))
+         (profile (capitalize (default-value 'workbench/profile)))
+         selected)
+    (when (> height 25) (insert (if roomy "\n\n\n" "\n")))
+    (workbench-home--text-pair margin width title
+                               (propertize profile 'face 'font-lock-keyword-face))
+    (insert rule)
+    (workbench-home--text-pair margin width workbench-home--summary
+                               (propertize "SPC ?  Find an action" 'face 'font-lock-keyword-face))
+    (dolist (group (list (list "Workspaces" "Session" workbench-home--tiles)
+                         (list "Pinned and recent" "Project" workbench-home--projects)))
+      (when (nth 2 group)
+        (insert "\n")
+        (workbench-home--text-pair margin width
+                                   (propertize (car group) 'face 'font-lock-keyword-face)
+                                   (propertize (cadr group) 'face 'shadow))
+        (insert rule)
+        (dolist (item (nth 2 group))
+          (when-let* ((at (workbench-home--text-row item margin width))) (setq selected at))
+          (when roomy (insert "\n")))))
+    (insert rule)
+    (workbench-home--text-pair margin width
+                               (if (>= width 43) "j/k  Move   Enter  Open   x  Close   q  Back"
+                                 "j/k Move  RET Open")
+                               (propertize "SPC w t  Theme" 'face 'font-lock-keyword-face))
     (goto-char (or selected (point-min)))))
 
 (defun workbench-home--render ()
@@ -286,6 +325,9 @@ With ONLY-CHANGES, skip repainting another client's unchanged Home."
 (define-derived-mode workbench-home-mode special-mode "Home"
   "Choose a workspace. Return here with SPC w h, or Ctrl-x then Shift-H."
   (buffer-disable-undo)
+  ;; Home paints the selected destination itself. A global current-line
+  ;; overlay would replace its bright background and leave black on black.
+  (setq-local hl-line-range-function #'workbench-view-empty-range)
   (use-local-map (copy-keymap workbench-home-mode-map))
   (setq-local default-directory (expand-file-name "~/") mode-line-format nil
               cursor-type nil truncate-lines nil line-spacing nil
