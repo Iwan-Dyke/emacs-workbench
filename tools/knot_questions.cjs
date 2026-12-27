@@ -5,6 +5,23 @@
 'use strict';
 const path = require('node:path');
 const fs = require('node:fs');
+const contract = 'knot.text/1';
+class Incompatible extends Error {}
+
+function engines(directory) {
+  let api;
+  try {
+    api = require(path.join(directory, 'text_client.js'));
+  } catch {
+    throw new Incompatible();
+  }
+  const supports = (object, names) => names.every(name => typeof object?.[name] === 'function');
+  if (api?.contract !== contract || typeof api.select !== 'function' ||
+      !supports(api.questions, ['create', 'objectKey', 'verb', 'passage', 'findChoices']) ||
+      !supports(api.pattern, ['valid', 'remove', 'preset', 'matchesReview']) ||
+      !Number.isSafeInteger(api.pattern.maxSteps)) throw new Incompatible();
+  return api;
+}
 
 // Term identity and matching come from KNOT. Format display names independently.
 function labels(Q, model, ask) {
@@ -158,8 +175,7 @@ function answer(Q, reply, {rows, partial, width = 1}, page) {
 
 function present(directory, {version, model, spec: encoded, picker, search = '', page = 0}) {
   if (version !== 1 || !path.isAbsolute(directory)) throw Error();
-  const Q = require(path.join(directory, 'library_question_model.js'));
-  const P = require(path.join(directory, 'library_question_pattern.js'));
+  const {questions: Q, pattern: P, select} = engines(directory);
   const spec = JSON.parse(encoded);
   const {ask, steps = []} = spec;
   if (!['claims','dependencies','decisions','shared','earlier','citing','about'].includes(ask)
@@ -176,8 +192,7 @@ function present(directory, {version, model, spec: encoded, picker, search = '',
   const context = {Q, P, data, spec, encoded, update, replace, ...labels(Q, model, ask)};
   const view = describe(context);
   if (picker === 'sparql') {
-    const sparql = require(path.join(directory, 'library_sparql.js'));
-    return {...view.reply, sparql: sparql.select(spec)};
+    return {...view.reply, sparql: select(spec)};
   }
   if (picker) return choices(context, view, picker, search, page);
   return answer(Q, view.reply, data.run(spec), page);
@@ -187,8 +202,10 @@ if (require.main === module) {
   try {
     const request = JSON.parse(fs.readFileSync(0, 'utf8'));
     process.stdout.write(JSON.stringify(present(process.argv[2], request)));
-  } catch {
-    process.stdout.write(JSON.stringify({version: 1, error: 'Questions unavailable. Check KNOT and Node versions.'}));
+  } catch (failure) {
+    const error = failure instanceof Incompatible ? 'Questions requires KNOT ' + contract + '.'
+      : 'Questions unavailable. Check KNOT and Node versions.';
+    process.stdout.write(JSON.stringify({version: 1, error}));
   }
 }
 module.exports = {present};

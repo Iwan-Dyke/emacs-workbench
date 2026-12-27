@@ -9,11 +9,13 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 from knot.curating.candidates import publish_candidate
 from knot.curating.provenance import source_pin
 from knot.graph.knowledge import rebuild
+from knot.interfaces import text_client
 from knot.presentation.library_snapshot import build_snapshot
 from knot.writing.examples import CONCEPT, build_examples
 from knot.writing.notes import create_note, list_notes, read_note
@@ -49,6 +51,28 @@ class Bridge(unittest.TestCase):
         result = self.send()
         self.assertIn("error", result)
         self.assertNotIn(str(self.root), str(result))
+
+    def test_contract_precedes_reads_and_writes(self):
+        run = runpy.run_path(str(BRIDGE))["run"]
+        with patch.object(text_client, "CONTRACT", "knot.text/2"):
+            for op in ("snapshot", "create", "save"):
+                reply = run(dict(version=1, op=op, root=str(self.root)))
+                self.assertEqual({"error"}, set(reply))
+                self.assertIn("knot.text/1", reply["error"])
+        with patch.object(text_client, "save", None):
+            self.assertIn("knot.text/1", run(dict(version=1, op="snapshot"))["error"])
+
+    def test_missing_locations_do_not_fabricate_shared_passages(self):
+        project = runpy.run_path(str(BRIDGE))["project"]
+        model = build_snapshot(self.root, render_html=False)
+        for claim in model["claims"].values():
+            for pin in claim["evidence"]:
+                pin["locator"] = {}
+                pin.pop("character_offset", None)
+        data = project(model)
+        pins = [pin for edge in data["edges"].values() for pin in edge.get("pins", [])]
+        self.assertTrue(pins)
+        self.assertTrue(all("shared" not in pin for pin in pins))
 
     def test_deltas_and_pins(self):
         initial = self.send()

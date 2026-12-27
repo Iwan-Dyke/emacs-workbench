@@ -1,7 +1,6 @@
 """Exercise both private pipes on synthetic data using KNOT's shipped JS engine."""
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -69,8 +68,23 @@ class Questions(unittest.TestCase):
         self.assertEqual(1, len(matches))
         return matches[0]["spec"]
 
+    def test_reports_missing_or_incompatible_contract_before_querying(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for exports in (None, "{}", "{contract: 'knot.text/2'}", "{contract: 'knot.text/1'}"):
+                if exports:
+                    (Path(folder) / "text_client.js").write_text(f"module.exports = {exports};")
+                result = subprocess.run(
+                    [shutil.which("node"), TOOLS / "knot_questions.cjs", folder],
+                    input=json.dumps(dict(version=1, spec="{}", model={"private": "example"})),
+                    text=True, capture_output=True, check=True, env={"LANG": "C.UTF-8"},
+                )
+                self.assertEqual("", result.stderr)
+                error = json.loads(result.stdout)["error"]
+                self.assertIn("knot.text/1", error)
+                self.assertNotIn(folder, error)
+
     def test_project_only_cited_heads_and_no_paths(self):
-        self.assertEqual(os.path.basename(self.snapshot["engines"]), "presentation")
+        self.assertTrue((Path(self.snapshot["engines"]) / "text_client.js").is_file())
         payload = self.snapshot["question_input"]
         self.assertNotIn("This body must stay", payload)
         self.assertNotIn(str(self.root), payload)

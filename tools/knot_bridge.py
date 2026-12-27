@@ -4,7 +4,7 @@ import json
 import re
 import sys
 from collections import defaultdict
-from inspect import signature
+from hashlib import sha256
 from pathlib import Path
 
 VERSION = 1
@@ -14,77 +14,34 @@ VERSION = 1
 if __name__ == "__main__":
     request_text = sys.stdin.read()
 
+CONTRACT = "knot.text/1"
+INCOMPATIBLE = f"Install KNOT with the {CONTRACT} contract in the configured Python"
 try:
-    from knot.presentation import library_snapshot
-    from knot.presentation.library_snapshot import build_snapshot, input_signature
-    from knot.shared.datasets import resolve_data_root
-    from knot.shared.storage import DATASET_DIRECTORIES, digest
-    from knot.shared.vocabulary import local_name
-    from knot.writing.datasets import is_dataset
-    from knot.writing.notes import create_note, read_note, save_note
-except ImportError:
-    if __name__ != "__main__":
-        raise
-    json.dump(
-        {"version": VERSION, "error": "KNOT unavailable in configured Python"},
-        sys.stdout,
+    from knot.interfaces import text_client as client
+except (ImportError, SyntaxError):
+    client = None
+
+
+def compatible():
+    """Never probe dataset contents to discover which API is installed."""
+    return (
+        getattr(client, "CONTRACT", None) == CONTRACT
+        and all(
+            callable(getattr(client, name, None))
+            for name in ("snapshot", "question_input", "passage", "local_name", "create", "save")
+        )
+        and all(
+            isinstance(kind := getattr(client, name, None), type) and issubclass(kind, Exception)
+            for name in ("Changed", "Incompatible", "IdentityTaken", "Conflict", "DerivedNote")
+        )
+        and isinstance(getattr(client, "ENGINE_DIRECTORY", None), Path)
+        and isinstance(getattr(client, "WATCH", None), tuple)
     )
-    raise SystemExit
 
 
-def questions(model):
-    """Inputs for KNOT's pure Questions engine, from this exact snapshot.
-
-    Keep note bodies, private paths and uncited records out of the Node pipe.
-    The UI treats this as opaque. Pin indices refer to the same evidence order.
-    """
-    claims, sources, notes, terms = {}, {}, {}, {}
-    for key, claim in model["claims"].items():
-        row = claims[key] = {
-            field: claim[field]
-            for field in (
-                "id",
-                "lifecycle",
-                "subject",
-                "predicate",
-                "object",
-                "status",
-                "origin",
-            )
-        }
-        row["evidence"] = []
-        for pin in claim["evidence"]:
-            revision = pin["revision"]
-            row["evidence"].append(
-                {
-                    field: pin[field]
-                    for field in ("revision", "quote", "locator", "character_offset")
-                    if field in pin
-                }
-            )
-            note = model["sources"][revision].get("note")
-            sources[revision] = {"note": note}
-            if note in model["notes"]:
-                notes[note] = {"revision": model["notes"][note]["revision"]}
-        for term in (claim["subject"], claim["object"]):
-            if not term.get("literal") and term["id"] in model["entities"]:
-                item = model["entities"][term["id"]]
-                terms[term["id"]] = {
-                    "title": item["title"],
-                    "aliases": item.get("aliases", []),
-                    "types": item.get("types", []),
-                }
-    return json.dumps(
-        dict(
-            claims=claims,
-            sources=sources,
-            notes=notes,
-            terms=terms,
-            query_types=model.get("query_types", {}),
-        ),
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
+def digest(data):
+    """An opaque Workbench row stamp. Source and revision IDs come from KNOT."""
+    return sha256(data).hexdigest()
 
 
 def excerpt(body):
@@ -100,9 +57,9 @@ def project(model):
     nodes = project_nodes(model)
     sources = project_sources(model)
     bodies = {sha: value["text"] for sha, value in model["bodies"].items()}
-    edges = project_edges(model, nodes, sources, bodies)
+    edges = project_edges(model, nodes)
     validate_passages(nodes, edges, sources, bodies)
-    payload = questions(model)
+    payload = json.dumps(client.question_input(model), ensure_ascii=False, separators=(",", ":"))
     return dict(
         nodes=nodes,
         edges=edges,
@@ -111,7 +68,7 @@ def project(model):
         **library_index(model, nodes, edges),
         question_stamp=digest(payload.encode()),
         question_input=payload,
-        engines=str(Path(library_snapshot.__file__).resolve().parent),
+        engines=str(client.ENGINE_DIRECTORY),
     )
 
 
@@ -191,7 +148,7 @@ def project_sources(model):
     return sources
 
 
-def project_edges(model, nodes, sources, bodies):
+def project_edges(model, nodes):
     """Join claims to reviews and evidence, indexing both endpoint nodes."""
     edges = {}
     passages = defaultdict(set)
@@ -206,12 +163,13 @@ def project_edges(model, nodes, sources, bodies):
                     "id": claim["id"],
                     "from": claim["subject"]["id"],
                     "kind": "attribute",
-                    "label": local_name(claim["predicate"]),
+                    "label": client.local_name(claim["predicate"]),
                     "literal": claim["object"],
                 }
             )
         for pin in claim["evidence"]:
-            passages[passage(pin, sources, bodies)].add(claim["id"])
+            if location := client.passage(pin):
+                passages[location].add(claim["id"])
     for relation in relations:
         key = relation["id"]
         if key in edges:
@@ -233,7 +191,8 @@ def project_edges(model, nodes, sources, bodies):
             )
             edge["reviews"] = reviews[key]
             edge["pins"] = [
-                dict(pin, shared=len(passages[passage(pin, sources, bodies)]))
+                dict(pin, shared=len(passages[location]))
+                if (location := client.passage(pin)) else dict(pin)
                 for pin in claim["evidence"]
             ]
         for endpoint in {edge["from"], edge.get("to")} - {None}:
@@ -246,10 +205,10 @@ def validate_passages(nodes, edges, sources, bodies):
     for item in [*nodes.values(), *edges.values()]:
         for pin in item.get("pins", []):
             text = bodies[sources[pin["revision"]]["body"]]
-            offset = pin.get(
-                "character_offset", pin.get("locator", {}).get("characterOffset")
-            )
-            if offset is not None and not text.startswith(pin["quote"], int(offset)):
+            location = client.passage(pin)
+            if (location is not None and not text.startswith(pin["quote"], location[1])) or (
+                location is None and pin["quote"] not in text
+            ):
                 raise ValueError("passage")
         if item.get("revision") and item.get("type") == "note":
             if sources[item["revision"]]["body"] not in bodies:
@@ -306,19 +265,6 @@ def library_index(model, nodes, edges):
     )
 
 
-def passage(pin, sources, bodies):
-    revision = pin["revision"]
-    quote = pin["quote"]
-    offset = pin["locator"].get("characterOffset")
-    if offset is None:
-        text = bodies[sources[revision]["body"]]
-        offset = text.index(quote)
-        # With no exact locator, repeated text cannot prove a shared passage.
-        if text.find(quote, offset + 1) != -1:
-            return pin["id"]
-    return revision, int(offset), quote
-
-
 # 48 complete digests keep the return trip below 4 KiB on ordinary paths.
 # A changed block costs a few extra rows. Emacs retains rows with the same
 # individual stamp even when their neighbour in the block has changed.
@@ -351,114 +297,56 @@ def delta(data, known):
 
 
 def snapshot(root, request):
-    before = input_signature(root)
-    if before == request.get("signature"):
+    current = client.snapshot(root, request.get("signature"))
+    if current is None:
         return {"state": "unchanged"}
-    model = build_snapshot(root, render_html=False)
-    if input_signature(root) != before:
-        return {"error": "Dataset changed during read"}
+    signature, model = current
     data = project(model)
     # A complete key set, with null for identical records in the named base.
-    # Never persist a second copy of the dataset.
     delta(data, request.get("known", {}))
-    directories = [
-        *DATASET_DIRECTORIES,
-        "notes/revisions",
-        "sources/revisions",
-        "reviews/events",
-    ]
-    return dict(
-        state="snapshot",
-        data=data,
-        watch=directories,
-        signature=before if model["manifest"]["fingerprint_covers_sources"] else None,
-    )
+    return dict(state="snapshot", data=data, watch=client.WATCH, signature=signature)
 
 
 def write(root, request):
-    """Only ordinary native notes. Let KNOT own all validation and locking."""
-    key = request["note"]
-    body = request["body"]
-    expected = request.get("expected")
-    if not isinstance(body, str):
-        raise ValueError("body")
+    key, body = request["note"], request["body"]
     if request["op"] == "create":
-        try:
-            saved = create_note(
-                root,
-                body,
-                note_id=key,
-                format=request["format"],
-                title=request["title"],
-                agent="Emacs Workbench",
-                reason="Created in KNOT workspace",
-            )
-        except ValueError as exc:
-            if str(exc) != "Note identifier already exists":
-                raise
-            saved = read_note(root, key)
-            if (
-                saved["parent"]
-                or saved.get("derivation")
-                or saved["body"] != body
-                or saved["format"] != request["format"]
-                or saved["title"] != request["title"]
-                or saved["agent"] != "Emacs Workbench"
-            ):
-                return {
-                    "error": "Identity already exists. Inspect Library before retrying"
-                }
+        revision = client.create(
+            root, body, note=key, format=request["format"], title=request.get("title"),
+            agent="Emacs Workbench", reason="Created in KNOT workspace",
+        )
     else:
+        expected = request.get("expected")
         if not isinstance(expected, str) or not expected:
             return {"error": "An observed note revision is required"}
-        current = read_note(root, key)
-        if current.get("derivation") is not None:
-            return {"error": "Use KNOT curation for derived notes"}
-        try:
-            saved = save_note(
-                root,
-                key,
-                body,
-                expected=expected,
-                agent="Emacs Workbench",
-                reason="Edited in KNOT workspace",
-            )
-        except ValueError:
-            latest = read_note(root, key)
-            if latest["revision"] == expected:
-                return {"error": "Edit rejected. Check declarations and source pins"}
-            return dict(
-                state="conflict",
-                current={
-                    k: latest[k]
-                    for k in (
-                        "body",
-                        "revision",
-                        "format",
-                        "title",
-                    )
-                },
-            )
-    return dict(state="saved", note=key, revision=saved["revision"])
+        revision = client.save(
+            root, key, body, expected=expected, agent="Emacs Workbench",
+            reason="Edited in KNOT workspace",
+        )
+    return dict(state="saved", note=key, revision=revision)
 
 
 def run(request):
     if request["version"] != VERSION:
         return {"error": "Incompatible protocol"}
-    if "render_html" not in signature(build_snapshot).parameters:
-        return {"error": "KNOT needs the text snapshot update"}
+    if not compatible():
+        return {"error": INCOMPATIBLE}
     path = Path(request["root"])
-    if (
-        not path.is_absolute()
-        or path != resolve_data_root(path)
-        or not is_dataset(path)
-    ):
-        return {"error": "Missing or redirected dataset"}
-    if request["op"] == "snapshot":
-        return snapshot(path, request)
-    if request["op"] in ("create", "save"):
-        return write(path, request)
-    return {"error": "Unsupported operation"}
+    try:
+        if request["op"] == "snapshot":
+            return snapshot(path, request)
+        if request["op"] in ("create", "save"):
+            return write(path, request)
+        return {"error": "Unsupported operation"}
+    except client.Incompatible:
+        return {"error": INCOMPATIBLE}
+    except client.Changed:
+        return {"error": "Dataset changed during read"}
+    except client.IdentityTaken:
+        return {"error": "Identity already exists. Inspect Library before retrying"}
+    except client.DerivedNote:
+        return {"error": "Use KNOT curation for derived notes"}
+    except client.Conflict as conflict:
+        return dict(state="conflict", current=conflict.current)
 
 
 if __name__ == "__main__":

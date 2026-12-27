@@ -20,21 +20,14 @@ stays local. The integration runs no browser, server or new database.
 
 ## Setup
 
-Use [KNOT f0e7f30](https://github.com/Iwan-Dyke/knot/commit/f0e7f30e21a9f64d9d300bbc01112c79d2633642)
-or a later version with the verified text snapshot API. The companion
-KNOT optimisation is optional. It reduces verification work within one
-read and preserves the same Python API, RDF and web output. Workbench
-works with the unmodified API as well.
-
-If installing from the iteration bundle, start from clean checkouts and
-apply only the patches you need. Skip patches already included upstream.
-
-```sh
-git -C /path/to/emacs-workbench apply --check /path/to/emacs-workbench-knot.patch
-git -C /path/to/emacs-workbench apply /path/to/emacs-workbench-knot.patch
-git -C /path/to/knot apply --check /path/to/knot-snapshot-performance.patch
-git -C /path/to/knot apply /path/to/knot-snapshot-performance.patch
-```
+Install the companion KNOT revision `a47dc2c917afae6a459c06cd759c10ba7f101f9a`
+or a compatible release **before** updating Workbench. Both Python and
+Questions require the `knot.text/1` contract. In the KNOT checkout use
+`uv sync --locked`, then check the configured Python with
+`.venv/bin/python -I -c 'from knot.interfaces.text_client import CONTRACT; print(CONTRACT)'`.
+Older installations stop with a compatibility message before dataset access.
+Close KNOT and keep unsaved drafts before switching installations. To roll
+back, restore the earlier Workbench revision first. No data migration is needed.
 
 Use an existing synced Workbench checkout with Doom workspaces and Evil.
 A graphical Emacs 32 build needs the `canvas` image type and
@@ -345,6 +338,13 @@ emacs -Q --batch -L test -l test/unit/test-knot.el -f ert-run-tests-batch-and-ex
 
 ## Local bridge protocol
 
+Workbench imports only `knot.interfaces.text_client`. KNOT verifies the
+snapshot and owns input signatures, query projection, passage identity,
+note writes and conflict detection. A quote without a location has no
+verified shared-passage count. Workbench indexes the returned display
+rows and transports changes. The local pipe version and the KNOT contract
+are checked independently.
+
 `tools/knot_bridge.py` reads one UTF-8 JSON object from stdin, writes one
 reply and exits. Use the configured interpreter with `-I -X utf8`. Both
 objects have `version` equal to 1. Requests supply an absolute `root`
@@ -373,12 +373,13 @@ before exchanging models. Do not expose this owner interface as a server.
 
 ### Questions protocol
 
-The Python adapter also returns the installed KNOT presentation directory,
+The Python adapter also returns the installed KNOT engine directory,
 occupied theme folders and an opaque JSON projection of the query inputs.
 The `question_stamp` permits reusing identical input bytes when unrelated
 notes change. Claims, term labels and aliases, declared query types,
 citations and only the cited notes' head references travel to
-`tools/knot_questions.cjs` by private stdin. No dataset root, source paths,
+`tools/knot_questions.cjs` by private stdin. Its only Questions entry point
+is KNOT's versioned `text_client.js`. No dataset root, source paths,
 uncited note bodies, MCP grants or editor state go to this process.
 Quotations and identifiers are sensitive. Use a trusted Node installation.
 
