@@ -131,6 +131,23 @@
           (workbench-panel--set-margins)
           (should-not (window-parameter win 'min-margins)))))))
 
+(ert-deftest dashboard-canvas/restoring-a-window-configuration-does-not-stack-gutters ()
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (delete-other-windows)
+      (let* ((win (selected-window))
+             (windows (list win))
+             (before (window-margins win))
+             (initial (workbench-panel--fit windows 40)))
+        (workbench-panel--set-margins (nth 2 initial))
+        (save-window-excursion
+          (workbench-panel--set-margins (nth 2 (workbench-panel--fit windows 24))))
+        (should (equal initial (workbench-panel--fit windows 40)))
+        (workbench-panel--set-margins)
+        (should (equal before (window-margins win)))
+        (should-not (window-parameter win 'workbench-panel-gutters))))))
+
 (defun workbench-test--project-snapshot (label)
   (list :overview (list :name "delivery-tool" :path "~/example/" :description label
                         :size '(:files 42 :lines 1200))

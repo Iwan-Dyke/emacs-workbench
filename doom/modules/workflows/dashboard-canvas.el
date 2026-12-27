@@ -98,6 +98,17 @@ Keep the rule out of search, selection and the underlying text."
       (insert "  " (propertize " " 'face 'shadow 'display (make-string rule ?─))))
     (insert "\n")))
 
+;; Emacs saves window margins across temporary splits and workspace changes.
+;; Keep their ownership in the same in-memory configuration, never on disk.
+(add-to-list 'window-persistent-parameters '(workbench-panel-gutters . t))
+
+(defun workbench-panel--gutters (w)
+  "Return W's applied (BUFFER ORIGINAL INSTALLED EXTRA) if still owned."
+  (let ((saved (window-parameter w 'workbench-panel-gutters)))
+    (and (eq (car-safe saved) (window-buffer w))
+         (equal (nth 2 saved) (window-margins w))
+         saved)))
+
 (defun workbench-panel--fit (windows limit)
   "Plan one centred body for WINDOWS, with a maximum of about LIMIT columns.
 Margins use frame columns even when the text has been scaled.  Measure
@@ -106,11 +117,9 @@ before our own margins so repeated resize checks cannot shrink the view."
     (dolist (w windows)
       (let* ((unit (frame-char-width (window-frame w)))
              (font (if (bound-and-true-p text-scale-mode) (max 1 (window-font-width w)) unit))
-             (current (window-margins w))
-             (entry (assq w workbench-panel--margins))
-             (owned (and entry (equal current (nth 2 entry))))
-             (original (if owned (nth 1 entry) current))
-             (pixels (+ (window-body-width w t) (if owned (* 2 unit (nth 3 entry)) 0)))
+             (saved (workbench-panel--gutters w))
+             (original (if saved (nth 1 saved) (window-margins w)))
+             (pixels (+ (window-body-width w t) (if saved (* 2 unit (nth 3 saved)) 0)))
              (columns (/ pixels font))
              (gutter (cond ((> columns 90) 2) ((> columns 60) 1) (t 0)))
              (extra (max gutter (/ (- pixels (* limit font)) (* 2 unit))))
@@ -131,38 +140,52 @@ before our own margins so repeated resize checks cannot shrink the view."
 (defvar workbench-panel--flexible (cons 0 0)
   "Distinct by identity so we never unset another mode's min-margins.")
 
-(defun workbench-panel--release-copy (frame)
-  "Remove dashboard gutters inherited by a new or repurposed pane on FRAME.
-Emacs copies both margins and min-margins when splitting.  Release that
-copy before the resize check, including a body shrunk to zero pixels."
-  (dolist (w (window-list frame 'nomini))
+(defun workbench-panel--release (w &optional inherited)
+  "Return W's own or INHERITED margins without undoing a user's change."
+  (let ((saved (or inherited (workbench-panel--gutters w))))
+    (when (window-parameter w 'workbench-panel-gutters)
+      (set-window-parameter w 'workbench-panel-gutters nil))
     (when (eq (window-parameter w 'min-margins) workbench-panel--flexible)
-      (with-current-buffer (window-buffer w)
-        (when (or (not (assq w workbench-panel--margins))
-                  (zerop (window-body-width w t)))
-          (set-window-parameter w 'min-margins nil)
-          (when-let* ((source (cl-find (window-margins w) workbench-panel--margins
-                                       :key #'caddr :test #'equal))
-                      (original (nth 1 source)))
-            (set-window-margins w (car original) (cdr original))))))))
+      (set-window-parameter w 'min-margins nil))
+    (when-let* ((original (nth 1 saved)))
+      (set-window-margins w (car original) (cdr original)))))
+
+(defun workbench-panel--release-copy (frame)
+  "Release gutters inherited by a new or repurposed pane on FRAME.
+Emacs copies margins and min-margins on split, but does not copy our
+window parameter. Clear them before measuring either half of a split."
+  (dolist (w (window-list frame 'nomini))
+    (cond
+     ((window-parameter w 'workbench-panel-gutters)
+      (if (and (workbench-panel--gutters w) (> (window-body-width w t) 0))
+          ;; Restoring a configuration restores our gutters, but Emacs
+          ;; doesn't persist its own min-margins parameter by default.
+          (unless (window-parameter w 'min-margins)
+            (set-window-parameter w 'min-margins workbench-panel--flexible))
+        (workbench-panel--release w)))
+     ((eq (window-parameter w 'min-margins) workbench-panel--flexible)
+      (workbench-panel--release
+       w (cl-find (window-margins w)
+                  (buffer-local-value 'workbench-panel--margins (window-buffer w))
+                  :key #'caddr :test #'equal))))))
 
 (add-hook 'window-size-change-functions #'workbench-panel--release-copy -10)
 
 (defun workbench-panel--set-margins (&optional plan)
   "Apply PLAN, or give back only the margins this buffer still owns."
-  (pcase-dolist (`(,w ,original ,installed ,_) workbench-panel--margins)
-    (when (and (not (assq w plan)) (window-live-p w)
-               (eq (window-buffer w) (current-buffer)))
-      (when (eq (window-parameter w 'min-margins) workbench-panel--flexible)
-        (set-window-parameter w 'min-margins nil))
-      (when (and (equal (window-margins w) installed) (not (equal original installed)))
-        (set-window-margins w (car original) (cdr original)))))
-  (pcase-dolist (`(,w ,_ ,wanted ,extra) plan)
+  (when (or plan workbench-panel--margins workbench-panel--column-limit)
+    (dolist (w (get-buffer-window-list (current-buffer) nil t))
+      (unless (assq w plan) (workbench-panel--release w))))
+  (pcase-dolist (`(,w ,original ,wanted ,extra) plan)
     ;; Decorative space must never become a minimum window width.
-    (when (and (> extra 0) (not (window-parameter w 'min-margins)))
-      (set-window-parameter w 'min-margins workbench-panel--flexible))
-    (unless (equal (window-margins w) wanted)
-      (set-window-margins w (car wanted) (cdr wanted))))
+    (if (zerop extra)
+        (workbench-panel--release w)
+      (unless (window-parameter w 'min-margins)
+        (set-window-parameter w 'min-margins workbench-panel--flexible))
+      (set-window-parameter w 'workbench-panel-gutters
+                            (list (current-buffer) original wanted extra))
+      (unless (equal (window-margins w) wanted)
+        (set-window-margins w (car wanted) (cdr wanted)))))
   (setq workbench-panel--margins plan)
   (when plan
     (add-hook 'change-major-mode-hook #'workbench-panel--set-margins nil t)
