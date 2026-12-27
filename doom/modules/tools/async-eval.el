@@ -74,15 +74,32 @@ marker inside a result string is just data."
       (funcall callback status text)
     (error (message "%s: callback error: %s" label (error-message-string err)))))
 
+(defun workbench-async-private-process (&rest args)
+  "Make a pipe process with ARGS and discard diagnostics on a separate pipe.
+Its owner must call `workbench-async-close-stderr' on exit or cancellation."
+  (let ((sink (make-pipe-process :name "workbench-stderr" :noquery t
+                                 :filter #'ignore :sentinel #'ignore))
+        proc)
+    (unwind-protect
+        (progn
+          (setq proc (apply #'make-process :stderr sink args))
+          (process-put proc 'workbench-async--stderr sink)
+          proc)
+      (unless proc (delete-process sink)))))
+
+(defun workbench-async-close-stderr (process)
+  "Release the private diagnostic pipe owned by PROCESS, if any."
+  (when-let* ((sink (process-get process 'workbench-async--stderr))
+              ((process-live-p sink)))
+    (delete-process sink)))
+
 (defun workbench-async--release (key process)
   "Release KEY only if PROCESS still owns it.  Return non-nil on success."
   (let ((entry (gethash key workbench-async--processes)))
     (when (and entry (eq (car entry) process))
       (remhash key workbench-async--processes)
       (when (timerp (cdr entry)) (cancel-timer (cdr entry)))
-      (when-let* ((sink (process-get process 'workbench-async--stderr))
-                  ((process-live-p sink)))
-        (delete-process sink))
+      (workbench-async-close-stderr process)
       t)))
 
 (defun workbench-async--cancel (key process)
@@ -130,17 +147,15 @@ before sending any input.  Even a send can run a completion sentinel."
                     (lambda (status text)
                       (condition-case nil (funcall callback status text)
                         (error (message "%s: callback failed" label))))))
-        (received 0) proc sink)
+        (received 0) proc)
     (condition-case err
         (progn
-          (when private
-            (setq sink (make-pipe-process :name "workbench-stderr" :noquery t
-                                          :filter #'ignore :sentinel #'ignore)))
           (setq proc
-                (make-process
+                (funcall
+                 (if private #'workbench-async-private-process #'make-process)
                  :name (format "%s-async" label)
                  :buffer output :connection-type 'pipe :coding 'utf-8-unix :noquery t
-                 :command command :stderr sink
+                 :command command
                  :filter (when limit
                            (lambda (process chunk)
                              (when (buffer-live-p output)
@@ -153,7 +168,6 @@ before sending any input.  Even a send can run a completion sentinel."
                              (workbench-async--finish key process callback label))))
           ;; Sending a large request can run timers and sentinels. Register
           ;; ownership first so a replacement cannot deliver the old result.
-          (when sink (process-put proc 'workbench-async--stderr sink))
           (let ((entry (cons proc nil)))
             (puthash key entry workbench-async--processes)
             (setcdr entry
@@ -167,7 +181,6 @@ before sending any input.  Even a send can run a completion sentinel."
       ((error quit)
        (when (or (not proc) (workbench-async--cancel key proc))
          (when (buffer-live-p output) (kill-buffer output))
-         (when (and sink (process-live-p sink)) (delete-process sink))
          (unless private
            (message "%s: failed to start request: %s" label (error-message-string err)))
          (workbench-async--deliver callback 'failed "" label))

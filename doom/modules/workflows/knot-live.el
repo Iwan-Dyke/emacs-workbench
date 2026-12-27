@@ -18,6 +18,8 @@
 (declare-function workbench-knot--marker "knot-canvas")
 (declare-function workbench-knot--stamp-at "knot-canvas")
 (declare-function workbench-knot--active-p "knot-data")
+(declare-function workbench-knot--granted-p "knot-data")
+(declare-function workbench-async-private-process "../tools/async-eval")
 (declare-function workbench-knot--get "knot-data")
 (declare-function workbench-knot--node "knot-data")
 (declare-function workbench-knot--relation "knot-data")
@@ -219,6 +221,7 @@ Full captions and routing return at rest."
 A late child never draws over another view."
   (let* ((default-directory workbench-knot--directory)
          (process-environment '("LANG=C.UTF-8"))
+         (grant (copy-tree (workbench-knot--motion-profile)))
          (script (expand-file-name "../../../tools/knot_motion.cjs" workbench-knot--directory))
          (buffer (window-buffer window)) (model (workbench-knot--model s))
          (selected (workbench-knot--selected s)) (number 0) chunks (received 0)
@@ -228,6 +231,7 @@ A late child never draws over another view."
         ((ours (p) (and p (eq p (workbench-knot--simulation s))))
          (current ()
            (and (workbench-knot--active-p s) (eq model (workbench-knot--model s))
+                (equal grant (workbench-knot--motion-profile))
                 workbench-knot-motion-enabled (not (workbench-knot--paused s))
                 (equal selected (workbench-knot--selected s))
                 (window-live-p window) (eq buffer (window-buffer window))
@@ -248,7 +252,7 @@ A late child never draws over another view."
              (condition-case nil
                  (cond
                   ((not (current)) (stop p))
-                  ((> (cl-incf received (length text)) limit) (stop p t))
+                  ((> (cl-incf received (string-bytes text)) limit) (stop p t))
                   ((not (string-suffix-p "\n" text)) (push text chunks))
                   (t
                    ;; Most frames need no copy. Join fragmented replies only
@@ -267,10 +271,13 @@ A late child never draws over another view."
                                       (run-at-time (max 0.001 (- 0.016 (- (float-time) started)))
                                                    nil #'request p)))))))
                (error (stop p t))))))
-      (condition-case nil
+      (condition-case failure
           (progn
+            (unless (and (workbench-knot--granted-p s)
+                         (equal config (workbench-knot--live-config s)))
+              (error "Motion grant changed"))
             (setq scene (workbench-knot--scene s ids window)
-                  proc (make-process
+                  proc (workbench-async-private-process
                         :name "knot-motion" :noquery t :connection-type 'pipe
                         :coding 'utf-8-unix :command (list (car config) script)
                         :filter #'receive
@@ -281,6 +288,7 @@ A late child never draws over another view."
             (process-put proc 'deadline (run-at-time 16 nil #'stop proc t))
             (process-send-string proc (workbench-knot--live-request scene (cadr config)))
             (force-mode-line-update t))
-        (error
+        ((error quit)
          (when proc (stop proc))
+         (when (eq (car failure) 'quit) (signal 'quit nil))
          (message "KNOT motion unavailable. Check geometry limits and solver settings"))))))

@@ -3,6 +3,7 @@
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
 (declare-function workbench-knot--motion-profile "knot-config")
+(declare-function workbench-async-close-stderr "../tools/async-eval")
 
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 (declare-function workbench-knot--paint "knot-canvas")
@@ -69,6 +70,7 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
         (when-let* ((timer (process-get job key))) (cancel-timer timer)))
       (set-process-filter job t)
       (set-process-sentinel job #'ignore)
+      (workbench-async-close-stderr job)
       (when (process-live-p job) (delete-process job)))))
 
 (defun workbench-knot--finish-live (session current failed)
