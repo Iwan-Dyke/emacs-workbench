@@ -240,15 +240,16 @@ When called from the refresh hook, the cache is already fresh."
     (workbench-jira-ensure-cache :tickets))
   (when (and (workbench-org--jira-enabled-p)
              (plist-member (workbench-jira-cache) :tickets))
-    (condition-case err
+    (condition-case nil
         (when (eq 'written (workbench-org--write-jira-file (workbench-jira-cache-tickets)))
           (workbench-org--mark-today))
       ;; A read-only agenda must not prevent other refresh hooks or the
       ;; command centre from receiving a successful Jira result.
       (file-error
-       (if (called-interactively-p 'any)
-           (user-error "Jira export failed: %s" (error-message-string err))
-         (display-warning 'workbench (format "Jira export failed: %s" (error-message-string err))))))))
+       (let ((notice "Jira export failed. Check the Org directory and file permissions."))
+         (if (called-interactively-p 'any)
+             (user-error "%s" notice)
+           (display-warning 'workbench notice)))))))
 
 ;; Hook into the shared Jira refresh so jira.org stays current
 (add-hook 'workbench-jira-after-refresh-hook #'workbench-org/sync-jira)

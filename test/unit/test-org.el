@@ -329,14 +329,22 @@
          (workbench-jira-user "agent@example.invalid")
          (workbench-jira--cache nil)
          (workbench-jira--cache-time nil)
-         (other-ran nil)
+         (other-ran nil) warning
          (workbench-jira-after-refresh-hook
           (list #'workbench-org/sync-jira (lambda () (setq other-ran t)))))
     (cl-letf (((symbol-function 'workbench-org--write-jira-file)
-               (lambda (_) (signal 'file-error '("Read only")))))
+               (lambda (_) (signal 'file-error '("Read only" "/fixture/private-file"))))
+              ((symbol-function 'display-warning)
+               (lambda (_category text &rest _) (setq warning text)))
+              ((symbol-function 'workbench-jira-ensure-cache) #'ignore))
       (workbench-jira-merge-cache '(:tickets ((:key "WB-12"))))
       (should other-ran)
-      (should (equal (workbench-jira-cache-tickets) '((:key "WB-12")))))))
+      (should (equal (workbench-jira-cache-tickets) '((:key "WB-12"))))
+      (should (string-search "Jira export failed" warning))
+      (should-not (string-search "private-file" warning))
+      (let ((failure (should-error (call-interactively #'workbench-org/sync-jira)
+                                   :type 'user-error)))
+        (should (equal (error-message-string failure) warning))))))
 
 (ert-deftest org-adr/discovery-marks-deletions-and-restores-stable-nodes ()
   (workbench-test-with-temp-dir dir
