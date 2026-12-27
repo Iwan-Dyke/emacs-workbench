@@ -180,6 +180,50 @@
         (should (equal starts '(started)))
         (should-not workbench-repos--fetch-in-progress)))))
 
+(ert-deftest repos-queue/closing-between-launches-never-starts-a-local-rescan ()
+  (workbench-test--paced 127
+    (workbench-repos-fetch-all)
+    (should scheduled)
+    (workbench-repos-close)
+    (should-not workbench-repos--fetch-in-progress)
+    (funcall scheduled) ; An already dequeued timer cannot resurrect the job.
+    (should (= 1 (length starts)))
+    (should (zerop checks))
+    (should (eq workbench-repos--stale-reason 'status))
+    (should (= 127 (length workbench-repos--statuses)))))
+
+(ert-deftest repos-queue/closing-keeps-one-live-pull-but-no-more-git-or-rescan ()
+  (workbench-test--paced 127
+    (let (finish pulled)
+      (cl-letf (((symbol-function 'workbench-repos--git-job)
+                 (lambda (kind _row callback) (push kind starts) (setq finish callback))))
+        (setq workbench-repos-after-pull-hook (list (lambda (path) (push path pulled))))
+        (workbench-repos-pull-all)
+        (workbench-repos-close)
+        (should workbench-repos--fetch-in-progress)
+        (should-error (workbench-repos-pull-all) :type 'user-error)
+        (funcall finish t)
+        (should (equal '("/example/0") pulled))
+        (should-not workbench-repos--fetch-in-progress)
+        (should (equal '(pull) starts))
+        (should (zerop checks))
+        (should (string-match-p "126 not started" workbench-repos--last-operation))))))
+
+(ert-deftest repos-queue/closing-during-status-retires-its-worker-and-rejects-late-results ()
+  (workbench-test--paced 1
+    (let (late stopped)
+      (cl-letf (((symbol-function 'workbench-async-cancel) (lambda (key) (push key stopped)))
+                ((symbol-function 'workbench-repos--async-status-refresh)
+                 (lambda (_paths callback) (setq late callback))))
+        (workbench-repos-fetch-all)
+        (should late)
+        (workbench-repos-close)
+        (should (member 'repos-status stopped))
+        (should-not workbench-repos--fetch-in-progress)
+        (funcall late '((:path "obsolete")))
+        (should (equal "/example/0" (plist-get (car workbench-repos--statuses) :path)))
+        (should (eq 'status workbench-repos--stale-reason))))))
+
 (ert-deftest repos-queue/stop-between-launches-never-starts-more ()
   (workbench-test--paced 10
     (workbench-repos-pull-all)

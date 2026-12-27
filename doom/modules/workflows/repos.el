@@ -23,6 +23,7 @@
 (declare-function workbench-repos--update-header "repos-queue")
 (declare-function workbench-repos--schedule "repos-queue")
 (declare-function workbench-repos-stop "repos-queue")
+(declare-function workbench-repos-retire "repos-queue")
 (declare-function workbench-repos--checkout-p "repos-data")
 (declare-function workbench-repos--filter "repos-data")
 (declare-function workbench-repos--git-environment "repos-data")
@@ -418,7 +419,7 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
   "Stop scans and pending Git starts.  Never interrupt an active pull."
   (workbench-async-cancel 'repos)
   (if workbench-repos--fetch-in-progress
-      (workbench-repos-stop)
+      (workbench-repos-retire)
     (workbench-repos-begin-refresh))
   (workbench-view-release workbench-repos--buffer-name 'workbench-repos-mode))
 

@@ -10,6 +10,7 @@
 (declare-function workbench-repos--async-status-refresh "repos-cache")
 (declare-function workbench-repos--accept-snapshot "repos-cache")
 (declare-function workbench-repos-begin-refresh "repos-cache")
+(declare-function workbench-async-cancel "../tools/async-eval")
 (defvar workbench-repos--buffer-name)
 (defvar workbench-repos--statuses)
 (defvar workbench-repos--refresh-generation)
@@ -26,7 +27,7 @@
 (cl-defstruct (workbench-repos--batch (:conc-name workbench-queue-))
   kind pending total owner generation paths limit interval
   (active 0) (success 0) (failed 0) (skipped 0) (consecutive 0)
-  timer dispatching stopped refreshing failures)
+  timer dispatching stopped refreshing retired failures)
 
 (defvar workbench-repos--fetch-in-progress nil
   "Current network batch through publication of its local status refresh.")
@@ -147,8 +148,9 @@ Never publish the remote, its output or credentials."
       (workbench-repos--update-header)
       (workbench-repos--accept-snapshot
        (workbench-queue-generation job) (workbench-queue-owner job) 'status result)
-      (message "Repos: %s%s" summary
-               (if result "" " — status refresh failed. Press [r] to retry.")))))
+      (unless (workbench-queue-retired job)
+        (message "Repos: %s%s" summary
+                 (if result "" " — status refresh failed. Press [r] to retry."))))))
 
 (defun workbench-repos--check-results (job)
   "Refresh the known checkout set once when JOB drains."
@@ -230,9 +232,23 @@ Never publish the remote, its output or credentials."
                 (workbench-repos--launch job (pop (workbench-queue-pending job))))))
           (when (and (zerop (workbench-queue-active job))
                      (or (workbench-queue-stopped job) (null (workbench-queue-pending job))))
-            (workbench-repos--check-results job)))
+            (if (workbench-queue-retired job)
+                (workbench-repos--publish job nil)
+              (workbench-repos--check-results job))))
       (setf (workbench-queue-dispatching job) nil)
       (workbench-repos--update-header))))
+
+(defun workbench-repos-retire ()
+  "Release the queue on workspace close without launching a status scan.
+Allow active Git to finish. Retain its result and mark the old snapshot
+stale unless a newer scan already owns the cache."
+  (when-let* ((job workbench-repos--fetch-in-progress))
+    (setf (workbench-queue-retired job) t)
+    (workbench-repos--stop-starts job "Closed")
+    (when (workbench-queue-refreshing job)
+      (workbench-async-cancel 'repos-status))
+    (when (zerop (workbench-queue-active job))
+      (workbench-repos--publish job nil))))
 
 (defun workbench-repos-stop ()
   "Stop pending requests.  Never interrupt a checkout or lose its result."

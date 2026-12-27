@@ -90,8 +90,9 @@ grant permission to read a notes dataset or share editor context.
 
 - Going Home leaves open services running. Repos can finish a scan, PACE
   can refresh, and a terminal can continue printing.
-- Closing a tool stops its owned work. A running Git pull finishes to
-  protect the checkout. Other timer clients can still own a Jira refresh.
+- Closing Repos cancels pending requests and local scans. An active Git
+  operation finishes safely. Until the next scan, its cached comparison
+  can show as stale. Other timer clients can still own a Jira refresh.
   KNOT can refuse to close while writing a note.
 - Closing a workspace keeps user files, drafts and unrelated terminals
   alive. Reopen a retained file with `Ctrl-x b`. A workspace cannot be
