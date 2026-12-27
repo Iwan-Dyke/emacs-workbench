@@ -185,6 +185,21 @@ class Slides(unittest.TestCase):
                 self.assertEqual(len(deck["slides"]), 2)
                 self.assertEqual(list(self.output.iterdir()), [])
 
+    def test_renderers_do_not_inherit_editor_or_agent_secrets(self):
+        source = presentation(self.source)
+        environment = {"PATH": "/usr/bin", "HOME": str(self.root),
+                       "JIRA_API_TOKEN": "fixture", "SSH_AUTH_SOCK": "fixture",
+                       "KNOT_CONFIG": "fixture", "AGENT_KEY": "fixture"}
+        with patch.object(powerpoint.os, "environ", environment), \
+                patch.object(powerpoint, "executable", side_effect=lambda name: name), \
+                patch.object(subprocess, "run") as convert, \
+                patch.object(subprocess, "check_output", return_value=b"Pages: 2") as info:
+            self.assertEqual(powerpoint.render(source, self.output)[0], 2)
+        for command in (convert, info):
+            self.assertEqual(command.call_args.kwargs["env"],
+                             {"PATH": "/usr/bin", "HOME": str(self.root),
+                              "LC_ALL": "C", "TMPDIR": str(self.output)})
+
     def test_replaced_deck_cannot_be_published(self):
         presentation(self.source)
 

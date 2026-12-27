@@ -172,7 +172,10 @@ def render(source, folder):
     # a fixed, private filename. Do not run it in the presentation's directory.
     options = {key: {"type": "boolean", "value": "false"}
                for key in ("ExportNotesPages", "ExportHiddenSlides", "ExportNotes")}
-    env = dict(os.environ, LC_ALL="C", TMPDIR=str(folder))
+    # Preserve tool lookup and user fonts without forwarding editor secrets,
+    # proxy credentials or SSH agent handles. This is not a process sandbox.
+    env = {name: os.environ[name] for name in ("PATH", "HOME") if name in os.environ}
+    env.update(LC_ALL="C", TMPDIR=str(folder))
     subprocess.run([office, "-env:UserInstallation=" + user.parent.as_uri(),
                     "--headless", "--norestore", "--nodefault", "--nofirststartwizard",
                     "--convert-to", "pdf:impress_pdf_Export:" + json.dumps(options),
