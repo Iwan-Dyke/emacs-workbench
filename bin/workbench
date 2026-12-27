@@ -42,8 +42,8 @@ case "${1:-}" in
         ;;
 esac
 
-# Optional machine-local environment (e.g. HiDPI display scaling). Untracked;
-# see bin/workbench.local.example. Sourced before Emacs starts so GTK reads it.
+# Optional machine-local environment, sourced before Emacs starts.
+# See bin/workbench.local.example. Display sizing is handled inside Emacs.
 if [ -f "$repo_root/bin/workbench.local" ]; then
     local_perms=$(stat -c '%a' "$repo_root/bin/workbench.local" 2>/dev/null \
                   || stat -f '%Lp' "$repo_root/bin/workbench.local" 2>/dev/null)

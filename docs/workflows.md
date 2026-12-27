@@ -220,8 +220,9 @@ Set `workbench-cc-canvas-echo-selection` to `nil` to turn them off.
 
 To start with smaller cards every session, set `(setq workbench-cc-canvas-zoom 85)`
 in [your local profile](../doom/profiles/local.el.example). Choose `75`, `85`,
-`100`, `115`, `130`, `150`, `175`, `200` or `nil` for auto fit. A small window
-can temporarily limit the zoom until there is room for a full card.
+`100`, `115`, `130`, `150`, `175`, `200` or `nil` for auto fit. Auto fit follows
+the [frame's text size](profiles.md#moving-between-screens) where space permits.
+A small window can temporarily limit the zoom until there is room for a full card.
 The board uses bundled fonts. The detail window uses native Emacs text,
 including characters the board cannot draw.
 

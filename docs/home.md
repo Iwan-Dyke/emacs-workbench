@@ -43,6 +43,7 @@ separate terminal from `a` on Home. `Ctrl-t` still toggles the popup shell.
 | Switch the whole profile between text and graphics | `SPC w t`, then choose [Matrix / Terminal or Matrix / Graphical](profiles.md#matrix-themes) |
 | Find an action | `?` here, `SPC ?` in normal mode or `Ctrl-x ?` while typing |
 
+Home [adjusts to each monitor](profiles.md#moving-between-screens) automatically.
 On Emacs 32, Home uses the same Canvas toolkit as the other dashboards.
 It fits one, two or three columns to the window. Older builds, terminals
 and very small windows get text rows. Use `j` and `k` to move vertically,

@@ -27,6 +27,43 @@ Use `SPC w p` and `SPC w a` to check the active profile and agent.
 `M-x workbench-cc-open` opens Command Centre on demand. Personal defaults
 to the individual view.
 
+## Moving between screens
+
+Drag a window to another screen or reconnect your dock. Workbench adjusts
+each graphical frame independently, including Matrix Terminal in a desktop
+window. Both profiles use this automatically. Keep `GDK_SCALE` and
+`GDK_DPI_SCALE` commented out in `bin/workbench.local`. They affect every
+GTK window sharing a daemon. Maximisation is separate.
+
+Workbench uses the screen that holds most of the window. It estimates
+density from resolution and physical size, taking existing desktop font
+scaling into account. On a typical unscaled 32-inch 4K monitor this gives
+about 150%. A wide screen does not imply high density. If dimensions are
+missing, Workbench keeps the native font except on high-resolution panels
+with at least 2,000 pixels on the short edge. A desktop reported as a
+single combined fallback display keeps the native font.
+
+Home, PACE and other dashboards follow the resulting text size. Your
+buffer zoom stays in place. On Home and PACE, `0` returns to automatic
+fit. A real terminal controls its own font.
+
+If one screen still looks off, run `M-x workbench/show-display-scale` on
+it. The command reports the monitor, resolution and actual row height.
+You can override inaccurate monitor information in `doom/profiles/local.el`.
+The monitor name takes precedence over the resolution. Each number
+multiplies the original desktop font size. Use `1.0` to keep it unchanged.
+
+```elisp
+;; Optional examples. Use the exact name or resolution shown on your screen.
+(setq workbench-monitor-scales '(("DP-1" . 1.15) ((3840 2160) . 1.5)))
+;; To leave every display at the desktop's native size instead
+;; (setq workbench-monitor-scaling nil)
+```
+
+After installing this update or changing local settings, save your work
+and run `workbench restart personal` or `workbench restart work` once for
+each running profile. Moving windows afterwards needs no restart.
+
 ## Matrix themes
 
 Press **`SPC w t`** in normal mode, type `terminal` or `graphical` and press

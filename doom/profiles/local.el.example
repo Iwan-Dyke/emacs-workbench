@@ -10,6 +10,12 @@
 ;; or leave the default workbench-wayne-tech.
 ;; (setq workbench/default-theme 'workbench-matrix-terminal)
 
+;; Monitor-aware sizing is on for graphical frames. Usually leave this alone.
+;; M-x workbench/show-display-scale reports the current monitor and row height.
+;; Optional multipliers of the native font size. Names precede resolutions.
+;; (setq workbench-monitor-scales '(("DP-1" . 1.15) ((3840 2160) . 1.5)))
+;; (setq workbench-monitor-scaling nil) ; Leave all sizing to the desktop
+
 ;; Both daemons read this file. Keep Jira settings in a work-only guard.
 ;; Jira CLI handles authentication. Use p in Command Centre to add people.
 ;; (when (equal workbench/profile "work")
