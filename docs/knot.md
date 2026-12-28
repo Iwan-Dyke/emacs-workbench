@@ -337,7 +337,9 @@ Run the integration tests from Workbench with an existing Node installation.
 ```sh
 KNOT_FORCES=/absolute/knot/src/knot/presentation/library_forces.js \
   node --test test/knot/motion.cjs
-emacs -Q --batch -L test -l test/unit/test-knot.el -f ert-run-tests-batch-and-exit
+emacs -Q --batch -L test -l test/unit/test-knot.el \
+  -l test/unit/test-knot-graph.el -l test/unit/test-knot-pages.el \
+  -l test/unit/test-knot-slides.el -f ert-run-tests-batch-and-exit
 ```
 
 ## Local bridge protocol
