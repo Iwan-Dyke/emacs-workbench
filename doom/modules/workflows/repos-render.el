@@ -1,6 +1,6 @@
 ;;; workflows/repos-render.el -*- lexical-binding: t; -*-
 
-;; Repos owns state and user actions. This module lays out cached rows and
+;; Repos supplies commands. This view owns filter, sort and search settings and
 ;; exposes row identity without launching scans, fetches or other processes.
 
 (require 'cl-lib)
@@ -14,10 +14,16 @@
 (defvar workbench-repos--scan-time)
 (defvar workbench-repos--statuses)
 (defvar workbench-repos--stale-reason)
-(defvar workbench-repos--commands)
-(defvar workbench-repos--current-filter)
-(defvar workbench-repos--current-sort)
-(defvar workbench-repos--current-search)
+
+(defvar workbench-repos--current-filter 'all
+  "Current filter applied to the repos view.")
+
+(defvar workbench-repos--current-sort 'name
+  "Current sort applied to the repos view.")
+
+(defvar workbench-repos--current-search ""
+  "Current search string for filtering repos.")
+
 (defvar-local workbench-repos--rendered-width nil
   "Usable width of the last table painted in this buffer, in text columns.")
 
@@ -79,8 +85,22 @@
       (user-error "Checkout is no longer available. Press [r] to refresh"))
     path))
 
-(defun workbench-repos--render-table-view (repos on-filter)
-  "Draw REPOS with ON-FILTER, retaining selection in each visible window."
+(cl-defun workbench-repos--set-view (&key (filter workbench-repos--current-filter)
+                                         (sort workbench-repos--current-sort)
+                                         (search workbench-repos--current-search))
+  "Change only the supplied view preferences, retaining the others."
+  (setq workbench-repos--current-filter filter
+        workbench-repos--current-sort sort
+        workbench-repos--current-search search))
+
+(defun workbench-repos--filtered-view ()
+  "Use the same rows for display, fetch matches and pull previews."
+  (let ((rows (workbench-repos--filter workbench-repos--current-filter workbench-repos--statuses)))
+    (workbench-repos--sort workbench-repos--current-sort
+                           (workbench-repos--search workbench-repos--current-search rows))))
+
+(defun workbench-repos--render-table-view (repos commands on-filter)
+  "Draw REPOS with COMMANDS and ON-FILTER. Keep each window's selection."
   (let ((inhibit-read-only t)
         (selected (workbench-view-save-selections #'workbench-repos--path-at-point))
         (starts (workbench-view-save-starts #'workbench-repos--path-at-point)))
@@ -101,9 +121,9 @@
         (when (or repos workbench-repos--statuses) (workbench-repos--render-toolbar)))
       (if (null repos)
           (workbench-repos--render-empty)
-        (workbench-repos--render-footer (length repos) graphic)
+        (workbench-repos--render-footer (length repos) commands graphic)
         (insert "\n")
-        (workbench-repos--render-table repos)))
+        (workbench-repos--render-table repos commands)))
     (workbench-view-restore-selections selected #'workbench-repos--select-row)
     (workbench-view-restore-starts starts (lambda (path) (workbench-repos--select-row path t)))))
 
@@ -305,8 +325,8 @@ Return widths in display order, using nil for each hidden field."
     (list name-width (unless compact branch-width) status-width sync-width
           (when wide age-width) (when subject-budget (- room 2 name-width branch-width)))))
 
-(defun workbench-repos--render-table (repos)
-  "Show REPOS with stable column widths across searches and filters."
+(defun workbench-repos--render-table (repos commands)
+  "Show REPOS with stable column widths and caller-supplied COMMANDS."
   (require 'vtable)
   (pcase-let* ((rows (or workbench-repos--statuses repos))
                (counts (workbench-repos--names rows))
@@ -324,7 +344,7 @@ Return widths in display order, using nil for each hidden field."
      ;; object at point, including if it changed during a refresh.
      :keymap (let ((map (make-sparse-keymap)))
                (dolist (key '("RET" "g"))
-                 (define-key map (kbd key) (nth 2 (assoc key workbench-repos--commands))))
+                 (define-key map (kbd key) (nth 2 (assoc key commands))))
                map)
      :columns
      (delq nil
@@ -387,13 +407,13 @@ Return widths in display order, using nil for each hidden field."
                                  (when (> stash 0) (format "⚑%d" stash))))
                  " ")))
 
-(defun workbench-repos--render-footer (matches &optional graphic)
-  "Show remote scopes before a batch starts, including all MATCHES.
+(defun workbench-repos--render-footer (matches commands &optional graphic)
+  "Show COMMANDS and their remote scopes, including all MATCHES.
 Fit one GRAPHIC row by dropping less common hints before the help key.
 The commands themselves remain available in every layout."
   (let* ((all workbench-repos--statuses)
          (labels
-          (cl-loop for (key label) in workbench-repos--commands
+          (cl-loop for (key label) in commands
                    for count = (pcase key
                                  ("F" matches)
                                  ("u" (length all))

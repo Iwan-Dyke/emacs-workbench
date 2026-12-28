@@ -32,15 +32,6 @@
 (defvar workbench-repos--buffer-name "*repos*"
   "Name of the repos dashboard buffer.")
 
-(defvar workbench-repos--current-filter 'all
-  "Current filter applied to the repos view.")
-
-(defvar workbench-repos--current-sort 'name
-  "Current sort applied to the repos view.")
-
-(defvar workbench-repos--current-search ""
-  "Current search string for filtering repos.")
-
 ;;; ── Resize and row actions ─────────────────────────────────────────────────
 
 (defun workbench-repos--needs-resize-p (window)
@@ -164,14 +155,6 @@
   (or workbench-repos-roots
       (list (expand-file-name (or (bound-and-true-p workbench-jira-code-root) "~/code/")))))
 
-(defun workbench-repos--filtered-view ()
-  "Return the current view: filtered, sorted, searched."
-  (let* ((filtered (workbench-repos--filter workbench-repos--current-filter
-                                            workbench-repos--statuses))
-         (searched (workbench-repos--search workbench-repos--current-search filtered))
-         (sorted (workbench-repos--sort workbench-repos--current-sort searched)))
-    sorted))
-
 (defun workbench-repos--view ()
   "Claim or initialise the dashboard without stealing another buffer."
   (with-current-buffer (workbench-view-buffer workbench-repos--buffer-name 'workbench-repos-mode)
@@ -181,7 +164,7 @@
 (defun workbench-repos--render (repos)
   "Display REPOS in the dashboard, dispatching filters here."
   (with-current-buffer (workbench-repos--view)
-    (workbench-repos--render-table-view repos #'workbench-repos--apply-filter)
+    (workbench-repos--render-table-view repos workbench-repos--commands #'workbench-repos--apply-filter)
     (current-buffer)))
 
 (defun workbench-repos--show-message (text)
@@ -259,41 +242,38 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
 
 (defun workbench-repos--apply-filter (filter)
   "Select FILTER while keeping the current search and sort."
-  (setq workbench-repos--current-filter filter)
+  (workbench-repos--set-view :filter filter)
   (workbench-repos--redraw))
+
+(defun workbench-repos--next-option (current names)
+  (or (cadr (memq current names)) (car names)))
 
 (defun workbench-repos-cycle-filter ()
   "Cycle to the next filter."
   (interactive)
-  (let* ((names workbench-repos-filter-names)
-         (idx (cl-position workbench-repos--current-filter names))
-         (next (nth (mod (1+ (or idx 0)) (length names)) names)))
+  (let ((next (workbench-repos--next-option workbench-repos--current-filter workbench-repos-filter-names)))
     (workbench-repos--apply-filter next)
     (message "Filter: %s" next)))
 
 (defun workbench-repos-cycle-sort ()
   "Cycle to the next sort order."
   (interactive)
-  (let* ((names workbench-repos-sort-names)
-         (idx (cl-position workbench-repos--current-sort names))
-         (next (nth (mod (1+ (or idx 0)) (length names)) names)))
-    (setq workbench-repos--current-sort next)
+  (let ((next (workbench-repos--next-option workbench-repos--current-sort workbench-repos-sort-names)))
+    (workbench-repos--set-view :sort next)
     (workbench-repos--redraw)
     (message "Sort: %s" next)))
 
 (defun workbench-repos-reset-filters ()
   "Clear search and filter without changing sort order or fetching data."
   (interactive)
-  (setq workbench-repos--current-filter 'all
-        workbench-repos--current-search "")
+  (workbench-repos--set-view :filter 'all :search "")
   (workbench-repos--redraw))
 
 (defun workbench-repos-search ()
   "Prompt for a search string and filter repos."
   (interactive)
-  (let ((query (read-string "Search repos: " workbench-repos--current-search)))
-    (setq workbench-repos--current-search query)
-    (workbench-repos--redraw)))
+  (workbench-repos--set-view :search (read-string "Search repos: " workbench-repos--current-search))
+  (workbench-repos--redraw))
 
 (defun workbench-repos-open-project (&optional repo)
   "Open REPO or the checkout at point as a project workspace."

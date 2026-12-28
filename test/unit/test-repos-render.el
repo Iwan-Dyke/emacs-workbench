@@ -51,9 +51,11 @@
       (workbench-test-load-module "modules/workflows/repos-render")
       (with-temp-buffer
         (setq-local workbench-repos--statuses nil)
-        (workbench-repos--render-table-view nil #'ignore)
+        (workbench-repos--render-table-view nil nil #'ignore)
         (should (local-variable-p 'workbench-repos--rendered-width))
-        (should (> workbench-repos--rendered-width 0)))
+        (should (> workbench-repos--rendered-width 0))
+        (workbench-repos--render-footer 0 '(("k" "supplied key" ignore)))
+        (should (string-search "[k] supplied key" (buffer-string))))
       (with-temp-buffer (should-not workbench-repos--rendered-width))
       (should-not (featurep 'workbench-repos)))))
 
@@ -300,7 +302,7 @@
                        :ahead 0 :behind 1 :last-msg (concat "Keep the prefix " (make-string 80 ?x))))
            (workbench-repos--statuses (list repo)))
       (setq workbench-repos--rendered-width 158)
-      (workbench-repos--render-table workbench-repos--statuses)
+      (workbench-repos--render-table workbench-repos--statuses workbench-repos--commands)
       (dolist (text (list name branch "Keep the prefix" "↓1"))
         (should (string-search text (buffer-string)))))))
 
@@ -722,7 +724,7 @@ This test verifies both are present and data appears after the footer."
       (let* ((subject (make-string minimum ?X))
              (row (plist-put (copy-sequence (car test-repos-render--sample)) :last-msg subject))
              (workbench-repos--statuses (list row)))
-        (workbench-repos--render-table workbench-repos--statuses)
+        (workbench-repos--render-table workbench-repos--statuses workbench-repos--commands)
         (should (string-search subject (buffer-string)))
         (should (string-search "emacs-workbench" (buffer-string)))
         (should (string-search "main" (buffer-string)))))))
@@ -734,7 +736,7 @@ This test verifies both are present and data appears after the footer."
     (dolist (width '(38 55 68 80 106 121 140 154 160 184 216 290 376))
       (with-temp-buffer
         (setq workbench-repos--rendered-width width)
-        (workbench-repos--render-footer 18 t)
+        (workbench-repos--render-footer 18 workbench-repos--commands t)
         (should (= 1 (count-lines (point-min) (point-max))))
         (should (<= (string-width (buffer-string)) width))
         (should (string-search "[?] keys" (buffer-string)))
@@ -747,7 +749,7 @@ This test verifies both are present and data appears after the footer."
           (should (string-search "[P] pull all… (12)" (buffer-string))))))
     (with-temp-buffer
       (setq workbench-repos--rendered-width 80)
-      (workbench-repos--render-footer 1)
+      (workbench-repos--render-footer 1 workbench-repos--commands)
       (should (string-search "[F] fetch matches (1)" (buffer-string)))
       (should (string-search "[u] fetch all (127)" (buffer-string))))))
 

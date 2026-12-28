@@ -5,7 +5,6 @@
 (require 'nerd-icons nil t)
 (require 'cl-lib)
 (require 'button)
-(defvar workbench--dashboard-actions)
 (defvar workbench-panel--image)
 
 (declare-function workbench-view-graphics-p "../tools/display")
@@ -311,10 +310,10 @@
 (define-button-type 'workbench-dashboard-action
   'face nil 'follow-link t 'action #'call-interactively)
 
-(defun workbench--dashboard-render-actions (_directory overview)
-  "Build clickable actions from the project keymap and OVERVIEW."
+(defun workbench--dashboard-render-actions (actions overview)
+  "Build clickable ACTIONS using the capabilities in OVERVIEW."
   (workbench--dashboard-insert-items
-   (cl-loop for (key label command condition) in workbench--dashboard-actions
+   (cl-loop for (key label command condition) in actions
             when (or (not condition) (plist-get overview condition))
             collect (make-text-button
                      (concat (propertize (format "[%s] " key) 'face 'workbench-dashboard-key)

@@ -107,6 +107,7 @@ exclusive = {
     "workbench-slides--opening", "workbench-slides--cache", "workbench-slides--rendering",
     "workbench-slides--failure", "workbench-repos--statuses", "workbench-repos--scan-time",
     "workbench-repos--rendered-width", "workbench-repos--stale-reason",
+    "workbench-repos--current-filter", "workbench-repos--current-search", "workbench-repos--current-sort",
     "workbench-repos--refresh-generation",
     "workbench-repos--fetch-in-progress", "workbench--recent-projects",
     "workbench--agent-workspace-buffer", "workbench--ai-launch-timer",

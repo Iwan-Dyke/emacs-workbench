@@ -352,8 +352,12 @@
 
 (ert-deftest dashboard/no-readme-means-no-readme-action ()
   (with-temp-buffer
-    (workbench--dashboard-render-actions default-directory nil)
+    (workbench--dashboard-render-actions workbench--dashboard-actions nil)
     (should-not (string-search "[r] readme" (buffer-string)))
-    (should (string-search "[R] refresh" (buffer-string)))))
+    (should (string-search "[R] refresh" (buffer-string)))
+    (erase-buffer)
+    (workbench--dashboard-render-actions '(("k" "supplied" ignore)) nil)
+    (should (string-search "[k] supplied" (buffer-string)))
+    (should-not (string-search "[R] refresh" (buffer-string)))))
 
 ;;; test-dashboard.el ends here

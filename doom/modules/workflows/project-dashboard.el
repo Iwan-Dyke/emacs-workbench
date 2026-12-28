@@ -189,7 +189,8 @@
       (let ((graphic (and data (workbench--dashboard-panel data))))
         (unless graphic
           (workbench--dashboard-render-section #'workbench--dashboard-render-overview overview))
-        (workbench--dashboard-render-section #'workbench--dashboard-render-actions directory overview)
+        (workbench--dashboard-render-section #'workbench--dashboard-render-actions
+                                             workbench--dashboard-actions overview)
         (when data
           (unless graphic
             (workbench--dashboard-render-section #'workbench--dashboard-render-git (plist-get data :git))
