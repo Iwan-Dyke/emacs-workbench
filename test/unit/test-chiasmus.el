@@ -576,6 +576,18 @@
       (should-not workbench-chiasmus--link-origin)
       (should-not workbench-graph--views))))
 
+(ert-deftest chiasmus/file-list-opens-and-resumes-the-exact-selected-definition ()
+  (workbench-test-with-graph
+    (workbench/toggle-chiasmus)
+    (execute-kbd-macro (kbd ". DEL j"))
+    (let ((page workbench-chiasmus--page))
+      (should (eq 'file (plist-get page :level)))
+      (should (string-search "x flow" (buffer-string)))
+      (execute-kbd-macro (kbd "x"))
+      (should (string-search "Start   layout" (buffer-string)))
+      (execute-kbd-macro (kbd "x"))
+      (should (eq page workbench-chiasmus--page)))))
+
 (ert-deftest chiasmus/flow-fits-a-small-terminal ()
   (workbench-test-with-graph
     (cl-letf (((symbol-function 'window-body-height) (lambda (&rest _) 15))

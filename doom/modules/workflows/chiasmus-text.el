@@ -353,10 +353,12 @@
                            ('file (if narrow "File" "Definitions")) (_ "Function"))
                     (workbench-graph-filter-label graph)
                     (if narrow "" (concat "   " (plist-get page :project)))) 'bold)
-      (line (cond ((and narrow (eq level 'function)) "hjkl move RET in BS back x flow p code q hide")
-                  (narrow "hjkl move  RET in  BS back  p code  q hide")
-                  ((eq level 'function) "hjkl move   RET enter   BS back   x flow   p code   s source   q hide")
-                  (t "hjkl move   RET enter   BS back   p code   s source   q hide")) 'help-key-binding)
+      (line (if (and choice (memq level '(function file)))
+                (if narrow "hjkl move RET in BS back x flow p code q hide"
+                  "hjkl move   RET enter   BS back   x flow   p code   s source   q hide")
+              (if narrow "hjkl move  RET in  BS back  p code  q hide"
+                "hjkl move   RET enter   BS back   p code   s source   q hide"))
+            'help-key-binding)
       (line (concat "? keys   -- Static  .. Possible  == Observed"
                     (cond (narrow "") ((< width 93) "   / find   r refresh")
                           (t "    / find   . cursor   r refresh   v view"))) 'shadow)
