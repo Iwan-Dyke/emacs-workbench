@@ -35,6 +35,7 @@
 (declare-function workbench-slides--dismiss-import "slides")
 (declare-function workbench-slides--render "slides")
 (declare-function workbench-slides--resume-p "slides-powerpoint")
+(declare-function workbench-slides--retry-changed-p "slides-powerpoint")
 (declare-function workbench-slides--import "slides-powerpoint")
 (declare-function workbench-view-buffer "../tools/display")
 
@@ -176,11 +177,13 @@ Trusted Office graphics always need a fresh, explicit approval after a save."
       (workbench-slide-library--forget-outline)
       (when (and viewer (get-buffer-window viewer 'visible))
         (setq workbench-slide-library--notice "File gone from list. Preview is stale.")))
-     ((and viewer workbench-slide-library--pages
+     ((and viewer
            (eq owner (buffer-local-value 'workbench-slides--library viewer))
-           (with-current-buffer viewer
-             (and (equal file (plist-get workbench-slides--deck :file))
-                  (not (workbench-slides--resume-p file)))))
+           (if workbench-slide-library--pages
+               (with-current-buffer viewer
+                 (and (equal file (plist-get workbench-slides--deck :file))
+                      (not (workbench-slides--resume-p file))))
+             (with-current-buffer viewer (workbench-slides--retry-changed-p file))))
       (setq workbench-slide-library--notice
             (condition-case nil
                 (with-current-buffer viewer

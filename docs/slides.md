@@ -62,7 +62,10 @@ The library keeps your filters, expanded folders and selection where possible.
 Press `r` in the library for an immediate full rescan.
 
 An expanded text preview follows saved changes and tries to keep the same
-slide by title. A full-width presentation, blank screen or approved Office
+slide by title. If a sync client leaves an incomplete PowerPoint, the text
+reader retries when the file changes again.
+
+A full-width presentation, blank screen or approved Office
 render stays on the version you opened. Press `r` in the viewer when ready
 to reload. Workbench never grants Office approval to a new file revision.
 For large text replacements over 2 MiB, reopen the file explicitly.

@@ -160,11 +160,14 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
               workbench-slide-library--limited (eq t (plist-get result :limited))
               workbench-slide-library--status
               (when (> missing 0) (format "Partial results. Could not read %d locations." missing))))
+      ;; A second save can reach the index before an older PowerPoint read
+      ;; fails. Recheck that failed outline even on the next unchanged poll.
+      (when (and workbench-slide-library--deck
+                 (or (vectorp rows) (and same (not workbench-slide-library--pages))))
+        (workbench-slide-library--reconcile-preview))
       ;; A quiet poll must not move a cursor or rebuild the Canvas or tree.
       (unless (and same (equal status workbench-slide-library--status)
                    (eq limited workbench-slide-library--limited))
-        (when (and workbench-slide-library--deck (not same) (vectorp rows))
-          (workbench-slide-library--reconcile-preview))
         (workbench-slide-library--render)))))
 
 (defun workbench-slide-library-scan-folder ()

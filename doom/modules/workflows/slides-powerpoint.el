@@ -30,6 +30,7 @@ Set to nil for text only.  Browsing and opening never launch Office."
 (defvar-local workbench-slides--opening nil)
 (defvar-local workbench-slides--opening-file nil)
 (defvar-local workbench-slides--failure nil)
+(defvar-local workbench-slides--failed-stamp nil "Revision of the last failed read.")
 (defvar-local workbench-slides--cache nil)
 (defvar-local workbench-slides--rendering nil)
 (defvar-local workbench-slides--recent nil)
@@ -98,7 +99,8 @@ Set to nil for text only.  Browsing and opening never launch Office."
       (workbench-slides--flush-file (plist-get (aref (workbench-slides--pages) index) :image)))
     (workbench-slides--discard workbench-slides--cache))
   (setq workbench-slides--cache nil workbench-slides--recent nil
-        workbench-slides--rendering nil workbench-slides--failure nil))
+        workbench-slides--rendering nil workbench-slides--failure nil
+        workbench-slides--failed-stamp nil))
 
 (defun workbench-slides--cleanup ()
   (workbench-async-cancel 'slides-open)
@@ -132,6 +134,11 @@ Set to nil for text only.  Browsing and opening never launch Office."
        (or (not workbench-slides--cache)
            (file-exists-p (expand-file-name "deck.pdf" workbench-slides--cache)))))
 
+(defun workbench-slides--retry-changed-p (file)
+  "Retry a failed preview only after FILE itself has changed."
+  (and workbench-slides--failure (equal (car workbench-slides--failure) file)
+       (not (workbench-slides--same-revision-p file workbench-slides--failed-stamp))))
+
 (defun workbench-slides--finish-open (file stage result reload stamp)
   "Publish a complete deck from STAGE or keep the previous deck intact."
   (when (eq stage workbench-slides--opening)
@@ -153,7 +160,8 @@ Set to nil for text only.  Browsing and opening never launch Office."
                    :fallback fallback :slides pages)
              nil reload (and rendered stage)))
         (workbench-slides--discard stage)
-        (setq workbench-slides--failure
+        (setq workbench-slides--failed-stamp stamp
+              workbench-slides--failure
               (cons file (workbench-slides--explain (if changed "changed" (plist-get result :error)))))))
     (workbench-slides--render)))
 

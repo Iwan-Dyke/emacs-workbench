@@ -718,6 +718,45 @@
         (should (equal "Ready" (plist-get (aref workbench-slide-library--pages 0) :title)))
         (should-not jobs)))))
 
+(ert-deftest slide-library/incomplete-powerpoint-sync-recovers-only-on-a-new-revision ()
+  (workbench-test-with-slide-tree
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) (ert-fail "Automatic trust prompt"))))
+      (workbench-slide-library-toggle)
+      (funcall (cdar jobs) '(:slides [(:title "Current" :body "Public")] :fallback "tools"))
+      (with-temp-file first (insert "incomplete"))
+      (workbench-slide-library--reconcile-preview)
+      (should (= 2 (length jobs)))
+      (funcall (cdar jobs) '(:error "invalid"))
+      (should (string-search "Cannot read" workbench-slide-library--notice))
+      (should-not workbench-slide-library--pages)
+      (with-temp-file second (insert "unrelated"))
+      (workbench-slide-library--reconcile-preview)
+      (should (= 2 (length jobs)))
+      (with-temp-file first (insert "valid copy restored"))
+      (workbench-slide-library--reconcile-preview)
+      (should (= 3 (length jobs)))
+      (funcall (cdar jobs) '(:slides [(:title "New" :body "Fresh")] :fallback "tools"))
+      (should-not workbench-slide-library--notice)
+      (should (equal "New" (plist-get (aref workbench-slide-library--pages 0) :title))))))
+
+(ert-deftest slide-library/save-ahead-of-the-first-reader-recovers-on-an-unchanged-poll ()
+  (workbench-test-with-slide-tree
+    (workbench-slide-library-toggle)
+    (with-temp-file first (insert "completed while the first reader was busy"))
+    (let ((token (list 'auto)))
+      (setq workbench-slide-library--scan token)
+      (workbench-slide-library--receive
+       token (list :rows (vconcat workbench-slide-library--rows) :unavailable 0 :signature "latest"))
+      (should (= 1 (length jobs)))
+      (funcall (cdar jobs) '(:slides [(:title "Stale" :body "")] :fallback "tools"))
+      (should (string-search "changed" workbench-slide-library--notice))
+      (setq workbench-slide-library--scan (list 'auto))
+      (workbench-slide-library--receive workbench-slide-library--scan
+                                        '(:unchanged t :unavailable 0 :signature "latest"))
+      (should (= 2 (length jobs)))
+      (funcall (cdar jobs) '(:slides [(:title "Verified" :body "")] :fallback "tools"))
+      (should (equal "Verified" (plist-get (aref workbench-slide-library--pages 0) :title))))))
+
 (ert-deftest slide-library/auto-refresh-never-reuses-office-approval ()
   (workbench-test-with-slide-tree
     (workbench-slide-library-toggle)
