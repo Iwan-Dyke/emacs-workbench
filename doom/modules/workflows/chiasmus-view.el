@@ -14,7 +14,11 @@
   (expand-file-name "chiasmus-map" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-paint-flow
   (expand-file-name "chiasmus-flow-canvas" (file-name-directory (macroexp-file-name))))
+(autoload 'workbench-graph-paint-definitions
+  (expand-file-name "chiasmus-file-canvas" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-text-map
+  (expand-file-name "chiasmus-text" (file-name-directory (macroexp-file-name))))
+(autoload 'workbench-graph-text-definitions
   (expand-file-name "chiasmus-text" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-text-details
   (expand-file-name "chiasmus-text" (file-name-directory (macroexp-file-name))))
@@ -71,11 +75,11 @@ Do not accumulate invisible steps beyond the fit limit."
 (defun workbench-graph-code-size (window text expanded level)
   "Size of a saved code slice in rows and monospace columns."
   (if-let* ((fit (and (not text)
-                      (workbench-graph-fit (workbench-graph--geometry window) (eq level 'flow)))))
-      (cond ((eq level 'flow)
+                      (workbench-graph-fit (workbench-graph--geometry window) (memq level '(local flow))))))
+      (cond ((memq level '(local flow))
              (let ((w (floor (car fit) (nth 2 fit))) (h (floor (cadr fit) (nth 2 fit))))
                (cons (if expanded (1+ (floor (- h 274) 25)) 6)
-                     (floor (- w (if expanded 150 455)) 10))))
+                     (floor (- w (cond (expanded 150) ((eq level 'local) 620) (t 455))) 10))))
             (expanded '(24 . 100)) ((eq level 'file) '(6 . 56)) (t '(8 . 100)))
     (cons (if expanded (max 1 (min 200 (- (window-body-height window) 6))) 12)
           (max 8 (- (window-body-width window) 11)))))
@@ -86,7 +90,8 @@ Do not accumulate invisible steps beyond the fit limit."
          (geometry (workbench-graph--geometry window))
          (map (memq (plist-get page :level) '(repo folder)))
          (flow (eq (plist-get page :level) 'flow))
-         (fit (and page (not text) (workbench-graph-fit geometry (or map flow))))
+         (local (workbench-graph-file-map-p page))
+         (fit (and page (not text) (workbench-graph-fit geometry (or map flow local))))
          (graph (plist-get page :graph)))
     (setq workbench-graph--size geometry)
     (unless graph (workbench-graph-reset-views))
@@ -94,7 +99,7 @@ Do not accumulate invisible steps beyond the fit limit."
     (when graph
       (when fit
         (let ((auto (let ((workbench-graph--ui-percent 100))
-                      (nth 2 (workbench-graph-fit geometry (or map flow))))))
+                      (nth 2 (workbench-graph-fit geometry (or map flow local))))))
           (setq page (append (list :ui-percent (round (* 100 (/ (nth 2 fit) auto)))) page))))
       (when (and (eq (workbench-graph-filter graph) 'observed)
                  (not (alist-get 'observed (workbench-graph-totals graph))))
@@ -110,6 +115,7 @@ Do not accumulate invisible steps beyond the fit limit."
           (when fit
             (condition-case nil
                 (funcall (cond (map #'workbench-graph-paint-map)
+                               (local #'workbench-graph-paint-definitions)
                                (flow #'workbench-graph-paint-flow)
                                (t #'workbench-graph-paint))
                          page fit (plist-get workbench-graph--display :image))
@@ -125,6 +131,8 @@ Do not accumulate invisible steps beyond the fit limit."
      (map (setq workbench-graph--display
                 (workbench-graph-text-map
                  (plist-put page :can-switch (workbench-graph-fit geometry t)) window)))
+     ((and local (not (plist-get page :reading)))
+      (setq workbench-graph--display (workbench-graph-text-definitions page window)))
      (t (workbench-graph-text-details page window)))
     (workbench-graph-track-cards
      (and (not map) (not (plist-get page :reading)) (plist-get workbench-graph--display :image)))

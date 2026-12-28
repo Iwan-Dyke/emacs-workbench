@@ -186,6 +186,8 @@
      ("M" workbench/chiasmus-languages "Switch between the source language and all languages"
       "scan map whole repository project scope")
      ("." workbench/chiasmus-here "Jump to the original editor location" "cursor symbol definition")
+     ("d" workbench/chiasmus-definitions "Open file flow or switch to the definition list"
+      "local calls within file start end functions source order")
      ("i" workbench/chiasmus-impact "Inspect possible change impact" "callers tests graph")
      ("h" workbench/chiasmus-direction "Move left" "caller west previous example" "<left>")
      ("j" workbench/chiasmus-direction "Move down" "select next south" "<down>")
@@ -210,7 +212,7 @@
      ("z +" workbench/chiasmus-size "Make the Chiasmus interface larger" "size enlarge" "z =" "C-=" "C-x C-=")
      ("z 0" workbench/chiasmus-size "Restore automatic interface size" "reset scale" "C-0" "C-x C-0")
      ("/" workbench/chiasmus-find "Find a folder, file or definition in the map" "chiasmus search")
-     ("f" workbench/chiasmus-find "Pick on the map or find a call path" "choose visible file endpoint route")
+     ("f" workbench/chiasmus-find "Pick on the map or find a call path" "choose visible file definition endpoint route")
      ("x" workbench/chiasmus-flow "Expand or close a function flow" "tree trace across files pin start")
      ("^" workbench/chiasmus-start "Jump to the pinned flow start" "origin root home" "<home>")
      ("r" workbench/chiasmus-refresh "Rebuild the saved code map" "refresh" "g")

@@ -8,7 +8,7 @@
 ;; A layout belongs to one immutable snapshot. A camera is cheap to replace.
 ;; Boxes are (left top width height) in map coordinates. A group surrounds
 ;; the files in one folder. No overlapping nodes, even for cycles or isolates.
-(cl-defstruct workbench-graph-layout width height boxes groups context)
+(cl-defstruct workbench-graph-layout width height boxes groups context roles summary)
 
 (defun workbench-graph-neighbour (layout items origin direction)
   "Find the nearest card in DIRECTION from ORIGIN, even outside the camera.
@@ -116,74 +116,6 @@ Placing big groups first lets small folders fill the remaining gaps."
     (make-workbench-graph-layout :width (* 260 (min columns (cl-count-if #'cl-plusp heights)))
                                  :height (* 78 (seq-max heights)) :boxes boxes
                                  :groups (nreverse groups))))
-
-(defun workbench-graph--finish-order (items out)
-  "Return reverse DFS finish order, without recursing on the Lisp stack."
-  (let ((seen (make-hash-table :test 'eq)) order)
-    (dolist (start items order)
-      (unless (gethash start seen)
-        (let ((stack (list (cons start (gethash start out)))))
-          (puthash start t seen)
-          (while stack
-            (let ((child (pop (cdar stack))))
-              (if (not child)
-                  (push (car (pop stack)) order)
-                (unless (gethash child seen)
-                  (puthash child t seen)
-                  (push (cons child (gethash child out)) stack))))))))))
-
-(defun workbench-graph--definition-depths (items out in)
-  "Layer callers before callees, placing mutually recursive peers together.
-The second pass of Kosaraju's algorithm visits components in dependency
-order. Each component goes one column beyond its deepest incoming caller."
-  (let ((depths (make-hash-table :test 'eq)))
-    (dolist (start (workbench-graph--finish-order items out) depths)
-      (unless (gethash start depths)
-        (let ((stack (list start)) (depth 0) members)
-          (puthash start 'pending depths)
-          (while stack
-            (let ((node (pop stack)))
-              (push node members)
-              (dolist (parent (gethash node in))
-                (let ((rank (gethash parent depths)))
-                  (cond ((numberp rank) (setq depth (max depth (1+ rank))))
-                        ((not rank)
-                         (puthash parent 'pending depths)
-                         (push parent stack)))))))
-          (dolist (item members) (puthash item depth depths)))))))
-
-(defun workbench-graph-definition-layout (graph items)
-  "Place every definition of one file once, including disconnected ones.
-Use the unfiltered snapshot so changing evidence keeps the same geography."
-  (let* ((base (or (workbench-graph-unfiltered graph) graph))
-         (links (workbench-graph-outgoing base))
-         (boxes (make-hash-table :test 'eq)) (out (make-hash-table :test 'eq))
-         (in (make-hash-table :test 'eq)) (layers (make-hash-table :test 'eql))
-         (rows 0) (columns 0) isolated)
-    (dolist (from items)
-      (dolist (link (workbench-graph-local-links from (gethash from links)))
-        (push (car link) (gethash from out))
-        (push from (gethash (car link) in))))
-    (let ((depths (workbench-graph--definition-depths items out in)))
-      (dolist (node (reverse items))
-        (if (or (gethash node out) (gethash node in))
-            (let ((depth (gethash node depths)))
-              (push node (gethash depth layers))
-              (setq columns (max columns (1+ depth))))
-          (push node isolated))))
-    (maphash (lambda (_ items) (setq rows (max rows (length items)))) layers)
-    (setq columns (max columns 1 (min 5 (ceiling (sqrt (length isolated))))))
-    (cl-labels ((place (item col row)
-                  (puthash item (list (+ 39 (* 304 col)) (+ 28 (* 132 row)) 226 76) boxes)))
-      (maphash
-       (lambda (col nodes)
-         (cl-loop for item in nodes for row from (/ (- rows (length nodes)) 2)
-                  do (place item col row)))
-       layers)
-      (cl-loop for item in isolated for i from 0
-               do (place item (% i columns) (+ rows (/ i columns)))))
-    (make-workbench-graph-layout :boxes boxes :width (* 304 columns)
-                                 :height (* 132 (max 1 (+ rows (ceiling (length isolated) columns)))))))
 
 (defun workbench-graph-path-layout (page)
   "Place a path in reading order so that one wide fan-out cannot shrink it."

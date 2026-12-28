@@ -2,6 +2,8 @@
 
 (require 'workbench-chiasmus-layout
          (expand-file-name "chiasmus-layout" (file-name-directory (macroexp-file-name))))
+(require 'workbench-chiasmus-file
+         (expand-file-name "chiasmus-file" (file-name-directory (macroexp-file-name))))
 
 (cl-defstruct workbench-graph-view layout camera all inspection target cards)
 (defvar-local workbench-graph--display nil "Hit regions and geometry of the current view.")
@@ -140,6 +142,8 @@ Never transfer a delayed event to a different view, window or frame."
       ;; Inspecting a link is temporary. TAB back restores even a custom pan.
       (unless (equal link (car inspection)) (setf (workbench-graph-view-inspection state) nil))
       (list :level level :layout layout :area area :all (workbench-graph-view-all state)
+            :chain (when (and local (not link) (not (workbench-graph-view-all state)))
+                     (workbench-graph-file-chain graph target layout))
             :relation link
             :camera (cond ((not link) camera)
                           ((equal link (car inspection)) (workbench-graph-camera layout w h (cdr inspection)))
@@ -151,9 +155,10 @@ Never transfer a delayed event to a different view, window or frame."
 BACKGROUND can paint the shared strokes in bulk. Inspection isolates one link."
   (let* ((boxes (workbench-graph-layout-boxes (plist-get page :layout)))
          (target (plist-get page :target)) (link (plist-get page :relation))
-         (graph (plist-get page :graph)) (out (workbench-graph-outgoing graph)))
-    (when (and (not link) (plist-get page :all))
-      (if background
+         (graph (plist-get page :graph)) (out (workbench-graph-outgoing graph))
+         (chain (plist-get page :chain)))
+    (when (and (not link) (or chain (plist-get page :all)))
+      (if (and background (not chain))
           (dolist (kind '(static possible observed))
             (when (and (alist-get kind (workbench-graph-totals graph))
                        (or (not (workbench-graph-filter graph)) (eq kind (workbench-graph-filter graph))))
@@ -162,7 +167,8 @@ BACKGROUND can paint the shared strokes in bulk. Inspection isolates one link."
          (lambda (item box)
            (unless (eq item target)
              (dolist (edge (gethash item out))
-               (when (and (not (eq target (car edge))) (gethash (car edge) boxes))
+               (when (and (not (eq target (car edge))) (gethash (car edge) boxes)
+                          (or (not chain) (workbench-graph-on-chain-p chain item (car edge))))
                  (dolist (group (reverse (workbench-graph-between graph item (car edge))))
                    (funcall draw box (gethash (car edge) boxes) nil (car group)))))))
          boxes)))

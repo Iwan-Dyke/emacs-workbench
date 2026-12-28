@@ -462,6 +462,8 @@
          (item (plist-get page :preview)) (details (cons :target (cons item page))))
     (workbench-map--heading (plist-get file :name) (plist-get file :file)
                             (workbench-graph-summary (plist-get page :graph) file))
+    (when (plist-get page :listing)
+      (workbench-map--button 1204 180 142 "d   File flow" 'definitions t))
     (workbench-map--list page nil)
     (workbench-map--preview page 888 216 605 220)
     (workbench-map--box 888 454 605 332 :panel 12 :rule)

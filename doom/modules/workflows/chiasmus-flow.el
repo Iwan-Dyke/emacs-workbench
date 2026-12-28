@@ -251,7 +251,7 @@ Filtering is temporary.  Keep the full tree only for its own snapshot."
      (item
       (let* ((entry (plist-get prior :return))
              (origin (workbench-graph-page
-                      (list :graph graph) (workbench-graph-focus graph item)
+                      (list :graph graph :listing (plist-get entry :listing)) (workbench-graph-focus graph item)
                       (plist-get entry :level) nil (workbench-flow--locate graph (plist-get entry :choice))
                       nil (plist-get entry :column)))
              (root (list :item item :depth 0))

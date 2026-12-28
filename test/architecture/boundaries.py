@@ -202,15 +202,16 @@ for module in ("chiasmus-source", "chiasmus-observe"):
 graph_core = {workflow("chiasmus-model"), workflow("chiasmus-evidence")}
 check("chiasmus-flow", allow=graph_core)
 graph_core.add(workflow("chiasmus-flow"))
-for module in ("chiasmus-layout", "chiasmus-viewport", "chiasmus-text"):
+for module in ("chiasmus-layout", "chiasmus-file", "chiasmus-viewport", "chiasmus-text"):
     check(module, allow=graph_core)
     graph_core.add(workflow(module))
 check("chiasmus-canvas", allow=canvas_tools | {workflow("chiasmus-model"), workflow("chiasmus-evidence")})
 graph_tools = canvas_tools | (graph_core - {workflow("chiasmus-text")}) | {workflow("chiasmus-canvas")}
 check("chiasmus-map", allow=graph_tools)
-check("chiasmus-flow-canvas", allow=graph_tools | {workflow("chiasmus-map")})
+for module in ("chiasmus-flow-canvas", "chiasmus-file-canvas"):
+    check(module, allow=graph_tools | {workflow("chiasmus-map")})
 check("chiasmus-view", allow=graph_tools | {workflow("chiasmus-map"), workflow("chiasmus-text"),
-                                          workflow("chiasmus-flow-canvas")})
+                                          workflow("chiasmus-flow-canvas"), workflow("chiasmus-file-canvas")})
 check("project-context", forbid=("trace", "ai-context", "links-view"))
 check("repos-cache", forbid=("repos", "repos-render", "repos-queue", "links-resume"))
 check("repos-render", forbid=("repos", "repos-queue", "coding"))
