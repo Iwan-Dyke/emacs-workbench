@@ -7,7 +7,7 @@
 ;; Keep the links in separate eq tables, so cycles never make a location
 ;; recursive and two functions with the same name remain distinct.
 (cl-defstruct workbench-graph folders files paths children nodes skipped ambiguous languages
-              facts incoming outgoing groups filter totals)
+              facts incoming outgoing groups filter totals unfiltered)
 
 (defun workbench-graph-folder (file)
   "Return the relative folder containing FILE. Root files share ./."
@@ -70,7 +70,7 @@
    table)
   table)
 
-(defun workbench-graph-project (graph filter)
+(defun workbench-graph--build (graph filter)
   "Index the same locations for FILTER, or all evidence when nil.
 Group only after deduplicating definition pairs. A mixed folder arrow
 can be inspected once for each kind with the correct example each time."
@@ -113,8 +113,15 @@ can be inspected once for each kind with the correct example each time."
     (setf (workbench-graph-incoming view) (workbench-graph--rank incoming)
           (workbench-graph-outgoing view) (workbench-graph--rank outgoing)
           (workbench-graph-groups view) groups (workbench-graph-totals view) totals
-          (workbench-graph-filter view) filter)
+          (workbench-graph-filter view) filter
+          (workbench-graph-unfiltered view) (and filter graph))
     view))
+
+(defun workbench-graph-project (graph filter)
+  "Project FILTER from the complete GRAPH, retaining only one base snapshot."
+  (let ((base (or (workbench-graph-unfiltered graph) graph)))
+    (if (and (not filter) (workbench-graph-groups base)) base
+      (workbench-graph--build base filter))))
 
 (defun workbench-graph-observed (graph pairs origin)
   "Add observed PAIRS from ORIGIN to a new view. Nil ORIGIN clears the run.
@@ -138,7 +145,8 @@ Require the actual identities of both endpoints from this exact graph."
                          (puthash key copy facts))
                      (remhash key facts)))) facts))
     (setf (workbench-graph-facts next) facts)
-    (workbench-graph-project next nil)))
+    ;; Never retain the previous unfiltered view after adding or clearing a run.
+    (workbench-graph--build next nil)))
 
 (defun workbench-graph-between (graph a b)
   "Return groups of facts for A → B, most informative first."

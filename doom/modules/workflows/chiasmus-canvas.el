@@ -291,7 +291,8 @@
     (cl-loop for kind in '(static possible observed) for x from 1008 by 164
              for ink = (if (eq kind 'observed) :active :body) do
              (workbench-map--stroke-span x 178 31 0 ink kind)
-             (workbench-map--label (+ x 42) 178 (capitalize (symbol-name kind)) 1 ink 112))
+             (workbench-map--label (+ x 42) 178 (capitalize (symbol-name kind)) 1 ink 112)
+             (workbench-map--hit (- x 8) 157 155 43 (list :evidence kind)))
     (workbench-map--stage 348)
     (workbench-map--links page :left)
     (workbench-map--links page :right)

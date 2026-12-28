@@ -59,6 +59,8 @@
     (dolist (kind '(static possible observed))
       (let ((view (workbench-graph-project seen kind)))
         (should (eq kind (workbench-graph-filter view)))
+        (should (eq seen (workbench-graph-project (workbench-graph-project view 'static) nil)))
+        (should-not (alist-get 'observed (workbench-graph-totals (workbench-graph-observed view nil nil))))
         (should (= (length (gethash a (workbench-graph-outgoing view))) (if (eq kind 'static) 0 2)))))
     (let ((other (workbench-graph-nodes (workbench-test-evidence-map))))
       (should-error (workbench-graph-observed graph (list (cons (aref other 0) c)) 'emacs)))

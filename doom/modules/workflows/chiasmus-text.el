@@ -49,8 +49,10 @@
              (cl-loop for i from (max 0 (min x u)) to (min (1- w) (max x u))
                       for old = (aref row i)
                       do (aset row i (cond ((member old '(">" "<")) old)
-                                           ((and (eq kind 'static) old (not (equal old mark)))
+                                           ((and old (member old (if (= y v) '("|" ":" "#") '("-" "." "="))))
                                             (propertize "+" 'face face))
+                                           ((or (member old '("=" "#"))
+                                                (and (eq kind 'static) (member old '("." ":")))) old)
                                            (t mark)))))))
 
 (defun workbench-graph-text--draw (page width rows)
@@ -94,7 +96,14 @@
                (workbench-graph-text--put
                 grid x y
                 (if (< size 5) (if on "*" "o")
-                  (let* ((name (workbench-graph-node-name item (- size 2)))
+                  ;; Several parallel lanes can round to one cell. Keep the
+                  ;; kinds on the neighbour itself, even with colours off.
+                  (let* ((groups (and side (not link) (>= size 16)
+                                      (workbench-graph-peer-groups page side item)))
+                         (badge (if (cdr groups)
+                                    (concat " " (mapconcat (lambda (g) (workbench-graph-text--mark (car g)))
+                                                          groups "")) ""))
+                         (name (concat (workbench-graph-node-name item (- size 2 (length badge))) badge))
                          (padding (- size 2 (string-width name))))
                     (format (if on "{%s%s%s}" "[%s%s%s]")
                             (make-string (/ padding 2) ?\s) name
@@ -128,7 +137,7 @@
 (defun workbench-graph-text--legend (graph width)
   (let* ((totals (workbench-graph-totals graph))
          (label (workbench-graph-filter-label graph))
-         (full (format "-- Static %d   .. Possible %d   == Observed %d   e %s"
+         (full (format "-- Static %d   .. Possible %d   == Observed %d   e Filter %s"
                        (alist-get 'static totals 0) (alist-get 'possible totals 0)
                        (alist-get 'observed totals 0) label)))
     (cond ((<= (length full) width) full)
@@ -149,7 +158,7 @@
         (dolist (hint row)
           (when (and hint (<= (+ used (string-width hint)) width))
             (unless (zerop used) (insert "  "))
-            (let ((split (string-search " " hint)))
+            (let ((split (if (string-prefix-p "[ ]" hint) 3 (string-search " " hint))))
               (insert (propertize (substring hint 0 split) 'face 'help-key-binding)
                       (substring hint split)))
             (cl-incf used (+ 2 (string-width hint)))))

@@ -255,11 +255,13 @@
         workbench-chiasmus--link-origin nil)
   (workbench-chiasmus--redraw))
 
-(defun workbench/chiasmus-evidence ()
-  "Cycle all, possible, observed and static links without rescanning."
+(defun workbench/chiasmus-evidence (&optional type)
+  "Cycle evidence without rescanning, or toggle a specific TYPE in the legend."
   (interactive)
   (let* ((page (workbench-chiasmus--require-page)) (graph (plist-get page :graph))
-         (kind (cadr (memq (workbench-graph-filter graph) '(nil possible observed static)))))
+         (current (workbench-graph-filter graph))
+         (kind (if type (unless (eq current type) type)
+                 (cadr (memq current '(nil possible observed static))))))
     (workbench-chiasmus--reproject page (workbench-graph-project graph kind))))
 
 (defun workbench/chiasmus-next (count) (interactive "p") (workbench-chiasmus--move count))
@@ -533,6 +535,7 @@
               ((eq hit 'example) (workbench/chiasmus-down))
               ((eq hit 'links) (workbench/chiasmus-links))
               ((eq hit 'evidence) (workbench/chiasmus-evidence))
+              ((eq (car-safe hit) :evidence) (workbench/chiasmus-evidence (cadr hit)))
               ((eq hit 'observe) (workbench/chiasmus-observe))
               ((eq hit 'languages) (workbench/chiasmus-languages))
               ((or (numberp hit) (memq hit '(fit centre mini))) (workbench/chiasmus-camera hit pos))
