@@ -145,7 +145,7 @@
   ;; The inline vtable heading ends just before the row's safety padding.
   (face-remap-add-relative 'header-line :extend t)
   (workbench-canvas-watch #'workbench-repos--redraw-if-ready #'workbench-repos--needs-resize-p)
-  (workbench-repos--update-header)
+  (workbench-repos--update-header (current-buffer))
   (setq-local cursor-type nil cursor-in-non-selected-windows nil evil-normal-state-cursor '(nil))
   (setq-local truncate-lines nil
               truncate-partial-width-windows nil
@@ -312,6 +312,10 @@ Spawns a child Emacs to do the scanning so the UI is not blocked."
     (or (and path (seq-find (lambda (row) (equal path (plist-get row :path)))
                             workbench-repos--statuses))
         (user-error "No repo at point"))))
+
+(defun workbench-repos--schedule (kind rows &optional single)
+  "Capture the dashboard once, without creating one for a background request."
+  (workbench-repos--enqueue (get-buffer workbench-repos--buffer-name) kind rows single))
 
 (defun workbench-repos-fetch-selected ()
   "Fetch just the selected checkout."

@@ -11,7 +11,6 @@
 (declare-function workbench-repos--accept-snapshot "repos-cache")
 (declare-function workbench-repos-begin-refresh "repos-cache")
 (declare-function workbench-async-cancel "../tools/async-eval")
-(defvar workbench-repos--buffer-name)
 (defvar workbench-repos--statuses)
 (defvar workbench-repos--refresh-generation)
 
@@ -36,9 +35,9 @@
 (defvar workbench-repos--last-operation nil "Last remote summary, independent of local scans.")
 (defvar workbench-repos--failures nil "Checkout paths that failed in the last batch.")
 
-(defun workbench-repos--update-header ()
-  "Show progress only when there is queue activity or a remote result."
-  (when-let* ((buffer (get-buffer workbench-repos--buffer-name)))
+(defun workbench-repos--update-header (buffer)
+  "Show progress in BUFFER, never in a new dashboard with the same name."
+  (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (when (derived-mode-p 'workbench-repos-mode)
         (setq header-line-format (when (or workbench-repos--fetch-in-progress
@@ -145,7 +144,7 @@ Never publish the remote, its output or credentials."
             workbench-repos--last-operation
             (concat (format-time-string "%H:%M   ") summary
                     (unless current " · separate scan in use, r to check again")))
-      (workbench-repos--update-header)
+      (workbench-repos--update-header (workbench-queue-owner job))
       (workbench-repos--accept-snapshot
        (workbench-queue-generation job) (workbench-queue-owner job) 'status result)
       (unless (workbench-queue-retired job)
@@ -236,7 +235,7 @@ Never publish the remote, its output or credentials."
                 (workbench-repos--publish job nil)
               (workbench-repos--check-results job))))
       (setf (workbench-queue-dispatching job) nil)
-      (workbench-repos--update-header))))
+      (workbench-repos--update-header (workbench-queue-owner job)))))
 
 (defun workbench-repos-retire ()
   "Release the queue on workspace close without launching a status scan.
@@ -261,8 +260,8 @@ stale unless a newer scan already owns the cache."
         (workbench-repos--dispatch job))
     (message "Repos: no pending requests")))
 
-(defun workbench-repos--schedule (kind rows &optional single)
-  "Pace a snapshot of ROWS for KIND.  Check a SINGLE pull up front too."
+(defun workbench-repos--enqueue (owner kind rows &optional single)
+  "Pace OWNER's snapshot of ROWS for KIND. Check a SINGLE pull up front."
   (when workbench-repos--fetch-in-progress (user-error "Repository update already in progress"))
   (unless (and (integerp workbench-repos-fetch-concurrency) (> workbench-repos-fetch-concurrency 0)
                (integerp workbench-repos-network-interval) (>= workbench-repos-network-interval 0)
@@ -278,7 +277,7 @@ stale unless a newer scan already owns the cache."
       (message "Repos: nothing to %s" kind)
     (let ((job (make-workbench-repos--batch
                 :kind kind :pending rows :total (length rows)
-                :owner (get-buffer workbench-repos--buffer-name)
+                :owner owner
                 :generation (workbench-repos-begin-refresh)
                 :paths (mapcar (lambda (r) (plist-get r :path)) workbench-repos--statuses)
                 :limit (if (eq kind 'pull) 1 workbench-repos-fetch-concurrency)

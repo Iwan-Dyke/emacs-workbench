@@ -248,6 +248,22 @@
         (should (equal starts '(started)))
         (should-not workbench-repos--fetch-in-progress)))))
 
+(ert-deftest repos-queue/late-completion-cannot-overwrite-a-new-dashboard-header ()
+  (workbench-test--paced 1
+    (let ((owner (workbench-repos--view)) finish)
+      (cl-letf (((symbol-function 'workbench-repos--fetch-one)
+                 (lambda (_repo complete) (setq finish complete))))
+        (workbench-repos-fetch-all)
+        (should (buffer-local-value 'header-line-format owner))
+        (kill-buffer owner)
+        (with-temp-buffer
+          (rename-buffer workbench-repos--buffer-name)
+          (workbench-repos-mode)
+          (setq-local header-line-format "New dashboard")
+          (funcall finish t)
+          (should (equal header-line-format "New dashboard"))
+          (should-not workbench-repos--fetch-in-progress))))))
+
 (ert-deftest repos-queue/closing-between-launches-never-starts-a-local-rescan ()
   (workbench-test--paced 127
     (workbench-repos-fetch-all)
