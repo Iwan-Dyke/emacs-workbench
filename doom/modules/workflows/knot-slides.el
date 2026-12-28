@@ -8,7 +8,7 @@
 (declare-function workbench-knot--node "knot-data")
 (declare-function workbench-knot--get "knot-data")
 (declare-function workbench-slides-read-text "slides-source")
-(declare-function workbench-slides-preview "slides")
+(declare-function workbench-slides-preview "slides-viewer")
 (defvar workbench-knot-reader-mode)
 (defvar workbench-knot--owner)
 (defvar workbench-knot--note-id)
