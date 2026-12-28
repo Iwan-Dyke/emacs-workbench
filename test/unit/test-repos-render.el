@@ -37,7 +37,13 @@
       (should (= (alist-get filter (plist-get counts :filters))
                  (length (workbench-repos--filter filter rows)))))
     (should (= 1 (plist-get counts :eligible) (length (workbench-repos--pullable rows))))
-    (should (= 1 (plist-get counts :stashed)))))
+    (should (= 1 (plist-get counts :stashed)))
+    (with-temp-buffer
+      (setq-local workbench-repos--rendered-width 120)
+      (cl-letf (((symbol-function 'workbench-repos--pullable-p)
+                 (lambda (_) (ert-fail "The text heading has no pull count"))))
+        (workbench-repos--render-header rows))
+      (should (string-search "1 stashed" (buffer-string))))))
 
 (ert-deftest repos-render/creates-buffer ()
   "Render creates the repos buffer with correct name."

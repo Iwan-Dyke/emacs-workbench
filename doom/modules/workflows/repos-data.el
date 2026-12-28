@@ -191,21 +191,21 @@ SORT-TYPE is one of: name, status, dirty."
   "Return the branches in REPOS eligible for fast-forward."
   (seq-filter #'workbench-repos--pullable-p repos))
 
-(defun workbench-repos--tally (rows)
+(defun workbench-repos--tally (rows &optional count-pulls)
   "Count statuses in ROWS in `workbench-repos-filter-names' order.
-A checkout can be both ahead and behind. Only a clean checkout can pull."
+A checkout can be both ahead and behind. Only the cards request COUNT-PULLS."
   (let ((total (length rows)) (clean 0) (dirty 0) (behind 0) (ahead 0) (stashed 0) (eligible 0))
     (dolist (row rows)
       (pcase (plist-get row :state)
         ('dirty (cl-incf dirty))
         ('clean (cl-incf clean)
-                (when (workbench-repos--pullable-p row) (cl-incf eligible))))
+                (when (and count-pulls (workbench-repos--pullable-p row)) (cl-incf eligible))))
       (when (> (plist-get row :behind) 0) (cl-incf behind))
       (when (> (plist-get row :ahead) 0) (cl-incf ahead))
       (when (> (or (plist-get row :stash) 0) 0) (cl-incf stashed)))
     (list :filters `((all . ,total) (dirty . ,dirty) (clean . ,clean)
                      (behind . ,behind) (ahead . ,ahead) (unknown . ,(- total clean dirty)))
-          :eligible eligible :stashed stashed)))
+          :eligible (and count-pulls eligible) :stashed stashed)))
 
 ;;; ── Fetch/Pull operations ──────────────────────────────────────────────────
 

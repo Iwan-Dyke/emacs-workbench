@@ -130,7 +130,7 @@
 (defun workbench-repos--counts ()
   "Summarize all name matches for the cards, before the status filter."
   (workbench-repos--tally
-   (workbench-repos--search workbench-repos--current-search workbench-repos--statuses)))
+   (workbench-repos--search workbench-repos--current-search workbench-repos--statuses) t))
 
 (defun workbench-repos--panel-height (width)
   "Return the height of the summary at logical WIDTH."
