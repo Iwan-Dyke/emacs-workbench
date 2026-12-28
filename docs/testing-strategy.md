@@ -211,7 +211,10 @@ search and open one with Evil keys, verify visible slide order, resume the
 last page and return to the original editor. Python 3.8+ is sufficient for
 that path. With LibreOffice and Poppler available, they also check actual
 PNG display, a click inside a thumbnail, compact rows in both panes,
-page reuse and preview cleanup. Run the scanner and reader
+page reuse and preview cleanup. Both profiles also add a nested folder
+after the first scan. They verify automatic mixed-format discovery,
+an edit that moves the current slide, rename, deletion, catching up after
+Home and closing with no scan left running. Run the scanner and reader
 tests alone with `python3 -IS test/test-slide-library.py`.
 
 The [delivery](delivery.md) suite opens a seeded six-person plan in a real

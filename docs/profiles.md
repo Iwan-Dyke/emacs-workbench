@@ -201,7 +201,7 @@ behind Home. For example, to start with PACE and Repos on work only, use
 ```
 
 Existing lists keep working. The shared IDs are `agenda`, `weeknote`,
-`repos`, `files`, `web` and `ai`. Use `slide-library` for the PowerPoint
+`repos`, `files`, `web` and `ai`. Use `slide-library` for the presentation
 library or `slides` for the viewer. They share a tab. `pace` belongs to
 work and `resume` to personal. Personal [KNOT](knot.md#setup) startup
 requires a grant and `workbench-knot-startup` set to `t`. When you specify

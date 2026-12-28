@@ -4,7 +4,7 @@ On [Home](home.md), press **`s`** to open the Slides library or resume
 your existing session. The library scans only your configured folders
 after you open it. Presentations stay closed until you choose one.
 Use **`SPC w s`** to open or resume Slides. Press **`SPC w l`** to
-[find a local PowerPoint](#local-powerpoints).
+[browse PowerPoint, Org and Slidev together](#slide-library).
 
 Press **`SPC f v`** on a PowerPoint in Dired or in a saved Org or Slidev
 Markdown file to present from the slide at point.
@@ -26,17 +26,52 @@ and press `SPC f v` again. Both examples use fictional data.
 
 These are full HD exports from the same Canvas painter used in Emacs.
 
-## Local PowerPoints
+## Slide library
 
-1. Press `SPC w l`, then `a`. Choose an existing folder. Repeat for other
-   folders in this profile. A single `~/Documents/Slides/` works too.
-2. Click a folder to unfold it. Press `RET` on a PowerPoint name to open
-   the viewer. For graphics and thumbnails, press `r` and approve that
-   conversion only if you trust the file. Click a **title or thumbnail**
-   to jump to a slide. The small arrows fold branches in the tree.
+1. Press `SPC w l`, then `a`. Choose a local parent folder. Slides includes
+   all its subfolders and remembers this choice in the current profile.
+   Existing folders pick up the new formats automatically.
+2. Press `/` to search or expand folders with `l`. Use `TAB` on a deck
+   to see its slide titles. Press `RET` on a title to jump to it.
 3. In the preview, use `j/k` to turn pages. The triangle marks the current
    slide. `TAB` focuses that slide in the tree. `q` closes the preview
    and returns to your original row. Press `q` again to leave Slides.
+
+![A Slidev deck expanded beside Org and PowerPoint in the same Doom workspace](images/slides-mixed.png)
+
+### Which files appear?
+
+| Format | How Slides recognises it |
+| --- | --- |
+| PowerPoint | `.pptx`, `.ppsx`, `.ppt` and `.pps` |
+| Org | `slides.org`, `Talk.slides.org` or a slide directive such as `#+slides_art: rail`, `#+slide_layout: cover` or `#+slides: true` |
+| Slidev | `slides.md`, `Talk.slidev.md` or `.md` / `.markdown` with Slidev settings such as `theme: default` in the opening metadata, or top-level titles separated by a `---` slide break |
+
+Ordinary Org headings and Markdown titles alone are ambiguous. If a deck
+is missing, add `#+slides: true` near the top of an Org file or use a
+presentation filename. You can always open a saved file directly with `o`.
+Detection checks the name and, if needed, up to 16 KiB of an Org or Markdown
+file. Search itself matches names and paths. The viewer parses a deck only
+when you select it. See [Slidev support](#present-slidev-markdown) for rendering limits.
+
+### Automatic updates
+
+While the library is visible, creating, editing, renaming or deleting files
+updates the list. Returning from another workspace checks for changes too.
+The library keeps your filters, expanded folders and selection where possible.
+Press `r` in the library for an immediate full rescan.
+
+An expanded text preview follows saved changes and tries to keep the same
+slide by title. A full-width presentation, blank screen or approved Office
+render stays on the version you opened. Press `r` in the viewer when ready
+to reload. Workbench never grants Office approval to a new file revision.
+For large text replacements over 2 MiB, reopen the file explicitly.
+
+### Local PowerPoints
+
+For graphics and thumbnails, press `r` in the viewer and approve that
+conversion only if you trust the file. Click a **title or thumbnail**
+to jump to a slide. Org and Slidev use the native viewer and numbered titles.
 
 | Browse the expanded deck | Click a thumbnail to preview that slide |
 | --- | --- |
@@ -65,7 +100,7 @@ For example, `planning evening` matches `Delivery/Planning/Evening service.pptx`
 Words match literally, in any order and without regard to case. Press `RET`
 to keep the results or `C-g` to cancel. In tree mode, `c` clears filters
 and reveals the selected file in its folder. Browsing folders and searching
-read only metadata. Keep synced files locally available for offline use.
+use the index in memory. Keep synced files locally available for offline use.
 
 | Library key | Action |
 | --- | --- |
@@ -83,7 +118,7 @@ read only metadata. Keep synced files locally available for offline use.
 
 ### Viewing options
 
-Opening or expanding a modern deck uses the local text reader. For graphics
+Opening or expanding a modern PowerPoint uses the local text reader. For graphics
 on a trusted deck, press `RET` on its name, press `r` in the viewer and confirm
 the file name. Declining keeps a modern deck in text mode. Legacy decks
 require approval because they have no local text reader. Approval applies
@@ -109,7 +144,7 @@ fails, keep browsing by title or fold and reopen the deck to retry.
 - Older `.ppt` and `.pps` files require the graphics tools. Use graphical
   Emacs with PNG support. Slides are static. Fonts, diagrams and spacing
   can differ from Microsoft PowerPoint. Check the deck before presenting.
-- Previews are read-only. Use `r` after saving changes in PowerPoint.
+- Previews are read-only. Use `r` to refresh trusted graphics after saving changes in PowerPoint.
   Press `q` to cancel a pending import. If you need a precise reproduction,
   open a folder of exported PNGs with `o`.
 
@@ -127,13 +162,25 @@ additions.
   (setq workbench-slide-library-roots '("~/Documents/Delivery/" "~/Talks/")))
 ```
 
+The library watches up to 128 directories, including empty ones, and
+checks the full folder tree every 30 seconds while visible. This catches
+changes on synced drives and systems without file notifications. Closing
+the workspace releases the watches, timer and pending scan.
+
+Some sync clients download files when their headers are read. To rely on
+filenames alone, set `(setq workbench-slide-library-probe-text nil)` in
+`doom/profiles/local.el`. Text filenames ending in `slides`, `slidev`,
+`deck` or `presentation` as a separate word before the extension still work.
+To use manual refresh only, set `(setq workbench-slide-library-refresh-seconds nil)`.
+No text from the probes goes into the index or the saved folder list.
+
 Scans skip hidden entries, Office lock files, nested symbolic links and
 common build and dependency directories. Overlapping roots share results.
 The library reports inaccessible locations and stops at the first 20,000
 matches in filesystem traversal order. Sorting and filtering that result
 can still miss a newer file. The warning stays visible. Use `R` to rescan
 one configured source, or add a smaller branch with `a`. `c` restores the
-full scope. The reader limits input
+full scope. The PowerPoint reader limits input
 to 512 MiB and 1,500 slides, with separate XML and process output limits.
 
 LibreOffice runs with your account's [file and network permissions](../design_decisions/0085-require-trust-before-office-conversion.md). The
@@ -186,7 +233,7 @@ revision before publishing the folder. A preview ends with its reader.
 | `b` | Blank the slide. Move with `j` or `k` and press `b` to resume |
 | `?` | Show the shortcuts and current rendering size |
 | `v` or `C-c v` | Switch between public source text and automatic display |
-| `L`, `o`, `d` | Browse the PowerPoint library, open a file or image folder, choose an example |
+| `L`, `o`, `d` | Browse the slide library, open a file or image folder, choose an example |
 | `e`, `r` (also `g`) | Visit the source, or reload the saved deck at the same slide |
 | `E` | Export the loaded Canvas deck to a new full HD or 4K PNG folder |
 | `q` | Dismiss the guide or blank screen, then return to the library or previous workspace |

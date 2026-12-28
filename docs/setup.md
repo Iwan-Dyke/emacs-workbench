@@ -81,7 +81,7 @@ explicit next step across restarts, use [Resume](project-links.md#personal-home)
 | [Trace](code-maps.md) | Install Node.js 22+, npm, Python 3, Make and a C/C++ compiler. Run `just setup-trace` in this checkout. Trace works with sharing off. |
 | [Team delivery](delivery.md#set-up-a-real-plan) | Configure Jira CLI, then set the project, user and status mappings for Work. Try `just demo-delivery` with the [graphical test prerequisites](testing-strategy.md#doom-behaviour-tests) before connecting an account. |
 | [KNOT](knot.md#setup) | Connect a local KNOT checkout and dataset. Access is opt-in. |
-| [PowerPoint](slides.md#viewing-options) | Python 3.8+ supports search and text reading for modern decks. LibreOffice and Poppler provide thumbnails and static graphical previews. |
+| [Slides](slides.md#slide-library) | Python 3.8+ scans folders and reads modern PowerPoint text. Org and Slidev open directly in Emacs. LibreOffice and Poppler add trusted PowerPoint graphics and thumbnails. |
 | [Web](project-links.md#web-search) | EWW needs libxml2 and does not run JavaScript. Work search requires an approved provider and confirmation. |
 | [Markdown and diagrams](workflows.md#diagrams-and-markdown) | Pandoc renders Markdown. The optional Mermaid filter lives at `$XDG_CONFIG_HOME/pandoc/mermaid.lua`, usually under `~/.config`. Rendering Mermaid diagrams requires `mmdc`. |
 

@@ -184,7 +184,7 @@ back. `?` opens local help or action search in Workbench views.
 | [Personal Resume](project-links.md#personal-home) | `RET`, `D`, `r`, `q` | Resume a file, remove saved step, reread, return |
 | [Feature links](project-links.md#work-feature-links) | `C-c e` on PACE, `RET`, `t`, `q` | Inspect code, decisions and tests, follow the selection, trace a symbol, return |
 | [Web](project-links.md#web-search) | `/`, `o`, `b`, `q` | Search, enter address, choose page, go back |
-| [Slides library](slides.md#local-powerpoints) | `a`, `h l`, `TAB`, `T`, `/`, `RET` | Add folder, navigate, fold, toggle thumbnails, find deck, open |
+| [Slides library](slides.md#slide-library) | `a`, `h l`, `TAB`, `T`, `/`, `RET`, `r` | Add folder, navigate, fold, toggle PowerPoint thumbnails, find deck, open, rescan |
 | [Presenter](slides.md) | `j k`, `/`, `f`, `r`, `q` | Move, jump, toggle controls, reload, return |
 | Chiasmus | `h l`, `j k`, `/`, `RET` | Change level, select, find, enter a group or open source |
 | Chiasmus | `i`, `Tab`, `r`, `v`, `q` | Toggle impact, cycle evidence, refresh, switch view, hide |

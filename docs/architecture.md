@@ -113,6 +113,13 @@ can start a reader. See [ADR 0088](../design_decisions/0088-ground-work-agenda-i
 
 ### Slides
 
+`slides-library.el` owns one asynchronous scan and its in-memory index per
+library. `tools/slide_library.py` walks configured folders, returning deck
+metadata and opaque revision keys for reusable text format checks.
+`slides-library-watch.el` coalesces filesystem events and schedules a
+fallback scan while visible. It has no dependency on the viewer.
+See [ADR 0090](../design_decisions/0090-refresh-the-local-slide-library.md).
+
 The Org and Markdown readers share `slides-content.el`. They can run
 without loading the presentation renderer. `slides-typeset.el` is shared
 by page layout and charts. `slides-powerpoint.el` owns a conversion stage

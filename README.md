@@ -45,9 +45,9 @@ tick it off. The original notebook page stays intact.
 and index design decisions across repositories. With [KNOT](docs/knot.md),
 follow a claim through the graph to its source.
 
-**Present from Emacs.** Browse [local PowerPoint decks](docs/slides.md#local-powerpoints)
-by thumbnail or present slides written in Org or a supported subset of
-Slidev Markdown. Try the [example decks](docs/slides.md) with `SPC f v` then `d`.
+**Present from Emacs.** Add a folder once in the [Slides library](docs/slides.md#slide-library).
+Find PowerPoint, Org and Slidev decks throughout its subfolders as they change.
+Expand a deck to jump to a slide, or try the [examples](docs/slides.md) with `SPC f v` then `d`.
 
 ## Get started
 

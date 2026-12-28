@@ -34,8 +34,10 @@ to return to your workspace and `SPC w w` to resume the same page.
 
 Use `SPC w s` to open or resume Slides. It starts in the library with no deck open.
 Use `SPC w l` to focus the library. Press `a` to add an existing folder to this profile.
+PowerPoint, Org and Slidev decks appear throughout its subfolders. The visible
+library [picks up changes automatically](slides.md#automatic-updates).
 Click a folder, a deck and then a slide thumbnail or title. The preview opens beside
-the tree when space allows. `T` toggles thumbnails in either pane.
+the tree when space allows. `T` toggles thumbnails for rendered PowerPoints.
 Use `j/k` to move, `h/l` to navigate the tree,
 `TAB` to fold or expand and `RET` to open. Search paths with `/` or
 use `t` for all files. From the viewer, `TAB` focuses the tree and `f`
