@@ -1,0 +1,100 @@
+;;; test-chiasmus-evidence.el --- Directed and mixed proof in code maps -*- lexical-binding: t; -*-
+
+(require 'test-helper)
+(workbench-test-load-module "modules/workflows/chiasmus")
+
+(defun workbench-test-evidence-map (&optional possible)
+  (workbench-graph-read
+   (json-serialize
+    (list :version 1 :kind "explore" :languages ["elisp"] :skipped 0 :ambiguous 0
+          :scope ["ui/view.el" "lib/draw.el" "test/draw.el"]
+          :nodes [[0 1 "view" "entry" 9] [1 1 "direct" "definition" 1]
+                  [1 2 "map" "definition" 2] [1 3 "text" "definition" 3]
+                  [2 1 "test/view" "test" 2] [1 4 "unknown" "definition" 4]]
+          :edges [[0 1] [0 1] [4 0]] :observed [[0 5]]
+          :possible (or possible [[0 2 2 "funcall"] [0 2 3 "apply"] [0 3 2 "funcall"]])))))
+
+(defun workbench-test-evidence-seen (graph)
+  (let ((defs (workbench-graph-nodes graph)))
+    (workbench-graph-observed graph (list (cons (aref defs 0) (aref defs 2))) 'emacs)))
+
+(ert-deftest chiasmus-evidence/each-layer-keeps-its-own-direction-count-and-example ()
+  (let* ((base (workbench-test-evidence-map)) (graph (workbench-test-evidence-seen base))
+         (focus (workbench-graph-focus graph (aref (workbench-graph-nodes graph) 0))))
+    (should (= 2 (alist-get 'static (workbench-graph-totals base))))
+    (should (= 2 (alist-get 'possible (workbench-graph-totals base))))
+    (should-not (alist-get 'observed (workbench-graph-totals base)))
+    (dolist (level '(repo folder function))
+      (let* ((page (workbench-graph-page (list :graph graph) focus level nil nil))
+             (links (seq-filter (lambda (link) (eq (car link) :right)) (workbench-graph-relations page))))
+        (should (= 3 (cl-loop for (_ . count) in (plist-get page :right) sum count)))
+        (should (= 3 (length links)))
+        (dolist (link links)
+          (let* ((inspected (workbench-graph-inspect page link))
+                 (pair (plist-get inspected :example)) (fact (plist-get inspected :fact)))
+            (should (= 1 (nth 2 link)))
+            (should (equal "view" (plist-get (car pair) :name)))
+            (should (equal (alist-get (nth 3 link) '((static . "direct") (possible . "text") (observed . "map")))
+                           (plist-get (cdr pair) :name)))
+            (when (eq (nth 3 link) 'observed)
+              (should (= 2 (length (workbench-graph-fact-sites fact)))))))))
+    (let* ((target (workbench-graph-find graph "lib/draw.el"))
+           (page (workbench-graph-page (list :graph graph) (workbench-graph-focus graph target) 'folder nil nil)))
+      (should (equal (mapcar #'car (workbench-graph-relations page)) '(:left :left :left)))
+      (should (equal "view" (plist-get (car (plist-get (workbench-graph-inspect page (car (workbench-graph-relations page))) :example)) :name))))))
+
+(ert-deftest chiasmus-evidence/filters-and-clearing-never-lose-saved-edges-or-leak-between-scans ()
+  (let* ((graph (workbench-test-evidence-map)) (nodes (workbench-graph-nodes graph))
+         (a (aref nodes 0)) (b (aref nodes 1)) (c (aref nodes 5))
+         (seen (workbench-graph-observed graph (list (cons a b) (cons a b) (cons a c)) 'emacs))
+         (cleared (workbench-graph-observed seen nil nil)))
+    (should (= 2 (alist-get 'observed (workbench-graph-totals seen))))
+    (should (workbench-graph-fact-static (cadar (workbench-graph-between seen a b))))
+    (should-not (workbench-graph-between graph a c))
+    (should (eq 'static (caar (workbench-graph-between cleared a b))))
+    (should-not (workbench-graph-between cleared a c))
+    (maphash (lambda (item links)
+               (should (equal links (gethash item (workbench-graph-outgoing cleared)))))
+             (workbench-graph-outgoing graph))
+    (dolist (kind '(static possible observed))
+      (let ((view (workbench-graph-project seen kind)))
+        (should (eq kind (workbench-graph-filter view)))
+        (should (= (length (gethash a (workbench-graph-outgoing view))) (if (eq kind 'static) 0 2)))))
+    (let ((other (workbench-graph-nodes (workbench-test-evidence-map))))
+      (should-error (workbench-graph-observed graph (list (cons (aref other 0) c)) 'emacs)))
+    (should-error (workbench-graph-observed graph (list (cons a a)) 'emacs))))
+
+(ert-deftest chiasmus-evidence/malformed-callback-data-never-publishes-a-map ()
+  (dolist (bad '([[0 9 2 "apply"]] [[0 2 10 "funcall"]] [[0 3 2 "bad\nvalue"]] [[0 2 1]]))
+    (should-error (workbench-test-evidence-map bad))))
+
+(ert-deftest chiasmus-evidence/impact-labels-only-the-first-hop-and-respects-the-filter ()
+  (let* ((graph (workbench-test-evidence-seen (workbench-test-evidence-map)))
+         (nodes (workbench-graph-nodes graph))
+         (focus (workbench-graph-focus graph (aref nodes 2)))
+         (page (workbench-graph-page (list :graph graph) focus 'impact 'function nil))
+         (direct (aref nodes 0)) (indirect (aref nodes 4))
+         (fact (workbench-graph-step-fact page direct)))
+    (should (eq 'observed (workbench-graph-kind fact)))
+    (should (equal "Observed · Emacs + possible" (workbench-graph-fact-label fact)))
+    (should (eq 'static (workbench-graph-step-kind page indirect)))
+    (should (eq direct (workbench-graph-fact-to (workbench-graph-step-fact page indirect))))
+    (should (equal (list indirect) (plist-get (plist-get page :impact) :tests)))
+    (dolist (filter '(static observed possible))
+      (let ((filtered (workbench-graph-impact (workbench-graph-project graph filter) (aref nodes 2))))
+        (should-not (plist-get filtered :tests))
+        (should (equal (plist-get filtered :direct) (and (eq filter 'observed) (list direct))))))))
+
+(ert-deftest chiasmus-evidence/multiple-examples-wrap-without-changing-their-kind ()
+  (let* ((graph (workbench-test-evidence-map)) (focus (workbench-graph-focus graph (aref (workbench-graph-nodes graph) 0)))
+         (page (workbench-graph-page (list :graph graph) focus 'folder nil nil))
+         (link (seq-find (lambda (it) (eq (nth 3 it) 'possible)) (workbench-graph-relations page)))
+         (first (workbench-graph-inspect page link))
+         (last (workbench-graph-inspect first link -1)))
+    (should (= 2 (nth 2 link)))
+    (should-not (eq (plist-get first :fact) (plist-get last :fact)))
+    (should (eq (plist-get first :fact) (plist-get (workbench-graph-inspect last link 2) :fact)))
+    (should (equal "Possible · funcall L2" (workbench-graph-fact-label (plist-get first :fact))))))
+
+(provide 'test-chiasmus-evidence)
+;;; test-chiasmus-evidence.el ends here

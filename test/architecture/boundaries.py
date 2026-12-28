@@ -186,14 +186,15 @@ for module in ("delivery-text-core", "delivery-lists", "delivery-people-view", "
     check(module, forbid=("delivery-session", "delivery", "command-centre"))
 check("trace-view", forbid=("trace", "ai-context", "project-context"))
 check("trace-source", forbid=("trace", "chiasmus", "ai-context"))
-check("chiasmus-model", allow=())
+check("chiasmus-evidence", allow=())
+check("chiasmus-model", allow={workflow("chiasmus-evidence")})
 # The terminal map and Canvas share layout, links and camera without depending
 # on the popup controller, project reader or each other's rendering tools.
-graph_core = {workflow("chiasmus-model")}
+graph_core = {workflow("chiasmus-model"), workflow("chiasmus-evidence")}
 for module in ("chiasmus-layout", "chiasmus-viewport", "chiasmus-text"):
     check(module, allow=graph_core)
     graph_core.add(workflow(module))
-check("chiasmus-canvas", allow=canvas_tools | {workflow("chiasmus-model")})
+check("chiasmus-canvas", allow=canvas_tools | {workflow("chiasmus-model"), workflow("chiasmus-evidence")})
 graph_tools = canvas_tools | (graph_core - {workflow("chiasmus-text")}) | {workflow("chiasmus-canvas")}
 check("chiasmus-map", allow=graph_tools)
 check("chiasmus-view", allow=graph_tools | {workflow("chiasmus-map"), workflow("chiasmus-text")})

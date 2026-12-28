@@ -1,65 +1,31 @@
-;;; chiasmus-model.el --- Static code graph and its projections -*- lexical-binding: t; -*-
+;;; chiasmus-model.el --- Saved code graph and its projections -*- lexical-binding: t; -*-
 
 (require 'cl-lib)
 (require 'json)
 (require 'seq)
 (require 'subr-x)
 
-;; A snapshot owns the identity of its items. Locations are immutable plists.
-;; Keep the links in separate eq tables, so cycles never make a location
-;; recursive and two functions with the same name remain distinct.
-(cl-defstruct workbench-graph folders files paths children incoming outgoing skipped ambiguous languages)
-
-(defun workbench-graph-folder (file)
-  "Return the relative folder containing FILE. Root files share ./."
-  (or (file-name-directory file) "./"))
-
-(defun workbench-graph--check (valid)
-  (unless valid (user-error "Invalid Chiasmus map. Check the Workbench installation")))
-
-(defun workbench-graph--index (items id)
-  (workbench-graph--check (and (natnump id) (< id (length items))))
-  (aref items id))
-
-(defun workbench-graph--add (table from to)
-  (let ((links (or (gethash from table)
-                   (puthash from (make-hash-table :test 'eq) table))))
-    (puthash to (1+ (gethash to links 0)) links)))
-
-(defun workbench-graph--earlier (a b)
-  (if (equal (plist-get a :file) (plist-get b :file))
-      (< (or (plist-get a :line) 0) (or (plist-get b :line) 0))
-    (string< (plist-get a :file) (plist-get b :file))))
-
-(defun workbench-graph--rank (table)
-  "Order neighbours by distinct link count, then source location."
-  (maphash
-   (lambda (item links)
-     (let (pairs)
-       (maphash (lambda (to count) (push (cons to count) pairs)) links)
-       (puthash item
-                (sort pairs (lambda (a b)
-                              (if (= (cdr a) (cdr b))
-                                  (workbench-graph--earlier (car a) (car b))
-                                (> (cdr a) (cdr b)))))
-                table)))
-   table))
+(require 'workbench-chiasmus-evidence
+         (expand-file-name "chiasmus-evidence" (file-name-directory (macroexp-file-name))))
 
 (defun workbench-graph-read (text &optional source)
   "Decode a complete versioned TEXT snapshot. Require SOURCE when supplied."
   (let* ((data (json-parse-string text :object-type 'plist :array-type 'array))
          (files (plist-get data :scope))
          (nodes (plist-get data :nodes))
-         (edges (plist-get data :edges))
+         (hashes (plist-get data :hashes)) (file-id 0)
          (paths (make-hash-table :test 'equal))
          (children (make-hash-table :test 'eq))
-         (incoming (make-hash-table :test 'eq))
-         (outgoing (make-hash-table :test 'eq))
          folders)
     (workbench-graph--check
      (and (eq (plist-get data :version) 1) (equal (plist-get data :kind) "explore")
           (natnump (plist-get data :skipped)) (natnump (plist-get data :ambiguous))
-          (vectorp files) (<= 1 (length files) 400) (vectorp nodes) (vectorp edges)
+          (vectorp files) (<= 1 (length files) 400) (vectorp nodes)
+          (or (not hashes)
+              (and (vectorp hashes) (= (length files) (length hashes))
+                   (seq-every-p (lambda (h) (and (stringp h)
+                                                 (string-match-p (rx string-start (= 64 xdigit) string-end) h)))
+                                hashes)))
           (vectorp (plist-get data :languages))
           (seq-every-p (lambda (s) (and (stringp s) (string-match-p "\\`[a-zA-Z0-9+-]+\\'" s)))
                        (plist-get data :languages))))
@@ -74,7 +40,9 @@
                          (let ((item (list :kind 'folder :file dir :name dir)))
                            (push item folders)
                            (puthash dir item paths))))
-             (file (list :kind 'file :file path :name (file-name-nondirectory path))))
+             (file (list :kind 'file :file path :name (file-name-nondirectory path)
+                         :hash (and hashes (aref hashes file-id)))))
+        (cl-incf file-id)
         (puthash path file paths)
         (push file (gethash folder children))))
     (when source (workbench-graph--check (gethash source paths)))
@@ -86,7 +54,7 @@
                (kind (pcase (aref row 3)
                        ("test" 'test) ("key" 'key) ("hook" 'hook)
                        ("entry" 'entry) ("definition" 'definition)))
-               (item (list :kind kind :file path :line line :name name :end end)))
+               (item (list :kind kind :file path :line line :name name :end end :id i)))
           (workbench-graph--check
            (and kind (stringp name) (not (string-empty-p name)) (not (string-match-p "[[:cntrl:]]" name))
                 (natnump line) (<= 1 line 2000001) (natnump end) (or (= end 0) (>= end line))))
@@ -95,28 +63,15 @@
     (maphash (lambda (key items)
                (puthash key (sort items #'workbench-graph--earlier) children))
              children)
-    (cl-labels ((link (from to)
-                  (unless (eq from to)
-                    (workbench-graph--add outgoing from to)
-                    (workbench-graph--add incoming to from))))
-      (seq-doseq (edge edges)
-        (workbench-graph--check (and (vectorp edge) (= (length edge) 2)))
-        (let* ((a (workbench-graph--index nodes (aref edge 0)))
-               (b (workbench-graph--index nodes (aref edge 1)))
-               (from (plist-get a :file)) (to (plist-get b :file)))
-          (link a b)
-          (unless (equal from to)
-            (link (gethash from paths) (gethash to paths))
-            (link (gethash (workbench-graph-folder from) paths)
-                  (gethash (workbench-graph-folder to) paths))))))
-    (workbench-graph--rank incoming)
-    (workbench-graph--rank outgoing)
     (setq folders (sort folders #'workbench-graph--earlier))
-    (make-workbench-graph :folders folders
-                          :files (cl-loop for folder in folders append (gethash folder children))
-                          :paths paths :children children :incoming incoming :outgoing outgoing
-                          :languages (plist-get data :languages)
-                          :skipped (plist-get data :skipped) :ambiguous (plist-get data :ambiguous))))
+    (workbench-graph-project
+     (make-workbench-graph :folders folders
+                           :files (cl-loop for folder in folders append (gethash folder children))
+                           :paths paths :children children :nodes nodes
+                           :facts (workbench-graph-read-facts nodes data)
+                           :languages (plist-get data :languages)
+                           :skipped (plist-get data :skipped) :ambiguous (plist-get data :ambiguous))
+     nil)))
 
 (defun workbench-graph-members (graph item)
   (gethash item (workbench-graph-children graph)))
@@ -182,41 +137,13 @@ Prefer its saved span when available. Never guess across files."
     ('file (workbench-graph-members graph item))
     (_ (list item))))
 
-(defun workbench-graph-relations (page)
-  "Return each directed relationship as (SIDE PEER COUNT), including both ways."
-  (cl-loop for side in '(:left :right) append
-           (cl-loop for (peer . count) in (plist-get page side) collect (list side peer count))))
-
-(defun workbench-graph-example (graph from to)
-  "Return one actual definition pair explaining FROM -> TO, in source order.
-Keep the identity of registrations and duplicate names. Never infer an edge
-from two paths or search outside the loaded snapshot."
-  (let ((folder (eq (plist-get to :kind) 'folder))
-        (path (plist-get to :file)))
-    (cl-loop for caller in (workbench-graph--definitions graph from)
-             thereis (cl-loop for (callee . _) in (gethash caller (workbench-graph-outgoing graph))
-                              for dest = (plist-get callee :file)
-                              when (equal path (if folder (workbench-graph-folder dest) dest))
-                              return (cons caller callee)))))
-
-(defun workbench-graph-inspect (page relation)
-  "Explain RELATION on PAGE without changing the map's selected item."
-  (let* ((a (plist-get page :target)) (b (cadr relation))
-         (left (eq (car relation) :left))
-         (pair (and relation (workbench-graph-example
-                              (plist-get page :graph) (if left b a) (if left a b)))))
-    (when (and relation (not pair)) (user-error "Link unavailable. Refresh with r"))
-    (let ((updated (copy-sequence page)))
-      (setf (plist-get updated :relation) relation
-            (plist-get updated :example) pair)
-      updated)))
-
 (defun workbench-graph-impact (graph item)
   "Walk incoming links once. Separate callers, registrations and candidate tests.
 For a folder or file, start at every definition and exclude internal links."
   (let ((queue (copy-sequence (workbench-graph--definitions graph item)))
         (seen (make-hash-table :test 'eq))
         (incoming (workbench-graph-incoming graph))
+        (steps (make-hash-table :test 'eq))
         direct indirect tests events entry)
     (dolist (node queue) (puthash node 'root seen))
     (while queue
@@ -226,6 +153,9 @@ For a folder or file, start at every definition and exclude internal links."
             (let ((caller (car link)))
               (unless (gethash caller seen)
                 (puthash caller t seen)
+                ;; For indirect impact this is the first hop towards the
+                ;; selection. Separate observations do not prove a whole run.
+                (puthash caller node steps)
                 (push caller next)
                 (pcase (plist-get caller :kind)
                   ('test (push caller tests))
@@ -236,7 +166,7 @@ For a folder or file, start at every definition and exclude internal links."
                          (push caller direct)
                        (push caller indirect))))))))
         (setq queue (nreverse next))))
-    (list :direct (nreverse direct) :indirect (nreverse indirect)
+    (list :steps steps :direct (nreverse direct) :indirect (nreverse indirect)
           :tests (nreverse tests) :events (nreverse events) :entry entry)))
 
 (defconst workbench-graph-levels '(repo folder file function))
@@ -284,6 +214,38 @@ or a result in SECTION. A fresh snapshot starts with just a :graph."
   (let* ((items (plist-get page :items))
          (start (max 0 (min (- (length items) limit) (- (plist-get page :index) (/ limit 2))))))
     (seq-take (nthcdr start items) limit)))
+
+(defun workbench-graph-step-fact (page item &optional side)
+  "Evidence for ITEM's immediate connection, or first hop in impact."
+  (let* ((graph (plist-get page :graph)) (target (plist-get page :target))
+         (steps (plist-get (plist-get page :impact) :steps)))
+    (cadar
+     (cond (side (workbench-graph-peer-groups page side item))
+           ((and steps (eq (plist-get page :level) 'impact))
+            (workbench-graph-between graph item (gethash item steps)))
+           ((eq (plist-get page :level) 'function)
+            (or (workbench-graph-between graph target item)
+                (workbench-graph-between graph item target)))))))
+
+(defun workbench-graph-step-kind (page item &optional side)
+  (when-let* ((fact (workbench-graph-step-fact page item side)))
+    (workbench-graph-kind fact)))
+
+(defun workbench-graph-filter-label (graph)
+  (capitalize (symbol-name (or (workbench-graph-filter graph) 'all))))
+
+(defun workbench-graph-fact-label (fact)
+  "Describe the strongest evidence without inferring a specific executed site."
+  (let ((site (car (last (workbench-graph-fact-sites fact))))
+        (static (workbench-graph-fact-static fact))
+        (origin (workbench-graph-fact-observed fact)))
+    (cond
+     (origin (concat "Observed · " (if (eq origin 'emacs) "Emacs" "local run")
+                     (if static " + static" "") (if site " + possible" "")))
+     (static (cond ((memq (plist-get (workbench-graph-fact-from fact) :kind) '(hook key))
+                    "Static · registration")
+                   (site "Static + possible") (t "Static · direct call")))
+     (t (format "Possible · %s L%d" (car site) (cdr site))))))
 
 (defun workbench-graph-at (item &optional full)
   "Format the saved location of ITEM with a FULL path when requested."
