@@ -47,9 +47,13 @@
   (let* ((root (file-name-as-directory (plist-get (car rows) :root)))
          (depth (+ (if (cdr workbench-slide-library--roots) 1 0)
                    (cl-count ?/ dir :start (length root))))
-         (count (length rows)))
-    (dolist (row (nreverse rows))
-      (push (cons :depth (cons depth row)) (gethash (and (> depth 0) dir) children)))
+         (parent (and (> depth 0) dir))
+         (count (length rows)) files)
+    ;; The directory bucket is in reverse catalogue order. Build its ordered
+    ;; file tail once, after any subfolders already added by their own decks.
+    (dolist (row rows)
+      (push (cons :depth (cons depth row)) files))
+    (puthash parent (nconc (gethash parent children) files) children)
     (while (> depth 0)
       (let ((current dir))
         (cl-decf depth)
@@ -75,13 +79,13 @@ roots visible when browsing multiple folders."
              by-directory)
     (maphash
      (lambda (dir rows)
-       ;; Folders come first, alphabetically.  Preserve the chosen file order.
-       (let (folders files)
-         (dolist (row rows)
-           (if (eq 'folder (plist-get row :kind)) (push row folders) (push row files)))
-         (puthash dir (nconc (sort folders :key (lambda (row) (downcase (plist-get row :path))))
-                             files)
-                  children)))
+       ;; Only the folder prefix needs sorting. Leave every file tail alone.
+       (let (folders)
+         (while (eq (plist-get (car rows) :kind) 'folder) (push (pop rows) folders))
+         (when folders
+           (puthash dir (nconc (sort folders :key (lambda (row) (downcase (plist-get row :path))))
+                               rows)
+                    children))))
      children)
     (setq workbench-slide-library--children children)))
 
