@@ -26,6 +26,8 @@ layout. Open the optional [Chiasmus map](docs/code-maps.md#explore-with-chiasmus
 with `SPC c g` in graphical or terminal Emacs. Use the arrows or `h j k l`
 to move, `Enter` to drill down and `Backspace` to return. Select a function
 or hover over its card to [read its code](docs/code-maps.md#read-code-on-a-card).
+Press `x` to [expand callers and callees across files](docs/code-maps.md#follow-a-call-across-files).
+Use `f` to find a path and `^` to return to the pinned function.
 Press `e` to distinguish static references, possible callbacks and
 [calls observed during a local run](docs/code-maps.md#read-the-three-link-types).
 

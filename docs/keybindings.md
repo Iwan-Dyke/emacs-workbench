@@ -187,6 +187,7 @@ back. `?` opens local help or action search in Workbench views.
 | [Slides library](slides.md#slide-library) | `a`, `h l`, `TAB`, `T`, `/`, `RET`, `r` | Add folder, navigate, fold, toggle PowerPoint thumbnails, find deck, open, rescan |
 | [Presenter](slides.md) | `j k`, `/`, `f`, `r`, `q` | Move, jump, toggle controls, reload, return |
 | [Chiasmus](code-maps.md#keyboard-reference) | `SPC c g`, `h j k l` or arrows, `RET`, `Backspace` | Toggle map, move left/down/up/right, enter a level, go back |
+| [Chiasmus flow](code-maps.md#follow-a-call-across-files) | `x`, `RET`, `f`, `a`, `^` or Home | Open or close a flow, expand or fold, find an endpoint, isolate the path, return to the start |
 | Chiasmus code | `p`, `j k`, `h l`, `PgUp PgDn`, `s` | Expand or collapse saved code, scroll lines, pan, turn pages, open source |
 | Chiasmus map | `H J K L`, `+ -`, `0`, `c` | Pan, zoom, fit the map, centre selection |
 | Chiasmus map | `f`, `/`, `m`, `.`, `M` | Pick a visible node, find anywhere, folder map, original location, switch language scope |

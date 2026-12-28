@@ -184,6 +184,15 @@ indexes distinct definition pairs, grouping by file, folder and kind.
 Only details and impact need the transitive caller walk. The result is
 reused while the target stays the same.
 
+`chiasmus-flow.el` builds an expandable projection of the same graph.
+Each occurrence of a definition has a parent and an incoming or outgoing
+edge. A shared callee can open independently on two branches. A call back
+to an ancestor links to that occurrence and stops expansion. Endpoint
+search runs a breadth-first walk in each direction from the pinned start.
+It never changes direction at a common caller. Isolating the selected path
+changes the visible rows without losing the open tree. Refresh resolves
+the start against the new snapshot and replays only surviving edges.
+
 `chiasmus.el` owns the popup per frame and workspace, selection, scan scope
 and the expanded reader position. `chiasmus-source.el` checks the saved
 bytes for previews, jumps and observations. Only the visible slice goes to
@@ -199,7 +208,8 @@ Canvas can combine overlapping background strokes in that layout while
 the model retains every directed relationship.
 
 `chiasmus-view.el` dispatches the same page to `chiasmus-map.el` for the
-Canvas overview or `chiasmus-text.el` for terminal cells. `chiasmus-canvas.el`
+Canvas overview, `chiasmus-flow-canvas.el` for the two-sided tree and
+numbered path, or `chiasmus-text.el` for terminal cells. `chiasmus-canvas.el`
 paints shared controls and the existing definition, function and impact
 views. The renderers cannot start a query or visit a file. See
 [graph navigation](code-maps.md#explore-with-chiasmus).

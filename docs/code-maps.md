@@ -79,6 +79,63 @@ supplies no end line, **Excerpt** stops before the next mapped definition
 or after 40 lines, whichever comes first. The preview limits very long
 lines to 8 KiB. Use `s` for the original file.
 
+### Follow a call across files
+
+Press **`x`** on a definition or function card to pin your starting function.
+If a neighbour is selected, the centre stays pinned and that neighbour opens
+too. Callers appear to the left, callees to the right. The start and the
+selected path stay visible above and below the diagram as you pan.
+
+![Five files from run_daily_report through prepare_report to region_code. The selected group_orders card previews its code while prepare_report stays marked Start.](images/chiasmus-flow.png)
+
+Try the [five-file example](../test/fixtures/chiasmus/flow) in this checkout.
+
+1. Visit `test/fixtures/chiasmus/flow/reporting.py`. Put the cursor on
+   `prepare_report` and press `SPC c g`, then `.` and `x`. From the project
+   map you can also use `/` to find `prepare_report` and press `x`.
+2. Press `h` or ← to select `run_daily_report` in `daily.py`. Press `f`,
+   type `region_code` and press Enter. You can now follow the caller through
+   `prepare_report`, `regional_totals` and `group_orders` to `regions.py`.
+3. Press `h` to inspect `group_orders`. Both ends stay highlighted. Press
+   `p` to read the whole definition and Backspace to restore the graph.
+4. Press `a` for just this path in call order. Long paths wrap into numbered
+   rows on Canvas. Press `a` again to restore every open branch.
+5. Press `^` or Home to select the start. Press `x` to leave the flow and
+   return to the original function cards.
+
+You can also build a route one card at a time. Move with `h j k l` or the
+arrows and press Enter on **+** to expand or **−** to fold. The number
+counts neighbours in the current filter. Enter on **Loop** returns to the
+earlier occurrence. At a leaf or on an isolated path, Enter opens code.
+On Canvas, click the count to toggle a branch or click a name in the path
+to select that step. In text, `j k` follow rows and `h l` follow connections.
+Press `0` to make room for more rows and `c` to restore the preview.
+
+![The same five-file path in terminal Doom, with branches hidden, numbered steps and a source preview.](images/chiasmus-flow-terminal.png)
+
+**Keep your place.** Backspace moves towards the start or exits at the
+start. It also returns from an impact check (`i`), folder map (`m`),
+editor location (`.`) or map search (`/`). Use `s` to visit source or `q`
+to hide the map. Reopen with `SPC c g` from a mapped file in the same
+workspace, frame and project to resume. Refresh (`r`) keeps the parts
+still connected to an identifiable starting definition.
+
+**What the route means.** `f` looks for the fewest mapped links upstream
+or downstream of the pinned function in the current evidence filter.
+It offers one shortest path per direction and destination. Choosing another
+endpoint replaces only that side. Expand branches to inspect alternatives.
+Tests are under `i`. The graph can miss calls, and a chain of recorded pairs
+does not prove that one run took the entire route. No project code runs
+when you open the flow. The screenshot includes an optional observation
+of the example. To reproduce it, first review the script, run the following
+from the checkout, then import the resulting file with `o f`.
+
+```bash
+run_dir=$(mktemp -d)
+bin/workbench observe --output "$run_dir/daily.json" test/fixtures/chiasmus/flow/daily.py
+printf '%s\n' "$run_dir/daily.json"
+```
+
 ### Read the three link types
 
 | Dependency | Canvas | Terminal | What you know |
@@ -182,13 +239,15 @@ Even a chain of observed pairs might come from several different runs.
 | --- | --- |
 | `h j k l` or ← ↓ ↑ → | Move left, down, up or right within the current level |
 | `Enter` (`RET`), `Backspace` (`BS`) | Enter the selection or retrace a step. Enter opens source from expanded code or an impact result |
+| `x`, `^` or Home | Open or close a pinned function flow with `x`. Jump to its start with `^` or Home |
+| Enter, `f`, `a` in a flow | Expand or fold a branch, find a reachable endpoint, isolate the path or restore its branches |
 | `p`, `s` | Expand or collapse the preview, open the displayed source |
 | `Page Up`, `Page Down` | Page through expanded code with one line of overlap |
 | `H J K L` | Pan left, down, up, right. Shift and an arrow also work where supported |
 | `+` or `=`, `-` | Zoom in, zoom out |
-| `0`, `c` | Fit the map, centre the selection at a readable zoom |
-| `f`, `/` | Choose on screen, search the entire loaded map |
-| `a` | Switch between all links and just those touching the selection |
+| `0`, `c` | Fit the map, centre the selection. In a text flow, hide or restore the preview |
+| `f`, `/` | Choose a visible map item or flow endpoint, search the entire loaded map |
+| `a` on a folder or file map | Switch between all links and just those touching the selection |
 | `Tab` | Inspect one directed link or return to the map. In impact, cycle sections |
 | `[`, `]` or `h`, `l` | Inspect the previous or next example of this link. `p` shows the pair and `Enter` follows the link |
 | `e` | Cycle All, Possible, Observed and Static |

@@ -284,6 +284,10 @@ Move with `h j k l` or the arrows. Press `Enter` to go deeper and
 `Backspace` to return. Pan with `H J K L` and zoom with `+ -`. Hover over
 a function or select it with the keyboard to read its saved code. Use
 `p` to expand the preview and `s` to open the source in your editor.
+Press `x` to [follow a function across files](code-maps.md#follow-a-call-across-files).
+Use Enter to expand or fold a branch, `f` to select a path, `a` to hide
+side branches and `^` to return to the pinned start. Press `x` again to
+return to the original cards. On the folder and file maps,
 `Tab` isolates a dependency, `[` and `]` step through examples and `p`
 shows the two functions behind the link.
 Press `e` to filter the [evidence](code-maps.md#read-the-three-link-types)
