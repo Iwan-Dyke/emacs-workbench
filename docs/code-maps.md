@@ -43,6 +43,84 @@ family first. Press `M` to include all supported languages in the same
 project or package. Press `M` again to narrow the scope. `.` returns to
 your original saved definition or its file.
 
+### Read the three link types
+
+| Dependency | Canvas | Terminal | What you know |
+| --- | --- | --- | --- |
+| Static | Solid | `--` or `\|` | The reader resolved a direct source reference, including literal hook and key registrations. The path may never run. |
+| Possible | Dashed | `..` or `:` | The source names a possible callback or branch. The actual choice depends on the run. |
+| Observed | Highlighted double line | `==` or `#` | The caller and destination were seen together during an explicit Emacs action or in a trusted local run. |
+
+**Press `e` to cycle All → Possible → Observed → Static → All.** This also
+filters the impact walk. It keeps your nodes and camera in place. On Canvas
+you can click a legend entry, then click it again to show everything.
+The function view spells out the evidence next to each neighbour.
+
+An ordered pair counts once. Observed takes precedence over Static, then
+Possible. Inspect a link to see its supporting evidence. A single folder or
+file can have all three kinds of links to the same neighbour. Press `Tab`,
+use `j k` to choose a direction and type, then `[` and `]` to step through
+the actual pairs. Press `l` to see the code and `h` to return.
+
+#### Try all three on the same function
+
+From the Workbench checkout run the small, synthetic
+[Python example](../test/fixtures/chiasmus/demo_report.py).
+
+```bash
+run_dir=$(mktemp -d)
+bin/workbench observe --output "$run_dir/report.json" test/fixtures/chiasmus/demo_report.py
+printf '%s\n' "$run_dir/report.json"
+```
+
+1. Visit `test/fixtures/chiasmus/demo_report.py` and press `SPC c g`.
+   Use `/` to find `preview_report`.
+2. Press `o f` and choose the file printed above. The default run selected
+   `render_table` **(Observed)**. It could have selected `export_csv`
+   **(Possible)**. The export branch names `save_export` directly
+   **(Static)** and this run skipped it.
+3. Press `e` to isolate each kind. Press `o x` to clear the recording.
+   The two choices are Possible again. The report stays on disk.
+
+![Canvas with a double line to render_table, dashes to export_csv and a solid line to save_export](images/chiasmus-evidence-canvas.png)
+
+![The same Python call in terminal Doom with Observed, Possible and Static labels and different ASCII markers](images/chiasmus-evidence-terminal.png)
+
+#### Observe your own code
+
+* **Emacs Lisp.** In a map of the loaded Workbench checkout, `o r` observes
+  a single redraw. For instance, inspect `chiasmus-view.el` to see which
+  renderer ran. In a loaded Lisp project, `o c` offers mapped commands.
+  Check the command before confirming. It runs once in your original editor
+  with its normal permissions and side effects. Press `SPC c g` to resume.
+  Workbench never loads project code just to observe it.
+* **Python.** Use `workbench observe --output NEW.json SCRIPT.py [ARGS ...]`
+  for a trusted, tracked script from the mapped directory. This **executes
+  the script** with normal permissions. Python's `-I` flag does not sandbox
+  it. The collector bypasses cached bytecode for source imports and writes
+  a new private report containing only mapped
+  paths, file hashes, names, definition lines and distinct call pairs.
+  Treat these as sensitive. The script can still print or save its own data.
+  Import the file explicitly with `o f`. No reports are discovered automatically.
+
+Opening the map starts no recorder. Before the first observation, the
+Observed filter prompts you to press `o`. Recorded links accumulate in the
+current frame's workspace map. Hiding it with `q` keeps them. `o x`, a fresh
+scan (`r`, `g` or `M`) or closing the workspace removes them. A failed
+observation leaves the map intact. Save and reload changed code before
+observing, then refresh the map. A matching source file alone cannot prove
+that code already in memory is up to date.
+
+**Limits.** Possible links cover named Lisp callbacks and explicit choices,
+including simple conditional dispatch in Python, JavaScript and TypeScript.
+Runtime recording in Emacs is limited to eligible loaded Lisp functions
+during one synchronous action. Native functions, aliases, anonymous wrappers
+and later asynchronous work may be missed. The Python collector compares
+adjacent Python frames in the script's main thread. Decorators, generated
+code, subprocesses and other threads can leave gaps. Missing observations
+say nothing about other runs. Impact labels describe the first step only.
+Even a chain of observed pairs might come from several different runs.
+
 ### Follow a dependency without a mouse
 
 1. Press `j` or `k` to select a folder, then `l` to enter the file map. All
@@ -60,7 +138,7 @@ your original saved definition or its file.
 5. Press `i` for possible change impact. `Tab` cycles sections. Choose a
    candidate test with `j` or `k` and press `RET` to visit it.
 
-![One dependency from the slide library to its tree, with both definitions and their line numbers](images/chiasmus-files.png)
+![Inspecting the observed Workbench redraw from chiasmus-view.el to chiasmus-map.el and its source locations](images/chiasmus-files.png)
 
 ### Keyboard reference
 
@@ -75,6 +153,10 @@ your original saved definition or its file.
 | `f`, `/` | Choose on screen, search the entire loaded map |
 | `a` | Switch between all links and just those touching the selection |
 | `Tab` | Inspect one directed link or return to the map. In impact, cycle sections |
+| `[`, `]` | Inspect the previous or next example of this link |
+| `e` | Cycle All, Possible, Observed and Static |
+| `o r`, `o c` | Observe a Workbench redraw or one confirmed Emacs command |
+| `o f`, `o x`, `o q` | Import a trusted run, clear observations, cancel the prompt |
 | `m`, `.` | Return to the folder map, jump to the original source context |
 | `M` | From source, rescan with all languages or just the original language family |
 | `i` | Toggle impact for the selected folder, file or definition |
@@ -82,7 +164,7 @@ your original saved definition or its file.
 | `v` or `C-c v` | Switch between Canvas and native text when graphics are available |
 | `?`, `q` | Find an action, hide the map and restore the editor |
 
-![Terminal Doom Emacs showing one link from Workbench workflows to tools, with the source locations below the map](images/chiasmus-terminal.png)
+![Terminal Doom Emacs showing a possible call between two renderer files, with the caller and destination below the map](images/chiasmus-terminal.png)
 
 In a terminal, a narrow pane or Matrix Terminal, braces mark the selected
 item and the lines below the map identify its neighbours. At distant zoom,
@@ -183,8 +265,25 @@ or provide a smaller set of files.
 For the popup's compact JSON, run `workbench trace --explore` or
 `workbench trace --explore --source=doom/modules/tools/terminals.el`.
 The response contains file paths, definition locations and links, without
-source excerpts. Node indices apply to this snapshot only. If the result
-would exceed 2 MB, choose a smaller package.
+source excerpts. `hashes` follows the file order. `possible` carries rows
+of `[callerId, targetId, callLine, dispatch]` separately from direct links.
+Node indices apply to this snapshot only. If the result would exceed 2 MB,
+choose a smaller package. Ordinary Trace paths exclude these alternatives.
+
+The separate `o f` import accepts a trusted local regular `.json` file
+under 2 MB. A version 1 report has `kind` set to `"chiasmus-run"`, numeric
+`version` set to `1` and these three arrays of rows.
+
+| Array | Each row |
+| --- | --- |
+| `files` | `[relativePath, sha256]` of saved UTF-8 bytes without a leading BOM |
+| `nodes` | `[fileIndex, definitionLine, name]` |
+| `edges` | `[callerNodeIndex, destinationNodeIndex]` |
+
+Indices start at zero within the report. Lines start at one. Every endpoint
+must match a unique definition in the current scope. A changed hash, unknown
+file or invalid pair rejects the whole import. The checks establish that the
+report fits the snapshot. Only use evidence from a recorder you trust.
 
 * **File selection.** By default from an editor, Emacs supplies `--source`, limiting discovery to
   Git-tracked files of that language family under the workspace folder.

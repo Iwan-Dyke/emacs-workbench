@@ -177,8 +177,10 @@ last moment. See [setup and shortcuts](project-links.md).
 
 Trace and the Chiasmus popup share `trace-source.el` for checked paths,
 private subprocesses, cancellation and verified jumps. `tools/chiasmus/graph.mjs`
-resolves edges once per language family. `chiasmus-model.el` groups those
-edges by file and folder. Link inspection uses a real definition pair.
+resolves edges once per language family. The explorer adds bounded
+dispatch alternatives and saved source hashes. `chiasmus-evidence.el`
+indexes distinct definition pairs, grouping by file, folder and kind.
+`chiasmus-model.el` builds the shared navigation and impact pages.
 Only details and impact need the transitive caller walk. The result is
 reused while the target stays the same.
 
@@ -195,6 +197,13 @@ Canvas overview or `chiasmus-text.el` for terminal cells. `chiasmus-canvas.el`
 paints shared controls and the existing definition, function and impact
 views. The renderers cannot start a query or visit a file. See
 [graph navigation](code-maps.md#explore-with-chiasmus).
+
+The [evidence boundary](../design_decisions/0091-separate-code-map-evidence.md)
+keeps execution out of the scanner. `chiasmus-observe.el` checks loaded Lisp
+sources, limits advice to one requested action and validates explicit JSON
+imports. A fresh scan replaces the entire snapshot. Neither the controller
+nor the scanner runs a Python project. `workbench observe` is a separate
+user-invoked command for trusted Python scripts.
 
 ## Reproduce the boundary checks
 

@@ -25,6 +25,8 @@ your place and a next step, such as “Test departures after midnight”.
 layout. Open the optional [Chiasmus map](docs/code-maps.md#explore-with-chiasmus)
 with `SPC c g` in graphical or terminal Emacs. Pan across folders, pick a
 file and follow a dependency to its source or a test worth running.
+Press `e` to distinguish static references, possible callbacks and
+[calls observed during a local run](docs/code-maps.md#read-the-three-link-types).
 
 **Work with an AI assistant.** Run Codex, Claude or Kiro beside your code.
 [Preview the editor context](docs/ai-context.md) before allowing an

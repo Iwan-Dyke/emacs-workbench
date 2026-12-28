@@ -189,8 +189,10 @@ back. `?` opens local help or action search in Workbench views.
 | [Chiasmus](code-maps.md#keyboard-reference) | `SPC c g`, `j k`, `l h`, `RET` | Toggle map, select, drill in or back, enter or visit source |
 | Chiasmus map | `H J K L`, `+ -`, `0`, `c` | Pan, zoom, fit the map, centre selection |
 | Chiasmus map | `f`, `/`, `m`, `.`, `M` | Pick a visible node, find anywhere, folder map, original location, switch language scope |
-| Chiasmus links | `a`, `Tab`, `j k`, `l`, `RET` | Toggle all links, inspect, select link, see example, follow |
-| Chiasmus | `i`, `Tab`, `r`, `v`, `q` | Toggle impact, cycle evidence, refresh, switch view, hide |
+| Chiasmus links | `a`, `Tab`, `j k`, `[ ]`, `l`, `RET` | Toggle all links, inspect, select link, step through examples, see code, follow |
+| Chiasmus evidence | `e` | Cycle All → Possible → Observed → Static → All |
+| Chiasmus observations | `o r`, `o c`, `o f`, `o x` | Observe a Workbench redraw, run a confirmed Emacs command, import a trusted run, clear observations |
+| Chiasmus | `i`, `Tab`, `r`, `v`, `q` | Toggle impact, cycle sections, refresh, switch view, hide |
 | [Team delivery](delivery.md#keyboard-reference) | `j k`, `RET` or `l`, `h` or `q` | Follow visible rows, enter the inline ticket list, go up |
 | Delivery report | `Tab`, `Shift-Tab`, `Page Up` and `Page Down` | Toggle one workflow, toggle all, scroll the report |
 | Delivery report | `H` | Show or fold earlier completions in this workflow’s last seven days |

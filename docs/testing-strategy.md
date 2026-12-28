@@ -161,7 +161,15 @@ Both use a disposable profile and local Git clone. The terminal walk also
 switches from a single language family to a project scan before visiting
 a candidate test. Batch tests in `test/unit/test-chiasmus.el` cover narrow
 views, isolated files, cycles, opposite links, zoom geometry, visible choices,
-scope checks and invalidation after refresh.
+scope checks and invalidation after refresh. Both walks run a synthetic
+Elisp command and import a local Python run. They check all three evidence
+types, inspect multiple examples, clear observations and refresh. Graphical
+tests click the Canvas legend. `test-chiasmus-evidence.el` tests pair
+identity, mixed links, monochrome line patterns and first-hop impact.
+`tools/chiasmus/checks.mjs` includes a same-size Python edit with a stale
+bytecode cache and validates the new call. `test-chiasmus-observe.el`
+checks advice cleanup on quit and error, scope changes, byte code, saved
+file integrity, ambiguous endpoints and invalid reports.
 
 ## Doom behaviour tests
 
