@@ -165,13 +165,30 @@ MINIMUM is the smallest initial scale for legible file labels."
                           (t (workbench-graph-frame-link
                               layout (plist-get page :target) (cadr link) w h camera)))))))
 
+(defun workbench-graph--visible-edges (page draw)
+  "Skip routing file links wholly outside PAGE, even in a terminal.
+Include the routing gutters and arrowheads. An edge may cross the
+viewport with both cards off screen, so check the enclosing rectangle."
+  (pcase-let* ((`[,cx ,cy ,z] (plist-get page :camera))
+               (`(,_ ,_ ,w ,h) (plist-get page :area))
+               (pad (+ 50 (/ 12.0 z)))
+               (dx (+ pad (/ w 2.0 z))) (dy (+ pad (/ h 2.0 z)))
+               (left (- cx dx)) (right (+ cx dx)) (top (- cy dy)) (bottom (+ cy dy)))
+    (lambda (a b side kind)
+      (when (and (< (min (car a) (car b)) right)
+                 (> (+ (max (car a) (car b)) (nth 2 a)) left)
+                 (< (min (cadr a) (cadr b)) bottom)
+                 (> (+ (max (cadr a) (cadr b)) (nth 3 a)) top))
+        (funcall draw a b side kind)))))
+
 (defun workbench-graph-each-edge (page draw &optional background)
   "Call DRAW with source box, destination box, direction and evidence kind.
 BACKGROUND can paint the shared strokes in bulk. Inspection isolates one link."
   (let* ((boxes (workbench-graph-layout-boxes (plist-get page :layout)))
          (target (plist-get page :target)) (link (plist-get page :relation))
          (graph (plist-get page :graph)) (out (workbench-graph-outgoing graph))
-         (chain (plist-get page :chain)))
+         (chain (plist-get page :chain))
+         (draw (if (workbench-graph-file-map-p page) (workbench-graph--visible-edges page draw) draw)))
     (when (and (not link) (or chain (plist-get page :all)))
       (if (and background (not chain))
           (dolist (kind '(static possible observed))

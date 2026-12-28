@@ -205,10 +205,11 @@ Use parallel lanes for evidence KIND and separate ports for each direction."
     (append (list (cons start sy))
             (if (<= (abs (- u x)) pitch)
                 (list (cons lane sy) (cons lane ey))
-              (let ((lane2 (+ (- end (* dir gap) (if right 5 -5)) shift))
-                    (row (+ (if (> v y) (+ y h 1) y) (* (if (> v y) 1 -1)
-                                                        (if (and (= w 226) (>= h 76)) 31 15))
-                            (* dir 4) shift)))
+              ;; Keep all three lanes within the first row's top margin,
+              ;; including a shortcut that skips an entire column.
+              (let* ((lane2 (+ (- end (* dir gap) (if right 5 -5)) shift))
+                     (offset (if (>= h 76) 22 13))
+                     (row (+ (if (> v y) (+ y h offset) (- y offset)) (* dir 4) shift)))
                 (list (cons lane sy) (cons lane row) (cons lane2 row) (cons lane2 ey))))
             (list (cons end ey)))))
 

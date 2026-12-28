@@ -225,5 +225,45 @@
         (workbench-graph-adjust .7 nil)
         (should (< (aref (plist-get (workbench-graph-viewport next area) :camera) 2) .8))))))
 
+(ert-deftest chiasmus-file/long-links-stay-in-the-gutter-on-the-first-row ()
+  (pcase-dolist (`(,top ,height) '((28 76) (15 44)))
+    (let ((start (list 39 top 226 height)) (end (list 951 top 226 height)) lanes)
+      (dolist (kind '(static possible observed))
+        (let* ((route (workbench-graph-route start end kind))
+               (y (cdr (nth 2 route))))
+          ;; Both the topmost stroke and the intermediate card need clearance.
+          (should (<= 2 y (- top 5)))
+          (should (= y (cdr (nth 3 route))))
+          (push y lanes)))
+      (should (= 3 (length (delete-dups lanes)))))))
+
+(ert-deftest chiasmus-file/pan-skips-remote-edges-but-keeps-crossing-links ()
+  (let* ((graph (workbench-graph-read
+                 (json-serialize
+                  (list :version 1 :kind "explore" :languages ["python"] :skipped 0 :ambiguous 0
+                        :scope ["route.py"]
+                        :nodes (vconcat (cl-loop for i from 1 to 30
+                                                 collect (vector 0 i (format "step%d" i) "definition" i)))
+                        :edges (vconcat (cl-loop for i from 1 below 30 collect (vector (1- i) i))
+                                        [[0 29]])))))
+         (nodes (workbench-graph-nodes graph))
+         (page (workbench-graph-page (list :graph graph) (workbench-graph-focus graph (aref nodes 15))
+                                     'file nil nil))
+         (workbench-graph--views nil) (area '(0 84 900 460))
+         (workbench-graph--display (workbench-graph-viewport page area))
+         (boxes (workbench-graph-layout-boxes (plist-get workbench-graph--display :layout)))
+         drawn)
+    (cl-labels ((paint (a b _side _kind) (push (cons a b) drawn))
+                (pair (a b) (cons (gethash (aref nodes a) boxes) (gethash (aref nodes b) boxes))))
+      (workbench-graph-each-edge (append workbench-graph--display page) #'paint)
+      (should (member (pair 0 29) drawn))
+      (should (member (pair 14 15) drawn))
+      (should-not (member (pair 0 1) drawn))
+      (should-not (member (pair 28 29) drawn))
+      (workbench-graph-adjust 'fit nil)
+      (setq drawn nil)
+      (workbench-graph-each-edge (append (workbench-graph-viewport page area) page) #'paint)
+      (should (= 30 (length drawn))))))
+
 (provide 'test-chiasmus-file)
 ;;; test-chiasmus-file.el ends here

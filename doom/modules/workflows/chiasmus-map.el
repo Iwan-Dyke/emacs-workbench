@@ -126,7 +126,8 @@
                 (r (min width (max x px))) (bottom (min height (max y py))))
             (when (and (<= l r) (<= top bottom))
               (workbench-map--stroke-span l top (- r l) (- bottom top) colour kind)))
-          (when (eq point end) (workbench-map--tip x y (if (< px x) -1 1) scale colour)))
+          (when (and (eq point end) (< -10 x (+ width 10)) (< 78 y (+ height 6)))
+            (workbench-map--tip x y (if (< px x) -1 1) scale colour)))
         (setq px x py y)))))
 
 (defun workbench-map--group-box (group dx dy z active)
