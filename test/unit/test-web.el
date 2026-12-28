@@ -399,6 +399,9 @@
 (ert-deftest web/toolbar-buttons-use-live-bindings-and-sanitize-labels ()
   (wb-web-browser-trial
     (workbench-web-visit "https://example.org/path?q=hidden#section")
+    (dolist (entry '(("C-c h" workbench/open-web) ("x" workbench-web-close) ("q" workbench-web-leave)))
+      (should (eq (workbench-web--page-action (car entry)) (cadr entry)))
+      (should (eq (local-key-binding (kbd (car entry))) (cadr entry))))
     (let* ((raw (propertize "hello\nworld" 'display "bad"))
            (clean (workbench-web--plain raw)))
       (should (equal clean "hello world"))
@@ -426,6 +429,8 @@
       (let ((workbench/profile "work"))
         (should-not (workbench-web-tabs))
         (should-error (workbench-web-select personal) :type 'user-error)
+        (should-error (workbench-web-close) :type 'user-error)
+        (should (buffer-live-p personal))
         (cl-letf (((symbol-function 'read-string)
                    (lambda (&rest _) (ert-fail "Offered a bookmark in the wrong profile")))
                   ((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))

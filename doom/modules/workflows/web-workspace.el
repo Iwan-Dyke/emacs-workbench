@@ -247,7 +247,8 @@
 (defun workbench-web-close ()
   "Close just this tab. Leave other windows and unrelated EWW buffers alone."
   (interactive)
-  (unless workbench-web--managed (user-error "Select a Web tab first"))
+  (unless (workbench-web--owned-p (current-buffer))
+    (user-error "Select a Web tab in this profile first"))
   (let* ((here (current-buffer)) (tabs (workbench-web-tabs))
          (next (or (cadr (memq here tabs)) (car (remq here tabs)))))
     (when (and (or (text-property-not-all (point-min) (point-max) 'eww-form nil)
@@ -262,7 +263,8 @@
   "Create a Workbench tab without changing ordinary EWW settings."
   (let ((eww-mode-hook (cons #'workbench-web--style eww-mode-hook)))
     (workbench-web-browse address))
-  (when (derived-mode-p 'eww-mode) (workbench-web-attach)))
+  (when (derived-mode-p 'eww-mode)
+    (workbench-web-attach #'workbench/open-web #'workbench-web-close #'workbench-web-leave)))
 
 (defun workbench-web-display-in-workspace (&optional address)
   "Visit approved ADDRESS, resume a page or show the local start screen.

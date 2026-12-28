@@ -14,9 +14,6 @@
 (declare-function workbench-web--profile "../tools/web")
 (declare-function workbench/web-go "../tools/web")
 (declare-function workbench/web-open-url "../tools/web")
-(declare-function workbench/open-web "web-workspace")
-(declare-function workbench-web-leave "web-workspace")
-(declare-function workbench-web-close "web-workspace")
 (declare-function evil-local-set-key "ext:evil-core")
 (declare-function eww-back-url "eww")
 (declare-function eww-forward-url "eww")
@@ -242,17 +239,18 @@
     ("B" workbench-web-bookmarks "Open bookmark")
     ("C-s" isearch-forward "Find on page")
     ("C-c y" eww-copy-page-url "Copy page URL")
-    ("C-c e" eww-browse-with-external-browser "Open externally")
-    ("C-c h" workbench/open-web "Web home")
-    ("x" workbench-web-close "Close tab")
-    ("q" workbench-web-leave "Return to workspace")))
+    ("C-c e" eww-browse-with-external-browser "Open externally")))
+
+(defun workbench-web--page-action (key)
+  "Use the same registered command for the toolbar and KEY on this page."
+  (cadr (assoc key workbench-action-local-entries)))
 
 (defun workbench-web-actions ()
   "Filter available commands by name, or learn the key for next time."
   (interactive)
   (let ((command (workbench-web--choose
                   "Web action: "
-                  (cl-loop for (key cmd label) in workbench-web--page-keys
+                  (cl-loop for (key cmd label) in workbench-action-local-entries
                            collect (cons (format "%-32s %s" label key) cmd)))))
     (call-interactively command)))
 
@@ -288,7 +286,8 @@
          (offset (max 0 (min (- n slot) (- index (/ slot 2)))))
          (room (max 3 (min 28 (/ (- width 17) slot)))))
     (concat
-     (workbench-web--control " Web " "Web home · SPC w b" #'workbench/open-web 'font-lock-keyword-face)
+     (workbench-web--control " Web " "Web home · SPC w b"
+                             (workbench-web--page-action "C-c h") 'font-lock-keyword-face)
      (when (>= width 28)
        (mapconcat
         (lambda (page)
@@ -329,7 +328,8 @@
                                             (if shr-inhibit-images 'shadow 'success))))
                  (when wide (workbench-web--control " Find " "Find on page · C-s" #'isearch-forward))
                  (workbench-web--control (if wide " More " " … ") "All page actions · ?" #'workbench-web-actions)
-                 (when (>= width 52) (workbench-web--control " × " "Close tab · x" #'workbench-web-close))))
+                 (when (>= width 52)
+                   (workbench-web--control " × " "Close tab · x" (workbench-web--page-action "x")))))
          (room (max 1 (- width (string-width left) (string-width right) 2))))
     (concat left
             (workbench-web--control
@@ -413,8 +413,8 @@ EWW calls this in the transport buffer, before discarding its headers."
             response (string-replace "%" "%%"
                                      (workbench-web--short hint (- space (length badge) (length response)))))))
 
-(defun workbench-web-attach ()
-  "Add local keyboard, mouse and tab controls to the current EWW page."
+(defun workbench-web-attach (home close leave)
+  "Attach page controls, using the owner's HOME, CLOSE and LEAVE commands."
   (unless (derived-mode-p 'eww-mode) (user-error "Expected an EWW page"))
   (when (and workbench-web--managed (not (workbench-web--owned-p (current-buffer))))
     (user-error "Profile changed. Open the page in this profile first"))
@@ -422,13 +422,17 @@ EWW calls this in the transport buffer, before discarding its headers."
     (setq-local workbench-web--managed (workbench-web--profile))
     ;; Both finders use the same fixed labels. Page titles, addresses and
     ;; bookmarks never become command names or completion history.
-    (setq-local workbench-action-local-entries workbench-web--page-keys)
+    (setq-local workbench-action-local-entries
+                (append workbench-web--page-keys
+                        (list (list "C-c h" home "Web home")
+                              (list "x" close "Close tab")
+                              (list "q" leave "Return to workspace"))))
     (setq workbench-web--tabs (append (seq-filter #'buffer-live-p workbench-web--tabs)
                                      (list (current-buffer))))
     (add-hook 'kill-buffer-hook #'workbench-web--forget nil t)
     (add-hook 'change-major-mode-hook #'workbench-web--forget nil t)
     (use-local-map (copy-keymap (current-local-map)))
-    (dolist (entry (append workbench-web--page-keys
+    (dolist (entry (append workbench-action-local-entries
                            '(("?" workbench-web-actions) ("C-c l" workbench/web-go)
                              ("<tab>" shr-next-link) ("<backtab>" shr-previous-link))))
       (let ((key (kbd (car entry))) (command (cadr entry)))

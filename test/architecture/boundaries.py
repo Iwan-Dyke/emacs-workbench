@@ -147,6 +147,7 @@ def check(name, *, allow=None, forbid=()):
 
 
 check("home-canvas", allow=home_drawing)
+check("web-browser", forbid=("web-workspace",))
 check("agenda-model", allow=())
 check("agenda-data", allow=("tools/async-eval.el", workflow("knot-config"), workflow("agenda-model")))
 check("agenda-canvas", allow=home_drawing | {workflow("agenda-model")})
