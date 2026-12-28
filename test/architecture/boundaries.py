@@ -89,6 +89,8 @@ home_drawing = canvas_tools | {workflow("dashboard-canvas"), workflow("dashboard
 # cache writers that control privacy, freshness and cancellation.
 exclusive = {
     "workbench-async--processes", "workbench-jira--cache", "workbench-jira--cache-time",
+    "workbench-agenda--snapshot", "workbench-agenda--grant", "workbench-agenda--job",
+    "workbench-agenda--saving",
     "workbench-cc--data", "workbench-cc--latest-refresh", "workbench-context--share",
     "workbench-trace--scope", "workbench-trace-source--request",
     "workbench-chiasmus--scope", "workbench-chiasmus--page",
@@ -140,6 +142,10 @@ def check(name, *, allow=None, forbid=()):
 
 
 check("home-canvas", allow=home_drawing)
+check("agenda-model", allow=())
+check("agenda-data", allow=("tools/async-eval.el", workflow("knot-config"), workflow("agenda-model")))
+check("agenda-canvas", allow=home_drawing | {workflow("agenda-model")})
+check("agenda-text", allow=(workflow("agenda-model"),))
 check("home-art", allow=canvas_tools | {workflow("dashboard-design")})
 check("dashboard-design", allow=canvas_tools)
 for module in ("knot-types", "knot-snapshot", "knot-config", "slides-content", "slides-library-tree"):

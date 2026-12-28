@@ -1,0 +1,80 @@
+;;; agenda-model.el --- Pure Work Agenda rules and list projection -*- lexical-binding: t; -*-
+
+(require 'cl-lib)
+(require 'seq)
+(require 'subr-x)
+
+(defconst workbench-agenda-sections
+  '(("open" . "Open") ("review" . "Review") ("done" . "Done") ("dismissed" . "Dismissed")))
+(defconst workbench-agenda-priorities '("focus" "next" "later"))
+(defconst workbench-agenda-kinds
+  '(("commitment" . "Personal commitment") ("checkbox" . "Unchecked box")
+    ("follow_up" . "Inferred follow-up") ("review" . "Needs your judgement")))
+
+(defun workbench-agenda-rows (items section)
+  "Sort open ITEMS by the owner's priority, oldest imports first within it.
+New decisions come first in history. The REVIEW section has no implied rank."
+  (let ((history (member section '("done" "dismissed"))))
+    (sort (seq-filter (lambda (row) (equal section (plist-get row :status))) items)
+          :key (lambda (row)
+                 (list (if (equal section "open")
+                           (cl-position (plist-get row :priority) workbench-agenda-priorities
+                                        :test #'equal)
+                         0)
+                       (or (and history (plist-get row :changed)) (plist-get row :created))
+                       (plist-get row :id)))
+          :reverse (and history t))))
+
+(defun workbench-agenda-tabs (items)
+  "Return counts only for a verified list of ITEMS."
+  (mapcar (lambda (pair)
+            (list (car pair) (cdr pair)
+                  (cl-count (car pair) items :key (lambda (row) (plist-get row :status))
+                            :test #'equal)))
+          workbench-agenda-sections))
+
+(defun workbench-agenda-position (rows id fallback)
+  "Keep ID when it moves, or the nearest row to FALLBACK after a decision."
+  (or (and id (cl-position id rows :key (lambda (row) (plist-get row :id)) :test #'equal))
+      (max 0 (min fallback (1- (length rows))))))
+
+(defun workbench-agenda-commands (status)
+  "Executable decisions for STATUS, shared by clicks and keys."
+  (pcase status
+    ("open" '(("1" "Focus" focus) ("2" "Next" next) ("3" "Later" later)
+              ("x" "Complete" complete) ("d" "Dismiss" dismiss)))
+    ("review" '(("a" "Accept" accept) ("d" "Dismiss" dismiss)))
+    ((or "done" "dismissed") '(("u" "Reopen" reopen)))))
+
+(defun workbench-agenda-kind (row)
+  (cdr (assoc (plist-get row :kind) workbench-agenda-kinds)))
+
+(defun workbench-agenda-location (row)
+  (format "%s  ·  p. %d" (plist-get row :source) (plist-get row :page)))
+
+(defun workbench-agenda-confirmation (command)
+  "Acknowledge COMMAND only after KNOT has accepted the decision."
+  (pcase command
+    ("complete" "Completed · u in Done to reopen")
+    ("accept" "Accepted into Next")
+    ("dismiss" "Dismissed · u in Dismissed to restore")
+    ("reopen" "Restored")
+    (_ (concat "Priority saved · " (capitalize command)))))
+
+(defun workbench-agenda-date (row)
+  "Show the import date or the owner's latest decision. Neither is a deadline."
+  (let ((changed (plist-get row :changed)))
+    (concat (pcase (plist-get row :status)
+              ("done" "Completed ")
+              ("dismissed" "Dismissed ")
+              (_ (if changed "Updated " "Imported ")))
+            (substring (or changed (plist-get row :created)) 0 10))))
+
+(defun workbench-agenda-hint (section)
+  (pcase section
+    ("open" "1/2/3 priority     x complete     d dismiss")
+    ("review" "a accept into Next     d dismiss")
+    (_ "u reopen")))
+
+(provide 'workbench-agenda-model)
+;;; agenda-model.el ends here
