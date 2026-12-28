@@ -172,7 +172,7 @@ From the Treemacs tree, return to the editing window."
 
 (defun workbench--resize-message ()
   "Show the resize mode indicator."
-  (message "Resize: h/l width  j/k height  = balance  (any other key exits)"))
+  (message "Resize   ← → or h l  Width    ↓ ↑ or j k  Height    =  Balance    RET / Esc  Finish"))
 
 (defvar workbench-resize-map
   (let ((map (make-sparse-keymap)))
@@ -180,8 +180,14 @@ From the Treemacs tree, return to the editing window."
     (define-key map "l" #'workbench/resize-right)
     (define-key map "j" #'workbench/resize-down)
     (define-key map "k" #'workbench/resize-up)
+    (define-key map [left] #'workbench/resize-left)
+    (define-key map [right] #'workbench/resize-right)
+    (define-key map [down] #'workbench/resize-down)
+    (define-key map [up] #'workbench/resize-up)
     (define-key map "=" (lambda () (interactive) (balance-windows) (workbench--resize-message)))
     (define-key map (kbd "C-g") #'workbench--resize-exit)
+    (define-key map (kbd "RET") #'workbench--resize-exit)
+    (define-key map [return] #'workbench--resize-exit)
     (define-key map [escape] #'workbench--resize-exit)
     map)
   "Transient keymap for repeatable window resizing.

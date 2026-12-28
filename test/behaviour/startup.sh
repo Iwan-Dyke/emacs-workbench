@@ -31,7 +31,7 @@ test_startup_workspaces() {
     assert_true "an explicit ordered startup list still opens the original tools" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (let ((workbench-startup-workspaces (quote (agenda knot repos files slide-library web ai))))
-             (execute-kbd-macro (kbd "SPC w s"))
+             (execute-kbd-macro (kbd "SPC e s"))
              (equal (+workspace-current-name) "Home")))'
 
     assert_true "agenda workspace exists" \

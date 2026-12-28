@@ -10,6 +10,8 @@
 (defvar workbench/profile)
 (defvar workbench/command-centre-view)
 (defvar workbench/default-ai-tool)
+(defvar workbench-workspace-actions)
+(defvar workbench-context--share)
 (defvar orderless-component-separator)
 (defvar orderless-matching-styles)
 
@@ -146,6 +148,49 @@
       (should (equal orderless-component-separator "old"))
       (should (equal orderless-matching-styles '(old)))
       (should (equal minibuffer-history '("original"))))))
+
+(ert-deftest actions/workspace-shortcuts-respect-live-overrides-and-typing-state ()
+  (with-temp-buffer
+    (use-local-map (make-sparse-keymap))
+    (let ((workbench-workspace-actions '(("SPC w z" forward-char "Open workspace · Test" "demo")))
+          (doom-leader-alt-key "M-SPC")
+          (evil-state 'normal))
+      (local-set-key (kbd "SPC w z") #'forward-char)
+      (local-set-key (kbd "M-SPC w z") #'forward-char)
+      (should (equal (workbench-workspace-shortcut "z") "SPC w z"))
+      (setq evil-state 'insert)
+      (should (equal (workbench-workspace-shortcut "z") "M-SPC w z"))
+      (local-set-key (kbd "M-SPC w z") #'backward-char)
+      (should-not (workbench-workspace-shortcut "z"))
+      (should-not (workbench-workspace-shortcut "y")))))
+
+(ert-deftest actions/ai-sharing-search-requires-deliberate-and-current-opt-in ()
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (use-local-map (make-sparse-keymap))
+      (let ((workbench-context--share nil) confirm ran)
+        (local-set-key (kbd "C-c s") 'workbench/toggle-ai-context)
+        (cl-letf (((symbol-function 'workbench/toggle-ai-context)
+                   (lambda () (interactive) (setq ran t)))
+                  ((symbol-function 'workbench-actions--choices) #'ignore)
+                  ((symbol-function 'workbench-actions--read)
+                   (lambda (_)
+                     (workbench-action--make :keys '("C-c s") :command 'workbench/toggle-ai-context)))
+                  ((symbol-function 'y-or-n-p) (lambda (_) (funcall confirm))))
+          (setq confirm (lambda () nil))
+          (workbench/find-action)
+          (should-not ran)
+          (setq confirm (lambda () (setq workbench-context--share 'changed)))
+          (should-error (workbench/find-action) :type 'user-error)
+          (should-not ran)
+          (setq confirm (lambda () (ert-fail "Stopping should be immediate")))
+          (workbench/find-action)
+          (should ran)
+          (setq ran nil workbench-context--share nil
+                confirm (lambda () (local-set-key (kbd "C-c s") #'forward-char) t))
+          (should-error (workbench/find-action) :type 'user-error)
+          (should-not ran))))))
 
 (ert-deftest actions/changed-pane-cannot-receive-a-command ()
   (save-window-excursion

@@ -5,9 +5,11 @@ test_home() {
     local TIMEOUT=15
     info "── Home workspace ──"
     assert_true "Home preserves focus in Canvas, zoom and native text" \
-        '(progn (load (expand-file-name "~/bin/home-steps.el") nil t)
+        '(progn (load (expand-file-name "~/bin/key-steps.el") nil t)
+                (load (expand-file-name "~/bin/home-steps.el") nil t)
+                (wb-home-step (function wb-check-short-menu-actions))
                 (wb-home-step (function wb-home-appearance)))'
-    assert_true "SPC w t switches Matrix presentation without losing Home, selection or icons" \
+    assert_true "SPC e t switches Matrix presentation without losing Home, selection or icons" \
         '(wb-home-step (function wb-home-themes))'
     assert_true "Wayne Tech, Imperial and TARDIS keep the same Home focus, controls and tabs" \
         '(wb-home-step (function wb-home-consoles))'
@@ -28,7 +30,7 @@ test_home() {
     tools+=("weeknote t")
     for pair in "${tools[@]}"; do
         read -r name key <<< "$pair"
-        assert_true "$name opens alone, resumes and releases its resources on close" \
+        assert_true "$name opens alone, resumes via SPC w and releases its resources on close" \
             "(wb-home-step (lambda () (wb-home-tool (quote $name) \"$key\")))"
     done
     assert_true "Late registration appears in Home, click, resume and close keep a split and draft" \

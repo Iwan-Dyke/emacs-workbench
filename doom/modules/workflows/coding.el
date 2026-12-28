@@ -107,7 +107,7 @@ directory registry (for when the buffer has been killed)."
   "Return to the current project's dashboard without rebuilding its layout."
   (interactive)
   (let ((root (gethash (+workspace-current-name) workbench--workspace-directories)))
-    (unless root (user-error "Open a project with SPC p o first"))
+    (unless root (user-error "Open a project with SPC P o first"))
     (workbench--select-main-window)
     (workbench/open-project-dashboard root)))
 

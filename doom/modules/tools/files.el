@@ -202,7 +202,7 @@ can retire the other client's listing and close its dedicated frame."
                  (member extension (bound-and-true-p dirvish-video-exts))
                  (member extension (bound-and-true-p dirvish-font-exts)))
              (not (file-directory-p file)))
-    '(info . "Media preview off. Choose a graphical theme with SPC w t.")))
+    '(info . "Media preview off. Choose a graphical theme with SPC e t.")))
 
 (after! dirvish
   ;; This first dispatcher runs in new and already open Dirvish sessions.
@@ -314,7 +314,7 @@ correct root explicitly after the workspace switch completes."
           (setq ws (car treemacs--workspaces)))
         ws)))
 
-  ;; Allow normal resizing with SPC w r.
+  ;; Allow normal resizing with SPC p r.
   (setq treemacs-position 'left
         treemacs-width 25
         treemacs-width-is-initially-locked nil

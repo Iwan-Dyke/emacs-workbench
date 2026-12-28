@@ -137,7 +137,7 @@ prepare_environment() {
         die "Cannot stage local presentation readers"
     cp "$REPO_ROOT/doom/profiles/"{personal.el,work.el} "$DOOMDIR/profiles/" ||
         die "Cannot copy workbench profiles"
-    cp "$REPO_ROOT/test/fixtures/"{links-steps,home-steps,web}.el "$HOME/bin/" ||
+    cp "$REPO_ROOT/test/fixtures/"{links-steps,home-steps,key-steps,web}.el "$HOME/bin/" ||
         die "Cannot copy offline navigation fixtures"
     rsync -a --exclude=/.local/ --exclude=/eln-cache/ --exclude=/server/ "$doom_source/" "$EMACSDIR/" ||
         die "Cannot copy Doom"

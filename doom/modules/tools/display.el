@@ -9,14 +9,26 @@
 (declare-function evil-set-initial-state "ext:evil-core")
 (defvar hl-line-overlay)
 
-(defun workbench-view-choose-private (prompt candidates)
+(defun workbench-view-choose-private (prompt candidates &optional ordered)
   "Return the value of a labelled entry in CANDIDATES without saving history.
-Use numbered suffixes so even identical labels remain distinct."
+With ORDERED preserve the supplied order and number only ambiguous lists."
   (unless candidates (user-error "No matches"))
   (let* ((history-add-new-input nil)
-         (choices (cl-loop for (label . value) in candidates for n from 1
-                           collect (cons (format "%s   · %d" label n) value))))
-    (cdr (assoc (completing-read prompt choices nil t nil t) choices))))
+         (completion-extra-properties
+          (if ordered '(:display-sort-function identity :cycle-sort-function identity)
+            completion-extra-properties))
+         (choices (if (and ordered (= (length candidates)
+                                      (length (delete-dups (mapcar #'car candidates)))))
+                      candidates
+                    (cl-loop for (label . value) in candidates for n from 1
+                             collect (cons (format "%s   · %d" label n) value)))))
+    (cdr (assoc (completing-read prompt choices nil t nil t (when ordered "")) choices))))
+
+(defun workbench-view-numbered-actions (label command count)
+  "List COUNT digit shortcuts for COMMAND without copying item names.
+LABEL describes the kind of item. The real digit selects it at dispatch."
+  (cl-loop for digit from 1 to (min 9 count)
+           collect (list (number-to-string digit) command (format "%s %d" label digit))))
 
 (defun workbench-view-bind-keys (map bindings &optional mode)
   "Install BINDINGS in MAP and its Evil normal state, in the same order.
@@ -55,7 +67,7 @@ The number of backing pixels per display pixel is a separate decision."
 (defun workbench-view-check-graphics ()
   "Explain how to restore graphics before changing a local view preference."
   (when (workbench-view-text-only-p)
-    (user-error "Text only. Choose a graphical theme with SPC w t")))
+    (user-error "Text only. Choose a graphical theme with SPC e t")))
 
 ;; Doom uses an actual PBM image to size these two segments, even when
 ;; modeline icons are off. Keep the rest of the user's modeline in place.

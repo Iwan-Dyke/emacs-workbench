@@ -10,12 +10,19 @@
 (declare-function workbench-home-canvas-move "home-canvas")
 (declare-function workbench-workspace-catalogue "session")
 (declare-function workbench-workspace-activate "session")
+(declare-function workbench-workspace-for-name "../system/workspace-registry")
+(declare-function workbench-workspace-available-p "../system/workspace-registry")
+(declare-function workbench-view-choose-private "../tools/display")
+(declare-function workbench-view-numbered-actions "../tools/display")
+(declare-function +workspace-list-names "ext:workspaces")
+(defvar workbench--workspace-destinations)
 (declare-function workbench/close-workspace "session")
 (defvar workbench-workspace-home-function)
 (declare-function workbench-workspace-enter "../tools/workspace-navigation")
 (declare-function workbench-workspace-return "../tools/workspace-navigation")
 (declare-function workbench/open-project-workspace "coding")
 (declare-function workbench/find-action "../system/action-search")
+(declare-function workbench-workspace-shortcut "../system/action-search")
 (defvar workbench-action-local-entries)
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
 (declare-function workbench-view-empty-range "../tools/display")
@@ -178,9 +185,9 @@ Personal Home also includes the existing Resume pins."
           (when roomy (insert "\n")))))
     (insert rule)
     (workbench-home--text-pair margin width
-                               (if (>= width 43) "j/k  Move   Enter  Open   x  Close   q  Back"
+                               (if (>= width 53) "j/k Move   Enter Open   / Find   x Close   q Back"
                                  "j/k Move  RET Open")
-                               (propertize "SPC w t  Theme" 'face 'font-lock-keyword-face))
+                               (propertize "SPC w  Workspaces" 'face 'font-lock-keyword-face))
     (goto-char (or selected (point-min)))
     ;; Count actual rows, including any wrapped labels. Keep native terminal
     ;; spacing and avoid pushing the selected text button out of a short pane.
@@ -250,6 +257,47 @@ Personal Home also includes the existing Resume pins."
         (user-error "That local project is unavailable"))
     (workbench-workspace-activate id)))
 
+(defun workbench-visit-workspace (id)
+  "Resume registered ID anywhere, recording the selection when on Home."
+  (if (derived-mode-p 'workbench-home-mode)
+      (workbench-home-visit id)
+    (workbench-workspace-activate id)))
+
+(defun workbench-home--choice (label key description value)
+  "Align LABEL, the optional Home KEY and DESCRIPTION in a picker row for VALUE."
+  (cons (concat (format "%-17s  " label)
+                (propertize (format "%-10s" (or (and key (fboundp 'workbench-workspace-shortcut)
+                                                    (workbench-workspace-shortcut key))
+                                               ""))
+                            'face 'font-lock-keyword-face)
+                (when (> (window-body-width) 55) (propertize description 'face 'shadow)))
+        value))
+
+(defun workbench/choose-workspace ()
+  "Find a Home destination or a live tab by name, without running providers."
+  (interactive)
+  (let* ((destinations
+          (cl-loop for (id . spec) in workbench--workspace-destinations
+                   when (workbench-workspace-available-p id)
+                   collect (workbench-home--choice
+                            (plist-get spec :label) (plist-get spec :key)
+                            (plist-get spec :description) id)))
+         (tabs (cl-loop for name in (+workspace-list-names)
+                        unless (or (equal name +workspaces-main)
+                                   (workbench-workspace-for-name name t))
+                        collect (workbench-home--choice name nil "Open tab" name)))
+         (choice (workbench-view-choose-private
+                  "Workspace: "
+                  (cons (workbench-home--choice "Home" "h" "Workspaces and projects" :home)
+                        (append destinations tabs)) t)))
+    (cond ((eq choice :home) (workbench/open-home))
+          ((stringp choice)
+           (unless (and (+workspace-exists-p choice)
+                        (not (workbench-workspace-for-name choice t)))
+             (user-error "Tab changed. Choose a workspace again"))
+           (workbench-workspace-enter choice))
+          (choice (workbench-visit-workspace choice)))))
+
 (defun workbench-home--target ()
   (or (get-text-property (point) 'workbench-home-id) workbench-home--selected))
 
@@ -274,6 +322,7 @@ Personal Home also includes the existing Resume pins."
     (workbench/close-workspace target)))
 
 (defvar workbench-home-mode-map (make-sparse-keymap))
+(define-key workbench-home-mode-map [remap workbench/close-workspace] #'workbench-home-close)
 (defconst workbench-home--keys
   (append '(("j" workbench-home-down) ("<down>" workbench-home-down)
             ("k" workbench-home-up) ("<up>" workbench-home-up)
@@ -287,7 +336,8 @@ Personal Home also includes the existing Resume pins."
             ("<mouse-5>" workbench-home-down) ("<mouse-4>" workbench-home-up)
             ("RET" workbench-home-open) ("<return>" workbench-home-open)
             ("x" workbench-home-close) ("q" workbench-home-back)
-            ("R" workbench-home-refresh) ("?" workbench/find-action))
+            ("R" workbench-home-refresh) ("/" workbench/choose-workspace)
+            ("?" workbench/find-action))
           workbench-panel-keys))
 
 (defun workbench-home--bind ()
@@ -297,7 +347,7 @@ Personal Home also includes the existing Resume pins."
   (setq-local workbench-action-local-entries
               (append
                '(("RET" workbench-home-open "Open selected workspace" "tile resume")
-                 ("x" workbench-home-close "Close selected workspace" "tile stop"))
+                 ("x" workbench-home-close "Close workspace" "selected tile stop"))
                (cl-loop for tile in workbench-home--tiles
                         for key = (plist-get tile :key)
                         for state = (plist-get tile :state)
@@ -308,7 +358,9 @@ Personal Home also includes the existing Resume pins."
                                                 ((or 'active 'inactive) "Resume")
                                                 ('failed "Retry") (_ "Open"))
                                               (plist-get tile :label))
-                                      (concat "home tile open " (plist-get tile :description))))))
+                                      (concat "home tile open " (plist-get tile :description))))
+               (workbench-view-numbered-actions
+                "Home project" 'workbench-home-shortcut (length workbench-home--projects))))
   (let ((keys (delq nil (mapcar (lambda (item) (plist-get item :key)) (workbench-home--items)))))
     (unless (equal keys workbench-home--shortcuts)
       (dolist (key workbench-home--shortcuts)

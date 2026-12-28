@@ -16,8 +16,55 @@ test_keybindings() {
                     ("SPC p f" . projectile-find-file)
                     ("SPC p s" . +default/search-project)
                     ("SPC p S" . projectile-save-project-buffers)
+                    ("SPC P p" . projectile-switch-project)
+                    ("SPC P f" . projectile-find-file)
+                    ("SPC P o" . workbench/open-project-workspace-full-layout)
+                    ("SPC P r" . projectile-recentf)
+                    ("SPC P k" . projectile-kill-buffers)
+                    ("SPC p r" . workbench/resize-mode)
+                    ("SPC p k" . evil-window-up)
+                    ("SPC p 0" . workbench/close-pane)
+                    ("C-x 0" . workbench/close-pane)
+                    ("SPC w /" . workbench/choose-workspace)
+                    ("SPC w x" . workbench/close-workspace)
+                    ("SPC w T" . workbench/open-terminal-workspace)
+                    ("SPC c g" . workbench/toggle-chiasmus)
+                    ("SPC c T" . workbench/trace)
+                    ("SPC f v" . workbench/open-slides)
                     ("SPC g b" . magit-branch-checkout)
                     ("SPC g g" . workbench/toggle-popup-magit)))))'
+    assert_true "All registered letters use Home activation in normal, visual and insert states" \
+        '(with-temp-buffer
+           (emacs-lisp-mode)
+           (cl-letf (((symbol-function (quote workbench-workspace-activate)) (function identity)))
+             (cl-every
+              (lambda (state)
+                (evil-change-state state)
+                (let ((prefix (if (eq state (quote insert)) "M-SPC w " "SPC w ")))
+                  (cl-every
+                   (lambda (entry)
+                     (when-let* ((key (plist-get (cdr entry) :key)))
+                       (let ((command (key-binding (kbd (concat prefix key)))))
+                         (if (workbench-workspace-available-p (car entry))
+                             (and (commandp command)
+                                  (eq (call-interactively command) (car entry)))
+                           (not command)))))
+                   workbench--workspace-destinations)))
+              (quote (normal visual insert)))))'
+    assert_true "Close pane refuses the last split from Ctrl-X and Space without changing tabs" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (save-window-excursion
+             (delete-other-windows)
+             (let ((before (+workspace-list-names)))
+               (with-temp-buffer
+                 (emacs-lisp-mode)
+                 (evil-normal-state)
+                 (and (cl-every (lambda (key)
+                                  (condition-case nil
+                                      (progn (call-interactively (key-binding (kbd key))) nil)
+                                    (user-error t)))
+                                (quote ("SPC p 0" "C-x 0")))
+                      (one-window-p t) (equal before (+workspace-list-names)))))))'
     assert_true "An agent has the same pane under AI and the existing terminal keys" \
         '(cl-every (lambda (key)
                      (let ((agent (lookup-key doom-leader-map (concat "a" key))))
@@ -41,21 +88,24 @@ test_keybindings() {
         '(condition-case nil (progn (workbench/open-knot) nil)
            (user-error (not (member "KNOT" (+workspace-list-names)))))'
 
-    assert_equal "SPC e → open-project-tree" \
-        '(lookup-key doom-leader-map "e")' \
+    assert_equal "SPC f t → open-project-tree" \
+        '(lookup-key doom-leader-map "ft")' \
         "workbench/open-project-tree"
 
     assert_equal "SPC p o → full layout" \
         '(lookup-key doom-leader-map "po")' \
         "workbench/open-project-workspace-full-layout"
 
-    assert_equal "SPC w d → return to the current project dashboard" \
-        '(lookup-key doom-leader-map "wd")' \
+    assert_equal "SPC P h → return to the current project dashboard" \
+        '(lookup-key doom-leader-map "Ph")' \
         "workbench/show-project-dashboard"
 
-    assert_equal "SPC w n → weeknote workspace" \
-        '(lookup-key doom-leader-map "wn")' \
-        "workbench/open-weeknote-workspace"
+    assert_true "SPC w t selects the same Weeknote ID as Home from an editor" \
+        '(with-temp-buffer
+           (emacs-lisp-mode)
+           (evil-normal-state)
+           (cl-letf (((symbol-function (quote workbench-workspace-activate)) (function identity)))
+             (eq (call-interactively (key-binding (kbd "SPC w t"))) (quote weeknote))))'
 
     assert_equal "SPC g g → popup magit" \
         '(lookup-key doom-leader-map "gg")' \
@@ -112,16 +162,16 @@ test_keybindings() {
 test_additional_keybindings() {
     info "── Additional Keybindings ──"
 
-    assert_equal "SPC w s → startup workspaces" \
-        '(lookup-key doom-leader-map "ws")' \
+    assert_equal "SPC e s → startup workspaces" \
+        '(lookup-key doom-leader-map "es")' \
         "workbench/open-startup-workspaces"
 
-    assert_equal "SPC w p → show profile" \
-        '(lookup-key doom-leader-map "wp")' \
+    assert_equal "SPC e p → show profile" \
+        '(lookup-key doom-leader-map "ep")' \
         "workbench/show-profile"
 
-    assert_equal "SPC w t → switch theme" \
-        '(lookup-key doom-leader-map "wt")' \
+    assert_equal "SPC e t → switch theme" \
+        '(lookup-key doom-leader-map "et")' \
         "workbench/switch-theme"
 
     assert_equal "SPC t t → terminal workspace" \
@@ -160,7 +210,13 @@ test_action_search() {
                           (mapcar (function which-key--maybe-replace)
                                   (which-key--get-current-bindings (kbd key))))))
              (and (equal (cdr (assoc "SPC ?" (funcall hints "SPC"))) "Find an action")
-                  (equal (cdr (assoc "SPC p" (funcall hints "SPC"))) "Projects")
+                  (equal (cdr (assoc "SPC p" (funcall hints "SPC"))) "Panes")
+                  (equal (cdr (assoc "SPC P" (funcall hints "SPC"))) "Projects")
+                  (equal (cdr (assoc "SPC e" (funcall hints "SPC"))) "Emacs")
+                  (equal (cdr (assoc "SPC TAB" (funcall hints "SPC"))) "Open tabs")
+                  (equal (cdr (assoc "SPC w" (funcall hints "SPC"))) "Workspaces")
+                  (equal (cdr (assoc "SPC w d" (funcall hints "SPC w"))) "Agenda")
+                  (not (assoc "SPC w 0" (funcall hints "SPC w")))
                   (equal (cdr (assoc "SPC h k" (funcall hints "SPC h"))) "Explain a key")
                   (equal (cdr (assoc "C-x C-f" (funcall hints "C-x"))) "Open file")
                   (not (assoc "SPC p i" (funcall hints "SPC p")))
@@ -180,6 +236,16 @@ test_action_search() {
                      (eq (key-binding (kbd (concat leader " a C-g")) nil t) (quote keyboard-quit)))))
             (quote (normal insert visual))))'
 
+    assert_true "Every advertised short-menu command in an editable file is searchable" \
+        '(with-temp-buffer
+           (load (expand-file-name "~/bin/key-steps.el") nil t)
+           (emacs-lisp-mode)
+           (setq buffer-file-name (expand-file-name "example.el" temporary-file-directory))
+           (cl-every (lambda (state)
+                       (evil-change-state state)
+                       (wb-check-short-menu-actions))
+                     (quote (normal insert visual))))'
+
     assert_true "one row teaches the default assistant and shows profile-specific shortcuts" \
         '(with-temp-buffer
            (emacs-lisp-mode)
@@ -193,7 +259,7 @@ test_action_search() {
                          (if (equal workbench/profile "work")
                              (list "SPC a p" "SPC a k" "SPC t k")
                            (list "SPC a p" "SPC a x" "SPC t x")))
-                  (eq (not (null (assoc "Resume personal projects" rows)))
+                  (eq (not (null (assoc "Open workspace · Resume" rows)))
                       (equal workbench/profile "personal"))
                   (not (assoc "Read ticket details and comments" rows))
                   (not (assoc "Show the KNOT graph" rows)))))'
@@ -214,13 +280,44 @@ test_action_search() {
                                                                 nil (length query))))
                               (list "spc tx" "space tk" "ctrl t" "spc po" "SPC p O" "spc w0"
                                     "git" "search project" "all commands" "which key"
-                                    "ask ai" "bigger text" "workspaces" "open project"))))
+                                    "ask ai" "bigger text" "workspaces" "open project"
+                                    "spc pr" "spc Pr" "space et" "SPC wn" "todo" "spc wr"
+                                    "copy line" "open folder" "wrap text" "line numbers"
+                                    "change theme" "type definition"))))
                   (workbench-actions--read (workbench-actions--choices))))
               (list "Open AI beside code · Codex" "Open AI beside code · Kiro" "Toggle terminal"
                     "Open project with coding layout" "Open project without panes" "Close this pane"
                     "Toggle Git status" "Search project code" "Run any Emacs command" "Explain a key"
                     (concat "Open AI beside code · " (capitalize workbench/default-ai-tool))
-                    "Make text larger" "Show workspaces" "Open project with coding layout"))))'
+                    "Make text larger" "Find a workspace or tab" "Open project with coding layout"
+                    "Resize panes" "Find recent project files" "Switch theme" "Open workspace · KNOT"
+                    "Open workspace · Agenda" "Open workspace · Repos"
+                    "Copy to end of line" "Open a folder" "Wrap long lines" "Cycle line numbers"
+                    "Switch theme" "Go to type definition"))))'
+
+    assert_true "Finder runs Evil copy, movement and insert commands in an editor" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (save-window-excursion
+             (with-temp-buffer
+               (switch-to-buffer (current-buffer))
+               (emacs-lisp-mode)
+               (evil-normal-state)
+               (insert "first\nlast")
+               (let ((kill-ring nil) (kill-ring-yank-pointer nil)
+                     (interprogram-cut-function nil) (interprogram-paste-function nil) direct)
+                 (goto-char 3)
+                 (execute-kbd-macro (kbd "Y"))
+                 (setq direct (car kill-ring) kill-ring nil kill-ring-yank-pointer nil)
+                 (goto-char (point-max))
+                 (execute-kbd-macro
+                  (vconcat (kbd "SPC ?") "first line" (kbd "RET 0 l l SPC ?") "copy line" (kbd "RET")))
+                 (and (equal direct "rst")
+                      (equal (car kill-ring) direct)
+                      (progn (execute-kbd-macro
+                              (vconcat (kbd "SPC ?") "last line" (kbd "RET SPC ?")
+                                       "type end line" (kbd "RET") "!"))
+                             (eq evil-state (quote insert)))
+                      (equal (buffer-string) "first\nlast!"))))))'
 
     assert_true "real completion starts typing, splits right from Insert and closes only the split" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
@@ -460,9 +557,9 @@ test_resize_mode() {
     assert_true "resize-mode is a command" \
         '(commandp #'"'"'workbench/resize-mode)'
 
-    # SPC w r should be bound
-    assert_equal "SPC w r → resize mode" \
-        '(lookup-key doom-leader-map "wr")' \
+    # SPC p r should be bound
+    assert_equal "SPC p r → resize mode" \
+        '(lookup-key doom-leader-map "pr")' \
         "workbench/resize-mode"
 
     # Resize mode actually changes window width
@@ -473,7 +570,7 @@ test_resize_mode() {
              (split-window-horizontally)
              (let ((before (window-total-width)))
                (workbench/resize-mode)
-               (workbench/resize-left)
+               (call-interactively (key-binding [left]))
                (workbench--resize-exit)
                (not (= before (window-total-width))))))'
 
@@ -485,11 +582,18 @@ test_resize_mode() {
            overriding-terminal-local-map)' \
         "nil"
 
-    assert_true "escape exits resize mode through the command loop" \
+    assert_true "Enter and Escape finish resizing without running the next action" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
-           (workbench/resize-mode)
-           (execute-kbd-macro [escape])
-           (not (terminal-parameter nil (quote workbench-resize-cancel))))'
+           (save-window-excursion
+             (with-temp-buffer
+               (switch-to-buffer (current-buffer))
+               (cl-every
+                (lambda (key)
+                  (workbench/resize-mode)
+                  (execute-kbd-macro key)
+                  (and (zerop (buffer-size))
+                       (not (terminal-parameter nil (quote workbench-resize-cancel)))))
+                (list [escape] [return] (kbd "RET"))))))'
 }
 
 test_visual_enhancements() {

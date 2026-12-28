@@ -275,10 +275,10 @@ Return nil for page changes, project shortcuts or an invalidated image."
     (workbench-canvas-box brush pad (- bottom 23) w 1 :line)
     (workbench-canvas-label-at brush 0
                                (if (< w 485) "Enter  Open      Tab  Move      x  Close      q  Back"
-                                 "Enter  Open      h j k l  Move      Tab  Next      x  Close      q  Back")
+                                 "Enter  Open      h j k l  Move      /  Find      x  Close      q  Back")
                                pad bottom w :muted)
     (when (> w 600)
-      (workbench-canvas-label-at brush 0 "SPC w h   Home" (+ pad w -155) bottom 155 :accent 'right))))
+      (workbench-canvas-label-at brush 0 "SPC w   Workspaces" (+ pad w -155) bottom 155 :accent 'right))))
 
 (defun workbench-home-canvas-insert (model visit find select)
   "Render MODEL with VISIT, FIND and SELECT callbacks. Return its layout."

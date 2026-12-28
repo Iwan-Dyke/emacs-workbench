@@ -40,14 +40,14 @@ test_org_integration() {
                         (file-directory-p (file-name-directory buffer-file-name))))
                (kill-buffer buf))))'
 
-    assert_true "SPC w n reuses the ISO weeknote workspace and SPC w h returns home" \
+    assert_true "SPC w t reuses the ISO weeknote workspace and SPC w h returns home" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (let ((before (+workspace-current-name)))
              (unwind-protect
                  (progn
                    (workbench/open-home)
                    (set-buffer (window-buffer))
-                   (call-interactively (key-binding (kbd "SPC w n")))
+                   (call-interactively (key-binding (kbd "SPC w t")))
                    (let ((note (window-buffer)))
                      (and (equal (+workspace-current-name) "weeknote")
                           (equal (file-name-nondirectory (buffer-file-name note))
