@@ -57,6 +57,24 @@
         (cl-letf (((symbol-function 'posn-object-x-y) (lambda (_) (cons (* 40 scale) (* 90 scale)))))
           (should (eq (workbench-graph-hit nil) 'file)))))))
 
+(ert-deftest chiasmus/automatic-size-follows-the-font-and-can-be-reduced-on-every-screen ()
+  (let ((desktop '(3840 2160 2 26)) (laptop '(1500 900 1 17)))
+    (dolist (map '(nil t))
+      (let* ((default (workbench-graph-fit desktop map))
+             (small (workbench-graph-fit laptop map)))
+        (should (< (nth 2 small) (nth 2 default) 1.6))
+        (should (< (nth 2 default) (nth 2 (workbench-graph-fit '(3840 2160 1 38) map))))
+        (with-temp-buffer
+          (setq-local workbench-graph--ui-percent 80)
+          (dolist (geometry (list desktop laptop '(5400 1400 2 20)))
+            (pcase-let* ((`(,w ,h ,scale ,k) (workbench-graph-fit geometry map)))
+              (should (<= (* w h k k) 8600000))
+              (should (< w (car geometry)))
+              (should (< h (cadr geometry)))
+              (should (< scale (let ((workbench-graph--ui-percent 100))
+                                 (nth 2 (workbench-graph-fit geometry map))))))))
+        (should (equal default (workbench-graph-fit desktop map)))))))
+
 (defmacro workbench-test-with-graph (&rest body)
   (declare (indent 0) (debug t))
   `(workbench-test-with-temp-dir dir
@@ -104,6 +122,28 @@
                  (when (buffer-live-p buffer)
                    (with-current-buffer buffer (set-buffer-modified-p nil))
                    (kill-buffer buffer))))))))))
+
+(ert-deftest chiasmus/ui-size-is-local-survives-hide-and-never-rebuilds-the-graph ()
+  (workbench-test-with-graph
+    (workbench/toggle-chiasmus)
+    (cl-letf (((symbol-function 'workbench-graph--geometry) (lambda (_) '(1920 1080 1 18))))
+      ;; Exercise keyboard control without substituting a fake renderer.
+      (let ((workbench-chiasmus--text nil)
+            (page workbench-chiasmus--page))
+        (execute-kbd-macro (kbd "z -"))
+        (should (= 90 workbench-graph--ui-percent))
+        (should (eq page workbench-chiasmus--page))
+        (execute-kbd-macro (kbd "C-x C--"))
+        (should (= 80 workbench-graph--ui-percent))
+        (workbench/chiasmus-hide)
+        (should (= 100 workbench-graph--ui-percent))
+        (workbench/toggle-chiasmus)
+        (should (= 80 workbench-graph--ui-percent))
+        (execute-kbd-macro (kbd "z +"))
+        (should (= 90 workbench-graph--ui-percent))
+        (execute-kbd-macro (kbd "z 0"))
+        (should (= 100 workbench-graph--ui-percent))
+        (should (= (length calls) 1))))))
 
 (ert-deftest chiasmus/toggle-keeps-selection-text-edits-and-split-layout ()
   (workbench-test-with-graph

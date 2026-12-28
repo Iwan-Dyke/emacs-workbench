@@ -5,24 +5,21 @@
 
 (defun workbench-flow--header (page width)
   (let* ((start (plist-get (plist-get page :root) :item))
-         (x (- width 527)) (status (plist-get page :status)))
+         (x (- width 755)) (status (plist-get page :status)))
     (workbench-map--box 0 0 width 84 :panel)
     (workbench-map--logo 28 25)
     (workbench-map--label 80 30 "Call flow" 8 :ink 165)
     (workbench-map--label 81 58 (plist-get page :project) 11 :low 163)
     (workbench-map--box 249 19 1 46 :rule)
     (workbench-map--button 270 42 90 "^   Start" 'start t)
-    (workbench-map--location 379 29 (plist-get start :name) 4 :ink (- x 397))
-    (workbench-map--location 379 57 (or status (workbench-graph-at start t)) 1
-                             (if status :warn :low) (- x 397))
+    (workbench-map--location 377 29 (plist-get start :name) (if (< width 1450) 2 4) :ink (- x 393))
+    (workbench-map--location 377 57 (or status (workbench-graph-at start t)) 11
+                             (if status :warn :low) (- x 393))
     (unless (plist-get page :reading)
-      (workbench-map--button x 42 141 "f   Find path" 'path t)
-      (workbench-map--button (+ x 161) 42 38 "−" .8)
-      (workbench-map--centre (+ x 239) 42
-                             (format "%d%%" (round (* 100 (aref (plist-get page :camera) 2)))) 6 :body)
-      (workbench-map--button (+ x 279) 42 38 "+" 1.25)
-      (workbench-map--button (+ x 326) 42 77 "0   Fit" 'fit))
-    (workbench-map--button (+ x 420) 42 87 "x   Cards" 'flow)
+      (workbench-map--button x 42 90 "f   Path" 'path t)
+      (workbench-map--zoom-controls page width))
+    (workbench-map--button (+ x 102) 42 92 "x   Cards" 'flow)
+    (workbench-map--size-controls page width)
     (workbench-map--rule 0 83 width)))
 
 (defun workbench-flow--footer (page width height)

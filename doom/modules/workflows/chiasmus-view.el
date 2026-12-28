@@ -20,6 +20,8 @@
   (expand-file-name "chiasmus-text" (file-name-directory (macroexp-file-name))))
 
 (defvar-local workbench-graph--size nil)
+(defvar-local workbench-graph--ui-percent 100
+  "Canvas interface size relative to the automatic fit in this popup.")
 
 (defun workbench-graph--geometry (window)
   (let ((frame (window-frame window)))
@@ -31,15 +33,32 @@
   (not (equal (workbench-graph--geometry window) workbench-graph--size)))
 
 (defun workbench-graph-fit (geometry &optional map)
-  "Fit a readable Canvas to GEOMETRY, bounding its backing pixel vector."
+  "Fit Canvas to GEOMETRY using the frame font as the size reference.
+MAP fills the window so a smaller UI leaves more room for the graph.
+Keep the pixel budget and hit coordinates independent of the UI size."
   (pcase-let ((`(,width ,height ,density ,font . ,_) geometry))
     (let* ((limit (if map (min 1.0 (sqrt (/ 8600000.0 (max 1 (* width height))))) 1.0))
            (w (floor (* limit (- width 4)))) (h (floor (* limit (- height 4))))
-           (scale (if map (min (/ w 1310.0) (/ h 790.0) (max 1.0 (* .052 font)) 2.5)
-                    (min (/ w 1534.0) (/ h 892.0) 2.5))))
-      (when (and density (>= scale (max 0.72 (* 0.035 font))))
+           (cap (min 2.5 (/ w (if map 1310.0 1534.0)) (/ h (if map 790.0 892.0))))
+           (auto (min cap (max .94 (* .046 font))))
+           (scale (min cap (max .68 (* auto (/ workbench-graph--ui-percent 100.0))))))
+      (when (and density (>= cap (max .70 (* .031 font))))
         (unless map (setq w (floor (* scale 1534)) h (floor (* scale 892))))
         (list w h scale (if (> (* w h density density) 8600000) 1 density))))))
+
+(defun workbench-graph-resize-ui (window map step)
+  "Change UI size by STEP in WINDOW, or restore automatic sizing at zero.
+Do not accumulate invisible steps beyond the fit limit."
+  (let* ((geometry (workbench-graph--geometry window))
+         (before (nth 2 (workbench-graph-fit geometry map)))
+         (next (if (zerop step) 100 (max 70 (min 150 (+ workbench-graph--ui-percent step)))))
+         (after (let ((workbench-graph--ui-percent next))
+                  (nth 2 (workbench-graph-fit geometry map)))))
+    (cond ((zerop step) (setq workbench-graph--ui-percent 100))
+          ((not before) (user-error "Text uses the editor or terminal font"))
+          ((and (= before after) (>= (abs (- next 100)) (abs (- workbench-graph--ui-percent 100))))
+           (message "At the size limit for this window. z 0 restores automatic size"))
+          (t (setq workbench-graph--ui-percent next)))))
 
 (defun workbench-graph-clear ()
   "Release any backing image, hit map and source preview."
@@ -73,6 +92,10 @@
     (unless graph (workbench-graph-reset-views))
     (when flow (setq page (workbench-flow-visible page)))
     (when graph
+      (when fit
+        (let ((auto (let ((workbench-graph--ui-percent 100))
+                      (nth 2 (workbench-graph-fit geometry (or map flow))))))
+          (setq page (append (list :ui-percent (round (* 100 (/ (nth 2 fit) auto)))) page))))
       (when (and (eq (workbench-graph-filter graph) 'observed)
                  (not (alist-get 'observed (workbench-graph-totals graph))))
         (push "No calls recorded yet. Press o to observe." page)

@@ -655,6 +655,13 @@ With SELECTION use the keyboard selection even during a pointer preview."
       (switch-to-buffer buffer)
       (goto-char position))))
 
+(defun workbench/chiasmus-size (step)
+  "Resize this popup's entire interface, independently of diagram zoom."
+  (interactive (list (pcase (event-basic-type last-command-event) (?- -10) (?0 0) (_ 10))))
+  (let ((page (workbench-chiasmus--require-page)))
+    (workbench-graph-resize-ui (selected-window) (memq (plist-get page :level) '(repo folder flow)) step)
+    (workbench-chiasmus--redraw)))
+
 (defun workbench/chiasmus-camera (action &optional pos)
   "Pan, centre, fit or zoom the current map without changing the selection."
   (interactive
@@ -664,11 +671,16 @@ With SELECTION use the keyboard selection even during a pointer preview."
            ((or "K" "S-<up>") 'north) ((or "J" "S-<down>") 'south)
            (_ (user-error "Pan with HJKL, zoom with +/-, fit with 0 or centre with c")))))
   (let ((page (workbench-chiasmus--require-page)))
-    (if (and (eq (plist-get page :level) 'flow) (not workbench-graph--display)
-             (memq action '(fit centre)))
-        (workbench-chiasmus--show-flow (plist-put (copy-sequence page) :outline (eq action 'fit)))
+    (cond
+     ((and (eq (plist-get page :level) 'flow) (not workbench-graph--display)
+           (memq action '(fit centre)))
+      (workbench-chiasmus--show-flow (plist-put (copy-sequence page) :outline (eq action 'fit))))
+     ((and (not (plist-get workbench-graph--display :layout))
+           (or (numberp action) (eq action 'fit)))
+      (workbench/chiasmus-size (cond ((eq action 'fit) 0) ((< action 1) -10) (t 10))))
+     (t
       (workbench-graph-adjust action (plist-get page (if (plist-get page :root) :column :target)) pos)
-      (workbench-chiasmus--redraw))))
+      (workbench-chiasmus--redraw)))))
 
 (defun workbench/chiasmus-links ()
   "Isolate the selected flow path or switch between selected and all map links."
@@ -736,6 +748,7 @@ With SELECTION use the keyboard selection even during a pointer preview."
               ((eq (car-safe hit) :evidence) (workbench/chiasmus-evidence (cadr hit)))
               ((eq hit 'observe) (workbench/chiasmus-observe))
               ((eq hit 'languages) (workbench/chiasmus-languages))
+              ((eq (car-safe hit) :size) (workbench/chiasmus-size (cadr hit)))
               ((or (numberp hit) (memq hit '(fit centre mini))) (workbench/chiasmus-camera hit pos))
               ((memq (car-safe hit) '(:left :right)) (workbench-chiasmus--inspect hit))
               ((symbolp hit) (workbench-chiasmus--level hit))
@@ -771,6 +784,8 @@ With SELECTION use the keyboard selection even during a pointer preview."
    ("a" workbench/chiasmus-links)
    ("e" workbench/chiasmus-evidence) ("o" workbench/chiasmus-observe)
    (("[" "]") workbench/chiasmus-example)
+   (("z -" "C--" "s--" "C-x C--" "z +" "z =" "C-+" "C-=" "s-+" "s-=" "C-x C-+" "C-x C-="
+     "z 0" "C-0" "s-0" "C-x C-0") workbench/chiasmus-size)
    (("+" "=" "-" "0" "c" "H" "J" "K" "L" "S-<left>" "S-<right>" "S-<up>" "S-<down>")
     workbench/chiasmus-camera)
    (("TAB" "<tab>") workbench/chiasmus-section)
