@@ -208,7 +208,9 @@ for module in ("chiasmus-layout", "chiasmus-viewport", "chiasmus-text"):
 check("chiasmus-canvas", allow=canvas_tools | {workflow("chiasmus-model"), workflow("chiasmus-evidence")})
 graph_tools = canvas_tools | (graph_core - {workflow("chiasmus-text")}) | {workflow("chiasmus-canvas")}
 check("chiasmus-map", allow=graph_tools)
-check("chiasmus-view", allow=graph_tools | {workflow("chiasmus-map"), workflow("chiasmus-text")})
+check("chiasmus-flow-canvas", allow=graph_tools | {workflow("chiasmus-map")})
+check("chiasmus-view", allow=graph_tools | {workflow("chiasmus-map"), workflow("chiasmus-text"),
+                                          workflow("chiasmus-flow-canvas")})
 check("project-context", forbid=("trace", "ai-context", "links-view"))
 check("repos-cache", forbid=("repos", "repos-render", "repos-queue", "links-resume"))
 check("repos-render", forbid=("repos", "repos-queue", "coding"))

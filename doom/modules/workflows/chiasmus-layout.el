@@ -2,6 +2,8 @@
 
 (require 'workbench-chiasmus-model
          (expand-file-name "chiasmus-model" (file-name-directory (macroexp-file-name))))
+(require 'workbench-chiasmus-flow
+         (expand-file-name "chiasmus-flow" (file-name-directory (macroexp-file-name))))
 
 ;; A layout belongs to one immutable snapshot. A camera is cheap to replace.
 ;; Boxes are (left top width height) in map coordinates. A group surrounds
@@ -114,6 +116,39 @@ Placing big groups first lets small folders fill the remaining gaps."
     (make-workbench-graph-layout :width (* 260 (min columns (cl-count-if #'cl-plusp heights)))
                                  :height (* 78 (seq-max heights)) :boxes boxes
                                  :groups (nreverse groups))))
+
+(defun workbench-graph-flow-layout (page)
+  "Lay out the two open call trees of PAGE around the same starting card.
+Each leaf gets one row.  Centre parents between their outer children.
+Lay out the two sides independently so a large fan-out on one side
+does not stretch an unrelated path on the other."
+  (let* ((boxes (make-hash-table :test 'eq)) (rows (make-hash-table :test 'eq))
+         (root (plist-get page :root)) (cards (cdr (plist-get page :items)))
+         (centres nil) (counts nil) (west 0) (east 0) (top 0) (bottom 0))
+    (cl-labels ((mid (kids)
+                  (/ (+ (gethash (car kids) rows) (gethash (car (last kids)) rows)) 2.0)))
+      (dolist (card cards)
+        (unless (workbench-flow-children page card)
+          (let ((side (plist-get card :side)))
+            (puthash card (alist-get side counts 0) rows)
+            (cl-incf (alist-get side counts 0)))))
+      (dolist (card (reverse cards))
+        (when-let* ((kids (workbench-flow-children page card)))
+          (puthash card (mid kids) rows)))
+      (dolist (side '(:left :right))
+        (when-let* ((kids (seq-filter (lambda (c) (eq side (plist-get c :side)))
+                                     (workbench-flow-children page root))))
+          (let ((centre (mid kids)))
+            (push (cons side centre) centres)
+            (setq top (max top centre) bottom (max bottom (- (alist-get side counts) 1 centre)))))))
+    (dolist (card cards)
+      (setq west (min west (plist-get card :depth)) east (max east (plist-get card :depth))))
+    (dolist (card (plist-get page :items))
+      (let ((row (- (gethash card rows 0) (alist-get (plist-get card :side) centres 0))))
+        (puthash card (list (+ 39 (* 304 (- (plist-get card :depth) west)))
+                            (+ 14 (* 106 (+ top row))) 226 78) boxes)))
+    (make-workbench-graph-layout :boxes boxes :width (* 304 (1+ (- east west)))
+                                 :height (* 106 (+ top bottom 1)))))
 
 (defun workbench-graph-centre (layout node &optional zoom)
   "Make a camera centred on NODE. The third coordinate is magnification."

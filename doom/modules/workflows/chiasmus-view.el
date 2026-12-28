@@ -10,6 +10,8 @@
   (expand-file-name "chiasmus-canvas" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-paint-map
   (expand-file-name "chiasmus-map" (file-name-directory (macroexp-file-name))))
+(autoload 'workbench-graph-paint-flow
+  (expand-file-name "chiasmus-flow-canvas" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-text-map
   (expand-file-name "chiasmus-text" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-text-details
@@ -47,8 +49,13 @@
 
 (defun workbench-graph-code-size (window text expanded level)
   "Size of a saved code slice in rows and monospace columns."
-  (if (and (not text) (workbench-graph-fit (workbench-graph--geometry window)))
-      (cond (expanded '(24 . 100)) ((eq level 'file) '(6 . 56)) (t '(8 . 100)))
+  (if-let* ((fit (and (not text)
+                      (workbench-graph-fit (workbench-graph--geometry window) (eq level 'flow)))))
+      (cond ((eq level 'flow)
+             (let ((w (floor (car fit) (nth 2 fit))) (h (floor (cadr fit) (nth 2 fit))))
+               (cons (if expanded (1+ (floor (- h 274) 25)) 6)
+                     (floor (- w (if expanded 150 455)) 10))))
+            (expanded '(24 . 100)) ((eq level 'file) '(6 . 56)) (t '(8 . 100)))
     (cons (if expanded (max 1 (min 200 (- (window-body-height window) 6))) 12)
           (max 8 (- (window-body-width window) 11)))))
 
@@ -57,7 +64,8 @@
   (let* ((inhibit-read-only t)
          (geometry (workbench-graph--geometry window))
          (map (memq (plist-get page :level) '(repo folder)))
-         (fit (and page (not text) (not (plist-get page :root)) (workbench-graph-fit geometry map)))
+         (flow (eq (plist-get page :level) 'flow))
+         (fit (and page (not text) (workbench-graph-fit geometry (or map flow))))
          (graph (plist-get page :graph)))
     (setq workbench-graph--size geometry)
     (unless graph (workbench-graph-reset-views))
@@ -75,7 +83,9 @@
     (setq workbench-graph--display
           (when fit
             (condition-case nil
-                (funcall (if map #'workbench-graph-paint-map #'workbench-graph-paint)
+                (funcall (cond (map #'workbench-graph-paint-map)
+                               (flow #'workbench-graph-paint-flow)
+                               (t #'workbench-graph-paint))
                          page fit (plist-get workbench-graph--display :image))
               (error nil))))
     (cond

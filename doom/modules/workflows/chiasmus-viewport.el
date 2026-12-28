@@ -3,7 +3,7 @@
 (require 'workbench-chiasmus-layout
          (expand-file-name "chiasmus-layout" (file-name-directory (macroexp-file-name))))
 
-(cl-defstruct workbench-graph-view layout camera all inspection target)
+(cl-defstruct workbench-graph-view layout camera all inspection target cards)
 (defvar-local workbench-graph--display nil "Hit regions and geometry of the current view.")
 (defvar-local workbench-graph--views nil "Views by level. A nil camera fits the entire layout.")
 (defvar-local workbench-graph--pinch nil)
@@ -58,7 +58,9 @@ Never transfer a delayed event to a different view, window or frame."
 (defun workbench-graph-reveal (level)
   "Ask LEVEL to reveal even the same node after an explicit search."
   (when-let* ((state (alist-get level workbench-graph--views)))
-    (setf (workbench-graph-view-target state) nil)))
+    (setf (workbench-graph-view-target state) nil)
+    (when (eq level 'flow)
+      (setf (workbench-graph-view-camera state) nil))))
 
 (defun workbench-graph-visible-items (view)
   "List the visible nodes of VIEW in reading order, including clipped labels."
@@ -75,11 +77,33 @@ Never transfer a delayed event to a different view, window or frame."
      (workbench-graph-layout-boxes layout))
     (mapcar #'cdr (sort visible :key #'car))))
 
+(defun workbench-graph--flow-view (page area old)
+  "Reuse geometry until the open set changes. Preserve manual zoom on expand."
+  (let ((cards (plist-get page :items)))
+    (if (and old (eq cards (workbench-graph-view-cards old))) old
+      (let* ((plan (workbench-graph-flow-layout page))
+             (card (plist-get page :column)) (w (nth 2 area)) (h (nth 3 area))
+             (prev (and old (workbench-graph-view-layout old)))
+             (cam (and old (workbench-graph-view-camera old)))
+             (anchor (and cam (gethash card (workbench-graph-layout-boxes prev))))
+             (box (gethash card (workbench-graph-layout-boxes plan)))
+             (camera (when anchor
+                       (vector (+ (aref cam 0) (- (car box) (car anchor)))
+                               (+ (aref cam 1) (- (cadr box) (cadr anchor))) (aref cam 2)))))
+        (make-workbench-graph-view
+         :layout plan :cards cards
+         :camera (or camera (when (< (aref (workbench-graph-camera plan w h nil) 2) .82)
+                              (workbench-graph-frame-node plan card w h 1.0))))))))
+
 (defun workbench-graph-viewport (page area)
   "Project the same map into a Canvas or terminal AREA in logical pixels."
   (let* ((level (plist-get page :level)) (files (eq level 'folder))
-         (graph (plist-get page :graph)) (target (plist-get page :target))
+         (graph (plist-get page :graph)) (flow (eq level 'flow))
+         (target (plist-get page (if flow :column :target)))
          (state (alist-get level workbench-graph--views)))
+    (when flow
+      (setq state (workbench-graph--flow-view page area state))
+      (setf (alist-get level workbench-graph--views) state))
     (unless state
       (let ((plan (if files (workbench-graph-file-layout graph)
                     (workbench-graph-folder-layout graph))))
@@ -95,11 +119,13 @@ Never transfer a delayed event to a different view, window or frame."
            (camera (workbench-graph-camera layout w h (workbench-graph-view-camera state))))
       ;; Follow a new keyboard selection. Returning from a detail preserves
       ;; the previous view, even if the user panned away from the selection.
-      (when (and (workbench-graph-view-camera state)
-                 (not (eq target (workbench-graph-view-target state)))
-                 (not (workbench-graph--visible-p (gethash target (workbench-graph-layout-boxes layout))
-                                                  camera w h)))
-        (setq camera (workbench-graph-frame-node layout target w h (aref camera 2)))
+      (when (and (not (eq target (workbench-graph-view-target state)))
+                 (or (and flow (< (aref camera 2) .82))
+                     (and (workbench-graph-view-camera state)
+                          (not (workbench-graph--visible-p (gethash target (workbench-graph-layout-boxes layout))
+                                                           camera w h)))))
+        (setq camera (workbench-graph-frame-node layout target w h
+                                                (if flow (max 1.0 (aref camera 2)) (aref camera 2))))
         (setf (workbench-graph-view-camera state) camera))
       (setf (workbench-graph-view-target state) target)
       ;; Inspecting a link is temporary. TAB back restores even a custom pan.
