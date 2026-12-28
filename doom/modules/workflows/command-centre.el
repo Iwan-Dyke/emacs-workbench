@@ -43,12 +43,10 @@
 (declare-function workbench-delivery--collect-form "delivery-session")
 (declare-function workbench-delivery--sync "delivery-session")
 (declare-function workbench-delivery--merge "delivery-data")
-(declare-function workbench-delivery--after-refresh "delivery-session")
+(declare-function workbench-delivery--after-refresh "delivery")
 (declare-function workbench-delivery--viewport "delivery")
 (declare-function workbench-delivery--leave "delivery")
-(declare-function workbench-delivery--cancel-people "delivery-people")
-(declare-function workbench-delivery--cancel-detail "delivery-session")
-(declare-function workbench-delivery--cancel-history "delivery-session")
+(declare-function workbench-delivery--stop-session "delivery-session")
 (defvar workbench-jira--timer)
 (defvar workbench-cc-canvas--state)
 (defvar workbench-jira-external-refresh-p)
@@ -393,6 +391,11 @@ Continue when hidden so Org consumers receive current personal tickets."
     (add-hook 'kill-buffer-hook #'workbench-cc--cancel-timer-on-kill nil t)))
 
 (load! "delivery")
+(require 'workbench-delivery-people
+         (expand-file-name "delivery-people" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-actions
+         (expand-file-name "delivery-actions" (file-name-directory (macroexp-file-name))))
+(load! "delivery-input")
 
 (defun workbench-cc-open ()
   "Open the command centre dashboard."
@@ -413,9 +416,7 @@ Continue when hidden so Org consumers receive current personal tickets."
 
 (defun workbench-cc--cancel-timer-on-kill ()
   "Release this dashboard, handing Jira back only to live clients."
-  (workbench-delivery--cancel-detail)
-  (workbench-delivery--cancel-people)
-  (workbench-delivery--cancel-history)
+  (workbench-delivery--stop-session)
   (workbench-async-cancel 'cc)
   (when (timerp workbench-cc--timer)
     (cancel-timer workbench-cc--timer))

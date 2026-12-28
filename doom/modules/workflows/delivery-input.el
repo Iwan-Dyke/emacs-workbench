@@ -19,10 +19,75 @@
 (declare-function workbench-delivery--move "delivery")
 (declare-function workbench-delivery--toggle-row "delivery")
 (declare-function workbench-delivery--goto "delivery")
-(declare-function workbench-delivery-enter "delivery")
 (declare-function workbench-delivery-inspect "delivery")
+(declare-function workbench-delivery-signals "delivery")
 (declare-function workbench-delivery-render "delivery")
+(declare-function workbench-delivery--up-level "delivery")
+(declare-function workbench-delivery-expand "delivery")
+(declare-function workbench-delivery-back "delivery")
+(declare-function workbench-delivery--open-detail "delivery")
+(declare-function workbench-delivery-workflow "delivery")
+(declare-function workbench-delivery-people "delivery-people")
+(declare-function workbench-delivery-move "delivery-people")
+(declare-function workbench-delivery--confirm-allocation "delivery-people")
+(declare-function workbench-delivery--people-page "delivery-people")
+(declare-function workbench-delivery-create "delivery-actions")
+(declare-function workbench-delivery--request-detail "delivery")
+(declare-function workbench-cc-refresh "command-centre")
 
+(defun workbench-delivery-assignments ()
+  "Toggle the selected workflow's Jira assignment tree."
+  (interactive)
+  (if (eq workbench-delivery--page 'overview)
+      (progn (setq workbench-delivery--expanded (not workbench-delivery--expanded))
+             (workbench-delivery-render))
+    (workbench-delivery-people)))
+
+(defun workbench-delivery-left ()
+  "Go up a level or fold a workflow."
+  (interactive)
+  (cond ((workbench-delivery--inside-p) (workbench-delivery--up-level))
+        ((and (eq workbench-delivery--page 'overview)
+              (member workbench-delivery--selected workbench-delivery--open-flows))
+         (workbench-delivery-expand))
+        ((and (eq workbench-delivery--page 'overview) workbench-delivery--expanded)
+         (workbench-delivery-assignments))
+        ((not (eq workbench-delivery--page 'overview)) (workbench-delivery-back))))
+
+(defun workbench-delivery-right ()
+  "Enter the inline ticket list or open the selected ticket's evidence."
+  (interactive)
+  (workbench-delivery-enter))
+
+(defun workbench-delivery-enter ()
+  "Inspect the selected ticket, confirm a local choice or open a member picker."
+  (interactive)
+  (pcase workbench-delivery--page
+    ('overview
+     (cond ((not (workbench-delivery--row)) (workbench-delivery-create))
+           ((workbench-delivery--inside-p)
+            (workbench-delivery--open-detail (cdr workbench-delivery--target)))
+           (t (workbench-delivery-workflow))))
+    ((or 'people 'directory) (workbench-delivery-move))
+    ('allocate (workbench-delivery--confirm-allocation))
+    ((or 'source 'detail 'board) (workbench-delivery-inspect))
+    (_ (when-let* ((key (workbench-delivery--key)))
+         (workbench-delivery--open-detail key)))))
+
+(defun workbench-delivery-refresh ()
+  "Retry the current Jira read, or refresh the shared dashboard."
+  (interactive)
+  (pcase workbench-delivery--page
+    ('directory (workbench-delivery--people-page 0))
+    ('source (workbench-delivery--request-detail t) (workbench-delivery-render))
+    (_ (workbench-cc-refresh))))
+
+(defun workbench-delivery-previous-people ()
+  "Browse the previous range of Jira accounts." (interactive)
+  (workbench-delivery--people-page -1))
+(defun workbench-delivery-next-people ()
+  "Browse the next range of Jira accounts." (interactive)
+  (workbench-delivery--people-page 1))
 (defun workbench-delivery--current-zoom ()
   (plist-get workbench-delivery--canvas :zoom))
 
@@ -118,7 +183,8 @@
              (workbench-delivery--toggle-row (cdar hit)))
             ((eq (car-safe (car hit)) 'tasks)
              (workbench-delivery--goto 'tasks nil nil (cdar hit)))
-            ((functionp (car hit)) (call-interactively (car hit)))
+            ((eq (car hit) :workflow) (workbench-delivery-workflow))
+            ((eq (car hit) :signals) (workbench-delivery-signals))
             ((car hit)
              (if (equal (car hit) (workbench-delivery--selection)) (workbench-delivery-enter)
                (workbench-delivery--select (car hit)) (workbench-delivery-render)))

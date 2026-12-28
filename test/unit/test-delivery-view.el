@@ -17,6 +17,21 @@
                          workbench-delivery-canvas workbench-canvas-draw))
         (should-not (featurep feature))))))
 
+(ert-deftest delivery/card-footer-is-data-and-click-routes-through-the-input-layer ()
+  (with-temp-buffer
+    (dolist (expanded '(nil t))
+      (let* ((workbench-delivery--canvas
+              (workbench-delivery--layout '(1280 960 1 120) '(:rows ((:id "A"))) "A" 100 expanded))
+             (hit (car (plist-get workbench-delivery--canvas :hits)))
+             (expected (if expanded :workflow :signals)) action)
+        (should (eq (car hit) expected))
+        (cl-letf (((symbol-function 'posn-object-x-y)
+                   (lambda (_) (cons (nth 1 hit) (nth 2 hit))))
+                  ((symbol-function 'workbench-delivery-signals) (lambda () (setq action :signals)))
+                  ((symbol-function 'workbench-delivery-workflow) (lambda () (setq action :workflow))))
+          (workbench-delivery-click '(mouse-1 (nil nil nil)))
+          (should (eq action expected)))))))
+
 (ert-deftest delivery/canvas-all-scales-preserve-selection-and-fit-window ()
   (let ((model '(:rows ((:id "A") (:id "B") (:id "C") (:id "D")))))
     (dolist (width '(260 320 480 590 910 1110 1280 1440 1800 2560))

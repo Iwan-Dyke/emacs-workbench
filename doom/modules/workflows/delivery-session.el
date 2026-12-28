@@ -25,7 +25,6 @@
 (defvar workbench-delivery-queue-order)
 (defvar workbench-delivery-ready-depth)
 (declare-function workbench-cc--owner-p "command-centre")
-(declare-function workbench-cc-refresh "command-centre")
 (declare-function workbench-jira--config-form "../tools/jira")
 (declare-function workbench-async-eval "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
@@ -34,7 +33,6 @@
 (declare-function workbench-delivery--history-rows "delivery-model")
 (defvar workbench/profile)
 (declare-function workbench-delivery--comment-page "delivery-evidence")
-(declare-function workbench-delivery-render "delivery")
 (declare-function workbench-delivery--scope "delivery-plan")
 (declare-function workbench-delivery--change "delivery-plan")
 (declare-function workbench-delivery--flows "delivery-plan")
@@ -46,7 +44,10 @@
 (declare-function workbench-delivery--merge "delivery-data")
 (declare-function workbench-delivery--known "delivery-data")
 (declare-function workbench-delivery--preserve-evidence "delivery-data")
+(declare-function workbench-delivery--model "delivery-model")
 
+(defvar-local workbench-delivery--directory nil "One private page of project suggestions.")
+(defvar-local workbench-delivery--people-request nil)
 (defvar-local workbench-delivery--active nil)
 (defvar-local workbench-delivery--plan nil)
 (defvar-local workbench-delivery--token nil)
@@ -58,6 +59,7 @@ Not the page return stack, which is `workbench-delivery--history'.")
 (defvar-local workbench-delivery--resolutions-pending nil)
 (defvar workbench-jira-refresh-interval)
 (defvar workbench-jira-project)
+
 (defun workbench-delivery--install (pair)
   "Publish a validated, durable plan and revision token from PAIR."
   (setq workbench-delivery--plan (car pair)
@@ -81,23 +83,6 @@ Not the page return stack, which is `workbench-delivery--history'.")
     (user-error "Plan unavailable. Reload or recover it before editing"))
   (let ((plan (apply #'workbench-delivery--change workbench-delivery--plan action args)))
     (workbench-delivery--install (workbench-delivery--store plan workbench-delivery--token))))
-
-(defun workbench-delivery-reload ()
-  "Reload the current local plan from disk and refresh its Jira evidence."
-  (interactive)
-  (with-current-buffer workbench-cc--buffer-name
-    (workbench-delivery--install (workbench-delivery--load))
-    (workbench-delivery-render)
-    (workbench-cc-refresh)))
-
-(defun workbench-delivery-recover ()
-  "Recover the previous local revision and keep the replaced bytes separately."
-  (interactive)
-  (with-current-buffer workbench-cc--buffer-name
-    (when (yes-or-no-p "Replace this local plan with its previous saved revision? ")
-      (workbench-delivery--install (workbench-delivery--store nil nil t))
-      (workbench-delivery-render)
-      (workbench-cc-refresh))))
 
 (defun workbench-delivery--arguments ()
   "Pass only issue references and update stamps into the collection worker."
@@ -139,6 +124,30 @@ Not the page return stack, which is `workbench-delivery--history'.")
                              (apply #'workbench-delivery--collect
                                     (workbench-delivery--arguments))
                              request))
+
+(defun workbench-delivery--update-model ()
+  "Rebuild the active model from the local plan and verified Jira snapshot."
+  (workbench-delivery--ensure-plan)
+  (setq workbench-delivery--active t
+        workbench-delivery--model
+        (workbench-delivery--model
+         workbench-delivery--plan
+         (plist-put (copy-sequence workbench-cc--data)
+                    :history workbench-delivery--resolutions))))
+
+(defun workbench-delivery--stop-session ()
+  "Invalidate pending results and release this buffer's private reads."
+  (workbench-delivery--cancel-detail)
+  (workbench-delivery--cancel-people)
+  (workbench-delivery--cancel-history)
+  (setq workbench-delivery--active nil workbench-delivery--resolutions nil
+        workbench-delivery--directory nil workbench-delivery--model nil))
+
+(defun workbench-delivery--cancel-people ()
+  "Invalidate a directory read before navigating away or changing scope."
+  (when workbench-delivery--people-request
+    (setq workbench-delivery--people-request nil)
+    (workbench-async-cancel 'delivery-people)))
 
 (defun workbench-delivery--cancel-detail ()
   "Invalidate outstanding detail reads without cancelling a shared refresh."
@@ -187,8 +196,8 @@ request just the first page. With MORE, extend that issue by one page."
            (funcall callback result nil)))
        30 "Jira detail"))))
 
-(defun workbench-delivery--request-detail (&optional force more)
-  "Read the selected issue unless cached or pending.
+(defun workbench-delivery--load-detail (notify &optional force more)
+  "Read the selected issue unless cached or pending. Call NOTIFY after publication.
 FORCE retries an explicit request. MORE extends a partial comment thread.
 Reject a late response even if the user has since selected the same key."
   (let* ((key workbench-delivery--ticket)
@@ -225,19 +234,9 @@ Reject a late response even if the user has since selected the same key."
                  (workbench-delivery--accept-detail key result)
                  (unless (and waiting (not workbench-delivery--detail-error))
                    (setq workbench-delivery--pending nil))
-                 (workbench-delivery-render)
+                 (funcall notify)
                  (eq request workbench-delivery--pending))))))
        thread))))
-
-(defun workbench-delivery-more-comments ()
-  "Load one earlier page of the current ticket's comments."
-  (interactive)
-  (let ((issue (cdr (assoc workbench-delivery--ticket (plist-get workbench-cc--data :evidence)))))
-    (unless (and (eq workbench-delivery--page 'source) (plist-get issue :comment-offset)
-                 (not (plist-get issue :unavailable)))
-      (user-error "No earlier page of comments available"))
-    (workbench-delivery--request-detail nil issue)
-    (workbench-delivery-render)))
 
 (defun workbench-delivery--history-accounts ()
   "Return the linked Jira account IDs of every person in the local plan."
@@ -251,9 +250,9 @@ Reject a late response even if the user has since selected the same key."
     (setq workbench-delivery--resolutions-pending nil)
     (workbench-async-cancel 'delivery-history)))
 
-(defun workbench-delivery--request-history (&optional force)
+(defun workbench-delivery--load-history (notify &optional force)
   "Read recent resolutions once for the plan. FORCE skips a fresh answer.
-A different owner, account set, project or refresh invalidates the reply."
+Call NOTIFY only after committing a reply for the same owner, scope and request."
   (let* ((accounts (and (workbench-delivery--work-profile-p) (workbench-delivery--history-accounts)))
          (scope (and accounts (workbench-delivery--scope)))
          (request (list workbench-cc--latest-refresh scope accounts))
@@ -294,15 +293,7 @@ A different owner, account set, project or refresh invalidates the reply."
                                    :limited (or (eq (gethash "isLast" reply) :false)
                                                 (gethash "nextPageToken" reply)))
                            (list :error 'unavailable :accounts accounts :scope scope))))
-                 (workbench-delivery-render)))))))))))
-
-(defun workbench-delivery--after-refresh ()
-  "Top up changed evidence for the one open issue and report partial reads."
-  (unless (plist-get workbench-cc--data :refresh-failed)
-    (workbench-delivery--request-detail (equal workbench-delivery--detail-error
-                                                workbench-delivery--ticket)))
-  (workbench-delivery--request-history)
-  (message "%s" (plist-get workbench-delivery--model :freshness)))
+                 (funcall notify)))))))))))
 
 (defun workbench-delivery-read-board-ticket (key &optional more)
   "Read KEY from the standalone Canvas board, optionally extending MORE.

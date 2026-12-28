@@ -3,33 +3,32 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'workbench-delivery-selection
+         (expand-file-name "delivery-selection" (file-name-directory (macroexp-file-name))))
 (defvar workbench-cc--data)
 (defvar workbench-delivery--plan)
-(defvar workbench-delivery--page)
-(defvar workbench-delivery--history)
-(defvar workbench-delivery--target)
-(defvar workbench-delivery--allocation)
 (defvar workbench-delivery--people-page-size)
 (defvar workbench-jira-refresh-interval)
-(declare-function workbench-delivery--row "delivery-selection")
-(declare-function workbench-delivery--scope "delivery-plan")
-(declare-function workbench-delivery--person "delivery-plan")
-(declare-function workbench-delivery--by-id "delivery-plan")
-(declare-function workbench-delivery--id "delivery-plan")
-(declare-function workbench-delivery--text-p "delivery-plan")
-(declare-function workbench-delivery--flows "delivery-plan")
-(declare-function workbench-delivery--read "delivery-actions")
-(declare-function workbench-delivery--choose-person "delivery-actions")
 (declare-function workbench-delivery--save "delivery-session")
 (declare-function workbench-delivery--api-people "delivery-api")
 (declare-function workbench-delivery--goto "delivery")
 (declare-function workbench-delivery-render "delivery")
 (declare-function workbench-cc--owner-p "command-centre")
-(declare-function workbench-async-cancel "../tools/async-eval")
-(declare-function workbench-delivery--name-only "delivery-plan")
 
-(defvar-local workbench-delivery--directory nil "One private page of project suggestions.")
-(defvar-local workbench-delivery--people-request nil)
+(defvar workbench-delivery--people-request)
+(defvar workbench-delivery--directory)
+(declare-function workbench-delivery--cancel-people "delivery-session")
+
+(defun workbench-delivery--person-name (person)
+  "Return the local display label for PERSON."
+  (workbench-delivery--display-name workbench-delivery--plan person))
+
+(defun workbench-delivery--choose-person (people prompt &optional clear)
+  "Read a stable ID from PEOPLE using PROMPT, optionally offering CLEAR."
+  (workbench-delivery--choose
+   prompt (append (mapcar (lambda (p)
+                            (cons (workbench-delivery--person-name p) (plist-get p :id))) people)
+                  (when clear '(("No lead" . nil))))))
 
 (defun workbench-delivery--account (account name)
   "Project an exact ACCOUNT and NAME onto the two local identity fields."
@@ -64,12 +63,6 @@
                   ((not (workbench-delivery--by-id people (plist-get person :id)))))
         (push person people)))
     people))
-
-(defun workbench-delivery--cancel-people ()
-  "Invalidate a directory read before navigating away or changing scope."
-  (when workbench-delivery--people-request
-    (setq workbench-delivery--people-request nil)
-    (workbench-async-cancel 'delivery-people)))
 
 (defun workbench-delivery--browse-people (query offset &optional force)
   "Fetch one page of project accounts matching QUERY at OFFSET.

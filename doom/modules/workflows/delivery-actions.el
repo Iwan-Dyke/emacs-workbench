@@ -4,27 +4,24 @@
 (require 'seq)
 (require 'subr-x)
 
+(require 'workbench-delivery-selection
+         (expand-file-name "delivery-selection" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-facts
          (expand-file-name "delivery-facts" (file-name-directory (macroexp-file-name))))
+(defvar workbench-cc--buffer-name)
+(declare-function workbench-delivery--install "delivery-session")
+(declare-function workbench-delivery--load "delivery-store")
+(declare-function workbench-delivery--store "delivery-store")
 (defvar workbench-cc--data)
 (defvar workbench-delivery--plan)
-(defvar workbench-delivery--page)
-(defvar workbench-delivery--selected)
-(defvar workbench-delivery--target)
-(defvar workbench-cc-canvas--state)
-(defvar workbench-delivery--ticket)
 (defvar workbench-delivery--model)
 (defvar workbench-jira-refresh-interval)
 (defvar workbench-delivery-story-types)
 (defvar workbench-delivery-feature-types)
+(declare-function workbench-delivery--choose-person "delivery-people")
 (declare-function workbench-delivery--register "delivery-people")
 (declare-function workbench-delivery-search-people "delivery-people")
-(declare-function workbench-delivery--row "delivery-selection")
 (declare-function workbench-delivery--save "delivery-session")
-(declare-function workbench-delivery--person "delivery-plan")
-(declare-function workbench-delivery--display-name "delivery-plan")
-(declare-function workbench-delivery--id "delivery-plan")
-(declare-function workbench-delivery--by-id "delivery-plan")
 (declare-function workbench-delivery--capacity "delivery-model")
 (declare-function workbench-delivery--task-count "delivery-tasks")
 (declare-function workbench-delivery--index "delivery-data")
@@ -35,36 +32,6 @@
 (declare-function workbench-delivery-render "delivery")
 (declare-function workbench-cc-refresh "command-centre")
 (declare-function workbench-cc--open-ticket "command-centre")
-
-(defun workbench-delivery--current-flow ()
-  "Return the selected flow or point to the workflow creation command."
-  (or (plist-get (workbench-delivery--row) :flow)
-      (user-error "Press W to create a workflow first")))
-
-(defun workbench-delivery--read (prompt &optional initial)
-  "Read one private planning line using PROMPT and optional INITIAL."
-  (let ((history-length 0))
-    (string-trim (read-string prompt initial t))))
-
-(defun workbench-delivery--choose (prompt entries)
-  "Select one of ENTRIES by its unique label with PROMPT. Return its ID."
-  (unless entries (user-error "There are no options here"))
-  (let* ((history-length 0)
-         (completion-extra-properties '(:category workbench-delivery
-                                         :display-sort-function identity))
-         (answer (completing-read prompt entries nil t nil t)))
-    (cdr (or (assoc answer entries) (user-error "Select an entry")))))
-
-(defun workbench-delivery--person-name (person)
-  "Return the local display label for PERSON."
-  (workbench-delivery--display-name workbench-delivery--plan person))
-
-(defun workbench-delivery--choose-person (people prompt &optional clear)
-  "Read a stable ID from PEOPLE using PROMPT, optionally offering CLEAR."
-  (workbench-delivery--choose
-   prompt (append (mapcar (lambda (p)
-                            (cons (workbench-delivery--person-name p) (plist-get p :id))) people)
-                  (when clear '(("No lead" . nil))))))
 
 (defun workbench-delivery--issue-options (&optional planning)
   "Offer loaded tickets once by key. Limit PLANNING to the working queues."
@@ -102,24 +69,29 @@
     (workbench-delivery--open-detail
      (workbench-delivery--choose "Ticket: " (workbench-delivery--issue-options)))))
 
-(defun workbench-delivery--key ()
-  "Return the key in focus, independently of the Jira assignee."
-  (pcase workbench-delivery--page
-    ((or 'detail 'source) workbench-delivery--ticket)
-    ('board (or (plist-get workbench-cc-canvas--state :selected) workbench-delivery--target))
-    ((or 'queue 'ready 'stories 'signals 'tasks 'backlog 'yesterday)
-     (or (cdr-safe workbench-delivery--target) workbench-delivery--target))
-    ('overview (let ((row (workbench-delivery--row)))
-                 (or (cdr-safe workbench-delivery--target)
-                     (car (plist-get row :feature-keys))
-                     (plist-get (plist-get row :focus) :key))))))
-
 (defun workbench-delivery-open-jira ()
   "Explicitly open the original issue using the existing Jira client."
   (interactive)
   (let ((key (workbench-delivery--key)) (message-log-max nil))
     (unless key (user-error "Select a Jira issue first"))
     (workbench-cc--open-ticket key)))
+
+(defun workbench-delivery-reload ()
+  "Reload the current local plan from disk and refresh its Jira evidence."
+  (interactive)
+  (with-current-buffer workbench-cc--buffer-name
+    (workbench-delivery--install (workbench-delivery--load))
+    (workbench-delivery-render)
+    (workbench-cc-refresh)))
+
+(defun workbench-delivery-recover ()
+  "Recover the previous local revision and keep the replaced bytes separately."
+  (interactive)
+  (with-current-buffer workbench-cc--buffer-name
+    (when (yes-or-no-p "Replace this local plan with its previous saved revision? ")
+      (workbench-delivery--install (workbench-delivery--store nil nil t))
+      (workbench-delivery-render)
+      (workbench-cc-refresh))))
 
 (defun workbench-delivery-create ()
   "Append a local workflow with the configured WIP limit."

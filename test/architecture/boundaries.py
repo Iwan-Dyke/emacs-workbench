@@ -47,8 +47,7 @@ issues = []
 knot_controllers = {"knot-" + part for part in "context graph library mouse physics questions reader tabs ui".split()}
 controllers = [
     knot_controllers,
-    {"command-centre", "command-centre-canvas",
-     "delivery", "delivery-actions", "delivery-people", "delivery-session"},
+    {"command-centre", "command-centre-canvas", "delivery", "delivery-session"},
 ]
 for group in groups.values():
     if not any(group <= {workflow(name) for name in allowed} for allowed in controllers):
@@ -91,6 +90,7 @@ exclusive = {
     "workbench-agenda--snapshot", "workbench-agenda--grant", "workbench-agenda--job",
     "workbench-agenda--saving",
     "workbench-cc--data", "workbench-cc--latest-refresh", "workbench-context--share",
+    "workbench-delivery--active", "workbench-delivery--resolutions", "workbench-delivery--model",
     "workbench-trace--scope", "workbench-trace-source--request",
     "workbench-chiasmus--scope", "workbench-chiasmus--page", "workbench-chiasmus--link-origin",
     "workbench-chiasmus--reader", "workbench-graph--dwell",
@@ -185,6 +185,7 @@ for module in ("delivery-data", "delivery-facts", "delivery-model", "delivery-ow
                           "delivery-header", "delivery-input", "delivery-paint", "command-centre",
                           "delivery-text-core", "delivery-lists", "delivery-people-view"))
 check("delivery-labels", forbid=("delivery-model", "delivery", "delivery-text", "delivery-canvas"))
+check("delivery-canvas", forbid=("delivery", "delivery-actions", "delivery-input"))
 check("delivery-header", forbid=("delivery", "delivery-paint", "delivery-ticket", "command-centre"))
 check("delivery-stories", forbid=("delivery-data", "delivery", "delivery-model"))
 for module in ("delivery-text-core", "delivery-lists", "delivery-people-view", "delivery-ticket"):

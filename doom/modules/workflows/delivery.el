@@ -26,10 +26,6 @@
          (expand-file-name "delivery-selection" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-session
          (expand-file-name "delivery-session" (file-name-directory (macroexp-file-name))))
-(require 'workbench-delivery-actions
-         (expand-file-name "delivery-actions" (file-name-directory (macroexp-file-name))))
-(require 'workbench-delivery-people
-         (expand-file-name "delivery-people" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-text
          (expand-file-name "delivery-text" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-canvas
@@ -61,7 +57,6 @@ even at one card per page when it fits."
 (declare-function workbench-cc-canvas-available-p "command-centre-surface")
 (declare-function workbench-cc-canvas--viewport "command-centre-canvas")
 (declare-function workbench-cc-canvas-clear "command-centre-canvas")
-(declare-function workbench-cc-refresh "command-centre")
 
 (defun workbench-delivery--viewport (window)
   "Return WINDOW dimensions and rendering medium for resize checks."
@@ -90,13 +85,10 @@ even at one card per page when it fits."
   "Release delivery overrides before returning to a legacy dashboard."
   (when workbench-delivery--active
     (remove-hook 'post-command-hook #'workbench-delivery--follow-point t)
-    (workbench-delivery--cancel-detail)
-    (workbench-delivery--cancel-people)
-    (workbench-delivery--cancel-history)
-    (setq workbench-delivery--resolutions nil)
+    (workbench-delivery--stop-session)
     (workbench-delivery--clear-highlight)
-    (setq workbench-delivery--active nil workbench-delivery--canvas nil
-          workbench-delivery--directory nil workbench-delivery--allocation nil
+    (setq workbench-delivery--canvas nil
+          workbench-delivery--allocation nil
           workbench-delivery--history nil workbench-delivery--page 'overview
           workbench-delivery--open-flows nil workbench-delivery--week-flows nil
           workbench-delivery--ticket-offsets nil
@@ -112,17 +104,12 @@ even at one card per page when it fits."
   (let* ((buf (workbench-view-buffer workbench-cc--buffer-name 'workbench-cc-mode))
          (window (workbench-view-window buf)))
     (with-current-buffer buf
-      (workbench-delivery--ensure-plan)
       (unless workbench-delivery--active
         (add-hook 'post-command-hook #'workbench-delivery--follow-point nil t)
         (setq workbench-delivery--layout-mode workbench-delivery-initial-layout
               workbench-delivery--expanded (eq workbench-delivery-initial-layout 'expanded)
               workbench-delivery--zoom workbench-delivery-initial-zoom))
-      (setq workbench-delivery--active t
-            workbench-delivery--model (workbench-delivery--model
-                                       workbench-delivery--plan
-                                       (plist-put (copy-sequence workbench-cc--data)
-                                                  :history workbench-delivery--resolutions)))
+      (workbench-delivery--update-model)
       (let* ((rows (plist-get workbench-delivery--model :rows))
              (live (mapcar (lambda (r) (plist-get r :id)) rows)))
         (setq workbench-delivery--open-flows (seq-intersection workbench-delivery--open-flows live #'equal)
@@ -181,6 +168,32 @@ even at one card per page when it fits."
                (t workbench-delivery-mode-map)))
         (set-buffer-modified-p nil)))
     buf))
+
+(defun workbench-delivery--request-detail (&optional force more)
+  "Refresh the current page when the requested evidence is available."
+  (workbench-delivery--load-detail #'workbench-delivery-render force more))
+
+(defun workbench-delivery--request-history (&optional force)
+  "Redraw after accepting the latest history for this plan."
+  (workbench-delivery--load-history #'workbench-delivery-render force))
+
+(defun workbench-delivery-more-comments ()
+  "Load one earlier page of the current ticket's comments."
+  (interactive)
+  (let ((issue (cdr (assoc workbench-delivery--ticket (plist-get workbench-cc--data :evidence)))))
+    (unless (and (eq workbench-delivery--page 'source) (plist-get issue :comment-offset)
+                 (not (plist-get issue :unavailable)))
+      (user-error "No earlier page of comments available"))
+    (workbench-delivery--request-detail nil issue)
+    (workbench-delivery-render)))
+
+(defun workbench-delivery--after-refresh ()
+  "Top up changed evidence for the one open issue and report partial reads."
+  (unless (plist-get workbench-cc--data :refresh-failed)
+    (workbench-delivery--request-detail (equal workbench-delivery--detail-error
+                                                workbench-delivery--ticket)))
+  (workbench-delivery--request-history)
+  (message "%s" (plist-get workbench-delivery--model :freshness)))
 
 (defun workbench-delivery--goto (page &optional target ticket workflow)
   "Show PAGE with TARGET and TICKET in WORKFLOW, keeping a local return path."
@@ -362,14 +375,6 @@ tickets, and stops at both ends."
             (workbench-delivery-render))
         (workbench-delivery--fold-dashboard)))))
 
-(defun workbench-delivery-assignments ()
-  "Toggle the selected workflow's Jira assignment tree."
-  (interactive)
-  (if (eq workbench-delivery--page 'overview)
-      (progn (setq workbench-delivery--expanded (not workbench-delivery--expanded))
-             (workbench-delivery-render))
-    (workbench-delivery-people)))
-
 (defun workbench-delivery-expand ()
   "Expand tickets, cycle through related Jira keys or move through a list."
   (interactive)
@@ -394,37 +399,6 @@ tickets, and stops at both ends."
         (cond (auto 'auto)
               (t (pcase workbench-delivery--layout-mode ('rows 'cards) ('cards 'tree) (_ 'rows)))))
   (workbench-delivery-overview))
-
-(defun workbench-delivery-left ()
-  "Go up a level or fold a workflow."
-  (interactive)
-  (cond ((workbench-delivery--inside-p) (workbench-delivery--up-level))
-        ((and (eq workbench-delivery--page 'overview)
-              (member workbench-delivery--selected workbench-delivery--open-flows))
-         (workbench-delivery-expand))
-        ((and (eq workbench-delivery--page 'overview) workbench-delivery--expanded)
-         (workbench-delivery-assignments))
-        ((not (eq workbench-delivery--page 'overview)) (workbench-delivery-back))))
-
-(defun workbench-delivery-right ()
-  "Enter the inline ticket list or open the selected ticket's evidence."
-  (interactive)
-  (workbench-delivery-enter))
-
-(defun workbench-delivery-enter ()
-  "Inspect the selected ticket, confirm a local choice or open a member picker."
-  (interactive)
-  (pcase workbench-delivery--page
-    ('overview
-     (cond ((not (workbench-delivery--row)) (workbench-delivery-create))
-           ((workbench-delivery--inside-p)
-            (workbench-delivery--open-detail (cdr workbench-delivery--target)))
-           (t (workbench-delivery-workflow))))
-    ((or 'people 'directory) (workbench-delivery-move))
-    ('allocate (workbench-delivery--confirm-allocation))
-    ((or 'source 'detail 'board) (workbench-delivery-inspect))
-    (_ (when-let* ((key (workbench-delivery--key)))
-         (workbench-delivery--open-detail key)))))
 
 (defun workbench-delivery--jump (field)
   "Jump to FIELD in the active ticket, selecting it first if necessary."
@@ -462,20 +436,6 @@ tickets, and stops at both ends."
   (unless (eq workbench-delivery--page 'source) (workbench-delivery-inspect))
   (workbench-delivery--jump 'description))
 
-(defun workbench-delivery-refresh ()
-  "Retry the current Jira read, or refresh the shared dashboard."
-  (interactive)
-  (pcase workbench-delivery--page
-    ('directory (workbench-delivery--people-page 0))
-    ('source (workbench-delivery--request-detail t) (workbench-delivery-render))
-    (_ (workbench-cc-refresh))))
-
-(defun workbench-delivery-previous-people ()
-  "Browse the previous range of Jira accounts." (interactive)
-  (workbench-delivery--people-page -1))
-(defun workbench-delivery-next-people ()
-  "Browse the next range of Jira accounts." (interactive)
-  (workbench-delivery--people-page 1))
 (defun workbench-delivery-stories () "Expand the linked Feature." (interactive)
   (workbench-delivery--current-flow) (workbench-delivery--goto 'stories))
 (defun workbench-delivery-yesterday () "Inspect the previous day's resolutions." (interactive)
@@ -496,8 +456,6 @@ tickets, and stops at both ends."
   (workbench-delivery--goto 'board))
 (defun workbench-delivery-help () "Show a short keyboard reference." (interactive)
   (workbench-delivery--goto 'help))
-
-(load! "delivery-input")
 
 (provide 'workbench-delivery)
 ;;; delivery.el ends here

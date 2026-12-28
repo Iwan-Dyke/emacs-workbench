@@ -9,8 +9,6 @@
 (require 'subr-x)
 (require 'workbench-delivery-paint
          (expand-file-name "delivery-paint" (file-name-directory (macroexp-file-name))))
-(declare-function workbench-delivery-signals "delivery")
-(declare-function workbench-delivery-workflow "delivery")
 (defvar workbench-cc-canvas--zoom-levels)
 (defvar workbench-cc-canvas--image)
 (defvar workbench-delivery--model)
@@ -59,7 +57,7 @@ Return nil for a native tree when even one complete card cannot fit."
                              collect (cons r (list (+ pad x) top w ch))))
              (hits (mapcar (lambda (card) (cons (plist-get (car card) :id) (cdr card))) cards)))
         (when (>= area (* 66 unit))
-          (push (cons (if expanded #'workbench-delivery-workflow #'workbench-delivery-signals)
+          (push (cons (if expanded :workflow :signals)
                       (list pad bottom (- width (* 2 pad)) area)) hits))
         (list :width width :height height :k k :columns columns :zoom zoom
               :unit unit :pad pad :gap gap :top top :bottom bottom :area area

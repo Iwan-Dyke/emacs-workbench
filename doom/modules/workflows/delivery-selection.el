@@ -32,6 +32,39 @@
   (workbench-delivery--by-id (plist-get workbench-delivery--model :rows)
                              workbench-delivery--selected))
 
+(defvar workbench-cc-canvas--state)
+
+(defun workbench-delivery--current-flow ()
+  "Return the selected flow or point to the workflow creation command."
+  (or (plist-get (workbench-delivery--row) :flow)
+      (user-error "Press W to create a workflow first")))
+
+(defun workbench-delivery--read (prompt &optional initial)
+  "Read one private planning line using PROMPT and optional INITIAL."
+  (let ((history-length 0))
+    (string-trim (read-string prompt initial t))))
+
+(defun workbench-delivery--choose (prompt entries)
+  "Select one of ENTRIES by its unique label with PROMPT. Return its ID."
+  (unless entries (user-error "There are no options here"))
+  (let* ((history-length 0)
+         (completion-extra-properties '(:category workbench-delivery
+                                         :display-sort-function identity))
+         (answer (completing-read prompt entries nil t nil t)))
+    (cdr (or (assoc answer entries) (user-error "Select an entry")))))
+
+(defun workbench-delivery--key ()
+  "Return the key in focus, independently of the Jira assignee."
+  (pcase workbench-delivery--page
+    ((or 'detail 'source) workbench-delivery--ticket)
+    ('board (or (plist-get workbench-cc-canvas--state :selected) workbench-delivery--target))
+    ((or 'queue 'ready 'stories 'signals 'tasks 'backlog 'yesterday)
+     (or (cdr-safe workbench-delivery--target) workbench-delivery--target))
+    ('overview (let ((row (workbench-delivery--row)))
+                 (or (cdr-safe workbench-delivery--target)
+                     (car (plist-get row :feature-keys))
+                     (plist-get (plist-get row :focus) :key))))))
+
 (defun workbench-delivery--open-p (row)
   "Return non-nil if ROW is pinned open or contains the current ticket."
   (let ((id (plist-get row :id)))
