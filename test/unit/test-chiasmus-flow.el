@@ -34,12 +34,12 @@
     (should (equal (workbench-test-flow-ids page :route) '(6 0 1)))
     (setq page (workbench-flow-select page root))
     (setq page (workbench-flow-toggle (workbench-flow-move page 'right)))
-    (setq page (workbench-flow-toggle (workbench-flow-move page 'down)))
+    (setq page (workbench-flow-toggle (workbench-flow-move page 'down t)))
     (should (eq (workbench-graph-step-kind page (plist-get page :choice)) 'possible))
     (should (equal (workbench-test-flow-ids page) '(1 0 6 2 4 3 4)))
     (setq page (workbench-flow-toggle page))
     (should (equal (workbench-test-flow-ids page) '(1 0 6 2 4 3)))
-    (setq page (workbench-flow-move page 'up))
+    (setq page (workbench-flow-move page 'up t))
     (setq page (workbench-flow-toggle (workbench-flow-move page 'right)))
     (setq page (workbench-flow-move page 'right))
     (should (equal (workbench-test-flow-ids page :route) '(6 0 1 2 4 2)))
@@ -105,7 +105,12 @@
         (setq solo (workbench-flow-move solo dir))
         (should (eq path (plist-get solo :route))))
       (should (equal "save" (plist-get (plist-get solo :choice) :name)))
-      (let ((other (workbench-flow-move (workbench-flow-move start 'right) 'down)))
+      (let* ((right (workbench-flow-move start 'right))
+             (other (workbench-flow-move right 'down t))
+             (row (workbench-flow-move right 'down)))
+        ;; Canvas moves down the column. Text moves down to the open child.
+        (should (eq (plist-get row :column) (car (last path))))
+        (should (eq path (plist-get row :route)))
         (should (equal '(6 0 1 3) (workbench-test-flow-ids other :route)))
         (should (eq items (plist-get other :items)))
         (should (eq (plist-get other :column)
@@ -148,6 +153,36 @@
     (should (string-search " … -> "
                            (workbench-graph-text--flow-path
                             (list (list :item a) (list :item a) (list :item b)) 40)))))
+
+(ert-deftest chiasmus-flow/deep-path-crosses-open-branches-and-remembers-cycle-targets ()
+  (let* ((n 1100)
+         (graph (workbench-graph-read
+                 (json-serialize
+                  (list :version 1 :kind "explore" :languages ["python"] :skipped 0 :ambiguous 0
+                        :scope ["a.py" "b.py"]
+                        :nodes (vconcat (cl-loop for i from 1 to n
+                                                 collect (vector (% i 2) i (format "f%d" i) "definition" i)))
+                        :edges (vconcat (cl-loop for i from 1 below n collect (vector (1- i) i))
+                                        [[900 1]])))))
+         (root (aref (workbench-graph-nodes graph) 0))
+         (entry (workbench-graph-page (list :graph graph) (workbench-graph-focus graph root) 'function nil nil))
+         (start (workbench-flow-start entry))
+         (page (workbench-flow-toggle (workbench-flow-move start 'right)))
+         (open (workbench-flow-reveal page (cdar (last (workbench-flow-paths page)))))
+         (loop (seq-find (lambda (card) (plist-get card :cycle)) (plist-get open :items))))
+    (should (= n (length (plist-get open :route))))
+    (should (eq (plist-get loop :cycle) (plist-get page :column)))
+    (should (= (1+ n) (hash-table-count
+                       (workbench-graph-layout-boxes (workbench-graph-flow-layout open)))))))
+
+(ert-deftest chiasmus-flow/refresh-refuses-ambiguous-start-in-the-same-file ()
+  (let* ((page (workbench-flow-start (workbench-test-flow-page)))
+         (next (plist-get (workbench-test-flow-page) :graph))
+         (other (aref (workbench-graph-nodes next) 7)))
+    (setf (plist-get other :name) "report")
+    (should (workbench-flow-rebind page next))
+    (setf (plist-get other :line) 4)
+    (should-not (workbench-flow-rebind page next))))
 
 (provide 'test-chiasmus-flow)
 ;;; test-chiasmus-flow.el ends here

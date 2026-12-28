@@ -18,11 +18,14 @@
       (setq card (plist-get card :parent)))
     path))
 
-(defun workbench-flow--grow (graph branches card)
-  "Open CARD once in the private BRANCHES copy, never walking past a loop."
+(defun workbench-flow--grow (graph branches card &optional ancestors)
+  "Open CARD once in BRANCHES.  ANCESTORS indexes only the current path."
   (unless (or (plist-get card :cycle) (gethash card branches))
-    (let ((node (plist-get card :item)) (side (plist-get card :side))
-          (ancestors (workbench-flow--chain card)) children)
+    (unless ancestors
+      (setq ancestors (make-hash-table :test 'eq))
+      (dolist (step (workbench-flow--chain card))
+        (puthash (plist-get step :item) step ancestors)))
+    (let ((node (plist-get card :item)) (side (plist-get card :side)) children)
       (dolist (direction (if side (list side) '(:left :right)))
         (dolist (edge (workbench-flow--links graph node direction))
           (let* ((next (car edge)) (left (eq direction :left))
@@ -30,7 +33,7 @@
                                 (workbench-graph-between graph node next)))))
             (push (list :item next :parent card :side direction :fact fact
                         :depth (+ (plist-get card :depth) (if left -1 1))
-                        :cycle (cl-find next ancestors :key (lambda (c) (plist-get c :item))))
+                        :cycle (gethash next ancestors))
                   children))))
       (when children (puthash card (nreverse children) branches)))))
 
@@ -139,15 +142,17 @@ Choosing a new branch or an explicit ENDPOINT replaces only that side."
                              branches (or card root)))))
 
 (defun workbench-flow-move (page direction &optional graphical)
-  "Move horizontally along calls or vertically within a depth column."
+  "Follow calls horizontally.  Move vertically by column or by text row.
+GRAPHICAL means the displayed items occupy multiple columns."
   (let* ((card (plist-get page :column)) (depth (plist-get card :depth))
          (route (plist-get page :route))
          (side (pcase direction ('left :left) ('right :right))) next)
     (cond
-     ((plist-get page :solo)
-      (let* ((stride (if (and graphical (not side)) (workbench-flow-columns page) 1))
-             (index (+ (cl-position card route) (if (memq direction '(left up)) (- stride) stride))))
-        (when (>= index 0) (setq next (nth index route)))))
+     ((or (plist-get page :solo) (not (or side graphical)))
+      (let* ((rows (if (plist-get page :solo) route (plist-get page :items)))
+             (stride (if (and graphical (not side)) (workbench-flow-columns page) 1))
+             (index (+ (cl-position card rows) (if (memq direction '(left up)) (- stride) stride))))
+        (when (>= index 0) (setq next (nth index rows)))))
      ((and side (/= depth 0) (not (eq side (plist-get card :side))))
       (setq next (plist-get card :parent)))
      (side
@@ -192,10 +197,13 @@ Never change direction at a common caller or a shared dependency."
 (defun workbench-flow-reveal (page path)
   "Expose PATH in one update, keeping all other branches in PAGE intact."
   (let ((side (car path)) (steps (reverse (cdr path))) (card (plist-get page :root))
+        (ancestors (make-hash-table :test 'eq))
         (branches (copy-hash-table (plist-get page :branches))))
     (unless (eq (pop steps) (plist-get card :item)) (user-error "Start changed"))
     (dolist (item steps)
-      (workbench-flow--grow (plist-get page :graph) branches card)
+      ;; Reuse the prefix, including branches that were already open.
+      (puthash (plist-get card :item) card ancestors)
+      (workbench-flow--grow (plist-get page :graph) branches card ancestors)
       (setq card (or (seq-find (lambda (c) (and (eq (plist-get c :item) item)
                                                 (eq (plist-get c :side) side)))
                                (gethash card branches))
@@ -210,9 +218,10 @@ Never change direction at a common caller or a shared dependency."
              (named (seq-filter (lambda (n) (and (equal (plist-get n :name) (plist-get item :name))
                                                   (eq (plist-get n :kind) (plist-get item :kind))))
                                 (workbench-graph-members graph file))))
-        (if (cdr named)
-            (cl-find (plist-get item :line) named :key (lambda (n) (plist-get n :line)))
-          (car named))))))
+        (when (cdr named)
+          (setq named (seq-filter (lambda (n) (equal (plist-get n :line) (plist-get item :line)))
+                                  named)))
+        (unless (cdr named) (car named))))))
 
 (defun workbench-flow-rebind (page graph)
   "Replay connected branches of PAGE in GRAPH, or nil if the start vanished.

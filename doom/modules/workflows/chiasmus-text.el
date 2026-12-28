@@ -282,7 +282,7 @@
   "Show a complete path or both named endpoints when space is tight."
   (let* ((names (mapcar (lambda (c) (plist-get (plist-get c :item) :name)) route))
          (path (string-join names " -> "))
-         (w (max 1 (/ (- width 7) 2))))
+         (w (max 1 (/ (- width 6) 2))))
     (if (<= (string-width path) width) path
       (concat (workbench-flow-name (plist-get (car route) :item) w #'string-width)
               (if (cddr route) " … -> " " -> ")
