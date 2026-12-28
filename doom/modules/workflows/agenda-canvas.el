@@ -57,13 +57,16 @@ Use logical pixels. Keep the selected row and a little context in view."
          (y (if compact 54 69)) (h (if compact 43 57))
          (mark (if narrow 0 (workbench-panel-emblem brush pad 32 30 45)))
          (x (+ pad (if (zerop mark) 0 (+ mark 12))))
-         (controls (if narrow 104 228)))
+         (find (and (>= w 760) (plist-get model :searchable)))
+         (controls (cond (narrow 104) (find 324) (t 228))))
     (workbench-canvas-label-at brush 2 "Work Agenda" x (if compact 14 21)
                                (- right x controls) :fg)
     (workbench-canvas-label-at brush 0 (plist-get model :message) x (if compact 36 45)
                                (- right x (if narrow 0 controls))
                                (if (plist-get model :warning) :warn :muted))
-    (workbench-agenda--button brush (- right controls) (if narrow 1 12)
+    (when find
+      (workbench-agenda--button brush (- right controls) 12 88 34 "/  Find" dispatch 'find))
+    (workbench-agenda--button brush (- right (if narrow 104 228)) (if narrow 1 12)
                               (if narrow 64 117) (if narrow 24 34)
                               (if narrow "o  Org" "o  Org & Jira") dispatch 'org)
     (workbench-agenda--button brush (- right (if narrow 32 102)) (if narrow 1 12)
@@ -187,7 +190,10 @@ Without DISPATCH, reuse the existing click targets on the current page."
     (if inspector
         (let* ((x (+ pad (plist-get layout :list-width) 18))
                (open (equal "open" (plist-get (plist-get model :row) :status)))
-               (h (min (if open 420 377) (- (plist-get layout :bottom) top 7))))
+               ;; Align the decision panel with a row edge when there is room.
+               (step (plist-get layout :row))
+               (h (- (min (* step (floor 420 step)) (- (plist-get layout :bottom) top))
+                     7 (if open 0 43))))
           (unless dispatch
             (workbench-canvas-box brush (- x 2) (- top 2) (+ inspector 4) (+ h 4) :bg))
           (workbench-agenda--inspector brush x top inspector h model dispatch))
@@ -236,9 +242,9 @@ Without DISPATCH, reuse the existing click targets on the current page."
       (workbench-agenda--paint-selection brush layout model dispatch))
     (workbench-canvas-box brush pad (- height 37) area 1 :line)
     (workbench-canvas-label-at
-     brush 0 (cond ((< area 480) "j/k move   h/l lists   i details   q back   ? keys")
+     brush 0 (cond ((< area 480) "j/k move   h/l lists   / find   i details   ? keys")
                    ((or (< area 760) (not rows) (not (plist-get model :writable)))
-                    "j/k move    h/l lists    i details    r refresh    q back    ? keys")
+                    "j/k move    h/l lists    / find    i details    r refresh    q back    ? keys")
                    (t (concat "j/k move     h/l lists     i details     "
                               (workbench-agenda-hint (plist-get model :section))
                               "     q back     ? keys")))

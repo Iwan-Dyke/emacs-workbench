@@ -146,7 +146,8 @@ terminal input and agent escape keys.
 | `SPC n d`, `SPC n j` | Discover design decisions or open `jira.org` |
 
 In [Work Agenda](agenda.md), `j` and `k` move, `h` and `l` change lists and
-`i` opens evidence. `1`, `2` and `3` set Focus, Next and Later. Use `a` to
+`i` opens evidence. `/` finds an action across all lists. `1`, `2` and `3`
+set Focus, Next and Later. Use `a` to
 accept, `d` to dismiss, `x` to complete, `u` to reopen and `o` for Org Today.
 
 In Org Agenda, `j` and `k` move, `RET` visits the item, `o` opens a link, `r`

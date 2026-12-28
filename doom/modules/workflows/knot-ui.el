@@ -1,5 +1,7 @@
 ;;; knot-ui.el --- KNOT layout, refresh and commands -*- lexical-binding: t; -*-
 
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
 (require 'workbench-knot-labels
@@ -371,18 +373,10 @@
         (if window (select-window window) (switch-to-buffer buffer))))
     (workbench-knot--redraw s)))
 
-(defun workbench-knot--choose (prompt candidates)
-  "Use numbered suffixes so duplicate labels remain distinct."
-  (unless candidates (user-error "No matches"))
-  (let* ((history-add-new-input nil)
-         (choices (cl-loop for (label . key) in candidates for n from 1
-                           collect (cons (format "%s   · %d" label n) key))))
-    (cdr (assoc (completing-read prompt choices nil t nil t) choices))))
-
 (defun workbench-knot-search ()
   (interactive)
   (let* ((s workbench-knot--current)
-         (id (workbench-knot--choose
+         (id (workbench-view-choose-private
               "Find in KNOT  "
               (mapcar (lambda (id)
                         (let* ((node (workbench-knot--node s id)) (title (gethash "title" node)))
@@ -406,7 +400,7 @@
   (let* ((s workbench-knot--current) (node (workbench-knot--node s)))
     (unless node (user-error "No selected record"))
     (workbench-knot--inspect-edge
-     s (workbench-knot--choose
+     s (workbench-view-choose-private
         "Relationship  "
         (mapcar (lambda (key) (cons (workbench-knot--label s (workbench-knot--relation s key)) key))
                 (gethash "edges" node))))))
@@ -417,7 +411,7 @@
          (edge (workbench-knot--relation s)))
     (workbench-knot--read
      s nil (cond ((cdr pins)
-                  (workbench-knot--choose
+                  (workbench-view-choose-private
                    "Passage  " (mapcar (lambda (p) (cons (gethash "quote" p) p)) pins)))
                  (pins (car pins))
                  ;; A navigation link names a revision but makes no quotation.
@@ -457,7 +451,7 @@
                                                          (get-buffer-window (workbench-knot--view s 'inspector)))))
           (workbench-knot--layout s (and (workbench-knot--inspector s) 'inspector)))
       (?t (setf (workbench-knot--filter s)
-                (workbench-knot--choose
+                (workbench-view-choose-private
                  "Library theme  " (cons '("All themes")
                                           (mapcar (lambda (v) (cons v v)) (workbench-knot--get s "themes"))))
                 (workbench-knot--library s) t)

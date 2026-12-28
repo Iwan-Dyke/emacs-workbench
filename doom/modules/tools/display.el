@@ -2,10 +2,21 @@
 
 ;; Shared window handling and rendering for Workbench views.
 
+(require 'cl-lib)
+
 (declare-function hl-line-highlight "hl-line")
 (declare-function evil-define-key* "ext:evil-core")
 (declare-function evil-set-initial-state "ext:evil-core")
 (defvar hl-line-overlay)
+
+(defun workbench-view-choose-private (prompt candidates)
+  "Return the value of a labelled entry in CANDIDATES without saving history.
+Use numbered suffixes so even identical labels remain distinct."
+  (unless candidates (user-error "No matches"))
+  (let* ((history-add-new-input nil)
+         (choices (cl-loop for (label . value) in candidates for n from 1
+                           collect (cons (format "%s   · %d" label n) value))))
+    (cdr (assoc (completing-read prompt choices nil t nil t) choices))))
 
 (defun workbench-view-bind-keys (map bindings &optional mode)
   "Install BINDINGS in MAP and its Evil normal state, in the same order.

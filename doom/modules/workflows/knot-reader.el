@@ -1,5 +1,7 @@
 ;;; knot-reader.el --- Native text and immutable evidence -*- lexical-binding: t; -*-
 
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
 (declare-function workbench-knot-preview-slides "knot-slides")
@@ -17,7 +19,6 @@
 (declare-function workbench-knot--header-button "knot-tabs")
 (declare-function workbench-knot--save-place "knot-tabs")
 (declare-function workbench-knot--tabs "knot-tabs")
-(declare-function workbench-knot--choose "knot-ui")
 (declare-function workbench-knot--status "knot-ui")
 (declare-function workbench-knot--title "knot-labels")
 
@@ -143,7 +144,7 @@
                                        (when (workbench-knot--node s workbench-knot--note-id)
                                          (workbench-knot--title s workbench-knot--note-id))
                                        (buffer-name)) b))))
-         (buffer (workbench-knot--choose "Draft  " drafts)))
+         (buffer (workbench-view-choose-private "Draft  " drafts)))
     (workbench-knot--save-place s)
     (delete-other-windows)
     (switch-to-buffer buffer)

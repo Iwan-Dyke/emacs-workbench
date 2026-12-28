@@ -30,6 +30,7 @@ pages. Otherwise it opens [Org Today](knowledge.md). Personal keeps Org Today.
 | `j` / `k`, arrows, wheel | Move down or up. `gg` and `G` jump to the ends |
 | `h` / `l`, left / right, `Shift-Tab` / `Tab` | Previous or next list, cycling through Open, Review, Done and Dismissed |
 | `i` or `RET` | Toggle full evidence. `j` / `k` still move between actions |
+| `/` | Find a title, notebook page, priority or list across all cached actions. The search stays out of minibuffer history |
 | `1` / `2` / `3` | Set Focus, Next or Later on an open action |
 | `a` / `d` | Accept a suggestion, or dismiss an open action or suggestion |
 | `x` / `u` | Complete an open action, or reopen a completed or dismissed one |

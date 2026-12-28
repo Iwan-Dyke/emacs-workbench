@@ -19,6 +19,9 @@
 
 (defun workbench-agenda--text-header (model dispatch)
   (insert (propertize "Work Agenda" 'face '(:inherit bold :height 1.3)) "    ")
+  (when (plist-get model :searchable)
+    (workbench-agenda--link "[/] Find" 'find dispatch)
+    (insert "   "))
   (workbench-agenda--link "[o] Org & Jira" 'org dispatch)
   (insert "   ")
   (workbench-agenda--link "[r] Refresh" 'refresh dispatch)
@@ -92,7 +95,7 @@
                                 (when-let* ((changed (plist-get row :changed)))
                                   (concat "   ·   Last decision " (substring changed 0 10)))
                                 "   ·   Dates in UTC") 'face 'shadow)
-            "\n\nj/k move between actions   q return   r refresh\n")
+            "\n\nj/k move between actions   / find   q return   r refresh\n")
     (add-text-properties (point-min) (point-max) '(line-prefix "   " wrap-prefix "   "))
     (goto-char (point-min))))
 

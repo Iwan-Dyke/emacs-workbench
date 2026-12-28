@@ -80,6 +80,7 @@
 (defun workbench-agenda--model ()
   (let ((items (plist-get workbench-agenda--snapshot :items)))
     (list :tabs (workbench-agenda-tabs items) :section workbench-agenda--section
+          :searchable (and items t)
           :row (workbench-agenda--row) :rows workbench-agenda--rows
           :index workbench-agenda--index :start workbench-agenda--start
           :verified (and workbench-agenda--snapshot t)
@@ -110,6 +111,8 @@
      (when item '(("i" workbench-agenda-details "Toggle notebook evidence" "source details")
                   ("j" workbench-agenda-next "Next action")
                   ("k" workbench-agenda-previous "Previous action")))
+     (when (plist-get model :searchable)
+       '(("/" workbench-agenda-find "Find a notebook action" "search list page")))
      '(("l" workbench-agenda-next-list "Next list" "review done dismissed")
        ("h" workbench-agenda-previous-list "Previous list")
        ("o" workbench-agenda-org "Open scheduled Today and Jira" "org")
@@ -243,10 +246,29 @@
       (setq workbench-agenda--notice nil)
       (workbench-agenda--draw))))
 
-(defun workbench-agenda--list (section)
-  (setq workbench-agenda--section section workbench-agenda--index 0 workbench-agenda--notice nil)
-  (workbench-agenda--project)
+(defun workbench-agenda--list (section &optional id)
+  (setq workbench-agenda--section section workbench-agenda--index 0
+        workbench-agenda--detail nil workbench-agenda--notice nil)
+  (workbench-agenda--project id)
   (workbench-agenda--draw))
+
+(defun workbench-agenda-find ()
+  "Jump to a cached action across all four lists, without saving history."
+  (interactive)
+  (let* ((snapshot workbench-agenda--snapshot)
+         (choices
+          (cl-loop for row in (plist-get snapshot :items)
+                   for status = (plist-get row :status)
+                   for label = (if (equal status "open")
+                                   (concat "Open · " (capitalize (plist-get row :priority)))
+                                 (capitalize status))
+                   collect (cons (string-join (list (plist-get row :title) label
+                                                    (workbench-agenda-location row)) "    ")
+                                 row)))
+         (target (workbench-view-choose-private "Find action  " choices)))
+    (unless (and target (eq snapshot workbench-agenda--snapshot))
+      (user-error "Check the latest list and select the action again"))
+    (workbench-agenda--list (plist-get target :status) (plist-get target :id))))
 
 (defun workbench-agenda--cycle (delta)
   (let* ((keys (mapcar #'car workbench-agenda-sections))
@@ -289,6 +311,7 @@
     ('back (workbench-agenda-back))
     ('org (workbench-agenda-org))
     ('refresh (workbench-agenda-refresh))
+    ('find (workbench-agenda-find))
     ('details (workbench-agenda-details))
     ((pred stringp) (workbench-agenda--list action))
     (`(,kind . ,id)
@@ -314,6 +337,7 @@
    ("a" workbench-agenda-accept) ("d" workbench-agenda-dismiss)
    (("i" "RET" "<return>") workbench-agenda-details)
    ("o" workbench-agenda-org) ("r" workbench-agenda-refresh)
+   ("/" workbench-agenda-find)
    ("q" workbench-agenda-back) ("?" workbench/find-action))
  'workbench-agenda-mode)
 (workbench-view-bind-keys workbench-agenda-mode-map workbench-panel-keys)
