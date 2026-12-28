@@ -1,0 +1,82 @@
+// Reuse the public Tree-sitter packages in Chiasmus's lockfile. Its parser
+// and grammars share an ABI different from Workbench's Emacs Lisp grammar.
+import { createRequire } from "node:module";
+import { alternatives } from "./dispatch.mjs";
+const grammar = createRequire(import.meta.resolve("chiasmus/graph"));
+const parsers = new Map();
+
+function parserFor(language) {
+  if (!parsers.has(language)) {
+    const parser = new (grammar("tree-sitter"))();
+    const syntax = language === "tsx" || language === "typescript" ?
+      grammar("tree-sitter-typescript")[language] : grammar("tree-sitter-" + language);
+    parser.setLanguage(syntax);
+    parsers.set(language, parser);
+  }
+  return parsers.get(language);
+}
+
+const field = (node, name) => node?.childForFieldName(name);
+const identifier = node => node?.type === "identifier" ? node.text : undefined;
+const unwrap = node => node?.type === "parenthesized_expression" ? node.firstNamedChild : node;
+
+// Only the invoked expression or an immediately preceding simple assignment.
+// Nothing crosses a statement, scope or mutable rebinding.
+function expression(call) {
+  const fn = unwrap(field(call, "function"));
+  if (!identifier(fn)) return fn;
+  const statement = call.parent;
+  if (!["expression_statement", "return_statement"].includes(statement.type)) return;
+  const previous = statement.previousNamedSibling;
+  if (!previous || previous.namedChildCount !== 1) return;
+  const binding = previous.firstNamedChild;
+  if (binding.type === "assignment" && identifier(field(binding, "left")) === fn.text)
+    return unwrap(field(binding, "right"));
+  if (binding.type === "variable_declarator" && identifier(field(binding, "name")) === fn.text)
+    return unwrap(field(binding, "value"));
+}
+
+function owner(call, definitions) {
+  for (let node = call.parent; node; node = node.parent) {
+    if (node.type === "lambda") return;
+    if (!["function_definition", "function_declaration", "method_definition",
+          "arrow_function", "function_expression"].includes(node.type)) continue;
+    const name = identifier(field(node, "name")) ??
+      (node.parent.type === "variable_declarator" ? identifier(field(node.parent, "name")) : undefined);
+    const def = definitions.get(name);
+    if (!def || node.hasError || def.line !== node.startPosition.row + 1) return;
+    const params = field(node, "parameters")?.descendantsOfType("identifier") ?? [];
+    return {def, node, params: [field(node, "parameter")?.text, ...params.map(n => n.text)]};
+  }
+}
+
+export function conditionalCalls(graph, inputs) {
+  const byFile = new Map();
+  for (const def of graph.defines) {
+    if (!byFile.has(def.file)) byFile.set(def.file, new Map());
+    byFile.get(def.file).set(def.name, def);
+  }
+  for (const {path, content} of inputs) {
+    const lang = /\.pyw?$/i.test(path) ? "python" : /\.tsx$/i.test(path) ? "tsx" :
+      /\.[mc]?ts$/i.test(path) ? "typescript" : /\.[mc]?jsx?$/i.test(path) ? "javascript" : null;
+    const defs = byFile.get(path);
+    if (!lang || !defs || !content.includes(lang === "python" ? "else" : "?")) continue;
+    const imports = new Set(graph.imports.filter(i => i.file === path).map(i => i.name));
+    const tree = parserFor(lang).parse(content, null, {bufferSize: content.length * 4 + 1024});
+    const python = lang === "python";
+    for (const call of tree.rootNode.descendantsOfType(python ? "call" : "call_expression")) {
+      const expr = expression(call);
+      if (expr?.type !== (python ? "conditional_expression" : "ternary_expression")) continue;
+      const scope = owner(call, defs);
+      if (!scope) continue;
+      const choices = python ? [expr.firstNamedChild, expr.lastNamedChild] :
+        [field(expr, "consequence"), field(expr, "alternative")];
+      for (const branch of choices) {
+        const callee = identifier(unwrap(branch));
+        if (!callee || scope.params.includes(callee) || !(defs.has(callee) || imports.has(callee))) continue;
+        scope.def.endLine ??= scope.node.endPosition.row + 1;
+        (scope.def[alternatives] ??= []).push({callee, via: "conditional", line: call.startPosition.row + 1});
+      }
+    }
+  }
+}

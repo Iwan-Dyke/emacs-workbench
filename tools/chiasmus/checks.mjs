@@ -326,6 +326,57 @@ test("possible targets respect local bindings, resolution, stubs and language sc
     .map(([,b,line,via]) => [nodes[b][2],line,via]), [["one",2,"funcall"],["one",5,"mapcar"]]);
 });
 
+test("conditional calls offer both alternatives while runtime evidence contains only the call taken", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"app.py"), `from renderer import grid, chart
+def render(preview):
+    draw = grid if preview else chart
+    return draw()
+def alt(chart):
+    return (grid if True else chart)()
+def unrelated():
+    fn = grid if True else chart
+    fn = None
+    return fn()
+render(True)
+`);
+  writeFileSync(join(cwd,"renderer.py"), "def grid(): pass\ndef chart(): pass\n");
+  track(cwd);
+  const result = trace(cwd,"--explore","--source=app.py");
+  assert.equal(result.status,0,result.stderr);
+  const {nodes,edges,possible} = JSON.parse(result.stdout);
+  assert.deepEqual(edges,[]);
+  assert.deepEqual(possible.map(([a,b,line]) => [nodes[a][2], nodes[b][2], line]),
+                   [["render","grid",4],["render","chart",4],["alt","grid",6]]);
+  const run = observe(cwd,"app.py");
+  assert.equal(run.status,0,run.stderr);
+  const output = JSON.parse(readFileSync(join(cwd,"calls.json"),"utf8"));
+  assert.deepEqual(output.edges.map(pair => pair.map(i => output.nodes[i][2])),[["render","grid"]]);
+});
+
+test("conditional JavaScript and TypeScript targets exclude predicates, parameters and comments", t => {
+  for (const ext of ["ts","js","tsx"]) {
+    const cwd = scratch(t);
+    writeFileSync(join(cwd,"module."+ext), `function grid() {}
+function chart() {}
+function flag() {}
+function display() {
+  const handler = flag() ? grid : chart;
+  return handler();
+}
+const alt = (grid) => (flag() ? grid : chart)();
+// (flag() ? grid : chart)();
+const other = () => flag() ? "grid" : "chart";
+`);
+    track(cwd);
+    const result = trace(cwd,"--explore","--source=module."+ext);
+    assert.equal(result.status,0,result.stderr);
+    const {nodes,possible} = JSON.parse(result.stdout);
+    assert.deepEqual(possible.map(([a,b,line]) => [nodes[a][2],nodes[b][2],line]),
+                     [["display","grid",6],["display","chart",6],["alt","chart",8]], ext);
+  }
+});
+
 test("a Go package cannot inherit the parent checkout's module", t => {
   const cwd = scratch(t), child = join(cwd, "child");
   mkdirSync(child);
