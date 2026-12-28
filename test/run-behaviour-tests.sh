@@ -161,6 +161,7 @@ else
     test_ai_workspace
     test_ai_context
     test_trace
+    test_chiasmus
     test_files_workspace
     test_popup_terminal
     test_popup_magit

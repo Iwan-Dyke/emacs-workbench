@@ -135,3 +135,82 @@ test_trace() {
                (+workspace-switch "ai")
                (+workspace-kill "trace-test" t))))'
 }
+
+test_chiasmus() {
+    info "── Chiasmus workspace popup ──"
+    assert_true "Graph is on demand and keeps the Trace and cancel bindings" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (and (not (featurep (quote workbench-chiasmus)))
+                (eq (key-binding (kbd "C-S-g")) (quote workbench/toggle-chiasmus))
+                (eq (key-binding (kbd "C-g")) (quote doom/escape))))'
+    [[ -f "$REPO_ROOT/tools/chiasmus/node_modules/chiasmus/dist/mcp-server.js" ]] || return 0
+    local TIMEOUT=34
+    assert_true "Ctrl-Shift-G maps the function at point, then Evil and mouse traverse the saved graph" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (+workspace-switch "graph-test" t)
+           (find-file (expand-file-name "doom/modules/tools/terminals.el" (getenv "WORKBENCH_TEST_ROOT")))
+           (goto-char (point-min))
+           (search-forward "defun workbench--popup-terminal-buffer-name")
+           (backward-char 3)
+           (setq workbench-test-graph-editor (selected-window)
+                 workbench-test-graph-peer (split-window-below)
+                 workbench-trace-program (getenv "WORKBENCH_TEST_LAUNCHER"))
+           (set-window-buffer workbench-test-graph-peer (get-buffer-create "*scratch*"))
+           (execute-kbd-macro (kbd "C-S-g"))
+           (setq workbench-test-graph-buffer (current-buffer))
+           (with-timeout (27 (error "Chiasmus did not finish"))
+             (while (gethash workbench-test-graph-buffer workbench-async--processes)
+               (accept-process-output nil 0.05)))
+           (setq workbench-test-graph-data (plist-get workbench-chiasmus--page :graph))
+           (and (eq major-mode (quote workbench-chiasmus-mode))
+                (eq evil-state (quote normal)) (one-window-p)
+                (eq (plist-get workbench-chiasmus--page :level) (quote function))
+                (equal (plist-get (plist-get workbench-chiasmus--page :target) :name)
+                       "workbench--popup-terminal-buffer-name")
+                (not workbench-context--share)
+                (progn (execute-kbd-macro (kbd "h h h"))
+                       (eq (plist-get workbench-chiasmus--page :level) (quote repo)))
+                (progn (execute-kbd-macro (kbd "RET l"))
+                       (eq (plist-get workbench-chiasmus--page :level) (quote file)))
+                (progn (execute-kbd-macro (kbd "l i j v"))
+                       (and (not workbench-graph--display)
+                            (string-search "Candidate tests" (buffer-string))))
+                (progn (execute-kbd-macro (kbd "v")) (redisplay t)
+                       (if (not (workbench-graph-fit (workbench-graph--geometry (selected-window))))
+                           t
+                         (let* ((scale (plist-get workbench-graph--display :scale))
+                                (x (+ (round (* scale 110))
+                                      (/ (- (window-body-width nil t) (floor (* scale 1534))) 2)))
+                                (pos (posn-at-x-y x (round (* scale 465)) (selected-window))))
+                           (funcall (key-binding [mouse-1]) (list (quote mouse-1) pos))
+                           (eq (plist-get workbench-chiasmus--page :level) (quote function)))))))'
+
+    assert_true "q restores both editor panes, SPC a g resumes and RET visits a test" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (set-buffer (window-buffer))
+           (unless (eq (plist-get workbench-chiasmus--page :level) (quote impact))
+             (execute-kbd-macro (kbd "i")))
+           (let ((selected (plist-get workbench-chiasmus--page :choice)))
+             (execute-kbd-macro (kbd "q"))
+             (and selected (eq workbench-test-graph-editor (selected-window))
+                  (window-live-p workbench-test-graph-peer)
+                  (eq (key-binding (kbd "SPC a t")) (quote workbench/trace))
+                  (progn (execute-kbd-macro (kbd "SPC a g"))
+                         (eq (current-buffer) workbench-test-graph-buffer))
+                  (eq selected (plist-get workbench-chiasmus--page :choice))
+                  (eq workbench-test-graph-data (plist-get workbench-chiasmus--page :graph))
+                  (progn (execute-kbd-macro (kbd "RET"))
+                         (and (equal (file-relative-name buffer-file-name (getenv "WORKBENCH_TEST_ROOT"))
+                                     (plist-get selected :file))
+                              (= (line-number-at-pos) (plist-get selected :line))
+                              (looking-at-p "(ert-deftest"))))))'
+
+    assert_true "Closing the workspace discards its graph without starting another service" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (+workspace-switch "ai")
+           (+workspace-kill "graph-test" t)
+           (setq workbench-trace-program nil workbench-test-graph-data nil)
+           (and (not (buffer-live-p workbench-test-graph-buffer))
+                (not (gethash workbench-test-graph-buffer workbench-async--processes))
+                (not workbench-context--share)))'
+}
