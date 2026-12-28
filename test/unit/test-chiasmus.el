@@ -426,6 +426,17 @@
       (should (equal "draw" (plist-get (plist-get workbench-chiasmus--page :target) :name)))
       (should (= (length calls) 1)))))
 
+(ert-deftest chiasmus/cursor-inside-nested-definition-selects-the-inner-card ()
+  (let* ((json (json-serialize
+                '(:kind "explore" :version 1 :languages ["python"] :skipped 0 :ambiguous 0
+                  :scope ["app.py"] :nodes [[0 1 "Screen" "definition" 12]
+                                            [0 2 "render" "definition" 9]
+                                            [0 4 "title" "definition" 6]] :edges [])))
+         (graph (workbench-graph-read json)))
+    (pcase-dolist (`(,line . ,name) '((1 . "Screen") (2 . "render") (5 . "title")
+                                      (7 . "render") (10 . "Screen") (15 . "app.py")))
+      (should (equal name (plist-get (workbench-graph-locate graph "app.py" nil line) :name))))))
+
 (ert-deftest chiasmus/arrows-follow-the-map-not-the-list-or-level ()
   (let* ((boxes (make-hash-table :test 'eq))
          (layout (make-workbench-graph-layout :boxes boxes))

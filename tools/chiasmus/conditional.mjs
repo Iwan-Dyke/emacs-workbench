@@ -46,7 +46,7 @@ function owner(call, definitions) {
     const def = definitions.get(name);
     if (!def || node.hasError || def.line !== node.startPosition.row + 1) return;
     const params = field(node, "parameters")?.descendantsOfType("identifier") ?? [];
-    return {def, node, params: [field(node, "parameter")?.text, ...params.map(n => n.text)]};
+    return {def, params: [field(node, "parameter")?.text, ...params.map(n => n.text)]};
   }
 }
 
@@ -55,21 +55,53 @@ function callName(call) {
   return identifier(fn) ?? identifier(field(fn, "property")) ?? identifier(field(fn, "attribute"));
 }
 
-export function conditionalCalls(graph, inputs) {
+// The pinned extractor gives us start lines, but generally no end lines.
+// Match its definitions, never add a node just because the parser saw one.
+const declarations = {
+  python: ["function_definition", "class_definition"],
+  go: ["function_declaration", "method_declaration", "type_spec"],
+  rust: ["function_item", "function_signature_item", "struct_item", "enum_item", "trait_item"]
+};
+const jsDeclarations = ["function_declaration", "method_definition", "class_declaration", "variable_declarator"];
+
+function annotateRanges(root, lang, definitions) {
+  const spans = new Map();
+  for (const node of root.descendantsOfType(declarations[lang] ?? jsDeclarations)) {
+    const name = field(node, "name")?.text;
+    if (!name || node.hasError) continue;
+    // For arrow functions the extractor records the start of the declaration.
+    const variable = node.type === "variable_declarator";
+    if (variable && field(node, "value")?.type !== "arrow_function") continue;
+    const start = (variable ? node.parent : node).startPosition.row + 1;
+    const key = start + ":" + name;
+    spans.set(key, spans.has(key) ? 0 : node.endPosition.row + 1);
+  }
+  for (const def of definitions) {
+    const name = lang === "go" ? def.name.split(".").at(-1) : def.name;
+    const end = spans.get(def.line + ":" + name);
+    if (end) def.endLine ??= end;
+  }
+}
+
+export function annotateExplorer(graph, inputs) {
   const byFile = new Map();
   const shadowed = new Map();
   for (const def of graph.defines) {
-    if (!byFile.has(def.file)) byFile.set(def.file, new Map());
-    byFile.get(def.file).set(def.name, def);
+    if (!byFile.has(def.file)) byFile.set(def.file, []);
+    byFile.get(def.file).push(def);
   }
   for (const {path, content} of inputs) {
     const lang = /\.pyw?$/i.test(path) ? "python" : /\.tsx$/i.test(path) ? "tsx" :
-      /\.[mc]?ts$/i.test(path) ? "typescript" : /\.[mc]?jsx?$/i.test(path) ? "javascript" : null;
-    const defs = byFile.get(path);
-    if (!lang || !defs || !content.includes(lang === "python" ? "else" : "?")) continue;
-    const imports = new Set(graph.imports.filter(i => i.file === path).map(i => i.name));
+      /\.[mc]?ts$/i.test(path) ? "typescript" : /\.[mc]?jsx?$/i.test(path) ? "javascript" :
+      /\.go$/i.test(path) ? "go" : /\.rs$/i.test(path) ? "rust" : null;
+    const definitions = byFile.get(path);
+    if (!lang || !definitions) continue;
     const tree = parserFor(lang).parse(content, null, {bufferSize: content.length * 4 + 1024});
+    annotateRanges(tree.rootNode, lang, definitions);
     const python = lang === "python";
+    if (lang === "go" || lang === "rust" || !content.includes(python ? "else" : "?")) continue;
+    const defs = new Map(definitions.map(def => [def.name, def]));
+    const imports = new Set(graph.imports.filter(i => i.file === path).map(i => i.name));
     const calls = tree.rootNode.descendantsOfType(python ? "call" : "call_expression");
     const local = new Set();
     for (const call of calls) {
@@ -90,7 +122,6 @@ export function conditionalCalls(graph, inputs) {
       for (const branch of choices) {
         const callee = identifier(unwrap(branch));
         if (!callee || scope.params.includes(callee) || !(defs.has(callee) || imports.has(callee))) continue;
-        scope.def.endLine ??= scope.node.endPosition.row + 1;
         (scope.def[alternatives] ??= []).push({callee, via: "conditional", line: call.startPosition.row + 1});
       }
     }

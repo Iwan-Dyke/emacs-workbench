@@ -275,6 +275,32 @@ test("the explorer uses the same saved edges, registrations and language boundar
   assert.equal(trace(cwd,"--explore","--from=preview").status,1);
 });
 
+test("explorer source ranges stop at the right definition, including nested and repeated names", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"data.py"),
+    "class One:\n  def show(self):\n    return 1\n\n" +
+    "class Two:\n  def show(self):\n    def render():\n      return 2\n    return render()\n");
+  writeFileSync(join(cwd,"render.js"),
+    "function start() {\n  return draw();\n}\nconst draw = () => {\n  return 3;\n};\n");
+  writeFileSync(join(cwd,"render.tsx"), "class Screen {\n  draw() {\n    return <p />;\n  }\n}\n");
+  writeFileSync(join(cwd,"display.go"), "package display\nfunc Draw() int {\n  return 1\n}\n");
+  writeFileSync(join(cwd,"display.rs"), "fn draw() {\n    let n = 1;\n}\n");
+  writeFileSync(join(cwd,"events.el"), "(add-hook 'test-hook\n          #'render)\n(defun render () nil)\n");
+  track(cwd);
+  const result = trace(cwd,"--explore");
+  assert.equal(result.status,0,result.stderr);
+  const {scope,nodes} = JSON.parse(result.stdout);
+  function spans(file) {
+    return nodes.filter(row => row[0] === scope.indexOf(file)).map(row => [row[1],row[4]]);
+  }
+  assert.deepEqual(spans("data.py"),[[1,3],[2,3],[5,9],[6,9],[7,8]]);
+  assert.deepEqual(spans("render.js"),[[1,3],[4,6]]);
+  assert.deepEqual(spans("render.tsx"),[[1,5],[2,4]]);
+  assert.deepEqual(spans("display.go"),[[2,4]]);
+  assert.deepEqual(spans("display.rs"),[[1,3]]);
+  assert.deepEqual(spans("events.el"),[[3,3],[1,2]]);
+});
+
 test("the explorer honours exclusions, keeps isolated files and omits ambiguous edges", t => {
   const cwd = scratch(t);
   writeFileSync(join(cwd,"duplicate.el"),"(defun excerpt () nil)\n");

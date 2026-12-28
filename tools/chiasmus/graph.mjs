@@ -90,7 +90,7 @@ export function explore(graphs, scope) {
     const { outgoing, uncertain, unique } = index(defines, calls);
     ambiguous += uncertain.length;
     const ids = new Map();
-    function record(def) {
+    function record(def, endLine = def.endLine) {
       const file = files.get(def.file);
       if (file === undefined || !Number.isSafeInteger(def.line) || def.line < 1 ||
           !def.name || /[\p{Cc}\p{Cf}]/u.test(def.name))
@@ -98,10 +98,10 @@ export function explore(graphs, scope) {
       const kind = isTest(def) ? "test" : isBinding(def) ? "key" : isHook(def) ? "hook" :
         entry(def) ? "entry" : "definition";
       ids.set(def, nodes.length);
-      nodes.push([file, def.line, def.name, kind, def.endLine ?? 0]);
+      nodes.push([file, def.line, def.name, kind, endLine ?? 0]);
     }
     for (const def of defines) if (!isBinding(def) && !isHook(def)) record(def);
-    for (const { registration } of calls) if (registration) record(registration);
+    for (const { registration, endLine } of calls) if (registration) record(registration, endLine);
     for (const [caller, targets] of outgoing) {
       for (const target of targets) {
         if (ids.has(caller) && ids.has(target)) edges.push([ids.get(caller), ids.get(target)]);

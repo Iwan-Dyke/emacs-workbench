@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, explore } from "./graph.mjs";
-import { conditionalCalls } from "./conditional.mjs";
+import { annotateExplorer } from "./conditional.mjs";
 import { readSources } from "./sources.mjs";
 
 const usage = "Usage: workbench trace [--from ENTRY] [--source FILE] TARGET [FILE ...]\n" +
@@ -51,7 +51,7 @@ async function main() {
   const graphs = [], mapped = new Set(), missing = [], hashes = new Map();
   for (const inputs of groups.values()) {
     const graph = await scopedGraph(inputs, modules);
-    if (values.explore) conditionalCalls(graph, inputs);
+    if (values.explore) annotateExplorer(graph, inputs);
     graphs.push(graph);
     for (const file of graph.files) mapped.add(file.path);
     for (const file of inputs) {

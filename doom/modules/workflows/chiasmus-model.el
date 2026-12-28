@@ -124,10 +124,12 @@ Prefer its saved span when available. Never guess across files."
              (seq-find (lambda (n) (and (equal name (plist-get n :name))
                                         (= line (plist-get n :line)))) named))
         (and (= (length named) 1) (car named))
+        ;; Items are sorted by start line. Prefer a nested function to its
+        ;; enclosing function or class when both spans include the cursor.
         (and line (seq-find (lambda (n)
                               (or (= line (plist-get n :line))
                                   (<= (plist-get n :line) line (plist-get n :end))))
-                            items))
+                            (reverse items)))
         file)))
 
 (defun workbench-graph--definitions (graph item)

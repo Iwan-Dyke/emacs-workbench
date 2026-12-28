@@ -46,7 +46,7 @@ function extract(root, file) {
     if (!events.has(label)) define(label, node);
     events.add(label);
     // Multiple modules can register different callbacks on one event.
-    calls.push({ caller: label, callee: callback,
+    calls.push({ caller: label, callee: callback, endLine: node.endPosition.row + 1,
                  registration: { name: label, file, line: node.startPosition.row + 1, callback } });
   }
 
