@@ -1,17 +1,7 @@
 // Emacs Lisp adapter for Chiasmus 0.1.41.
 // Static candidates only. This code never evaluates an Emacs Lisp form.
 import { registerAdapter } from "chiasmus/graph";
-
-function symbol(node) {
-  return node?.type === "symbol" ? node.text : undefined;
-}
-
-function literal(node) {
-  if (node?.type === "quote" && ["'", "#'"].includes(node.firstChild.text))
-    return symbol(node.firstNamedChild);
-  if (node?.type === "special_form" && ["function", "quote"].includes(node.child(1)?.text))
-    return symbol(node.firstNamedChild);
-}
+import { symbol, literal, choices, dispatch } from "./dispatch.mjs";
 
 // Workbench uses Doom's normal-state space leader. Limit this to literal
 // map! forms. A dynamic prefix, map or computed binding needs human review.
@@ -40,7 +30,7 @@ function extract(root, file) {
   const defines = [], calls = [], imports = [], exports = [];
   const events = new Set();
   const edge = (caller, callee) => {
-    if (caller && callee) calls.push({ caller, callee, callerFile: file });
+    if (caller && callee) calls.push({ caller: caller.name, callee, callerFile: file });
   };
   const define = (name, node, params, body = []) => {
     const def = { file, name, kind: "function", line: node.startPosition.row + 1,
@@ -50,6 +40,7 @@ function extract(root, file) {
     if (params?.type === "list") def.signature = params.text;
     defines.push(def);
     exports.push({ file, name });
+    return def;
   };
   function register(label, callback, node) {
     if (!events.has(label)) define(label, node);
@@ -59,21 +50,21 @@ function extract(root, file) {
                  registration: { name: label, file, line: node.startPosition.row + 1, callback } });
   }
 
-  function visit(node, caller) {
+  function visit(node, caller, locals) {
     if (!node || node.type === "comment") return;
     const standard = ["function_definition", "macro_definition"].includes(node.type);
     if (!standard && node.type !== "list" && node.type !== "special_form") return;
     const parts = node.namedChildren.filter(child => child.type !== "comment");
     const head = node.type === "list" ? symbol(parts.shift()) : node.child(1)?.text;
     const [first, second] = parts;
-    const walk = child => visit(child, caller);
+    const walk = child => visit(child, caller, locals);
 
     if (standard || ["cl-defun", "cl-defmacro", "cl-defsubst", "ert-deftest"].includes(head)) {
       const name = symbol(first);
       if (!name) return;
       const entry = head === "ert-deftest" ? "test/" + name : name;
-      define(entry, node, second, parts.slice(2));
-      for (const form of parts.slice(2)) visit(form, entry);
+      const definition = define(entry, node, second, parts.slice(2));
+      for (const form of parts.slice(2)) visit(form, definition);
       return;
     }
     // Quoted forms, argument lists and variable bindings do not call their heads.
@@ -98,22 +89,29 @@ function extract(root, file) {
     if (["let", "let*", "when-let", "when-let*", "if-let", "if-let*",
          "and-let*", "pcase-let", "pcase-let*"].includes(head)) {
       const bindings = first?.namedChildren.filter(c => c.type !== "comment") ?? [];
+      const scope = new Map(locals);
+      const visible = head.endsWith("*") ? scope : locals;
       if (["when-let", "if-let"].includes(head) && symbol(bindings[0])) {
         bindings.slice(1).forEach(walk);
+        scope.set(symbol(bindings[0]), choices(bindings[1], locals));
       } else {
         for (const binding of bindings) {
+          if (symbol(binding)) scope.delete(binding.text);
           if (binding.type !== "list") continue;
           const fields = binding.namedChildren.filter(c => c.type !== "comment");
           // when-let* permits an unbound condition, written ((predicate ...)).
-          fields.slice(fields.length === 1 && head.endsWith("-let*") ? 0 : 1).forEach(walk);
+          fields.slice(fields.length === 1 && head.endsWith("-let*") ? 0 : 1)
+            .forEach(form => visit(form, caller, visible));
+          if (symbol(fields[0])) scope.set(fields[0].text, choices(fields[1], visible));
         }
       }
-      parts.slice(1).forEach(walk);
+      parts.slice(1).forEach(form => visit(form, caller, scope));
       return;
     }
     if (["lambda", "cl-destructuring-bind", "cl-labels", "cl-flet", "dolist", "dotimes"].includes(head)) {
       if (["dolist", "dotimes"].includes(head)) first?.namedChildren.slice(1).forEach(walk);
-      parts.slice(1).forEach(walk);
+      // A parameter or destructured binding may shadow an enclosing local.
+      parts.slice(1).forEach(form => visit(form, caller));
       return;
     }
     if (["cond", "pcase", "pcase-exhaustive", "condition-case", "condition-case-unless-debug"].includes(head)) {
@@ -123,7 +121,10 @@ function extract(root, file) {
         clause.namedChildren.slice(skip === 0 ? 0 : 1).forEach(walk);
       return;
     }
+    if (locals && ["setq","setq-local","setf"].includes(head))
+      for (let i = 0; i < parts.length; i += 2) locals.delete(symbol(parts[i]));
     if (["funcall", "apply", "call-interactively"].includes(head)) edge(caller, literal(first));
+    dispatch(caller, node, head, parts, locals);
     if (node.type === "list") edge(caller, head);
     parts.forEach(walk);
   }

@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { extractGraph, runAnalysisFromGraph } from "chiasmus/graph";
@@ -169,11 +170,14 @@ test("the explorer uses the same saved edges, registrations and language boundar
   track(cwd);
   const result = trace(cwd,"--explore");
   assert.equal(result.status,0,result.stderr);
-  const {version,kind,scope,nodes,edges,languages} = JSON.parse(result.stdout);
+  const {version,kind,scope,nodes,edges,languages,hashes} = JSON.parse(result.stdout);
   assert.equal(version,1);
   assert.equal(kind,"explore");
   assert.deepEqual(languages.sort(), ["elisp","python"]);
   assert.ok(scope.includes("other.py"));
+  assert.equal(hashes.length,scope.length);
+  for (const {path,content} of files)
+    assert.equal(hashes[scope.indexOf(path)],createHash("sha256").update(content).digest("hex"));
   assert.ok(!result.stdout.includes("never-run"));
   const paths = edges.map(([a,b]) => [scope[nodes[a][0]],nodes[a][2],nodes[b][2]]);
   assert.deepEqual(paths.filter(([f]) => f === "other.py"),[]);
@@ -206,6 +210,59 @@ test("the explorer honours exclusions, keeps isolated files and omits ambiguous 
   assert.equal(out.skipped,1);
   assert.equal(out.nodes.filter(n => n[2] === "excerpt").length,2);
   assert.ok(!out.edges.some(([,b]) => out.nodes[b][2] === "excerpt"));
+});
+
+test("dispatch alternatives belong to Explore only, with the call site and no made-up paths", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"switch.el"), `(defun show (map handler)
+  (funcall (if map #'draw-map #'draw-details) map)
+  (apply (pcase map ('x #'draw-details) (_ #'draw-text)) nil)
+  (let ((paint (cond (map #'draw-text) (t #'draw-map)))) (funcall paint))
+  (funcall handler)
+  (mapcar #'draw-row nil)
+  (run-at-time 0 nil #'draw-later)
+  '(funcall (if map #'not-called #'draw-map))
+  (funcall #'direct))
+(defun direct () nil) (defun not-called () nil) (defun handler () nil)`);
+  writeFileSync(join(cwd,"draw.el"), ["map","details","text","row","later"]
+    .map(part => `(defun draw-${part} () t)`).join("\n"));
+  track(cwd);
+  const result = trace(cwd,"--explore");
+  assert.equal(result.status,0,result.stderr);
+  const {nodes,edges,possible} = JSON.parse(result.stdout);
+  const name = id => nodes[id][2];
+  assert.deepEqual(edges.filter(([a]) => name(a) === "show").map(([,b]) => name(b)), ["direct"]);
+  assert.deepEqual(possible.filter(([a]) => name(a) === "show")
+    .map(([,b,line,via]) => [name(b),line,via]), [
+      ["draw-map",2,"funcall"],["draw-details",2,"funcall"],
+      ["draw-details",3,"apply"],["draw-text",3,"apply"],
+      ["draw-text",4,"funcall"],["draw-map",4,"funcall"],
+      ["draw-row",6,"mapcar"],["draw-later",7,"run-at-time"]
+    ]);
+  const report = JSON.parse(trace(cwd,"--from","show","draw-map").stdout);
+  assert.deepEqual(report.callers,[]);
+  assert.deepEqual(report.flow,[]);
+});
+
+test("possible targets respect local bindings, resolution, stubs and language scope", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"scope.el"), `(defun bind (cb)
+  (let ((f #'one)) (let ((f cb)) (funcall f)) (funcall f))
+  (funcall (if cb #'duplicate #'stub))
+  (funcall (if cb #'not-in-lisp #'unknown))
+  (mapcar #'one xs) (mapcar #'one xs))
+(defun one () t) (defun duplicate () t)`);
+  writeFileSync(join(cwd,"extra.el"), "(defun duplicate () nil)");
+  writeFileSync(join(cwd,"other.py"), "def one(): pass\n");
+  mkdirSync(join(cwd,"test"));
+  writeFileSync(join(cwd,"test","stubs.el"), "(defun stub () nil)");
+  track(cwd);
+  const result = trace(cwd,"--explore");
+  assert.equal(result.status,0,result.stderr);
+  const {nodes,possible,ambiguous} = JSON.parse(result.stdout);
+  assert.ok(ambiguous > 0);
+  assert.deepEqual(possible.filter(([a]) => nodes[a][2] === "bind")
+    .map(([,b,line,via]) => [nodes[b][2],line,via]), [["one",2,"funcall"],["one",5,"mapcar"]]);
 });
 
 test("a Go package cannot inherit the parent checkout's module", t => {

@@ -1,6 +1,7 @@
 import "./register.mjs";
 import { extractGraph } from "chiasmus/graph";
 import { parseArgs } from "node:util";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -46,16 +47,22 @@ async function main() {
   // Emacs applies its own additional path regexp in its native syntax.
   const excluded = values["exclude-stdin"] ? readFileSync(0, "utf8").split("\0") : [];
   const { groups, modules, skipped } = readSources(values.source, files, new Set(excluded));
-  const graphs = [], mapped = new Set(), missing = [];
+  const graphs = [], mapped = new Set(), missing = [], hashes = new Map();
   for (const inputs of groups.values()) {
     const graph = await scopedGraph(inputs, modules);
     graphs.push(graph);
     for (const file of graph.files) mapped.add(file.path);
-    for (const file of inputs) if (!mapped.has(file.path)) missing.push(file.path);
+    for (const file of inputs) {
+      if (!mapped.has(file.path)) missing.push(file.path);
+      if (values.explore) hashes.set(file.path, createHash("sha256").update(file.content).digest("hex"));
+    }
   }
   if (missing.length) throw new Error("Files missing from graph: " + missing.join(", "));
   const scope = [...mapped];
   const result = values.explore ? explore(graphs, scope) : describe(graphs, symbol, values.from);
+  // Capture imports must refer to the same saved code, even after a checkout
+  // where line numbers and symbol names happen to stay exactly the same.
+  if (values.explore) result.hashes = scope.map(file => hashes.get(file));
   const output = JSON.stringify({
     version: 1, scope, modules: [...modules.keys()], skipped, ...result,
     caution: "Static candidates on disk. Check unsaved changes, callbacks, other languages and process boundaries. Missing links do not imply safety."
