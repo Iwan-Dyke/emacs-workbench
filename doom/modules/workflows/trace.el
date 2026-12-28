@@ -94,9 +94,6 @@
                           (workbench-context--scope-root workbench-trace--scope))))
     (user-error "Open Trace with SPC a t in this project")))
 
-(defun workbench-trace--file (name)
-  (workbench-trace-source-file workbench-trace--scope name))
-
 (defun workbench-trace--watch-buffer (buffer)
   "Remember BUFFER's initial state when opened or previewed during this trace."
   (unless (assq buffer workbench-trace--watched)

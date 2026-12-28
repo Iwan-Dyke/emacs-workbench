@@ -277,5 +277,16 @@
       (workbench/chiasmus-impact)
       (should (eq 'function (plist-get workbench-chiasmus--page :level))))))
 
+(ert-deftest chiasmus/retained-package-cannot-be-redirected-between-requests ()
+  (workbench-test-with-graph
+    (let* ((package (expand-file-name "pkg" root))
+           (scope (workbench-context--directory-scope package)))
+      (should (workbench-trace-source-root-p scope))
+      (rename-file package (expand-file-name "moved" root))
+      (make-symbolic-link (expand-file-name "app" root) package)
+      (should-error (workbench-trace-source-run scope nil '("--explore") #'ignore)
+                    :type 'user-error)
+      (should-not calls))))
+
 (provide 'test-chiasmus)
 ;;; test-chiasmus.el ends here

@@ -191,7 +191,7 @@
     (with-temp-file (expand-file-name "nested/source.el" root) (insert "(message)"))
     (make-symbolic-link file (expand-file-name "alias.el" root))
     (dolist (name '("../outside" "/tmp/file" "nested/source.el" "alias.el" ".profile" "x\n.el"))
-      (should-error (workbench-trace--file name) :type 'user-error))
+      (should-error (workbench-trace-source-file workbench-trace--scope name) :type 'user-error))
     (delete-file entry)
     (make-symbolic-link file entry)
     (should-error (workbench/trace-visit) :type 'user-error)))

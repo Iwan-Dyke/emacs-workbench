@@ -21,8 +21,18 @@
     program))
 
 (defun workbench-trace-source-path (scope name)
+  "Convert NAME relative to SCOPE's package to a checkout-relative path."
   (substring (concat (workbench-context--scope-root scope) name)
              (length (workbench-context--scope-checkout scope))))
+
+(defun workbench-trace-source-root-p (scope)
+  "Recheck a retained SCOPE before a job, including a map with no editor file."
+  (let* ((root (workbench-context--scope-root scope))
+         (prefix (workbench-trace-source-path scope "")))
+    (and (workbench-context--profile-p scope)
+         (equal root (workbench-context--directory root))
+         (workbench-context--inside-p root (workbench-context--scope-checkout scope))
+         (or (string-empty-p prefix) (not (workbench-context--excluded-p prefix))))))
 
 (defun workbench-trace-source-file (scope name &optional since)
   "Recheck NAME at the point of use, including symlinks swapped since analysis."
@@ -103,9 +113,7 @@ the current request to CALLBACK in the original buffer, with no diagnostics."
          (default-directory (workbench-context--scope-root scope))
          (policy workbench-context-exclude-regexp)
          (token (list scope)))
-    (unless (and (workbench-context--profile-p scope)
-                 (let ((prefix (workbench-trace-source-path scope "")))
-                   (or (string-empty-p prefix) (not (workbench-context--excluded-p prefix)))))
+    (unless (workbench-trace-source-root-p scope)
       (user-error "Project outside the current profile or scope"))
     (when source (workbench-trace-source-file scope source))
     (setq workbench-trace-source--request token)
@@ -115,7 +123,8 @@ the current request to CALLBACK in the original buffer, with no diagnostics."
              (with-current-buffer view
                (when (and (eq token workbench-trace-source--request)
                           (workbench-context--profile-p scope))
-                 (if (equal policy workbench-context-exclude-regexp)
+                 (if (and (equal policy workbench-context-exclude-regexp)
+                          (workbench-trace-source-root-p scope))
                      (funcall fn)
                    (workbench-trace-source-cancel)
                    (funcall callback 'exclusions ""))))))
