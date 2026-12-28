@@ -279,6 +279,33 @@
     (should-not (file-exists-p cache))
     (should-not (member cache workbench-slides--temporary))))
 
+(ert-deftest slide-library/inline-page-completion-paints-the-current-result-once ()
+  "An immediate process failure must not recurse into an unfinished render."
+  (dolist (status '(1 0))
+    (workbench-test-with-viewer
+      (let ((cache (make-temp-file "slides-test-" t)) (draws 0))
+        (push cache workbench-slides--temporary)
+        (setq workbench-slides--cache cache
+              workbench-slides--deck (list :powerpoint t :slides (vector (list :title "One" :body "Text"))))
+        (cl-letf (((symbol-function 'workbench-async-run)
+                   (lambda (_key command callback &rest _)
+                     (when (zerop status)
+                       (with-temp-file (concat (car (last command)) ".png") (insert "page")))
+                     (funcall callback status "")))
+                  ((symbol-function 'get-buffer-window-list)
+                   (lambda (&rest _) (list (selected-window))))
+                  ((symbol-function 'workbench-view-graphics-p) (lambda (&rest _) t))
+                  ((symbol-function 'image-type-available-p) (lambda (&rest _) t))
+                  ((symbol-function 'workbench-slides--fit) #'ignore)
+                  ((symbol-function 'workbench-slides--show)
+                   (lambda (file _text)
+                     (cl-incf draws)
+                     (when file (insert "Image") t))))
+          (workbench-slides--render)
+          (should (= draws 1))
+          (should (equal (buffer-string) (if (zerop status) "Image" "One\n\nText")))
+          (should-not workbench-slides--rendering))))))
+
 (ert-deftest slide-library/stale-raster-and-failure-cannot-trigger-a-retry-loop ()
   (workbench-test-with-viewer
     (setq workbench-slides--cache (make-temp-file "slides-test-" t)

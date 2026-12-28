@@ -154,6 +154,34 @@
 
 (defvar workbench-action-local-entries)
 
+(defun workbench-slides--release ()
+  (workbench-slides--replace-cache (workbench-slides--pages)))
+
+(defun workbench-slides--raster-ready (index)
+  "Repaint a completed preview only while INDEX is still selected."
+  (when (= index workbench-slides--index)
+    (workbench-slides--render)))
+
+(defun workbench-slides--raster (index)
+  (workbench-slides--request-raster
+   (workbench-slides--pages) index #'workbench-slides--raster-ready))
+
+(defun workbench-slides--waiting-p (page)
+  "Ensure a graphical PowerPoint page is ready without blocking Emacs."
+  (when (and workbench-slides--cache (not workbench-slides--text)
+             (not (plist-get page :raster-failed))
+             (image-type-available-p 'png)
+             (seq-some (lambda (w) (workbench-view-graphics-p (window-frame w)))
+                       (get-buffer-window-list (current-buffer) nil 'visible)))
+    (if (and (plist-get page :image) (file-readable-p (plist-get page :image)))
+        (progn
+          (workbench-slides--remember-image
+           (workbench-slides--pages) workbench-slides--index)
+          nil)
+      (unless (eql (car workbench-slides--rendering) workbench-slides--index)
+        (workbench-slides--raster workbench-slides--index))
+      (and workbench-slides--rendering t))))
+
 (defun workbench-slides--render ()
   "Redraw the selected slide entirely from the in-memory deck."
   (unless (derived-mode-p 'workbench-slides-mode)
@@ -186,7 +214,7 @@
       (setq workbench-slides--image nil)
       (insert (format "\n  Rendering slide %d…    v text" (1+ workbench-slides--index))))
      (t
-      (setq workbench-slides--image (workbench-slides--show (plist-get page :image) text)
+      (setq workbench-slides--image (workbench-slides--show (plist-get (workbench-slides--page) :image) text)
             truncate-lines (and workbench-slides--image t))
       (unless workbench-slides--image (insert text))))
     (goto-char (point-min))
@@ -252,11 +280,11 @@
   (let ((pages (plist-get deck :slides))
         (title (plist-get (workbench-slides--page) :title))
         (index workbench-slides--index))
-    (workbench-slides--release)
+    (workbench-slides--replace-cache (workbench-slides--pages) cache)
     ;; An asynchronous load must never undo an intentional blackout.
     (unless reload (setq workbench-slides--text nil))
     (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
-    (setq workbench-slides--deck deck workbench-slides--cache cache
+    (setq workbench-slides--deck deck
           workbench-slides--image nil
           workbench-slides--index
           (cond
@@ -270,10 +298,22 @@
                                    pages :from-end t) 0))
            (t 0)))))
 
-(defun workbench-slides--flush-file (file)
-  "Evict FILE only on builds that cache graphical images."
-  (when (and file (fboundp 'clear-image-cache))
-    (clear-image-cache file)))
+(defun workbench-slides--resume-p (file)
+  "Reuse only the last verified deck for the same unchanged FILE."
+  (and (not (or workbench-slides--opening workbench-slides--failure))
+       (equal file (plist-get workbench-slides--deck :file))
+       (workbench-slides--same-revision-p file (plist-get workbench-slides--deck :stamp))
+       (or (not workbench-slides--cache)
+           (file-exists-p (expand-file-name "deck.pdf" workbench-slides--cache)))))
+
+(defun workbench-slides--import (file &optional reload offer)
+  "Present a verified PowerPoint result without replacing a deck on failure."
+  (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
+  (workbench-slides--open-powerpoint
+   file offer
+   (lambda (&optional deck cache)
+     (when deck (workbench-slides--install deck nil reload cache))
+     (workbench-slides--render))))
 
 (defun workbench-slides--read-saved (file)
   "Read FILE as data and tag a local text deck with its verified revision.
@@ -340,9 +380,7 @@ Use the same revision check as PowerPoint before reusing its outline."
 
 (defun workbench-slides--dismiss-import ()
   "Dismiss a pending or failed import and restore the last verified deck."
-  (when (or workbench-slides--opening workbench-slides--failure)
-    (workbench-slides--cancel-open)
-    (setq workbench-slides--failure nil)
+  (when (workbench-slides--clear-import)
     (workbench-slides--render)
     t))
 

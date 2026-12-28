@@ -5,18 +5,9 @@
 (require 'seq)
 (require 'subr-x)
 (unless (featurep 'workbench-async-eval) (load! "../tools/async-eval"))
-(declare-function workbench-view-graphics-p "../tools/display")
 (declare-function workbench-view-text-only-p "../tools/display")
 (declare-function workbench-async-run "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
-(declare-function workbench-slides--render "slides")
-(declare-function workbench-slides--pages "slides")
-(declare-function workbench-slides--flush-file "slides")
-(declare-function workbench-slides--install "slides")
-(defvar workbench-slides--deck)
-(defvar workbench-slides--index)
-(defvar workbench-slides--panel)
-(defvar workbench-slides--text)
 (defvar workbench/profile)
 
 (defcustom workbench-slides-powerpoint-graphics t
@@ -90,17 +81,29 @@ Set to nil for text only.  Browsing and opening never launch Office."
     (workbench-slides--discard workbench-slides--opening)
     (setq workbench-slides--opening nil workbench-slides--opening-file nil)))
 
-(defun workbench-slides--release ()
-  "Cancel pending work and drop the current preview when replacing its owner."
+(defun workbench-slides--flush-file (file)
+  "Evict FILE only on builds that cache graphical images."
+  (when (and file (fboundp 'clear-image-cache))
+    (clear-image-cache file)))
+
+(defun workbench-slides--replace-cache (pages &optional next)
+  "Release the preview of PAGES before adopting NEXT, if any."
   (workbench-slides--cancel-open)
   (when workbench-slides--cache
-    (workbench-async-cancel 'slides-page)
+    (workbench-slides--cancel-raster)
     (dolist (index workbench-slides--recent)
-      (workbench-slides--flush-file (plist-get (aref (workbench-slides--pages) index) :image)))
+      (workbench-slides--flush-file (plist-get (aref pages index) :image)))
     (workbench-slides--discard workbench-slides--cache))
-  (setq workbench-slides--cache nil workbench-slides--recent nil
+  (setq workbench-slides--cache next workbench-slides--recent nil
         workbench-slides--rendering nil workbench-slides--failure nil
         workbench-slides--failed-stamp nil))
+
+(defun workbench-slides--clear-import ()
+  "Dismiss any pending read or failure. Return non-nil on a change."
+  (when (or workbench-slides--opening workbench-slides--failure)
+    (workbench-slides--cancel-open)
+    (setq workbench-slides--failure nil workbench-slides--failed-stamp nil)
+    t))
 
 (defun workbench-slides--cleanup ()
   (workbench-async-cancel 'slides-open)
@@ -126,21 +129,13 @@ Set to nil for text only.  Browsing and opening never launch Office."
                  (equal (workbench-slides--stamp file) stamp)
                (file-error nil))))
 
-(defun workbench-slides--resume-p (file)
-  "Reuse only the last verified deck for the same unchanged FILE."
-  (and (not (or workbench-slides--opening workbench-slides--failure))
-       (equal file (plist-get workbench-slides--deck :file))
-       (workbench-slides--same-revision-p file (plist-get workbench-slides--deck :stamp))
-       (or (not workbench-slides--cache)
-           (file-exists-p (expand-file-name "deck.pdf" workbench-slides--cache)))))
-
 (defun workbench-slides--retry-changed-p (file)
   "Retry a failed preview only after FILE itself has changed."
   (and workbench-slides--failure (equal (car workbench-slides--failure) file)
        (not (workbench-slides--same-revision-p file workbench-slides--failed-stamp))))
 
-(defun workbench-slides--finish-open (file stage result reload stamp)
-  "Publish a complete deck from STAGE or keep the previous deck intact."
+(defun workbench-slides--finish-open (file stage result stamp notify)
+  "Deliver a complete deck from the current STAGE or report the failure."
   (when (eq stage workbench-slides--opening)
     (setq workbench-slides--opening nil workbench-slides--opening-file nil)
     (let* ((pages (plist-get result :slides))
@@ -155,18 +150,19 @@ Set to nil for text only.  Browsing and opening never launch Office."
                (or fallback rendered))
           (progn
             (unless rendered (workbench-slides--discard stage))
-            (workbench-slides--install
+            (funcall notify
              (list :file file :title (file-name-base file) :powerpoint t :stamp stamp
                    :fallback fallback :slides pages)
-             nil reload (and rendered stage)))
+             (and rendered stage)))
         (workbench-slides--discard stage)
         (setq workbench-slides--failed-stamp stamp
               workbench-slides--failure
-              (cons file (workbench-slides--explain (if changed "changed" (plist-get result :error)))))))
-    (workbench-slides--render)))
+              (cons file (workbench-slides--explain (if changed "changed" (plist-get result :error)))))
+        (funcall notify)))))
 
-(defun workbench-slides--import (file &optional reload offer)
-  "Open FILE asynchronously.  On interactive reload OFFER a one-use trust prompt."
+(defun workbench-slides--open-powerpoint (file offer notify)
+  "Read FILE asynchronously.  Only OFFER a trust prompt on explicit reload.
+Call NOTIFY with the deck and cache on success, without arguments for status."
   (workbench-slides--cancel-open)
   (let ((stamp (workbench-slides--stamp file))
         (stage (make-temp-file "workbench-slides-" t))
@@ -177,7 +173,6 @@ Set to nil for text only.  Browsing and opening never launch Office."
     (push stage workbench-slides--temporary)
     (setq workbench-slides--opening stage workbench-slides--opening-file file
           workbench-slides--failure nil)
-    (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
     ;; A redraw or interrupted launch can unwind before any callback owns the
     ;; stage. Never cancel a replacement that started during the redraw.
     (unwind-protect
@@ -191,7 +186,7 @@ Set to nil for text only.  Browsing and opening never launch Office."
                      (car stamp))))
           (when (and offer stamp (not (workbench-slides--same-revision-p file stamp)))
             (user-error "%s" (workbench-slides--explain "changed")))
-          (workbench-slides--render)
+          (funcall notify)
           (when (eq stage workbench-slides--opening)
             (workbench-slides--worker
              'slides-open "slide_powerpoint.py"
@@ -204,28 +199,36 @@ Set to nil for text only.  Browsing and opening never launch Office."
                      (dolist (key '(:error :fallback))
                        (when (equal (plist-get result key) "tools")
                          (setf (plist-get result key) disabled))))
-                   (workbench-slides--finish-open file stage result reload stamp))))
+                   (workbench-slides--finish-open file stage result stamp notify))))
              stage)
             (setq submitted t)))
       (when (and (not submitted) (eq stage workbench-slides--opening))
         (workbench-slides--cancel-open)
-        (ignore-errors (workbench-slides--render))))))
+        (ignore-errors (funcall notify))))))
 
-(defun workbench-slides--remember-image (index)
+(defun workbench-slides--remember-image (pages index)
   "Keep only the last six page rasters of the open PDF."
   (setq workbench-slides--recent (cons index (delq index workbench-slides--recent)))
   (when (> (length workbench-slides--recent) 6)
-    (let* ((page (aref (workbench-slides--pages) (car (last workbench-slides--recent))))
+    (let* ((page (aref pages (car (last workbench-slides--recent))))
            (file (plist-get page :image)))
       (workbench-slides--flush-file file)
       (ignore-errors (delete-file file))
       (setf (plist-get page :image) nil)
       (setq workbench-slides--recent (butlast workbench-slides--recent)))))
 
-(defun workbench-slides--raster (index)
-  "Request only INDEX and supersede slow earlier page requests."
-  (let* ((pages (workbench-slides--pages))
-         (directory workbench-slides--cache)
+(defun workbench-slides--cancel-raster ()
+  (when workbench-slides--rendering
+    (let ((file (cdr workbench-slides--rendering)))
+      (setq workbench-slides--rendering nil)
+      (workbench-async-cancel 'slides-page)
+      (ignore-errors (delete-file file)))))
+
+(defun workbench-slides--request-raster (pages index ready)
+  "Populate PAGES at INDEX.  Notify READY with INDEX on deferred completion."
+  (workbench-slides--cancel-raster)
+  (let* ((directory workbench-slides--cache)
+         (pending nil)
          (owner (current-buffer))
          (number (number-to-string (1+ index)))
          (prefix (make-temp-name (expand-file-name "page-" directory)))
@@ -247,30 +250,16 @@ Set to nil for text only.  Browsing and opening never launch Office."
                  (progn
                    ;; Adding a property can replace the head of a plist.
                    (setf (plist-get (aref pages index) :image) file)
-                   (workbench-slides--remember-image index))
+                   (workbench-slides--remember-image pages index))
                (when (file-exists-p file) (ignore-errors (delete-file file)))
                (setq workbench-slides--recent (delq index workbench-slides--recent))
                (setf (plist-get (aref pages index) :image) nil
                      (plist-get (aref pages index) :raster-failed) t))
-             (when (= index workbench-slides--index)
-               (workbench-slides--render))))))
-     :timeout 20 :limit 32768 :label "Slide preview" :private t)))
-
-(defun workbench-slides--waiting-p (page)
-  "Ensure a graphical PowerPoint page is ready without blocking Emacs."
-  (when (and workbench-slides--cache (not workbench-slides--text)
-             (not (plist-get page :raster-failed))
-             (image-type-available-p 'png)
-             (seq-some (lambda (w) (workbench-view-graphics-p (window-frame w)))
-                       (get-buffer-window-list (current-buffer) nil 'visible)))
-    (if (and (plist-get page :image) (file-readable-p (plist-get page :image)))
-        (progn (workbench-slides--remember-image workbench-slides--index) nil)
-      (unless (eql (car workbench-slides--rendering) workbench-slides--index)
-        (when workbench-slides--rendering
-          (workbench-async-cancel 'slides-page)
-          (ignore-errors (delete-file (cdr workbench-slides--rendering))))
-        (workbench-slides--raster workbench-slides--index))
-      (and workbench-slides--rendering t))))
+             (when pending (funcall ready index))))))
+     :timeout 20 :limit 32768 :label "Slide preview" :private t)
+    ;; A launch error can deliver a result before async-run returns. The
+    ;; caller is still painting and will use the updated page itself.
+    (setq pending t)))
 
 (provide 'workbench-slides-powerpoint)
 ;;; slides-powerpoint.el ends here
