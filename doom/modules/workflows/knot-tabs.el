@@ -2,132 +2,52 @@
 
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
-(require 'workbench-knot-widgets
-         (expand-file-name "knot-widgets" (file-name-directory (macroexp-file-name))))
 
-(require 'button)
-
-(declare-function workbench-knot--toggle-reading "knot-context")
 (declare-function workbench-knot--active-p "knot-data")
-(declare-function workbench-knot--relation "knot-data")
-(declare-function workbench-knot-refresh "knot-data")
-(declare-function workbench-knot--layer-p "knot-geometry")
-(declare-function workbench-knot--select "knot-graph")
-(declare-function workbench-knot--browse "knot-library")
-(declare-function workbench-knot--filter-library "knot-library")
-(declare-function workbench-knot--graph-action "knot-mouse")
+(declare-function workbench-knot--node "knot-data")
+(declare-function workbench-knot--fit "knot-geometry")
 (declare-function workbench-knot--animate "knot-physics")
 (declare-function workbench-knot--freeze "knot-physics")
-(declare-function workbench-knot--ask "knot-questions")
 (declare-function workbench-knot--cancel-question "knot-questions")
-(declare-function workbench-knot--disclose "knot-questions")
 (declare-function workbench-knot--ensure-question "knot-questions")
-(declare-function workbench-knot--read "knot-reader")
-(declare-function workbench-knot-drafts "knot-reader")
-(declare-function workbench-knot-new "knot-reader")
-(declare-function workbench-knot-reconcile "knot-reader")
-(declare-function workbench-knot-return "knot-reader")
-(declare-function workbench-knot-save "knot-reader")
-(declare-function workbench-knot--layout "knot-ui")
+(declare-function workbench-knot--desk-for "knot-ui")
+(declare-function workbench-knot--measure "knot-ui")
 (declare-function workbench-knot--redraw "knot-ui")
 (declare-function workbench-knot--render "knot-ui")
-(declare-function workbench-knot--status "knot-ui")
-(declare-function workbench-knot--tracking "knot-ui")
+(declare-function workbench-knot--repage "knot-ui")
+(declare-function workbench-knot--restore-place "knot-ui")
+(declare-function workbench-knot--save-place "knot-ui")
 (declare-function workbench-knot--view "knot-ui")
-
+(declare-function workbench-knot--view-window "knot-ui")
 (defvar workbench-knot--owner)
-(defvar workbench-knot--role)
-(defvar workbench-knot-start-tab)
 
-(defun workbench-knot--desk-for (s &optional frame)
-  (let ((key (or frame (selected-frame))))
-    (or (gethash key (workbench-knot--desks s))
-        (puthash key (make-workbench-knot--desk
-                      :tab (if (memq workbench-knot-start-tab '(questions graph))
-                               workbench-knot-start-tab 'library))
-                 (workbench-knot--desks s)))))
-
-(define-derived-mode workbench-knot-page-mode special-mode "KNOT"
-  "Browse the Library and build questions in native Emacs text."
-  (setq-local cursor-type 'hbar evil-normal-state-cursor '((hbar . 2))
-              cursor-in-non-selected-windows nil line-spacing 0.26))
-
-(defun workbench-knot--page-p ()
-  (memq workbench-knot--role '(catalogue shelf questions presets context)))
-
-(defvar-local workbench-knot--place nil)
-
-(defun workbench-knot--save-place (s)
-  "Remember each visible page before a tab, inspector or reader replaces it."
-  (dolist (window (window-list nil 'no-minibuffer))
-    (with-current-buffer (window-buffer window)
-      (when (and (workbench-knot--page-p) (eq workbench-knot--owner s))
-        (setq workbench-knot--place (cons (window-point window) (window-start window)))))))
-
-(defun workbench-knot--restore-place (window)
-  (with-current-buffer (window-buffer window)
-    (when workbench-knot--place
-      (set-window-point window (min (car workbench-knot--place) (point-max)))
-      (set-window-start window (min (cdr workbench-knot--place) (point-max)) t)
-      (setq workbench-knot--place nil))))
-
-(defvar workbench-knot--header-map
-  (let ((map (make-sparse-keymap)))
-    (dolist (event '([header-line down-mouse-1] [header-line double-down-mouse-1]))
-      (define-key map event #'ignore))
-    (dolist (event '([header-line mouse-1] [header-line double-mouse-1]))
-      (define-key map event #'workbench-knot--header-click))
-    map))
-
-(defun workbench-knot--header-button (label action &optional active)
-  (propertize (concat " " label " ")
-              'face (workbench-knot--chip-face active t) 'mouse-face 'mode-line-highlight
-              'pointer 'hand 'help-echo label 'workbench-knot-action action
-              'local-map workbench-knot--header-map))
-
-(defun workbench-knot--header-click (event)
-  (interactive "e")
-  (let* ((pos (event-start event)) (pair (posn-string pos)))
-    (when (and pair (window-live-p (posn-window pos)))
-      (select-window (posn-window pos))
-      (when-let* ((action (get-text-property (cdr pair) 'workbench-knot-action (car pair))))
-        (workbench-knot--act action)))))
-
-(defun workbench-knot--tabs (&optional reading)
-  (let* ((s workbench-knot--owner) (desk (workbench-knot--desk-for s))
-         (tab (workbench-knot--desk-tab desk))
-         (room (window-body-width)) (compact (< room 70)))
-    (list "  "
-          (when reading (workbench-knot--header-button "‹ Back" 'return))
-          (when (and (not reading) (not compact))
-            (propertize "KNOT    " 'face 'bold))
-          (mapcar (lambda (key)
-                    (list (workbench-knot--header-button (capitalize (symbol-name key))
-                                                         (list 'tab key) (eq key tab)) " "))
-                  '(library graph questions))
-          (when (or (workbench-knot--stale s) (not (or reading compact)))
-            (list (if (or (workbench-knot--stale s) (workbench-knot--tracking s))
-                      "  " (workbench-knot--right-gap 35))
-                  (workbench-knot--status s)))
-          (unless reading
-            (list "  " (workbench-knot--header-button (if compact "↻" "Refresh") 'refresh)
-                  (workbench-knot--tracking s))))))
-
-(defvar workbench-knot--button-map
-  (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map button-map)
-    ;; Two different panes can place successive targets at the same pixels.
-    ;; Even when Emacs reports a double click, follow the current target.
-    (dolist (event '([double-down-mouse-1] [triple-down-mouse-1]))
-      (define-key map event #'ignore))
-    (dolist (event '([double-mouse-1] [triple-mouse-1]))
-      (define-key map event #'push-button))
-    map))
-
-(define-button-type 'workbench-knot-link
-  'keymap workbench-knot--button-map 'follow-link t
-  'action (lambda (button)
-            (workbench-knot--act (button-get button 'workbench-knot-action))))
+(defun workbench-knot--layout (s &optional focus keep-camera)
+  "Rebuild only on explicit layout changes. Narrow frames show one pane at a time."
+  (workbench-knot--save-place s)
+  (let ((desk (workbench-knot--desk-for s)))
+    (workbench-knot--cancel-question desk)
+    (setf (workbench-knot--desk-tab desk) 'graph (workbench-knot--desk-graph-seen desk) t
+          (workbench-knot--desk-trail desk) nil (workbench-knot--desk-reading desk) nil))
+  (workbench-knot--freeze s)
+  (delete-other-windows)
+  (let* ((previous (workbench-knot--width s)) (main (selected-window)) (wide (>= (window-total-width main) 106))
+         (library (and wide (workbench-knot--library s)
+                       (or (not (workbench-knot--inspector s)) (>= (window-total-width main) 145))))
+         (inspector (and wide (workbench-knot--inspector s))))
+    (switch-to-buffer (workbench-knot--view s 'graph))
+    (when library
+      (set-window-buffer (split-window main  (- (min 34 (/ (window-total-width main) 4))) 'left)
+                         (workbench-knot--view s 'library)))
+    (when inspector
+      (set-window-buffer (split-window main (- (min 46 (/ (window-total-width main) 3))) 'right)
+                         (workbench-knot--view s 'inspector)))
+    (workbench-knot--measure s main)
+    (when (and (not keep-camera) (workbench-knot--model s) (/= previous (workbench-knot--width s)))
+      (workbench-knot--fit s))
+    (when focus
+      (let* ((buffer (workbench-knot--view s focus)) (window (get-buffer-window buffer)))
+        (if window (select-window window) (switch-to-buffer buffer))))
+    (workbench-knot--redraw s)))
 
 (defun workbench-knot--page-layout (s desk &optional sidebar)
   (workbench-knot--save-place s)
@@ -158,78 +78,133 @@
           (unless seen (workbench-knot--animate s)))
       (workbench-knot--page-layout s desk sidebar))))
 
-(defun workbench-knot--repage (s &optional top)
-  "Update just visible Library and Questions panes in this frame."
-  (dolist (win (window-list nil 'no-minibuffer))
-    (with-selected-window win
-      (when (and (eq s workbench-knot--owner) (workbench-knot--page-p))
-        (when (and top (memq workbench-knot--role '(catalogue questions)))
-          (goto-char 1) (set-window-start win 1))
-        (workbench-knot--render s win)))))
-
-(defun workbench-knot--show (s id &optional edge)
-  (workbench-knot--select s id t t)
-  (when (and edge (not (workbench-knot--layer-p s (workbench-knot--relation s edge))))
-    (setf (workbench-knot--layer s) nil))
-  (setf (workbench-knot--edge s) edge
-        (workbench-knot--inspector s) (and edge t))
-  (workbench-knot--layout s (when edge 'inspector)))
-
 (defvar workbench-knot--finish-filter nil)
 
-(defun workbench-knot--act (action)
-  (when (and workbench-knot--finish-filter (active-minibuffer-window))
-    (funcall workbench-knot--finish-filter action))
-  (let ((s workbench-knot--owner))
-    (unless (workbench-knot--active-p s) (user-error "Reopen KNOT for this profile"))
-    (let ((desk (workbench-knot--desk-for s)))
-      ;; A click can start another search. Always unwind the previous prompt
-      ;; and its timer before dispatching the next action.
-      (while (equal action '(browse search))
-        (setq action (workbench-knot--filter-library s desk)))
-      (pcase action
-        (`(tab ,key) (workbench-knot--arrange s key))
-        ('return (workbench-knot-return))
-        ('reading (workbench-knot--toggle-reading s))
-        (`(connections ,id)
-         (workbench-knot--select s id t t)
-         (setf (workbench-knot--inspector s) t)
-         (workbench-knot--layout s 'inspector))
-        ('refresh (workbench-knot-refresh))
-        ('new (workbench-knot-new))
-        ('drafts (workbench-knot-drafts))
-        ('save (workbench-knot-save))
-        ('reconcile (workbench-knot-reconcile))
-        ('sidebar
-         (let* ((narrow (< (frame-width) 94))
-                (expanded (seq-some
-                           (lambda (window)
-                             (memq (buffer-local-value 'workbench-knot--role (window-buffer window))
-                                   '(shelf presets)))
-                           (window-list nil 'no-minibuffer))))
-           (setf (workbench-knot--desk-sidebar desk)
-                 (or narrow (not expanded)))
-           (workbench-knot--arrange s nil (and narrow (not (memq workbench-knot--role '(shelf presets)))))))
-        (`(read ,id) (workbench-knot--read s id))
-        (`(pin ,pin) (workbench-knot--read s nil pin))
-        (`(show ,id) (workbench-knot--show s id))
-        (`(claim ,key)
-         (workbench-knot--show s (gethash "from" (workbench-knot--relation s key)) key))
-        (`(disclose ,key) (workbench-knot--disclose s desk key))
-        (`(ask . ,args) (workbench-knot--ask s desk args))
-        (`(browse . ,args) (workbench-knot--browse s desk args))
-        (`(graph . ,args) (workbench-knot--graph-action s args))))))
+(defun workbench-knot--input (prompt old)
+  ;; Titles and queries should not join desktop/savehist persistence.
+  (let ((history-add-new-input nil))
+    (string-trim (read-string prompt old t))))
 
-(defun workbench-knot-tab ()
-  (interactive)
-  (workbench-knot--act (list 'tab (pcase last-command-event
-                                    (?1 'library) (?2 'graph) (?3 'questions)))))
+(defun workbench-knot--catalogue-window (s)
+  "Ensure the current frame shows S's catalogue before editing its filters."
+  (let ((buffer (workbench-knot--view s 'catalogue)))
+    (or (get-buffer-window buffer)
+        (progn (workbench-knot--arrange s 'library)
+               (get-buffer-window buffer))
+        (user-error "Reopen the KNOT Library"))))
 
-(defun workbench-knot--page-search ()
-  (interactive)
-  (workbench-knot--act
-   (if (memq workbench-knot--role '(catalogue shelf)) '(browse search) '(ask search))))
+(defun workbench-knot--filter-library (s desk)
+  "Preview privately, then return a still-valid click for the caller to handle."
+  (let* ((window (workbench-knot--catalogue-window s))
+         (buffer (window-buffer window)) (pos (window-point window)) (start (window-start window))
+         (old (workbench-knot--desk-search desk)) (page (workbench-knot--desk-page desk))
+         (last old) timer result click)
+    (cl-labels ((preview (term)
+                  (when (and (workbench-knot--active-p s) (window-live-p window)
+                             (eq (window-buffer window) buffer))
+                    (setf (workbench-knot--desk-search desk) term
+                          (workbench-knot--desk-page desk) 0)
+                    (with-selected-window window
+                      (goto-char 1) (set-window-start window 1)
+                      (workbench-knot--render s window))))
+                (changed ()
+                  (let ((term (string-trim (minibuffer-contents-no-properties))))
+                    (unless (equal last term)
+                      (when timer (cancel-timer timer))
+                      (setq last term timer (run-at-time 0.09 nil #'preview term))))))
+      (unwind-protect
+          (let ((workbench-knot--finish-filter
+                 (lambda (action)
+                   ;; Finish the minibuffer before following a pointer target.
+                   ;; This also permits opening a second prompt, e.g. New note.
+                   (setq click (list (get-buffer-window (current-buffer)) (current-buffer) action))
+                   (select-window (active-minibuffer-window))
+                   (exit-minibuffer))))
+            (setq result (minibuffer-with-setup-hook
+                             (lambda () (add-hook 'post-command-hook #'changed nil t))
+                           (workbench-knot--input "Filter Library  " old))))
+        (when timer (cancel-timer timer))
+        (if result (preview result)
+          (setf (workbench-knot--desk-search desk) old (workbench-knot--desk-page desk) page)
+          (when (and (workbench-knot--active-p s) (window-live-p window)
+                     (eq (window-buffer window) buffer))
+            (with-selected-window window
+              (workbench-knot--render s window)
+              (goto-char (min pos (point-max))) (set-window-start window start t)))))
+      (when-let* ((target (car click))
+                  ((window-live-p window))
+                  ((window-live-p target))
+                  ((eq (window-frame target) (window-frame window)))
+                  ((eq (window-buffer target) (cadr click)))
+                  ((eq (buffer-local-value 'workbench-knot--owner (cadr click)) s))
+                  ((workbench-knot--active-p s)))
+        (select-window target)
+        (nth 2 click)))))
 
-(defun workbench-knot--page-sidebar ()
-  (interactive)
-  (workbench-knot--act 'sidebar))
+(defun workbench-knot--browse (s desk args)
+  (pcase args
+    ('(forget)
+     (setf (workbench-knot--desk-visits desk) nil)
+     (workbench-knot--redraw s))
+    (`(toggle ,key)
+     (setf (workbench-knot--desk-expanded desk)
+           (if (member key (workbench-knot--desk-expanded desk))
+               (remove key (workbench-knot--desk-expanded desk))
+             (cons key (workbench-knot--desk-expanded desk))))
+     (when-let* ((window (workbench-knot--view-window s 'shelf)))
+       (workbench-knot--render s window)))
+    (_
+     (workbench-knot--catalogue-window s)
+     (unless (eq (car args) 'page) (setf (workbench-knot--desk-page desk) 0))
+     (pcase args
+       (`(facet ,facet) (setf (workbench-knot--desk-facet desk) facet
+                              (workbench-knot--desk-search desk) ""))
+       ('(clear) (setf (workbench-knot--desk-search desk) ""))
+       (`(sort ,order) (setf (workbench-knot--desk-sort desk) order))
+       (`(page ,delta) (setf (workbench-knot--desk-page desk)
+                             (max 0 (+ delta (workbench-knot--desk-page desk))))))
+     (workbench-knot--repage s t))))
+
+(defun workbench-knot--ask (s desk args)
+  (let ((previous (workbench-knot--desk-picker desk)) spec picker)
+    (pcase args
+      (`(record ,id)
+       (setq spec (json-serialize (list :ask (if (gethash "revision" (workbench-knot--node s id))
+                                                 "citing" "about") :record id))))
+      (`(preset ,ask)
+       (setq spec (or (and (equal ask "claims") (workbench-knot--desk-builder desk))
+                      (json-serialize (list :ask ask)))))
+      (`(run ,value) (setq spec value))
+      ('(reset) (setq spec "{\"ask\":\"claims\"}"))
+      (`(pick ,value) (setq picker value))
+      ('(retry) (setq picker previous))
+      ('(search)
+       (setq picker (or previous "subject"))
+       (setf (workbench-knot--desk-needle desk)
+             (workbench-knot--input "Find a choice  " (workbench-knot--desk-needle desk))))
+      (`(page ,delta)
+       (setq picker previous)
+       (setf (workbench-knot--desk-offset desk)
+             (max 0 (+ delta (workbench-knot--desk-offset desk))))))
+    (unless (memq (car args) '(page search retry))
+      (setf (workbench-knot--desk-needle desk) ""))
+    (unless (memq (car args) '(page retry)) (setf (workbench-knot--desk-offset desk) 0))
+    (when (and spec (not (equal spec (workbench-knot--desk-query desk))))
+      (setf (workbench-knot--desk-disclosures desk) nil))
+    (when spec (setf (workbench-knot--desk-query desk) spec))
+    (setf (workbench-knot--desk-picker desk) picker)
+    (workbench-knot--ensure-question s desk t)
+    (unless (workbench-knot--view-window s 'questions)
+      (workbench-knot--arrange s 'questions))
+    (workbench-knot--repage s t)))
+
+(defun workbench-knot--disclose (s desk key)
+  "Compare as many claims as needed without leaving the answer or rerunning it."
+  (let ((opened (workbench-knot--desk-disclosures desk)))
+    (setf (workbench-knot--desk-disclosures desk)
+          (if (member key opened) (remove key opened) (cons key opened))))
+  (when-let* ((window (workbench-knot--view-window s 'questions)))
+    (workbench-knot--render s window)))
+
+(provide 'workbench-knot-tabs)
+;;; knot-tabs.el ends here

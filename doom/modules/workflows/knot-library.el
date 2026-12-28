@@ -2,23 +2,13 @@
 
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-labels
+         (expand-file-name "knot-labels" (file-name-directory (macroexp-file-name))))
 (require 'workbench-knot-widgets
          (expand-file-name "knot-widgets" (file-name-directory (macroexp-file-name))))
 
-(declare-function workbench-knot--active-p "knot-data")
 (declare-function workbench-knot--get "knot-data")
 (declare-function workbench-knot--node "knot-data")
-(declare-function workbench-knot--arrange "knot-tabs")
-(declare-function workbench-knot--repage "knot-tabs")
-(declare-function workbench-knot--redraw "knot-ui")
-(declare-function workbench-knot--render "knot-ui")
-(declare-function workbench-knot--title "knot-labels")
-(declare-function workbench-knot--view-window "knot-ui")
-(declare-function workbench-knot--view "knot-ui")
-
-
-;; Bound during a live filter.  The tab handler calls through this binding.
-(defvar workbench-knot--finish-filter)
 
 (defconst workbench-knot--page-size 24)
 
@@ -323,87 +313,5 @@
                (workbench-knot--card s desk id width words))))
     (workbench-knot--pager offset total length '(browse page))))
 
-(defun workbench-knot--input (prompt old)
-  ;; Titles and queries should not join desktop/savehist persistence.
-  (let ((history-add-new-input nil))
-    (string-trim (read-string prompt old t))))
-
-(defun workbench-knot--catalogue-window (s)
-  "Ensure the current frame shows S's catalogue before editing its filters."
-  (let ((buffer (workbench-knot--view s 'catalogue)))
-    (or (get-buffer-window buffer)
-        (progn (workbench-knot--arrange s 'library)
-               (get-buffer-window buffer))
-        (user-error "Reopen the KNOT Library"))))
-
-(defun workbench-knot--filter-library (s desk)
-  "Preview privately, then return a still-valid click for the caller to handle."
-  (let* ((window (workbench-knot--catalogue-window s))
-         (buffer (window-buffer window)) (pos (window-point window)) (start (window-start window))
-         (old (workbench-knot--desk-search desk)) (page (workbench-knot--desk-page desk))
-         (last old) timer result click)
-    (cl-labels ((preview (term)
-                  (when (and (workbench-knot--active-p s) (window-live-p window)
-                             (eq (window-buffer window) buffer))
-                    (setf (workbench-knot--desk-search desk) term
-                          (workbench-knot--desk-page desk) 0)
-                    (with-selected-window window
-                      (goto-char 1) (set-window-start window 1)
-                      (workbench-knot--render s window))))
-                (changed ()
-                  (let ((term (string-trim (minibuffer-contents-no-properties))))
-                    (unless (equal last term)
-                      (when timer (cancel-timer timer))
-                      (setq last term timer (run-at-time 0.09 nil #'preview term))))))
-      (unwind-protect
-          (let ((workbench-knot--finish-filter
-                 (lambda (action)
-                   ;; Finish the minibuffer before following a pointer target.
-                   ;; This also permits opening a second prompt, e.g. New note.
-                   (setq click (list (get-buffer-window (current-buffer)) (current-buffer) action))
-                   (select-window (active-minibuffer-window))
-                   (exit-minibuffer))))
-            (setq result (minibuffer-with-setup-hook
-                             (lambda () (add-hook 'post-command-hook #'changed nil t))
-                           (workbench-knot--input "Filter Library  " old))))
-        (when timer (cancel-timer timer))
-        (if result (preview result)
-          (setf (workbench-knot--desk-search desk) old (workbench-knot--desk-page desk) page)
-          (when (and (workbench-knot--active-p s) (window-live-p window)
-                     (eq (window-buffer window) buffer))
-            (with-selected-window window
-              (workbench-knot--render s window)
-              (goto-char (min pos (point-max))) (set-window-start window start t)))))
-      (when-let* ((target (car click))
-                  ((window-live-p window))
-                  ((window-live-p target))
-                  ((eq (window-frame target) (window-frame window)))
-                  ((eq (window-buffer target) (cadr click)))
-                  ((eq (buffer-local-value 'workbench-knot--owner (cadr click)) s))
-                  ((workbench-knot--active-p s)))
-        (select-window target)
-        (nth 2 click)))))
-
-(defun workbench-knot--browse (s desk args)
-  (pcase args
-    ('(forget)
-     (setf (workbench-knot--desk-visits desk) nil)
-     (workbench-knot--redraw s))
-    (`(toggle ,key)
-     (setf (workbench-knot--desk-expanded desk)
-           (if (member key (workbench-knot--desk-expanded desk))
-               (remove key (workbench-knot--desk-expanded desk))
-             (cons key (workbench-knot--desk-expanded desk))))
-     (when-let* ((window (workbench-knot--view-window s 'shelf)))
-       (workbench-knot--render s window)))
-    (_
-     (workbench-knot--catalogue-window s)
-     (unless (eq (car args) 'page) (setf (workbench-knot--desk-page desk) 0))
-     (pcase args
-       (`(facet ,facet) (setf (workbench-knot--desk-facet desk) facet
-                              (workbench-knot--desk-search desk) ""))
-       ('(clear) (setf (workbench-knot--desk-search desk) ""))
-       (`(sort ,order) (setf (workbench-knot--desk-sort desk) order))
-       (`(page ,delta) (setf (workbench-knot--desk-page desk)
-                             (max 0 (+ delta (workbench-knot--desk-page desk))))))
-     (workbench-knot--repage s t))))
+(provide 'workbench-knot-library)
+;;; knot-library.el ends here

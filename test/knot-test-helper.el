@@ -1,11 +1,9 @@
 ;;; knot-test-helper.el --- Local KNOT modules and three-node fixture -*- lexical-binding: t; -*-
 
 (require 'test-helper)
-(workbench-test-load-module "modules/workflows/repos-cache")
-(dolist (file '("tools/canvas-draw" "workflows/knot" "workflows/knot-data"
-                "workflows/knot-graph" "workflows/knot-reader" "workflows/knot-ui"
-                "workflows/knot-workspace"))
-  (workbench-test-load-module (concat "modules/" file)))
+(workbench-test-load-module "modules/workflows/knot")
+(require 'workbench-knot-workspace
+         (expand-file-name "knot-workspace" workbench-knot--directory))
 
 (defun workbench-test-knot ()
   (let* ((model (json-parse-string

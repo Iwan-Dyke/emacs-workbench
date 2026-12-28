@@ -2,10 +2,30 @@
 
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
-(declare-function workbench-knot--motion-profile "knot-config")
+(require 'workbench-knot-config
+         (expand-file-name "knot-config" (file-name-directory (macroexp-file-name))))
 
 (require 'cl-lib)
 (require 'json)
+
+(declare-function workbench-knot--arrow "knot-canvas")
+(declare-function workbench-knot--colour "knot-canvas")
+(declare-function workbench-knot--line "knot-canvas")
+(declare-function workbench-knot--marker "knot-canvas")
+(declare-function workbench-knot--stamp-at "knot-canvas")
+(declare-function workbench-knot--active-p "knot-data")
+(declare-function workbench-knot--get "knot-data")
+(declare-function workbench-knot--granted-p "knot-data")
+(declare-function workbench-knot--node "knot-data")
+(declare-function workbench-knot--relation "knot-data")
+(declare-function workbench-knot--fit "knot-geometry")
+(declare-function workbench-knot--layer-p "knot-geometry")
+(declare-function workbench-knot--point "knot-geometry")
+(defvar workbench-knot--hit-labels)
+(defvar workbench-knot--hit-lines)
+(defvar workbench-knot--image)
+(defvar workbench-knot--moving-scene)
+(defvar workbench-knot--owner)
 
 (declare-function workbench-canvas-mix "../tools/canvas-draw")
 (declare-function workbench-canvas-surface-height "../tools/canvas-draw" (surface) t)
@@ -13,27 +33,7 @@
 (declare-function workbench-canvas-surface-width "../tools/canvas-draw" (surface) t)
 (declare-function workbench-canvas-refresh "../tools/canvas-ui")
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
-(declare-function workbench-knot--arrow "knot-canvas")
-(declare-function workbench-knot--colour "knot-canvas")
-(declare-function workbench-knot--line "knot-canvas")
-(declare-function workbench-knot--marker "knot-canvas")
-(declare-function workbench-knot--stamp-at "knot-canvas")
-(declare-function workbench-knot--active-p "knot-data")
-(declare-function workbench-knot--granted-p "knot-data")
 (declare-function workbench-async-private-process "../tools/async-eval")
-(declare-function workbench-knot--get "knot-data")
-(declare-function workbench-knot--node "knot-data")
-(declare-function workbench-knot--relation "knot-data")
-(declare-function workbench-knot--fit "knot-geometry")
-(declare-function workbench-knot--layer-p "knot-geometry")
-(declare-function workbench-knot--point "knot-geometry")
-
-(defvar workbench-knot--directory)
-(defvar workbench-knot--hit-labels)
-(defvar workbench-knot--hit-lines)
-(defvar workbench-knot--image)
-(defvar workbench-knot--moving-scene)
-(defvar workbench-knot-motion-enabled)
 
 (defun workbench-knot--live-config (&optional session)
   (let* ((entry (workbench-knot--motion-profile))
@@ -211,12 +211,6 @@ Full captions and routing return at rest."
                                   (aref screen (* 2 i)) (aref screen (1+ (* 2 i))))))
     (workbench-canvas-refresh (workbench-knot--scene-image scene))))
 
-(dolist (fn '(workbench-knot--live-valid-p workbench-knot--live-apply
-              workbench-knot--live-bounds workbench-knot--live-request
-              workbench-knot--gesture-paths workbench-knot--scene))
-  (unless (byte-code-function-p (symbol-function fn))
-    (byte-compile fn)))
-
 (defun workbench-knot--live-start (s ids window config explicit finish)
   "Ask for one frame at a time. FINISH owns cancellation and final repaint.
 A late child never draws over another view."
@@ -293,3 +287,6 @@ A late child never draws over another view."
          (when proc (stop proc))
          (when (eq (car failure) 'quit) (signal 'quit nil))
          (message "KNOT motion unavailable. Check geometry limits and solver settings"))))))
+
+(provide 'workbench-knot-live)
+;;; knot-live.el ends here

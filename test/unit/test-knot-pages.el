@@ -2,6 +2,33 @@
 
 (require 'knot-test-helper)
 
+(ert-deftest knot/launch-loads-the-workspace-once-and-only-after-a-grant ()
+  (workbench-test-fresh-emacs
+   '(progn
+      (workbench-test-load-module "modules/workflows/knot")
+      (let ((workbench-knot-profiles nil))
+        (should-error (workbench/open-knot) :type 'user-error))
+      (should-not (boundp 'workbench-knot--current))
+      (should-not (fboundp 'workbench-knot--render))
+      (should-not (fboundp 'workbench-knot--act))
+      ;; Load the composition root exactly as launch does. No data or workers.
+      (require 'workbench-knot-workspace
+               (expand-file-name "knot-workspace" workbench-knot--directory))
+      (should (fboundp 'workbench-knot--act))
+      (should (fboundp 'workbench-knot--sync-readers))
+      (should (eq #'workbench-knot-map-down
+                  (lookup-key workbench-knot-graph-mode-map [down-mouse-1])))
+      (should (eq #'workbench-knot--header-click
+                  (lookup-key workbench-knot--header-map [header-line mouse-1])))
+      (should-not workbench-knot--current)
+      (let ((original (symbol-function 'workbench-knot--act)) calls)
+        (cl-letf (((symbol-function 'workbench-knot--configuration) (lambda () '(test)))
+                  ((symbol-function '+workspace-switch) #'ignore)
+                  ((symbol-function 'workbench-knot--open) (lambda (config) (push config calls))))
+          (dotimes (_ 2) (workbench/open-knot)))
+        (should (equal '((test) (test)) calls))
+        (should (eq original (symbol-function 'workbench-knot--act)))))))
+
 (ert-deftest knot/link-and-row-dispatch-the-current-payload ()
   (with-temp-buffer
     (let ((first '(show "note-a")) (second '(graph row "note-b")) actions)
@@ -38,7 +65,7 @@
         (should (byte-compile-file file))
         (should-not (featurep 'workbench-knot-ui))
         (should-not (boundp 'workbench-knot--current))
-        (dolist (module '("knot" "knot-data" "knot-tabs"))
+        (dolist (module '("knot" "knot-data"))
           (workbench-test-load-module (concat "modules/workflows/" module)))
         (load out nil t))
       ,form)))
@@ -56,9 +83,9 @@
       (should-not (workbench-knot--desk-answer desk))
       (should-not (workbench-knot--desk-cache desk)))))
 
-(ert-deftest knot/compiled-library-keeps-the-filter-callback-dynamic ()
+(ert-deftest knot/compiled-tabs-keep-the-filter-callback-dynamic ()
   (workbench-test-knot--compiled
-   "knot-library"
+   "knot-tabs"
    '(cl-letf (((symbol-function 'workbench-knot--view) (lambda (&rest _) (current-buffer)))
               ((symbol-function 'workbench-knot--active-p) #'ignore)
               ((symbol-function 'workbench-knot--input)

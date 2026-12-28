@@ -1,73 +1,50 @@
-;;; knot-ui.el --- KNOT layout, refresh and commands -*- lexical-binding: t; -*-
+;;; knot-ui.el --- KNOT view buffers, headers and redisplay -*- lexical-binding: t; -*-
 
 (require 'workbench-display
          (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-library
+         (expand-file-name "knot-library" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-question-view
+         (expand-file-name "knot-question-view" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-canvas
+         (expand-file-name "knot-canvas" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-geometry
+         (expand-file-name "knot-geometry" (file-name-directory (macroexp-file-name))))
 (require 'workbench-knot-labels
          (expand-file-name "knot-labels" (file-name-directory (macroexp-file-name))))
 (require 'workbench-knot-widgets
          (expand-file-name "knot-widgets" (file-name-directory (macroexp-file-name))))
 (require 'workbench-knot-panels
          (expand-file-name "knot-panels" (file-name-directory (macroexp-file-name))))
+(require 'workbench-repos-cache
+         (expand-file-name "repos-cache" (file-name-directory (macroexp-file-name))))
 
 (require 'subr-x)
 (require 'text-property-search)
-(defvar evil-normal-state-cursor)
 
-(declare-function workbench-knot--canvas "knot-canvas")
-(declare-function workbench-knot--canvas-p "knot-canvas")
-(declare-function workbench-knot--context-text "knot-context")
-(declare-function workbench-knot--context-version "knot-context")
 (declare-function workbench-knot--active-p "knot-data")
 (declare-function workbench-knot--get "knot-data")
 (declare-function workbench-knot--node "knot-data")
 (declare-function workbench-knot--pins "knot-data")
 (declare-function workbench-knot--relation "knot-data")
-(declare-function workbench-knot--camera "knot-geometry")
-(declare-function workbench-knot--fit "knot-geometry")
-(declare-function workbench-knot--history "knot-graph")
-(declare-function workbench-knot--layer-p "knot-geometry")
-(declare-function workbench-knot--other "knot-geometry")
-(declare-function workbench-knot--remember "knot-graph")
-(declare-function workbench-knot--select "knot-graph")
-(declare-function workbench-knot--visible "knot-geometry")
-(declare-function workbench-knot--catalogue-text "knot-library")
-(declare-function workbench-knot--folders-for "knot-library")
-(declare-function workbench-knot--shelf-text "knot-library")
-(declare-function workbench-knot--graph-footer "knot-mouse")
-(declare-function workbench-knot--graph-tools "knot-mouse")
-(declare-function workbench-knot--animate "knot-physics")
-(declare-function workbench-knot--freeze "knot-physics")
-(declare-function workbench-knot--cancel-question "knot-questions")
-(declare-function workbench-knot--presets-text "knot-questions")
-(declare-function workbench-knot--questions-text "knot-questions")
-(declare-function workbench-knot--sync-questions "knot-questions")
-(declare-function workbench-knot--read "knot-reader")
-(declare-function workbench-knot--sync-readers "knot-reader")
-(declare-function workbench-knot--desk-for "knot-tabs")
-(declare-function workbench-knot--header-button "knot-tabs")
-(declare-function workbench-knot--page-p "knot-tabs")
-(declare-function workbench-knot--save-place "knot-tabs")
-(declare-function workbench-knot--tabs "knot-tabs")
-(declare-function workbench-knot-page-mode "knot-tabs")
-
-(defvar workbench-knot--canvas-failed)
-(defvar workbench-knot--current)
 (defvar workbench-knot--directory)
-(defvar workbench-knot--drag-window)
-(defvar workbench-knot--hover-text)
-(defvar workbench-knot--image)
-(defvar workbench-knot--moving-scene)
 (defvar workbench-knot--owner)
-(defvar workbench-knot--scope-size)
+(defvar workbench-knot-start-tab)
+
+(defvar evil-normal-state-cursor)
+
+(defvar workbench-knot--drag-window nil
+  "Dynamically bound while dragging a node or the background.")
+
+(defvar-local workbench-knot--hover-text nil)
 
 (defvar-local workbench-knot--role nil)
 (defvar-local workbench-knot--frame nil)
 (defvar-local workbench-knot--size nil)
 (defvar-local workbench-knot--resize nil)
 (defvar-local workbench-knot--panel-key nil)
-(declare-function workbench-repos-cached-status "repos-cache")
 
 (define-derived-mode workbench-knot-graph-mode special-mode "KNOT"
   (setq-local cursor-type nil truncate-lines t))
@@ -98,8 +75,65 @@
            (format "    Cached upstream  %s ahead  %s behind"
                    (plist-get repo :ahead) (plist-get repo :behind))))))
 
-(dolist (name '("knot-tabs" "knot-library" "knot-context" "knot-questions" "knot-mouse"))
-  (load (expand-file-name name workbench-knot--directory) nil t))
+(defun workbench-knot--desk-for (s &optional frame)
+  (let ((key (or frame (selected-frame))))
+    (or (gethash key (workbench-knot--desks s))
+        (puthash key (make-workbench-knot--desk
+                      :tab (if (memq workbench-knot-start-tab '(questions graph))
+                               workbench-knot-start-tab 'library))
+                 (workbench-knot--desks s)))))
+
+(define-derived-mode workbench-knot-page-mode special-mode "KNOT"
+  "Browse the Library and build questions in native Emacs text."
+  (setq-local cursor-type 'hbar evil-normal-state-cursor '((hbar . 2))
+              cursor-in-non-selected-windows nil line-spacing 0.26))
+
+(defun workbench-knot--page-p ()
+  (memq workbench-knot--role '(catalogue shelf questions presets context)))
+
+(defvar-local workbench-knot--place nil)
+
+(defun workbench-knot--save-place (s)
+  "Remember each visible page before a tab, inspector or reader replaces it."
+  (dolist (window (window-list nil 'no-minibuffer))
+    (with-current-buffer (window-buffer window)
+      (when (and (workbench-knot--page-p) (eq workbench-knot--owner s))
+        (setq workbench-knot--place (cons (window-point window) (window-start window)))))))
+
+(defun workbench-knot--restore-place (window)
+  (with-current-buffer (window-buffer window)
+    (when workbench-knot--place
+      (set-window-point window (min (car workbench-knot--place) (point-max)))
+      (set-window-start window (min (cdr workbench-knot--place) (point-max)) t)
+      (setq workbench-knot--place nil))))
+
+(defvar workbench-knot--header-map (make-sparse-keymap))
+
+(defun workbench-knot--header-button (label action &optional active)
+  (propertize (concat " " label " ")
+              'face (workbench-knot--chip-face active t) 'mouse-face 'mode-line-highlight
+              'pointer 'hand 'help-echo label 'workbench-knot-action action
+              'local-map workbench-knot--header-map))
+
+(defun workbench-knot--tabs (&optional reading)
+  (let* ((s workbench-knot--owner) (desk (workbench-knot--desk-for s))
+         (tab (workbench-knot--desk-tab desk))
+         (room (window-body-width)) (compact (< room 70)))
+    (list "  "
+          (when reading (workbench-knot--header-button "‹ Back" 'return))
+          (when (and (not reading) (not compact))
+            (propertize "KNOT    " 'face 'bold))
+          (mapcar (lambda (key)
+                    (list (workbench-knot--header-button (capitalize (symbol-name key))
+                                                         (list 'tab key) (eq key tab)) " "))
+                  '(library graph questions))
+          (when (or (workbench-knot--stale s) (not (or reading compact)))
+            (list (if (or (workbench-knot--stale s) (workbench-knot--tracking s))
+                      "  " (workbench-knot--right-gap 35))
+                  (workbench-knot--status s)))
+          (unless reading
+            (list "  " (workbench-knot--header-button (if compact "↻" "Refresh") 'refresh)
+                  (workbench-knot--tracking s))))))
 
 (defun workbench-knot--header ()
   (let ((s workbench-knot--owner))
@@ -285,6 +319,13 @@
                                    (min (point) start) 1) t)
       (set-buffer-modified-p nil))))
 
+(defun workbench-knot--context-version (s)
+  (let* ((desk (workbench-knot--desk-for s workbench-knot--frame))
+         (id (workbench-knot--desk-reading desk))
+         (node (and id (workbench-knot--node s id))))
+    (list id (and node (gethash "stamp" node)) (workbench-knot--get s "library_stamp")
+          (workbench-knot--get s "question_stamp") workbench-knot--size)))
+
 (defun workbench-knot--panel-version (s)
   "Track just the records the panel displays. Never retain an obsolete snapshot."
   (let* ((model (workbench-knot--model s)) (selected (workbench-knot--selected s))
@@ -360,190 +401,14 @@
                 (workbench-knot--render s w))))))))
   (force-mode-line-update t))
 
-(defun workbench-knot--update-views (s old camera arrivals)
-  "Refresh the session views after a validated snapshot replaces OLD."
-  (condition-case nil
-      (progn
-        (workbench-knot--sync-readers s)
-        (workbench-knot--sync-questions s)
-        (workbench-knot--redraw s (and (not (workbench-knot--stale s))
-                                       (equal camera (workbench-knot--camera s)) old))
-        (when (or (not old) arrivals) (workbench-knot--animate s nil arrivals)))
-    (error (signal 'workbench-knot-view-error nil))))
-
-(defun workbench-knot--layout (s &optional focus keep-camera)
-  "Rebuild only on explicit layout changes. Narrow frames show one pane at a time."
-  (workbench-knot--save-place s)
-  (let ((desk (workbench-knot--desk-for s)))
-    (workbench-knot--cancel-question desk)
-    (setf (workbench-knot--desk-tab desk) 'graph (workbench-knot--desk-graph-seen desk) t
-          (workbench-knot--desk-trail desk) nil (workbench-knot--desk-reading desk) nil))
-  (workbench-knot--freeze s)
-  (delete-other-windows)
-  (let* ((previous (workbench-knot--width s)) (main (selected-window)) (wide (>= (window-total-width main) 106))
-         (library (and wide (workbench-knot--library s)
-                       (or (not (workbench-knot--inspector s)) (>= (window-total-width main) 145))))
-         (inspector (and wide (workbench-knot--inspector s))))
-    (switch-to-buffer (workbench-knot--view s 'graph))
-    (when library
-      (set-window-buffer (split-window main  (- (min 34 (/ (window-total-width main) 4))) 'left)
-                         (workbench-knot--view s 'library)))
-    (when inspector
-      (set-window-buffer (split-window main (- (min 46 (/ (window-total-width main) 3))) 'right)
-                         (workbench-knot--view s 'inspector)))
-    (workbench-knot--measure s main)
-    (when (and (not keep-camera) (workbench-knot--model s) (/= previous (workbench-knot--width s)))
-      (workbench-knot--fit s))
-    (when focus
-      (let* ((buffer (workbench-knot--view s focus)) (window (get-buffer-window buffer)))
-        (if window (select-window window) (switch-to-buffer buffer))))
-    (workbench-knot--redraw s)))
-
-(defun workbench-knot-search ()
-  (interactive)
-  (let* ((s workbench-knot--current)
-         (id (workbench-view-choose-private
-              "Find in KNOT  "
-              (mapcar (lambda (id)
-                        (let* ((node (workbench-knot--node s id)) (title (gethash "title" node)))
-                          (cons (string-join (append (list title (gethash "type" node))
-                                                     (remove title (gethash "aliases" node))) "  ·  ") id)))
-                      (workbench-knot--get s "order")))))
-    (workbench-knot--select s id t t)
-    (workbench-knot--layout s)))
-
-(defun workbench-knot--inspect-edge (s key)
-  (workbench-knot--remember s)
-  (unless (member key (gethash "edges" (workbench-knot--node s)))
-    (setf (workbench-knot--selected s) (gethash "from" (workbench-knot--relation s key))))
-  (unless (workbench-knot--layer-p s (workbench-knot--relation s key))
-    (setf (workbench-knot--layer s) nil))
-  (setf (workbench-knot--edge s) key (workbench-knot--inspector s) t)
-  (workbench-knot--layout s 'inspector))
-
-(defun workbench-knot-edges ()
-  (interactive)
-  (let* ((s workbench-knot--current) (node (workbench-knot--node s)))
-    (unless node (user-error "No selected record"))
-    (workbench-knot--inspect-edge
-     s (workbench-view-choose-private
-        "Relationship  "
-        (mapcar (lambda (key) (cons (workbench-knot--label s (workbench-knot--relation s key)) key))
-                (gethash "edges" node))))))
-
-(defun workbench-knot-pin ()
-  (interactive)
-  (let* ((s workbench-knot--current) (pins (workbench-knot--pins s))
-         (edge (workbench-knot--relation s)))
-    (workbench-knot--read
-     s nil (cond ((cdr pins)
-                  (workbench-view-choose-private
-                   "Passage  " (mapcar (lambda (p) (cons (gethash "quote" p) p)) pins)))
-                 (pins (car pins))
-                 ;; A navigation link names a revision but makes no quotation.
-                 ((and edge (gethash "revision" edge)) edge)
-                 (t (user-error "No pinned source on this selection"))))))
-
-(defun workbench-knot-open ()
-  (interactive)
-  (let* ((s workbench-knot--current) (key (get-text-property (line-beginning-position) 'workbench-knot-key))
-         (edge (workbench-knot--relation s)))
-    (pcase key
-      ((guard (and (get-text-property (point) 'workbench-knot-list) (button-at (point))))
-       (push-button))
-      (`(theme . ,theme) (setf (workbench-knot--filter s) theme) (workbench-knot--redraw s))
-      (`(edge . ,id) (workbench-knot--inspect-edge s id))
-      ((pred stringp) (workbench-knot--select s key t)
-       (if (gethash "revision" (workbench-knot--node s)) (workbench-knot--read s key)
-         (workbench-knot--layout s)))
-      (_ (cond ((not (workbench-knot--node s)) (user-error "Select a record"))
-               ((and edge (workbench-knot--other edge (workbench-knot--selected s)))
-                (workbench-knot--select s (workbench-knot--other edge (workbench-knot--selected s)) t)
-                (workbench-knot--layout s))
-               (edge (workbench-knot-pin))
-               ((gethash "revision" (workbench-knot--node s))
-                (workbench-knot--read s (workbench-knot--selected s)))
-               (t (setf (workbench-knot--inspector s) t) (workbench-knot--layout s 'inspector)))))))
-
-(defun workbench-knot-pane ()
-  (interactive)
-  (let ((s workbench-knot--current))
-    (pcase last-command-event
-      (?b (setf (workbench-knot--library s) (not (and (or (eq workbench-knot--role 'library) (>= (frame-width) 106))
-                                                       (workbench-knot--library s)
-                                                       (workbench-knot--view-window s 'library))))
-          (workbench-knot--layout s (and (workbench-knot--library s) 'library)))
-      (?i (setf (workbench-knot--inspector s) (not (and (workbench-knot--inspector s)
-                                                         (workbench-knot--view-window s 'inspector))))
-          (workbench-knot--layout s (and (workbench-knot--inspector s) 'inspector)))
-      (?t (setf (workbench-knot--filter s)
-                (workbench-view-choose-private
-                 "Library theme  " (cons '("All themes")
-                                          (mapcar (lambda (v) (cons v v)) (workbench-knot--get s "themes"))))
-                (workbench-knot--library s) t)
-          (workbench-knot--layout s 'library))
-      (?q (workbench-knot--layout s))
-      (?\[ (workbench-knot--history s nil))
-      (?\] (workbench-knot--history s t))
-      (_ (other-window (if (eq last-command-event 'backtab) -1 1))))))
-
-(defun workbench-knot-help ()
-  (interactive)
-  (message "hjkl move · Shift pan · arrows nudge · m motion · +/- zoom · 0 fit · c centre · x/z depth · f focus · o overview · a links · [ ] history · b/i panes · Tab cycle · q map · n new · D drafts · r refresh"))
-
-(defvar workbench-knot-reader-mode-map)
-(defvar workbench-knot-page-mode-map)
-
-(dolist (map (list workbench-knot-graph-mode-map workbench-knot-panel-mode-map
-                   workbench-knot-page-mode-map workbench-knot-reader-mode-map))
-  (workbench-view-bind-keys map '((("C-c 1" "C-c 2" "C-c 3") workbench-knot-tab))))
-
-;; Leave editing keys and the initial state of the note reader alone.
-(pcase-dolist (`(,mode . ,map) `((workbench-knot-graph-mode . ,workbench-knot-graph-mode-map)
-                                (workbench-knot-panel-mode . ,workbench-knot-panel-mode-map)
-                                (workbench-knot-page-mode . ,workbench-knot-page-mode-map)))
-  (workbench-view-bind-keys
-   map '(("r" workbench-knot-refresh) ("n" workbench-knot-new) ("D" workbench-knot-drafts))
-   mode))
-
-(workbench-view-bind-keys
- workbench-knot-page-mode-map
- '((("TAB" "<tab>") forward-button)
-   ("<backtab>" backward-button)
-   (("RET" "<return>") push-button)
-   ("?" workbench/find-action)
-   ("/" workbench-knot--page-search)
-   ("b" workbench-knot--page-sidebar)))
-
-(dolist (map (list workbench-knot-panel-mode-map workbench-knot-graph-mode-map))
-  (workbench-view-bind-keys
-   map
-   '((("TAB" "<tab>" "<backtab>" "b" "i" "q" "t" "[" "]") workbench-knot-pane)
-     ("/" workbench-knot-search)
-     ("e" workbench-knot-edges)
-     ("p" workbench-knot-pin)
-     (("RET" "<return>") workbench-knot-open)
-     ("?" workbench-knot-help))))
-
-(workbench-view-bind-keys
- workbench-knot-graph-mode-map
- '((("<left>" "<right>" "<up>" "<down>") workbench-knot-nudge)
-   ("m" workbench-knot-physics)
-   (("h" "j" "k" "l" "H" "J" "K" "L" "+" "=" "-" "0" "c" "x" "z" "o" "f")
-    workbench-knot-motion)
-   ("a" workbench-knot-layer)
-   ("<mouse-movement>" workbench-knot-map-hover)
-   (("<down-mouse-1>" "<double-down-mouse-1>") workbench-knot-map-down)
-   (("<wheel-up>" "<wheel-down>" "<mouse-4>" "<mouse-5>" "<pinch>") workbench-knot-map-wheel)))
-
-;; Doom loads private Lisp from source. Compiling only the per-record loops
-;; keeps collection work out of the event loop on multi-thousand-note reads.
-(dolist (fn '(workbench-knot--get workbench-knot--node workbench-knot--relation workbench-knot--point
-              workbench-knot--layer-p workbench-knot--neighbours workbench-knot--other
-              workbench-knot-snapshot-get workbench-knot-snapshot-assemble
-              workbench-knot--index workbench-knot--visible
-              workbench-knot--title workbench-knot--screen workbench-knot--folders-for
-              workbench-knot--head-text workbench-knot--search-meta workbench-knot--catalogue-ids))
-  (unless (byte-code-function-p (symbol-function fn)) (byte-compile fn)))
+(defun workbench-knot--repage (s &optional top)
+  "Update just visible Library and Questions panes in this frame."
+  (dolist (win (window-list nil 'no-minibuffer))
+    (with-selected-window win
+      (when (and (eq s workbench-knot--owner) (workbench-knot--page-p))
+        (when (and top (memq workbench-knot--role '(catalogue questions)))
+          (goto-char 1) (set-window-start win 1))
+        (workbench-knot--render s win)))))
 
 (provide 'workbench-knot-ui)
+;;; knot-ui.el ends here

@@ -2,30 +2,22 @@
 
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
-(declare-function workbench-knot--camera "knot-geometry")
-(declare-function workbench-knot--centre "knot-geometry")
-(declare-function workbench-knot--fit "knot-geometry")
-(declare-function workbench-knot--index "knot-geometry")
-(declare-function workbench-knot--point "knot-geometry")
-(declare-function workbench-knot--screen "knot-geometry")
-(declare-function workbench-knot--visible "knot-geometry")
+(require 'workbench-knot-context
+         (expand-file-name "knot-context" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-tabs
+         (expand-file-name "knot-tabs" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-geometry
+         (expand-file-name "knot-geometry" (file-name-directory (macroexp-file-name))))
 
 (require 'seq)
 (require 'cl-lib)
 
+(declare-function workbench-knot--get "knot-data")
 (declare-function workbench-knot--node "knot-data")
-(declare-function workbench-knot--animate "knot-physics")
-(declare-function workbench-knot--freeze "knot-physics")
-(declare-function workbench-knot--layout "knot-ui")
-(declare-function workbench-knot--measure "knot-ui")
-(declare-function workbench-knot--redraw "knot-ui")
-
+(declare-function workbench-knot--pins "knot-data")
+(declare-function workbench-knot--relation "knot-data")
 (defvar workbench-knot--current)
-(defvar workbench-knot--directory)
-(defvar workbench-knot--image)
-
-(load (expand-file-name "knot-geometry" workbench-knot--directory) nil t)
-(load (expand-file-name "knot-labels" workbench-knot--directory) nil t)
+(defvar workbench-knot--owner)
 
 (defun workbench-knot--remember (s)
   (workbench-knot--freeze s)
@@ -112,5 +104,141 @@
     (workbench-knot--redraw workbench-knot--current))
   (when (memq last-command-event '(?x ?o ?f)) (workbench-knot--animate workbench-knot--current)))
 
-(load (expand-file-name "knot-canvas" workbench-knot--directory) nil t)
-(load (expand-file-name "knot-physics" workbench-knot--directory) nil t)
+(defun workbench-knot--show (s id &optional edge)
+  (workbench-knot--select s id t t)
+  (when (and edge (not (workbench-knot--layer-p s (workbench-knot--relation s edge))))
+    (setf (workbench-knot--layer s) nil))
+  (setf (workbench-knot--edge s) edge
+        (workbench-knot--inspector s) (and edge t))
+  (workbench-knot--layout s (when edge 'inspector)))
+
+(defun workbench-knot-layer ()
+  "Cycle visible strokes. Keep the same camera, graph and physical layout."
+  (interactive)
+  (let ((s workbench-knot--owner))
+    (workbench-knot--remember s)
+    (setf (workbench-knot--layer s) (pcase (workbench-knot--layer s)
+                                     ('claims 'navigation) ('navigation nil) (_ 'claims)))
+    (when-let* ((edge (workbench-knot--relation s))
+                ((not (workbench-knot--layer-p s edge))))
+      (setf (workbench-knot--edge s) nil))
+    (workbench-knot--redraw s)))
+
+(defun workbench-knot-search ()
+  (interactive)
+  (let* ((s workbench-knot--current)
+         (id (workbench-view-choose-private
+              "Find in KNOT  "
+              (mapcar (lambda (id)
+                        (let* ((node (workbench-knot--node s id)) (title (gethash "title" node)))
+                          (cons (string-join (append (list title (gethash "type" node))
+                                                     (remove title (gethash "aliases" node))) "  ·  ") id)))
+                      (workbench-knot--get s "order")))))
+    (workbench-knot--select s id t t)
+    (workbench-knot--layout s)))
+
+(defun workbench-knot--inspect-edge (s key)
+  (workbench-knot--remember s)
+  (unless (member key (gethash "edges" (workbench-knot--node s)))
+    (setf (workbench-knot--selected s) (gethash "from" (workbench-knot--relation s key))))
+  (unless (workbench-knot--layer-p s (workbench-knot--relation s key))
+    (setf (workbench-knot--layer s) nil))
+  (setf (workbench-knot--edge s) key (workbench-knot--inspector s) t)
+  (workbench-knot--layout s 'inspector))
+
+(defun workbench-knot-edges ()
+  (interactive)
+  (let* ((s workbench-knot--current) (node (workbench-knot--node s)))
+    (unless node (user-error "No selected record"))
+    (workbench-knot--inspect-edge
+     s (workbench-view-choose-private
+        "Relationship  "
+        (mapcar (lambda (key) (cons (workbench-knot--label s (workbench-knot--relation s key)) key))
+                (gethash "edges" node))))))
+
+(defun workbench-knot-pin ()
+  (interactive)
+  (let* ((s workbench-knot--current) (pins (workbench-knot--pins s))
+         (edge (workbench-knot--relation s)))
+    (workbench-knot--read
+     s nil (cond ((cdr pins)
+                  (workbench-view-choose-private
+                   "Passage  " (mapcar (lambda (p) (cons (gethash "quote" p) p)) pins)))
+                 (pins (car pins))
+                 ;; A navigation link names a revision but makes no quotation.
+                 ((and edge (gethash "revision" edge)) edge)
+                 (t (user-error "No pinned source on this selection"))))))
+
+(defun workbench-knot-open ()
+  (interactive)
+  (let* ((s workbench-knot--current) (key (get-text-property (line-beginning-position) 'workbench-knot-key))
+         (edge (workbench-knot--relation s)))
+    (pcase key
+      ((guard (and (get-text-property (point) 'workbench-knot-list) (button-at (point))))
+       (push-button))
+      (`(theme . ,theme) (setf (workbench-knot--filter s) theme) (workbench-knot--redraw s))
+      (`(edge . ,id) (workbench-knot--inspect-edge s id))
+      ((pred stringp) (workbench-knot--select s key t)
+       (if (gethash "revision" (workbench-knot--node s)) (workbench-knot--read s key)
+         (workbench-knot--layout s)))
+      (_ (cond ((not (workbench-knot--node s)) (user-error "Select a record"))
+               ((and edge (workbench-knot--other edge (workbench-knot--selected s)))
+                (workbench-knot--select s (workbench-knot--other edge (workbench-knot--selected s)) t)
+                (workbench-knot--layout s))
+               (edge (workbench-knot-pin))
+               ((gethash "revision" (workbench-knot--node s))
+                (workbench-knot--read s (workbench-knot--selected s)))
+               (t (setf (workbench-knot--inspector s) t) (workbench-knot--layout s 'inspector)))))))
+
+(defun workbench-knot-pane ()
+  (interactive)
+  (let ((s workbench-knot--current))
+    (pcase last-command-event
+      (?b (setf (workbench-knot--library s) (not (and (or (eq workbench-knot--role 'library) (>= (frame-width) 106))
+                                                       (workbench-knot--library s)
+                                                       (workbench-knot--view-window s 'library))))
+          (workbench-knot--layout s (and (workbench-knot--library s) 'library)))
+      (?i (setf (workbench-knot--inspector s) (not (and (workbench-knot--inspector s)
+                                                         (workbench-knot--view-window s 'inspector))))
+          (workbench-knot--layout s (and (workbench-knot--inspector s) 'inspector)))
+      (?t (setf (workbench-knot--filter s)
+                (workbench-view-choose-private
+                 "Library theme  " (cons '("All themes")
+                                          (mapcar (lambda (v) (cons v v)) (workbench-knot--get s "themes"))))
+                (workbench-knot--library s) t)
+          (workbench-knot--layout s 'library))
+      (?q (workbench-knot--layout s))
+      (?\[ (workbench-knot--history s nil))
+      (?\] (workbench-knot--history s t))
+      (_ (other-window (if (eq last-command-event 'backtab) -1 1))))))
+
+(defun workbench-knot--graph-action (s args)
+  (pcase args
+    ('(find) (workbench-knot-search))
+    (`(page ,group ,first) (workbench-knot--turn-page s group first))
+    ('(layer) (workbench-knot-layer))
+    ('(clear) (setf (workbench-knot--filter s) nil) (workbench-knot--redraw s))
+    ('(edges) (workbench-knot-edges))
+    ('(open) (workbench-knot-open))
+    ('(pin) (workbench-knot-pin))
+    ('(physics) (workbench-knot-physics))
+    (`(pane ,key) (let ((last-command-event key)) (workbench-knot-pane)))
+    (`(motion ,key) (let ((last-command-event key)) (workbench-knot-motion)))
+    (`(row (edge . ,id)) (workbench-knot--inspect-edge s id))
+    (`(row (theme . ,theme))
+     (setf (workbench-knot--filter s) theme) (workbench-knot--redraw s))
+    (`(row ,id)
+     (if (and (workbench-knot--view-window s 'graph)
+              (member id (workbench-knot--visible s)))
+         (progn
+           (workbench-knot--select s id nil t)
+           (let ((pos (workbench-knot--screen s id)))
+             (unless (and (<= 24 (car pos) (- (workbench-knot--width s) 24))
+                          (<= 24 (cdr pos) (- (workbench-knot--height s) 24)))
+               (workbench-knot--centre s)))
+           (workbench-knot--redraw s)
+           (select-window (workbench-knot--view-window s 'graph)))
+       (workbench-knot--show s id)))))
+
+(provide 'workbench-knot-graph)
+;;; knot-graph.el ends here

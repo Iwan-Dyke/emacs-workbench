@@ -38,5 +38,10 @@
                 (concat (gethash "status" edge) " / " (gethash "origin" edge))
               (concat "navigation / " (gethash "kind" edge))))))
 
+(defun workbench-knot--short-revision (revision)
+  (when revision
+    (propertize (substring revision (max 0 (- (length revision) 10)))
+                'face 'shadow 'help-echo revision)))
+
 (provide 'workbench-knot-labels)
 ;;; knot-labels.el ends here

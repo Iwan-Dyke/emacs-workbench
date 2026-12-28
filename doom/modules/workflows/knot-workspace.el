@@ -2,36 +2,26 @@
 
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-data
+         (expand-file-name "knot-data" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-questions
+         (expand-file-name "knot-questions" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-commands
+         (expand-file-name "knot-commands" (file-name-directory (macroexp-file-name))))
 (require 'seq)
 (require 'subr-x)
 (declare-function safe-persp-name "ext:persp-mode")
-(declare-function workbench-knot--resize-reader "knot-context")
-(declare-function workbench-knot--active-p "knot-data")
-(declare-function workbench-knot--monitor "knot-data")
-(declare-function workbench-knot--refresh "knot-data")
-(declare-function workbench-knot--stop-monitor "knot-data")
-(declare-function workbench-knot--camera "knot-geometry")
-(declare-function workbench-knot--fit "knot-geometry")
-(declare-function workbench-knot--index "knot-geometry")
-(declare-function workbench-knot--freeze "knot-physics")
-(declare-function workbench-knot--cancel-question "knot-questions")
-(declare-function workbench-knot--sync-questions "knot-questions")
-(declare-function workbench-knot--attach-drafts "knot-reader")
-(declare-function workbench-knot--release-readers "knot-reader")
-(declare-function workbench-knot--arrange "knot-tabs")
-(declare-function workbench-knot--page-p "knot-tabs")
-(declare-function workbench-knot--measure "knot-ui")
-(declare-function workbench-knot--panel-size "knot-ui")
-(declare-function workbench-knot--invalidate-views "knot-ui")
-(declare-function workbench-knot--redraw "knot-ui")
-(declare-function workbench-knot--render "knot-ui")
-(declare-function workbench-knot--update-views "knot-ui")
-(defvar workbench-knot--current)
-(defvar workbench-knot--drag-window)
-(defvar workbench-knot--role)
-(defvar workbench-knot--resize)
-(defvar workbench-knot--size)
-(defvar workbench-knot-reader-mode)
+
+(defun workbench-knot--update-views (s old camera arrivals)
+  "Refresh the session views after a validated snapshot replaces OLD."
+  (condition-case nil
+      (progn
+        (workbench-knot--sync-readers s)
+        (workbench-knot--sync-questions s)
+        (workbench-knot--redraw s (and (not (workbench-knot--stale s))
+                                       (equal camera (workbench-knot--camera s)) old))
+        (when (or (not old) arrivals) (workbench-knot--animate s nil arrivals)))
+    (error (signal 'workbench-knot-view-error nil))))
 
 (defun workbench-knot--snapshot-installed (s old)
   "Update the shared graph and then each live view after installing S."
@@ -152,5 +142,21 @@
 (add-hook 'delete-frame-functions #'workbench-knot--release-frame)
 (add-hook 'disable-theme-functions #'workbench-knot--theme)
 (add-hook 'enable-theme-functions #'workbench-knot--theme)
+
+;; Doom loads source. Compile the hot loops once, when all providers are
+;; present (ADR 0073). Loading an individual renderer never compiles its peers.
+(dolist (fn '(workbench-knot--get workbench-knot--node workbench-knot--relation workbench-knot--point
+              workbench-knot--layer-p workbench-knot--neighbours workbench-knot--other
+              workbench-knot-snapshot-get workbench-knot-snapshot-assemble
+              workbench-knot--line workbench-knot--caption workbench-knot--dot workbench-knot--marker
+              workbench-knot--arrow workbench-knot--paint-edges workbench-knot--paint
+              workbench-knot--live-valid-p workbench-knot--live-apply workbench-knot--live-bounds
+              workbench-knot--live-request workbench-knot--gesture-paths workbench-knot--scene
+              workbench-knot--nearest workbench-knot--nearest-route workbench-knot--line-distance
+              workbench-knot--relax workbench-knot--index workbench-knot--visible
+              workbench-knot--title workbench-knot--screen workbench-knot--folders-for
+              workbench-knot--head-text workbench-knot--search-meta workbench-knot--catalogue-ids))
+  (unless (byte-code-function-p (symbol-function fn)) (byte-compile fn)))
+
 (provide 'workbench-knot-workspace)
 ;;; knot-workspace.el ends here

@@ -1,8 +1,17 @@
 ;;; test-knot-slides.el --- Saved note to in-memory preview -*- lexical-binding: t; -*-
 
-(require 'test-helper)
-(dolist (file '("slides" "knot" "knot-data" "knot-reader" "knot-slides"))
-  (workbench-test-load-module (concat "modules/workflows/" file)))
+(require 'knot-test-helper)
+(workbench-test-load-module "modules/workflows/slides")
+
+(ert-deftest knot-slides/reader-commands-and-preview-follow-mode-lifetime ()
+  (with-temp-buffer
+    (workbench-knot-reader-mode 1)
+    (should (eq #'workbench-knot-return (lookup-key workbench-knot-reader-mode-map (kbd "C-c C-g"))))
+    (should (eq #'workbench-knot-preview-slides
+                (lookup-key workbench-knot-reader-mode-map (kbd "C-c C-p"))))
+    (should (eq #'workbench-knot-preview-slides workbench-slides-buffer-preview-function))
+    (workbench-knot-reader-mode -1)
+    (should-not workbench-slides-buffer-preview-function)))
 
 (defmacro workbench-test-with-note (format body &rest forms)
   (declare (indent 2))

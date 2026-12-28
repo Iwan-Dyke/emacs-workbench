@@ -2,29 +2,25 @@
 
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
-(declare-function workbench-knot--motion-profile "knot-config")
-(declare-function workbench-async-close-stderr "../tools/async-eval")
+(require 'workbench-knot-live
+         (expand-file-name "knot-live" (file-name-directory (macroexp-file-name))))
 
-(declare-function workbench-canvas-refresh "../tools/canvas-ui")
-(declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 (declare-function workbench-knot--paint "knot-canvas")
 (declare-function workbench-knot--active-p "knot-data")
 (declare-function workbench-knot--fit "knot-geometry")
 (declare-function workbench-knot--neighbours "knot-geometry")
 (declare-function workbench-knot--point "knot-geometry")
 (declare-function workbench-knot--visible "knot-geometry")
-(declare-function workbench-knot--live-config "knot-live")
-(declare-function workbench-knot--live-start "knot-live")
 (declare-function workbench-knot--redraw "knot-ui")
-
 (defvar workbench-knot--current)
-(defvar workbench-knot--directory)
 (defvar workbench-knot--image)
 (defvar workbench-knot--owner)
+(defvar workbench-knot--role)
 
-(defvar workbench-knot-motion-enabled t
-  "Animate small Canvas neighbourhoods on entry and expansion.
-Set nil for reduced motion. No timer is needed for a settled graph.")
+(declare-function workbench-async-close-stderr "../tools/async-eval")
+
+(declare-function workbench-canvas-refresh "../tools/canvas-ui")
+(declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 
 (defun workbench-knot--relax (positions links velocities fixed)
   "One damped spring step in graph coordinates. Return maximum displacement.
@@ -52,12 +48,6 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
           (cl-incf (car p) (car v)) (cl-incf (cdr p) (cdr v))
           (setq peak (max peak (abs (car v)) (abs (cdr v)))))))
     peak))
-
-;; Like the Canvas line loop, this runs many times during interactive movement.
-(unless (byte-code-function-p (symbol-function 'workbench-knot--relax))
-  (byte-compile 'workbench-knot--relax))
-
-(load (expand-file-name "knot-live" workbench-knot--directory) nil t)
 
 (defun workbench-knot--freeze (s)
   (when-let* ((timer (workbench-knot--wheel s)))
@@ -167,3 +157,6 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
         ('up (cl-decf (cdr pos) step)) ('down (cl-incf (cdr pos) step))))
     (workbench-knot--redraw s)
     (workbench-knot--animate s t)))
+
+(provide 'workbench-knot-physics)
+;;; knot-physics.el ends here

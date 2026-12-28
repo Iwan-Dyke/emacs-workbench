@@ -58,10 +58,6 @@
               (aset vec (+ a (* b w)) colour)))
           (setq step (+ step (if (and dotted (= 4 (% step 10))) 6 1))))))))
 
-;; Workbench loads source, so compile just the inner pixel loop (ADR 0073).
-(unless (byte-code-function-p (symbol-function 'workbench-knot--line))
-  (byte-compile 'workbench-knot--line))
-
 (defun workbench-knot--arrow (surface a b bend colour dotted)
   "Route a directed edge via an offset midpoint. Return its label anchor."
   (let* ((x (car a)) (y (cdr a)) (u (car b)) (v (cdr b))
@@ -279,12 +275,6 @@
                                                 fg (workbench-canvas-mix bg entity 0.14)
                                                 occupied t (nth 3 caption)))))))
 
-;; Keep redisplay hot loops fast even when loading the Workbench from source.
-(dolist (fn '(workbench-knot--caption workbench-knot--dot
-              workbench-knot--marker workbench-knot--arrow workbench-knot--paint-edges
-              workbench-knot--paint))
-  (unless (byte-code-function-p (symbol-function fn)) (byte-compile fn)))
-
 (defun workbench-knot--canvas (s)
   "Reuse the image specification and refresh exactly once per repaint."
   (setq-local track-mouse t evil-normal-state-cursor '(nil) cursor-type nil
@@ -296,3 +286,6 @@
   (workbench-canvas-insert
    workbench-knot--image " " 'pointer 'crosshair
    'help-echo "Click to select · Double-click to open · Drag a node or the map · Wheel to zoom"))
+
+(provide 'workbench-knot-canvas)
+;;; knot-canvas.el ends here

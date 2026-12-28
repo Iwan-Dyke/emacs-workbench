@@ -33,6 +33,10 @@ By default use the current profile's physics program, then Node on exec-path.")
     (list workbench/profile (directory-file-name (file-truename root))
           (expand-file-name python))))
 
+(defvar workbench-knot-motion-enabled t
+  "Animate small Canvas neighbourhoods on entry and expansion.
+Set nil for reduced motion. No timer is needed for a settled graph.")
+
 (defvar workbench-knot-live-profiles nil
   "Entries (PROFILE NODE [SOLVER]) enable KNOT Live network for 65..4096 nodes.
 Use an absolute path to a trusted Node executable. An optional absolute
@@ -41,7 +45,7 @@ No npm packages, HTML, sockets, web browser or persistent service are involved."
 
 (put 'workbench-knot-live-profiles 'risky-local-variable t)
 
-(defvar workbench-knot--directory)
+(defconst workbench-knot--directory (file-name-directory (file-truename load-file-name)))
 
 (defun workbench-knot--motion-profile ()
   "Resolve the active daemon's optional solver, excluding buffer settings."

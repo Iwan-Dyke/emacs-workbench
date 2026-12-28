@@ -25,5 +25,10 @@
 (cl-defstruct (workbench-knot--scene (:conc-name workbench-knot--scene-))
   points edges bounds image surface bg markers paths screen ids small)
 
+(defconst workbench-knot--presets
+  '(("claims" . "Query builder") ("dependencies" . "Dependencies")
+    ("decisions" . "Decision paths") ("shared" . "Shared passages")
+    ("earlier" . "Earlier revisions") ("about" . "About a subject") ("citing" . "Citing a note")))
+
 (provide 'workbench-knot-types)
 ;;; knot-types.el ends here

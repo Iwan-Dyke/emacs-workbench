@@ -2,21 +2,19 @@
 
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-config
+         (expand-file-name "knot-config" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-snapshot
+         (expand-file-name "knot-snapshot" (file-name-directory (macroexp-file-name))))
 
 (require 'cl-lib)
 (require 'json)
 (require 'subr-x)
 (require 'filenotify)
-(unless (featurep 'workbench-knot-snapshot) (load! "knot-snapshot"))
-(declare-function workbench-knot-snapshot-get "knot-snapshot")
-(declare-function workbench-knot-snapshot-assemble "knot-snapshot")
-(declare-function workbench-knot-snapshot-known "knot-snapshot")
 (defvar workbench-knot-snapshot-installed-hook nil
   "Functions called with the session and previous model after verification.")
 (define-error 'workbench-knot-view-error "KNOT view refresh failed")
 (declare-function workbench-async-run "../tools/async-eval")
-(declare-function workbench-knot--configuration "knot-config")
-
 
 (defvar workbench-knot-poll-seconds 30
   "Seconds between safety checks, clamped to 1..600.  Nil disables polling.")
@@ -28,7 +26,6 @@
   "Maximum UTF-8 bytes in a single Library, Questions or note response.")
 (defconst workbench-knot--limit-message "KNOT transfer exceeds the 32 MiB limit")
 (defconst workbench-knot--grant-message "KNOT grant unavailable. Check the profile and reopen")
-(defvar workbench-knot--directory)
 (defconst workbench-knot--script
   (expand-file-name "../../../tools/knot_bridge.py" workbench-knot--directory))
 
@@ -282,3 +279,6 @@ Independent frames and write jobs must never cancel each other."
     (setf (workbench-knot--reader s) nil (workbench-knot--writer s) nil)
     (dolist (p jobs)
       (when (and (processp p) (process-live-p p)) (delete-process p)))))
+
+(provide 'workbench-knot-data)
+;;; knot-data.el ends here
