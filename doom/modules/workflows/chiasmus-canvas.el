@@ -240,8 +240,7 @@
       (workbench-map--label 28 748 "No entry point resolved" 1 :low 260))
     (workbench-map--rule 0 817 1534 :edge)
     (let ((x 28))
-      (dolist (item (list '(("h" "l") "Level") '(("j" "k") "Select")
-                          (list "RET" (if (memq level '(repo folder)) "Drill down" "Open source"))
+      (dolist (item (list '("hjkl" "Move") '("RET" "Enter") '("BS" "Back") '("s" "Source")
                           (list "i" (if (eq level 'impact) "Back" "Impact"))
                           (when (eq level 'impact) '("Tab" "Section"))
                           '("/" "Find") '("g" "Refresh") '("v" "Text") '("q" "Return")))
@@ -260,7 +259,7 @@
   "Show the strongest three links, always including the selected step."
   (let* ((left (eq side :left)) (graph (plist-get page :graph))
          (links (plist-get page side)) (choice (plist-get page :choice))
-         (index (or (cl-position choice links :key #'car) 0))
+         (index (or (and (eq side (plist-get page :column)) (cl-position choice links :key #'car)) 0))
          (start (max 0 (min (- (length links) 3) (1- index))))
          (shown (seq-take (nthcdr start links) 3))
          (x (if left 382 1160)) (w 305))
@@ -273,7 +272,7 @@
     (cl-loop for (item . _) in shown for i from 0
              for dy = (* 96 (- i (/ (1- (length shown)) 2.0)))
              for y = (+ 409 dy) for mid = (+ 409 (* dy 0.26))
-             for on = (eq choice item)
+             for on = (and (eq choice item) (eq side (plist-get page :column)))
              for kind = (workbench-graph-step-kind page item side)
              for test = (eq (plist-get item :kind) 'test) do
              (if left

@@ -34,7 +34,7 @@
 (defvar-local workbench-chiasmus--started nil)
 (defvar-local workbench-chiasmus--page nil)
 (defvar-local workbench-chiasmus--previous nil)
-(defvar-local workbench-chiasmus--link-origin nil "Map to restore after following or explaining a link.")
+(defvar-local workbench-chiasmus--link-origin nil "Recent pages before following links in this snapshot.")
 (defvar-local workbench-chiasmus--notice nil)
 (defvar-local workbench-chiasmus--text nil)
 
@@ -129,14 +129,22 @@
                            :lines (and preview (workbench-chiasmus--preview preview)))
                      page))))))))
 
-(defun workbench-chiasmus--select (level focus &optional step section)
+(defun workbench-chiasmus--select (level focus &optional step section column)
   (when (and (memq level '(function impact)) (not (nth 2 focus))
              (or (eq level 'function) (memq workbench-chiasmus--previous '(file function))))
     (user-error "No definitions mapped in this file"))
-  (setq workbench-chiasmus--link-origin nil
-        workbench-chiasmus--page
-        (workbench-graph-page workbench-chiasmus--page focus level workbench-chiasmus--previous step section))
+  (unless (and (eq level (plist-get workbench-chiasmus--page :level))
+               (or (not (eq level 'function)) (eq focus (plist-get workbench-chiasmus--page :focus))))
+    (setq workbench-chiasmus--link-origin nil))
+  (setq workbench-chiasmus--page
+        (workbench-graph-page workbench-chiasmus--page focus level workbench-chiasmus--previous step section column))
   (workbench-chiasmus--redraw))
+
+(defun workbench-chiasmus--follow (level item &optional step)
+  "Remember the exact card and evidence to restore after following ITEM."
+  (let ((page workbench-chiasmus--page) (history workbench-chiasmus--link-origin))
+    (workbench-chiasmus--select level (workbench-graph-focus (plist-get page :graph) item) step)
+    (setq workbench-chiasmus--link-origin (cons page (seq-take history 23)))))
 
 (defun workbench-chiasmus--restore (graph old)
   "Rebind the selection to GRAPH by saved location, never by a stale node ID."
@@ -155,7 +163,8 @@
       (setq workbench-chiasmus--notice nil
             workbench-chiasmus--page (list :graph graph))
       (workbench-chiasmus--select level (workbench-graph-focus graph picked)
-                                  (locate (plist-get old :choice)) (plist-get old :section))
+                                  (locate (plist-get old :choice)) (plist-get old :section)
+                                  (plist-get old :column))
       (when-let* ((link (plist-get old :relation))
                   ((equal (plist-get (plist-get old :target) :file)
                           (plist-get (plist-get workbench-chiasmus--page :target) :file)))
@@ -251,7 +260,7 @@
   (setq workbench-chiasmus--page
         (workbench-graph-page (list :graph graph) (plist-get page :focus)
                               (plist-get page :level) workbench-chiasmus--previous
-                              (plist-get page :choice) (plist-get page :section))
+                              (plist-get page :choice) (plist-get page :section) (plist-get page :column))
         workbench-chiasmus--link-origin nil)
   (workbench-chiasmus--redraw))
 
@@ -267,6 +276,29 @@
 (defun workbench/chiasmus-next (count) (interactive "p") (workbench-chiasmus--move count))
 (defun workbench/chiasmus-previous (count) (interactive "p") (workbench-chiasmus--move (- count)))
 
+(defun workbench/chiasmus-direction (direction)
+  "Move in DIRECTION within the current level.  Arrows and hjkl are equivalent."
+  (interactive
+   (list (pcase last-command-event
+           ((or ?h 'left) 'left) ((or ?j 'down) 'down)
+           ((or ?k 'up) 'up) ((or ?l 'right) 'right))))
+  (let* ((page (workbench-chiasmus--require-page))
+         (level (plist-get page :level))
+         (vertical (memq direction '(up down)))
+         (step (if (memq direction '(up left)) -1 1)))
+    (cond
+     ((plist-get page :relation)
+      (if vertical (workbench-chiasmus--move step) (workbench/chiasmus-example step)))
+     ((memq level '(repo folder))
+      (when-let* ((layout (plist-get workbench-graph--display :layout))
+                  (next (workbench-graph-neighbour layout (plist-get page :items)
+                                                   (plist-get page :target) direction)))
+        (workbench-chiasmus--select level (workbench-graph-focus (plist-get page :graph) next))))
+     ((and (eq level 'function) (or (not vertical) (plist-get workbench-graph--display :image)))
+      (when-let* ((next (workbench-graph-function-step page direction)))
+        (workbench-chiasmus--select level (plist-get page :focus) (car next) nil (cadr next))))
+     (vertical (workbench-chiasmus--move step)))))
+
 (defun workbench-chiasmus--level (to)
   (let* ((page (workbench-chiasmus--require-page))
          (from (plist-get page :level)))
@@ -280,8 +312,7 @@
   (cond
    ((plist-get (workbench-chiasmus--require-page) :relation) (workbench-chiasmus--inspect nil))
    (workbench-chiasmus--link-origin
-    (setq workbench-chiasmus--page workbench-chiasmus--link-origin
-          workbench-chiasmus--link-origin nil)
+    (setq workbench-chiasmus--page (pop workbench-chiasmus--link-origin))
     (workbench-chiasmus--redraw))
    (t (workbench-chiasmus--level
        (pcase (plist-get workbench-chiasmus--page :level)
@@ -292,18 +323,25 @@
   (let* ((page (workbench-chiasmus--require-page))
          (example (plist-get page :example))
          (choice (plist-get page :choice)))
-    (cond (example
-           (workbench-chiasmus--select 'function
-                                       (workbench-graph-focus (plist-get page :graph) (car example))
-                                       (cdr example))
-           (setq workbench-chiasmus--link-origin page))
+    (cond (example (workbench-chiasmus--follow 'function (car example) (cdr example)))
           ((and (memq (plist-get page :level) '(function impact))
                 choice (not (eq choice (plist-get page :target))))
-           (workbench-chiasmus--select 'function (workbench-graph-focus (plist-get page :graph) choice)))
+           (workbench-chiasmus--follow 'function choice))
           (t (workbench-chiasmus--level
               (pcase (plist-get page :level) ('repo 'folder) ('folder 'file) ('file 'function) (_ 'impact)))))))
 
 (defun workbench/chiasmus-impact () (interactive) (workbench-chiasmus--level 'impact))
+
+(defun workbench/chiasmus-enter ()
+  "Descend into the selected card, following a link or opening a leaf."
+  (interactive)
+  (let* ((page (workbench-chiasmus--require-page))
+         (level (plist-get page :level)))
+    (if (or (plist-get page :relation) (eq level 'impact)
+            (and (eq level 'file) (not (plist-get page :choice)))
+            (and (eq level 'function) (not (plist-get page :column))))
+        (workbench/chiasmus-open)
+      (workbench/chiasmus-down))))
 
 (defun workbench/chiasmus-map ()
   "Return to the full folder map, retaining the current path."
@@ -466,9 +504,7 @@
          (item (or (plist-get page :choice)
                    (and (eq level 'file) (cadr (plist-get page :focus))))))
     (cond ((plist-get page :relation)
-           (workbench-chiasmus--select
-            level (workbench-graph-focus (plist-get page :graph) (cadr (plist-get page :relation))))
-           (setq workbench-chiasmus--link-origin page))
+           (workbench-chiasmus--follow level (cadr (plist-get page :relation))))
           ((memq level '(repo folder)) (workbench/chiasmus-down))
           ((not item) (user-error "No location selected"))
           (t
@@ -563,9 +599,9 @@
 
 (workbench-view-bind-keys
  workbench-chiasmus-mode-map
- '((("h" "<left>") workbench/chiasmus-up) (("l" "<right>") workbench/chiasmus-down)
-   (("j" "<down>") workbench/chiasmus-next) (("k" "<up>") workbench/chiasmus-previous)
-   ("RET" workbench/chiasmus-open) ("i" workbench/chiasmus-impact)
+ '((("h" "j" "k" "l" "<left>" "<down>" "<up>" "<right>") workbench/chiasmus-direction)
+   ("RET" workbench/chiasmus-enter) (("DEL" "<backspace>") workbench/chiasmus-up)
+   ("p" workbench/chiasmus-down) ("s" workbench/chiasmus-open) ("i" workbench/chiasmus-impact)
    ("m" workbench/chiasmus-map) ("M" workbench/chiasmus-languages) ("." workbench/chiasmus-here)
    ("a" workbench/chiasmus-links)
    ("e" workbench/chiasmus-evidence) ("o" workbench/chiasmus-observe)

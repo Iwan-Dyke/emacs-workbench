@@ -148,8 +148,8 @@
   "Keep whole shortcuts on the screen in small terminals."
   (let ((link (plist-get page :relation)) (narrow (< width 62)))
     (dolist (row (list
-                  (if link '("j/k Link" "RET Follow" "l Code" "Tab Back" "[ ] Pair")
-                    (list "j/k Select" (if narrow "l In" "l/RET Enter") "h Back" "Tab Links"
+                  (if link '("j/k Link" "RET Follow" "p Code" "Tab Back" "h/l Pair")
+                    (list "hjkl Move" "RET Enter" "BS Back" "Tab Links"
                           (unless narrow "i Impact") (unless narrow "/ Find")))
                   '("HJKL Pan" "+/- Zoom" "0 Fit" "c Centre" "f Pick" "m Map" ". Cursor")
                   (list "? Keys" "q Hide" "o Observe" (when (or narrow link) "/ Find") (when (or narrow link) "i Impact")
@@ -231,8 +231,8 @@
                            ('file (if narrow "File" "Definitions")) (_ "Function"))
                     (workbench-graph-filter-label graph)
                     (if narrow "" (concat "   " (plist-get page :project)))) 'bold)
-      (line (if narrow "j/k pick  h back  l in  RET open  q hide"
-              "j/k select   h/l level   RET source   i impact   m map   q hide") 'help-key-binding)
+      (line (if narrow "hjkl move  RET in  BS back  s source  q hide"
+              "hjkl move   RET enter   BS back   s source   i impact   q hide") 'help-key-binding)
       (line (concat "? keys   -- Static  .. Possible  == Observed"
                     (cond (narrow "") ((< width 93) "   / find   r refresh")
                           (t "    / find   . cursor   r refresh   v view"))) 'shadow)

@@ -8,6 +8,28 @@
 ;; the files in one folder. No overlapping nodes, even for cycles or isolates.
 (cl-defstruct workbench-graph-layout width height boxes groups context)
 
+(defun workbench-graph-neighbour (layout items origin direction)
+  "Find the nearest card in DIRECTION from ORIGIN, even outside the camera.
+Prefer staying in the same lane.  Break ties in the stable order of ITEMS,
+so zoom, panning and switching to the terminal never change the next step."
+  (let* ((boxes (workbench-graph-layout-boxes layout))
+         (horizontal (memq direction '(left right)))
+         (sign (if (memq direction '(left up)) -1 1))
+         (from (gethash origin boxes))
+         best score)
+    ;; Within a level all cards have the same size.  Use their full layout
+    ;; coordinates, before screen clipping and terminal-cell rounding.
+    (when from
+      (dolist (item items)
+        (when-let* ((box (gethash item boxes)))
+          (let* ((dx (- (car box) (car from))) (dy (- (cadr box) (cadr from)))
+                 (along (* sign (if horizontal dx dy)))
+                 (across (if horizontal dy dx))
+                 (cost (+ (* along along) (* 4 across across))))
+            (when (and (> along 0) (or (not score) (< cost score)))
+              (setq best item score cost))))))
+    best))
+
 (defun workbench-graph-node-name (item width &optional measure)
   "Fit ITEM to WIDTH in terminal cells or using a pixel MEASURE function.
 Use the most specific folder components that fit. Keep both ends of long

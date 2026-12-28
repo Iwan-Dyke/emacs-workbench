@@ -74,8 +74,8 @@
     (workbench-map--box 0 y width 68 :panel)
     (workbench-map--rule 0 y width)
     (dolist (item (if link
-                      '(("j/k" "Link") ("RET" "Follow") ("l" "Example") ("Tab" "Back"))
-                    '(("j/k" "Select") ("RET" "Drill in") ("h" "Back") ("Tab" "Links"))))
+                      '(("j/k" "Link") ("RET" "Follow") ("p" "Example") ("Tab" "Back"))
+                    '(("hjkl" "Move") ("RET" "Enter") ("BS" "Back") ("Tab" "Links"))))
       (setq x (- (apply #'workbench-map--hint x (+ y 32) item) trim)))
     (dolist (item '(("HJKL" "Pan") ("+/−" "Zoom") ("0" "Fit") ("c" "Centre")
                     ("i" "Impact") ("f" "Pick") ("/" "Find") ("?" "Keys")))
@@ -253,7 +253,7 @@
              (workbench-map--label (+ x 33) cy (workbench-map--short node) 9 :ink 260)
              (workbench-map--label (+ x 33) (+ cy 24) (workbench-graph-at node) 7 :low 258))
     (workbench-map--button x (+ y 292) 130 "RET   Follow" 'open)
-    (workbench-map--button (+ x 140) (+ y 292) 152 "l   View example" 'example)))
+    (workbench-map--button (+ x 140) (+ y 292) 152 "p   View example" 'example)))
 
 (defun workbench-map--inspector (page width height)
   (let* ((edge (- width 336)) (x (+ edge 23)) (target (plist-get page :target))

@@ -175,10 +175,11 @@ For a folder or file, start at every definition and exclude internal links."
   '((:tests . "Candidate tests") (:direct . "Direct callers")
     (:indirect . "Indirect callers") (:events . "Hooks and keys")))
 
-(defun workbench-graph-page (page focus level previous step &optional section)
+(defun workbench-graph-page (page focus level previous step &optional section column)
   "Project PAGE's graph onto LEVEL with a new FOCUS trail.
 PREVIOUS identifies the scope of an impact query. STEP picks a neighbour
-or a result in SECTION. A fresh snapshot starts with just a :graph."
+or a result in SECTION. COLUMN disambiguates a two-way connection.
+A fresh snapshot starts with just a :graph."
   (let* ((graph (plist-get page :graph))
          (base (if (eq level 'impact) previous level))
          (target (pcase base ('repo (car focus)) ('folder (cadr focus)) (_ (nth 2 focus))))
@@ -205,9 +206,27 @@ or a result in SECTION. A fresh snapshot starts with just a :graph."
          (choice (or (and (memq level '(function impact)) (memq step items) step)
                      (and (memq target items) target) (car items))))
     (list :graph graph :focus focus :level level :target target :items items :choice choice
+          :column (when (and (eq level 'function) (not (eq choice target)))
+                    (cond ((and (eq column :left) (assq choice left)) :left)
+                          ((assq choice right) :right) (t :left)))
           :section group :section-title (alist-get group workbench-graph-sections)
           :index (or (cl-position choice items) 0) :impact impact
           :left left :right right)))
+
+(defun workbench-graph-function-step (page direction)
+  "Return (ITEM COLUMN) in DIRECTION, without recentering the call graph."
+  (let* ((side (plist-get page :column))
+         (across (pcase direction ('left :left) ('right :right)))
+         (links (plist-get page (or across side))))
+    (cond
+     (across
+      (cond ((and side (not (eq side across))) (list (plist-get page :target) nil))
+            ((and (not side) links) (list (caar links) across))))
+     (side
+      (let ((index (+ (cl-position (plist-get page :choice) links :key #'car)
+                      (if (eq direction 'up) -1 1))))
+        (when (and (>= index 0) (< index (length links)))
+          (list (car (nth index links)) side)))))))
 
 (defun workbench-graph-rows (page limit)
   "Show up to LIMIT rows centred on PAGE's selection."
@@ -218,6 +237,7 @@ or a result in SECTION. A fresh snapshot starts with just a :graph."
 (defun workbench-graph-step-fact (page item &optional side)
   "Evidence for ITEM's immediate connection, or first hop in impact."
   (let* ((graph (plist-get page :graph)) (target (plist-get page :target))
+         (side (or side (and (eq item (plist-get page :choice)) (plist-get page :column))))
          (steps (plist-get (plist-get page :impact) :steps)))
     (cadar
      (cond (side (workbench-graph-peer-groups page side item))
