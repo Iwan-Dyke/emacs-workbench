@@ -3,21 +3,12 @@
 ;; Team lead text renderer for the command centre.
 
 (require 'nerd-icons nil t)
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
+(require 'workbench-command-centre-text
+         (expand-file-name "command-centre-text" (file-name-directory (macroexp-file-name))))
 
 (declare-function workbench-cc--prepare-text "command-centre-surface")
-(declare-function workbench-view-window "../tools/display")
-(declare-function workbench-view-buffer "../tools/display")
-(declare-function workbench-view-save-selections "../tools/display")
-(declare-function workbench-view-restore-selections "../tools/display")
-(declare-function workbench-cc--queue-label "command-centre-text")
-(declare-function workbench-insert-groups "../tools/display")
-(declare-function workbench-cc--icon "command-centre-text")
-(declare-function workbench-cc--insert-footer "command-centre-text")
-(declare-function workbench-cc--insert-infra "command-centre-text")
-(declare-function workbench-cc--render-fetch-error "command-centre-text")
-(declare-function workbench-cc--restore-ticket "command-centre-text")
-(declare-function workbench-cc--selected-ticket "command-centre-text")
-(declare-function workbench-cc--ticket-button "command-centre-text")
 (defvar workbench-cc--last-viewport)
 
 (defvar workbench-jira-stale-days)
@@ -26,7 +17,6 @@
 
 (defvar workbench-cc--buffer-name)
 
-(declare-function workbench-cc--greeting "command-centre")
 (declare-function workbench-jira-stale-p "../tools/jira")
 (declare-function workbench-jira-days-since-update "../tools/jira")
 (declare-function workbench-jira-error-p "../tools/jira")
@@ -55,7 +45,7 @@
                      (t 'success)))
          (gauge (max 4 (min 24 (- width 20))))
          (filled (min gauge (round (* gauge (/ (float (or count 0)) (max 1 limit)))))))
-    (insert "\n  " (workbench-cc--icon 'nerd-icons-mdicon "nf-md-view_dashboard" 'font-lock-keyword-face)
+    (insert "\n  " (workbench-icon 'nerd-icons-mdicon "nf-md-view_dashboard" 'font-lock-keyword-face)
             " " (propertize (workbench-cc--greeting) 'face 'workbench-dashboard-title)
             "\n")
     (workbench-insert-groups
@@ -65,7 +55,7 @@
                        'face 'shadow)
            (propertize (or (plist-get data :time) "") 'face 'shadow))
      (- width 3))
-    (insert "\n  " (workbench-cc--icon 'nerd-icons-mdicon "nf-md-gauge" face)
+    (insert "\n  " (workbench-icon 'nerd-icons-mdicon "nf-md-gauge" face)
             " WIP " (propertize (if count (number-to-string count) "?")
                                 'face (list :inherit face :weight 'bold))
             (propertize (format "/%d  " limit) 'face 'shadow)
@@ -102,7 +92,7 @@
     (when (eq queue :wip)
       (let ((author (plist-get ticket :comment-author))
             (comment (plist-get ticket :comment-snippet)))
-        (insert "    " (workbench-cc--icon 'nerd-icons-octicon "nf-oct-comment" 'shadow)
+        (insert "    " (workbench-icon 'nerd-icons-octicon "nf-oct-comment" 'shadow)
                 " " (propertize (if (and comment author) (concat author " · ") "") 'face 'shadow)
                 (propertize (or comment "No comment available") 'face 'shadow) "\n")))
     (workbench-cc--ticket-button start key queue)))
@@ -121,7 +111,7 @@
                      ((eq queue :done) 'success)
                      (t 'font-lock-keyword-face))))
     (workbench-cc--team-rule width)
-    (insert "  " (workbench-cc--icon 'nerd-icons-mdicon icon face) " "
+    (insert "  " (workbench-icon 'nerd-icons-mdicon icon face) " "
             (if attention
                 (propertize (format "ATTENTION (%s)" (if unknown "?" (length tickets)))
                             'face (list :inherit face :weight 'bold :height 1.1))

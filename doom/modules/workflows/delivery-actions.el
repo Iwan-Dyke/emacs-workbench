@@ -34,7 +34,7 @@
 (declare-function workbench-delivery--open-detail "delivery")
 (declare-function workbench-delivery-render "delivery")
 (declare-function workbench-cc-refresh "command-centre")
-(declare-function workbench-cc--open-ticket "command-centre-text")
+(declare-function workbench-cc--open-ticket "command-centre")
 
 (defun workbench-delivery--current-flow ()
   "Return the selected flow or point to the workflow creation command."

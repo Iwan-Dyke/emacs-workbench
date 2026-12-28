@@ -47,7 +47,7 @@ issues = []
 knot_controllers = {"knot-" + part for part in "context graph library mouse physics questions reader tabs ui".split()}
 controllers = [
     knot_controllers,
-    {"command-centre", "command-centre-canvas", "command-centre-team", "command-centre-text",
+    {"command-centre", "command-centre-canvas",
      "delivery", "delivery-actions", "delivery-people", "delivery-session"},
     {"slides", "slides-library", "slides-library-preview", "slides-library-tree",
      "slides-library-view", "slides-powerpoint", "slides-thumbnails"},
@@ -148,6 +148,8 @@ for module in ("slides-source", "slides-markdown"):
 for module in ("slides-typeset", "slides-charts"):
     check(module, forbid=("slides", "slides-canvas", "slides-library"))
 check("slides-export", forbid=("slides", "slides-library", "slides-powerpoint", "knot-reader"))
+for module in ("command-centre-text", "command-centre-team", "command-centre-svg"):
+    check(module, forbid=("command-centre", "command-centre-canvas", "delivery", "delivery-session"))
 
 # Models own domain policy. They cannot depend on a view, a selection, or a
 # controller even through a transitive helper. Family reads use an injected page loader.

@@ -4,17 +4,26 @@
 ;; local workflow planning without changing the individual or legacy views.
 ;; ADR 0058.
 
+(require 'button)
 (require 'workbench-display
          (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
+(require 'workbench-command-centre-surface
+         (expand-file-name "command-centre-surface" (file-name-directory (macroexp-file-name))))
+(require 'workbench-command-centre-text
+         (expand-file-name "command-centre-text" (file-name-directory (macroexp-file-name))))
+(require 'workbench-command-centre-team
+         (expand-file-name "command-centre-team" (file-name-directory (macroexp-file-name))))
+(require 'workbench-command-centre-svg
+         (expand-file-name "command-centre-svg" (file-name-directory (macroexp-file-name))))
 (unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
-(declare-function workbench-cc-canvas-available-p "command-centre-surface")
 (declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
-(declare-function workbench-cc--ticket-on-line "command-centre-text")
+(declare-function workbench-jira-valid-key-p "../tools/jira")
+(declare-function workbench-cc-canvas-active-p "command-centre-canvas")
+(declare-function workbench-cc-canvas-open-selected "command-centre-canvas")
+(declare-function workbench-delivery-read-board-ticket "delivery-session")
+(declare-function workbench-cc-canvas-move "command-centre-canvas")
 (declare-function workbench-cc--collect-all "command-centre-data")
 (declare-function workbench-cc--collect-team-lead "command-centre-data")
-(declare-function workbench-cc--render-compact "command-centre-text")
-(declare-function workbench-cc--render-svg "command-centre-svg")
-(declare-function workbench-cc--render-team-lead "command-centre-team")
 (declare-function workbench-cc--render-jira-canvas "command-centre-canvas")
 (declare-function workbench-cc-canvas--viewport "command-centre-canvas")
 (declare-function workbench-cc-canvas-bind-keys "command-centre-canvas")
@@ -47,20 +56,7 @@
 (defvar workbench-jira-refresh-interval)
 (defvar workbench-jira-user)
 
-(defun workbench-cc--greeting ()
-  "Return a greeting, omitting the name on machines without account details."
-  (let* ((hour (string-to-number (format-time-string "%H")))
-         (greeting (cond ((< hour 12) "Good morning")
-                         ((< hour 17) "Good afternoon")
-                         (t "Good evening")))
-         (name (car (split-string (or user-full-name "")))))
-    (if name (concat greeting ", " name) greeting)))
-
 (load! "command-centre-data")
-(load! "command-centre-svg")
-(load! "command-centre-surface")
-(load! "command-centre-text")
-(load! "command-centre-team")
 (load! "command-centre-canvas")
 
 ;;; ── Lifecycle ──────────────────────────────────────────────────────────────
@@ -307,6 +303,59 @@ plist on success, or nil on failure."
 Continue when hidden so Org consumers receive current personal tickets."
   (when (workbench-cc--owner-p (get-buffer workbench-cc--buffer-name))
     (workbench-cc-refresh)))
+
+;; The controller routes input to either the board or the native ticket rows.
+(defun workbench-cc--choose-ticket ()
+  "Offer tickets from the visible queues when no ticket is under point."
+  (let (choices)
+    (dolist (field (if (plist-member workbench-cc--data :wip)
+                       '(:wip :next :done) '(:tickets :next :done)))
+      (let ((tickets (plist-get workbench-cc--data field)))
+        (unless (workbench-jira-error-p tickets)
+          (dolist (ticket tickets)
+            (let ((key (plist-get ticket :key)))
+              (push (cons (format "%s  %s" key (plist-get ticket :summary)) key)
+                    choices))))))
+    (unless choices (user-error "No tickets available. Refresh with R"))
+    (setq choices (nreverse choices))
+    (cdr (assoc (completing-read "Open ticket: " choices nil t) choices))))
+
+(defun workbench-cc--open-ticket (key)
+  "Open a validated Jira KEY from a row or the ticket chooser."
+  (unless (workbench-jira-valid-key-p key)
+    (user-error "Invalid ticket key format: %s" key))
+  (start-process "jira-open" nil "jira" "open" key)
+  (message "Opening %s..." key))
+
+(defun workbench-cc--inspect-ticket-at-point ()
+  "Read a work ticket inside Emacs on the legacy text fallback."
+  (interactive)
+  (when-let* ((key (or (workbench-cc--ticket-on-line) (workbench-cc--choose-ticket))))
+    (workbench-delivery-read-board-ticket key)))
+
+(defun workbench-cc--open-ticket-at-point ()
+  "Open the current ticket or choose one from the visible queues."
+  (interactive)
+  (if (workbench-cc-canvas-active-p)
+      (workbench-cc-canvas-open-selected)
+    (workbench-cc--open-ticket (or (workbench-cc--ticket-on-line)
+                                   (workbench-cc--choose-ticket)))))
+
+(define-button-type 'workbench-cc-ticket
+  'face nil 'follow-link t 'action #'workbench-cc--open-ticket)
+
+(defun workbench-cc-next-ticket (&optional backwards)
+  "Move to the next ticket, or the previous one when BACKWARDS."
+  (interactive)
+  (cond
+   ((workbench-cc-canvas-active-p) (workbench-cc-canvas-move (if backwards 'prev 'next)))
+   ((not (forward-button (if backwards -1 1) t nil t))
+    (user-error "No ticket rows here. Press RET to choose a ticket"))))
+
+(defun workbench-cc-previous-ticket ()
+  "Move to the previous ticket."
+  (interactive)
+  (workbench-cc-next-ticket t))
 
 (defun workbench-cc-quit ()
   "Leave PACE without discarding the overview."

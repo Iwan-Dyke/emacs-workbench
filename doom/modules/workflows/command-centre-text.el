@@ -1,37 +1,32 @@
 ;;; workflows/command-centre-text.el -*- lexical-binding: t; -*-
 
-;; Shared board actions and text components.  The compact individual view
+;; Shared text components and ticket rows.  The compact individual view
 ;; is also usable on terminals where Emacs cannot display an SVG.
 
 (require 'button)
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'text-property-search)
 (declare-function workbench-cc--prepare-text "command-centre-surface")
-(declare-function workbench-view-buffer "../tools/display")
-(declare-function workbench-view-text-only-p "../tools/display")
-(declare-function workbench-view-save-selections "../tools/display")
-(declare-function workbench-view-restore-selections "../tools/display")
-(declare-function workbench-icon "../tools/display")
-(declare-function workbench-insert-groups "../tools/display")
-(declare-function workbench-jira-valid-key-p "../tools/jira")
-(declare-function workbench-cc-canvas-active-p "command-centre-canvas")
-(declare-function workbench-cc-canvas-open-selected "command-centre-canvas")
-(declare-function workbench-delivery-read-board-ticket "delivery-session")
-(declare-function workbench-cc-canvas-move "command-centre-canvas")
-
 (defvar workbench-cc--buffer-name)
-(defvar workbench-cc--data)
 (defvar workbench-jira-wip-limit)
 (defvar workbench-jira-status-wip)
 (defvar workbench-jira-status-next)
 (defvar workbench-jira-status-done)
 
-(declare-function workbench-cc--greeting "command-centre")
 (declare-function workbench-jira-error-p "../tools/jira")
 (declare-function workbench-jira-error-reason "../tools/jira")
 
 ;;; ── Helpers ────────────────────────────────────────────────────────────────
 
-(defalias 'workbench-cc--icon #'workbench-icon)
+(defun workbench-cc--greeting ()
+  "Return a greeting, omitting the name on machines without account details."
+  (let* ((hour (string-to-number (format-time-string "%H")))
+         (greeting (cond ((< hour 12) "Good morning")
+                         ((< hour 17) "Good afternoon")
+                         (t "Good evening")))
+         (name (car (split-string (or user-full-name "")))))
+    (if name (concat greeting ", " name) greeting)))
 
 (defun workbench-cc--queue-label (queue &optional team)
   "Name QUEUE using the configured Jira column and optional TEAM wording."
@@ -77,7 +72,7 @@
 (defun workbench-cc--render-fetch-error (reason)
   "Insert an error indicator for a failed Jira fetch with REASON."
   (insert "    "
-          (workbench-cc--icon 'nerd-icons-mdicon "nf-md-alert_circle" 'error)
+          (workbench-icon 'nerd-icons-mdicon "nf-md-alert_circle" 'error)
           " "
           (propertize (format "Fetch failed: %s" reason) 'face 'error)
           "\n"))
@@ -88,45 +83,6 @@
                                          'workbench-cc-ticket-key nil)))
     (get-text-property pos 'workbench-cc-ticket-key)))
 
-(defun workbench-cc--choose-ticket ()
-  "Offer tickets from the visible queues when no ticket is under point."
-  (let (choices)
-    (dolist (field (if (plist-member workbench-cc--data :wip)
-                       '(:wip :next :done) '(:tickets :next :done)))
-      (let ((tickets (plist-get workbench-cc--data field)))
-        (unless (workbench-jira-error-p tickets)
-          (dolist (ticket tickets)
-            (let ((key (plist-get ticket :key)))
-              (push (cons (format "%s  %s" key (plist-get ticket :summary)) key)
-                    choices))))))
-    (unless choices (user-error "No tickets available. Refresh with R"))
-    (setq choices (nreverse choices))
-    (cdr (assoc (completing-read "Open ticket: " choices nil t) choices))))
-
-(defun workbench-cc--open-ticket (key)
-  "Open a validated Jira KEY from a row or the ticket chooser."
-  (unless (workbench-jira-valid-key-p key)
-    (user-error "Invalid ticket key format: %s" key))
-  (start-process "jira-open" nil "jira" "open" key)
-  (message "Opening %s..." key))
-
-(defun workbench-cc--inspect-ticket-at-point ()
-  "Read a work ticket inside Emacs on the legacy text fallback."
-  (interactive)
-  (when-let* ((key (or (workbench-cc--ticket-on-line) (workbench-cc--choose-ticket))))
-    (workbench-delivery-read-board-ticket key)))
-
-(defun workbench-cc--open-ticket-at-point ()
-  "Open the current ticket or choose one from the visible queues."
-  (interactive)
-  (if (workbench-cc-canvas-active-p)
-      (workbench-cc-canvas-open-selected)
-    (workbench-cc--open-ticket (or (workbench-cc--ticket-on-line)
-                                   (workbench-cc--choose-ticket)))))
-
-(define-button-type 'workbench-cc-ticket
-  'face nil 'follow-link t 'action #'workbench-cc--open-ticket)
-
 (defun workbench-cc--ticket-button (start key queue)
   "Make the entry from START a button for KEY, optionally within QUEUE."
   (make-text-button start (1- (point)) :type 'workbench-cc-ticket
@@ -134,24 +90,11 @@
                     'button-data key
                     'help-echo (format "Open %s in Jira" key)))
 
-(defun workbench-cc-next-ticket (&optional backwards)
-  "Move to the next ticket, or the previous one when BACKWARDS."
-  (interactive)
-  (cond
-   ((workbench-cc-canvas-active-p) (workbench-cc-canvas-move (if backwards 'prev 'next)))
-   ((not (forward-button (if backwards -1 1) t nil t))
-    (user-error "No ticket rows here. Press RET to choose a ticket"))))
-
-(defun workbench-cc-previous-ticket ()
-  "Move to the previous ticket."
-  (interactive)
-  (workbench-cc-next-ticket t))
-
 (defun workbench-cc--insert-infra (infra &optional width)
   "Insert service indicators for INFRA within WIDTH columns."
   (let ((containers (plist-get infra :containers)))
     (workbench-insert-groups
-     (list (concat (workbench-cc--icon 'nerd-icons-mdicon "nf-md-server" 'shadow)
+     (list (concat (workbench-icon 'nerd-icons-mdicon "nf-md-server" 'shadow)
                    " " (propertize "INFRA" 'face '(:weight bold)))
            (workbench-cc--infra-pip "Colima" (plist-get infra :colima))
            (concat (workbench-cc--infra-pip "Docker" (plist-get infra :docker))

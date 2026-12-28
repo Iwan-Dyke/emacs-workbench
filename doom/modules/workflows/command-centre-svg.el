@@ -4,18 +4,14 @@
 
 (require 'svg)
 (require 'subr-x)
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
+(require 'workbench-command-centre-text
+         (expand-file-name "command-centre-text" (file-name-directory (macroexp-file-name))))
 
 (defvar workbench-cc--buffer-name)
 (defvar workbench-jira-wip-limit)
 
-(declare-function workbench-view-buffer "../tools/display")
-(declare-function workbench-view-save-selections "../tools/display")
-(declare-function workbench-view-restore-selections "../tools/display")
-(declare-function workbench-cc--comment-status "command-centre-text")
-(declare-function workbench-cc--repo-sync "command-centre-text")
-(declare-function workbench-cc--service-label "command-centre-text")
-(declare-function workbench-cc--queue-label "command-centre-text")
-(declare-function workbench-cc--greeting "command-centre")
 (declare-function workbench-jira-error-p "../tools/jira")
 (declare-function workbench-jira-error-reason "../tools/jira")
 
