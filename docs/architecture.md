@@ -6,6 +6,11 @@ or a hook at the point of composition when a shared mechanism needs a
 policy. Prefer a plain function or a buffer-local value when there is
 only one owner.
 
+For a required helper, use `require` with the provider's relative path
+resolved from `macroexp-file-name`. This lets a file compile and load in
+isolation. Keep optional renderers behind autoloads. A `declare-function`
+describes a call to the compiler without loading its implementation.
+
 ## Who owns what
 
 | Concern | Owner | Boundary |
@@ -23,6 +28,7 @@ only one owner.
 | Local project context | `workflows/project-context.el` | Local checkout and editor eligibility. `tools/editor-context.el` reads an editor. `ai-context.el` alone handles agent consent. |
 | Files and projects | `tools/files.el`, `workflows/coding.el` | Files resolves the selected path. Coding owns workspace creation. `files-session.el` restores the listing in its client frame. |
 | Local Git snapshot | `workflows/repos-cache.el` | The owning generation publishes a scan or status result. Repos and visible Resume buffers receive notifications. A failed scan stays stale until successful discovery. |
+| Repository totals | `workflows/repos-data.el`, `workflows/repos-render.el` | Cards count all name matches. The text heading counts visible rows. Bulk pull always checks the full snapshot and rechecks each checkout before pulling. |
 | Remote Git scheduling | `workflows/repos-queue.el` | A paced queue enforces the minimum start interval, cooldown and pull policy. Stopping a batch lets active pulls finish. |
 | Shared rendering | `tools/display.el`, `tools/canvas-*.el`, `workflows/dashboard-canvas.el` | Window recovery, logical coordinates, pixel scaling, theme colours, stable row identity and resize handling. Workflows choose labels and commands. |
 
@@ -71,6 +77,8 @@ The camera, graph navigation and underlying dataset remain shared.
 `knot-geometry.el` handles traversal and projection. `knot-canvas.el`
 draws points, relationship paths and labels. `knot-live.el` streams
 solver frames and hands final cleanup back to the motion controller.
+`knot-panels.el` builds the library and inspector with the controls from
+`knot-widgets.el`. Buttons carry an action for the controller to dispatch.
 `knot-ui.el` uses an atomic text change for one panel. A drawing failure
 keeps its previous text and exposes a retry with `r`. The verified model
 survives. A text transaction cannot roll back unrelated Canvas pixels.
@@ -88,7 +96,14 @@ The Org and Markdown readers share `slides-content.el`. They can run
 without loading the presentation renderer. `slides-typeset.el` is shared
 by page layout and charts. `slides-powerpoint.el` owns a conversion stage
 and rejects an obsolete source before publication. The library borrows
-only the verified PDF for visible thumbnails. The ordinary deck and
+only the verified PDF for visible thumbnails. `slides-library-tree.el`
+invalidates its folder index when the sorted catalogue changes. The
+outline and folder picker share that index. `slides-library-view.el`
+owns layout and selection. `slides-library-preview.el` owns the open deck.
+
+`slides-export.el` stages native PNGs. The viewer supplies a check for
+the original buffer, deck and preview permission. The exporter runs it
+before rendering and again before publication. The ordinary deck and
 temporary [KNOT preview](slides.md#saved-knot-notes) have different
 buffers and lifetimes.
 
@@ -105,6 +120,11 @@ issue evidence and ages. `delivery-ownership.el` indexes direct plans,
 Features, parents and verified home accounts once. `delivery-tasks.el`
 and `delivery-report.el` use the same evidence with different admission
 rules. An account alone cannot import a Task from an unrelated Feature.
+`delivery-model.el` groups assignments and planning claims once per
+snapshot. `delivery-report.el` uses one fallback index for completion
+dates. An explicit resolution timestamp takes precedence over a day
+query, then verified account history, then a seven-day query. These
+indexes expire with the projection and never outlive a refresh.
 
 `delivery-selection.el` owns selection, visible ticket order and week disclosure.
 `delivery-input.el` translates keys, gestures and clicks into controller commands.
@@ -130,7 +150,9 @@ last moment. See [setup and shortcuts](project-links.md).
 Trace and the Chiasmus popup share `trace-source.el` for checked paths,
 private subprocesses, cancellation and verified jumps. `tools/chiasmus/graph.mjs`
 resolves edges once per language family. `chiasmus-model.el` indexes those
-edges and walks incoming links. `chiasmus.el` owns the per-frame workspace
+edges and walks incoming links. A page reuses the impact result while
+the target is unchanged. Refresh starts a new page with a fresh graph
+and restores locations by path and definition. `chiasmus.el` owns the per-frame workspace
 popup, selection and bounded saved-source preview. The native and Canvas
 views receive the same page. Neither renderer can start a query or visit
 a file. See [graph navigation](code-maps.md#explore-with-chiasmus).
