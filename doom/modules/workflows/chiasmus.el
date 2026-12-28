@@ -759,7 +759,8 @@ With SELECTION use the keyboard selection even during a pointer preview."
  workbench-chiasmus-mode-map
  '((("h" "j" "k" "l" "<left>" "<down>" "<up>" "<right>") workbench/chiasmus-direction)
    ("RET" workbench/chiasmus-enter) (("DEL" "<backspace>") workbench/chiasmus-up)
-   ("p" workbench/chiasmus-preview) ("s" workbench/chiasmus-source) ("i" workbench/chiasmus-impact)
+   ("p" workbench/chiasmus-preview) ("i" workbench/chiasmus-impact)
+   (("s" [remap evil-snipe-s]) workbench/chiasmus-source)
    ("x" workbench/chiasmus-flow) (("^" "<home>") workbench/chiasmus-start)
    (("<prior>" "<next>") workbench/chiasmus-page)
    ("m" workbench/chiasmus-map) ("M" workbench/chiasmus-languages) ("." workbench/chiasmus-here)
@@ -769,7 +770,7 @@ With SELECTION use the keyboard selection even during a pointer preview."
    (("+" "=" "-" "0" "c" "H" "J" "K" "L" "S-<left>" "S-<right>" "S-<up>" "S-<down>")
     workbench/chiasmus-camera)
    (("TAB" "<tab>") workbench/chiasmus-section)
-   (("/" "f") workbench/chiasmus-find) (("r" "g") workbench/chiasmus-refresh)
+   (("/" "f" [remap evil-snipe-f]) workbench/chiasmus-find) (("r" "g") workbench/chiasmus-refresh)
    ("?" workbench/find-action)
    (("v" "C-c v") workbench/chiasmus-toggle-text)
    ("<mouse-movement>" workbench/chiasmus-hover)

@@ -315,6 +315,14 @@
         (when canvas
           (execute-kbd-macro (kbd "+ H J 0"))
           (cl-assert (wb-graph-camera)))
+        (cl-assert (eq (key-binding "s") 'workbench/chiasmus-source))
+        (execute-kbd-macro (kbd "h s"))
+        (cl-assert (and (equal "test/fixtures/chiasmus/flow/grouping.py"
+                               (file-relative-name buffer-file-name (getenv "WORKBENCH_TEST_ROOT")))
+                        (looking-at-p "def group_orders")))
+        (execute-kbd-macro (kbd "SPC c g"))
+        (cl-assert (and (eq path (plist-get workbench-chiasmus--page :route))
+                        (eq (nth 3 path) (plist-get workbench-chiasmus--page :column))))
         (execute-kbd-macro (kbd "q SPC c g ^"))
         (cl-assert (eq root (plist-get workbench-chiasmus--page :column)))
         (execute-kbd-macro (kbd "x"))
