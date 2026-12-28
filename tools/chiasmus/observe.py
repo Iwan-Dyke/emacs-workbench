@@ -8,6 +8,7 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
+import tempfile
 
 
 def collect(graph, script, args):
@@ -100,7 +101,12 @@ def main():
     script = os.path.abspath(options.script)
     if os.path.relpath(script) not in graph["scope"]:
         sys.exit("Script outside map. Script was not run.")
-    pairs = collect(graph, script, options.args)
+    # Timestamp-based .pyc files can match a same-size edit within one
+    # second. Bypass existing caches and leave the project cache untouched.
+    with tempfile.TemporaryDirectory(prefix="workbench-observe-") as cache:
+        sys.pycache_prefix = cache
+        sys.dont_write_bytecode = True
+        pairs = collect(graph, script, options.args)
     data = encode(graph, pairs, root)
     with open(dest, "x", encoding="ascii",
               opener=lambda path, flags: os.open(path, flags, 0o600)) as output:

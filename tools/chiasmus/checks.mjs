@@ -206,6 +206,26 @@ if __name__ == "__main__":
   assert.equal(readFileSync(path,"ascii"), data);
 });
 
+test("runtime evidence uses saved imports even after a same-size edit within one timestamp", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"app.py"), "from render import preview\npreview()\n");
+  writeFileSync(join(cwd,"render.py"), "def old(): pass\ndef new(): pass\ndef preview(): old()\n");
+  track(cwd);
+  execFileSync("python3", ["-I", "-c", `
+import os, py_compile
+from pathlib import Path
+file = Path("render.py")
+py_compile.compile(str(file), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+timestamp = file.stat().st_mtime_ns
+file.write_text(file.read_text().replace("preview(): old()", "preview(): new()"))
+os.utime(file, ns=(timestamp, timestamp))
+`], {cwd});
+  const result = observe(cwd,"app.py");
+  assert.equal(result.status,0,result.stderr);
+  const {nodes,edges} = JSON.parse(readFileSync(join(cwd,"calls.json"),"utf8"));
+  assert.deepEqual(edges.map(pair => pair.map(i => nodes[i][2])), [["preview","new"]]);
+});
+
 test("runtime trace rejects untracked and excluded scripts and discards stale or incomplete runs", t => {
   const cwd = scratch(t);
   const script = "def run(): called()\ndef called(): pass\nrun()\n";
