@@ -70,7 +70,11 @@
       (let* ((label (cond (solo (format "%02d" (1+ (cl-position card (plist-get page :route)))))
                           (loop "Loop") ((zerop count) nil) (t (format "%s %d" (if open "−" "+") count))))
              (cw (and label (+ 16 (workbench-map--width 0 label))))
-             (top (- cy 22)))
+             (top (- cy (if solo 31 22)))
+             (font (if (> w 248) 10 2))
+             (lines (and solo (workbench-flow-split-name
+                               (plist-get item :name) (- w 30)
+                               (lambda (s) (workbench-map--width font s))))))
         (if root
             (progn
               (workbench-map--dot (+ x 19) top 4 :green)
@@ -83,8 +87,12 @@
             (workbench-map--label l top label 0 (if loop :purple :active) cw 'centre)
             (unless solo
               (workbench-map--hit (- l 4) (- top 14) (+ cw 8) 28 (list :card item card 'toggle)))))
-        (workbench-flow--name (+ x 14) (+ cy 1) item (if (> w 248) 10 2) ink (- w 28))
-        (workbench-map--location (+ x 14) (+ cy 23) (workbench-graph-at item) 11 :low (- w 28))))
+        (if lines
+            (progn
+              (workbench-map--label (+ x 14) (- cy 10) (car lines) font ink (- w 28))
+              (workbench-map--label (+ x 14) (+ cy 10) (cdr lines) font ink (- w 28)))
+          (workbench-flow--name (+ x 14) (+ cy 1) item font ink (- w 28)))
+        (workbench-map--location (+ x 14) (+ cy (if solo 32 23)) (workbench-graph-at item) 11 :low (- w 28))))
      ((and (> w 76) (> h 21))
       (workbench-flow--name (+ x 9) cy item 9 ink (- w 18)))
      ((or root path on)
@@ -115,7 +123,8 @@
                     (let* ((left (eq (plist-get card :side) :left))
                            (a (gethash (if left card parent) boxes)) (b (gethash (if left parent card) boxes))
                            (x (+ dx (* z (+ (car a) (nth 2 a))))) (u (+ dx (* z (car b))))
-                           (y (+ dy (* z (+ (cadr a) 39)))) (v (+ dy (* z (+ (cadr b) 39))))
+                           (y (+ dy (* z (+ (cadr a) (/ (nth 3 a) 2)))))
+                           (v (+ dy (* z (+ (cadr b) (/ (nth 3 b) 2)))))
                            (kind (workbench-graph-kind (plist-get card :fact)))
                            (colour (if (memq card path) :active :wire)))
                       (when (and (>= (max y v) y0) (<= (min y v) end))

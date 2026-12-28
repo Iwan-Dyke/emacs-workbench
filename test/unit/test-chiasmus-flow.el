@@ -184,5 +184,14 @@
     (setf (plist-get other :line) 4)
     (should-not (workbench-flow-rebind page next))))
 
+(ert-deftest chiasmus-flow/path-card-can-show-both-halves-of-a-qualified-name ()
+  (should-not (workbench-flow-split-name "short_name" 20 #'string-width))
+  (pcase-dolist (`(,width ,name) '((22 "workbench--popup-terminal-sensible-root")
+                                   (15 "prepareRegionalSummary") (15 "orders.daily_report")
+                                   (15 "service/render_report")))
+    (let ((parts (workbench-flow-split-name name width #'string-width)))
+      (should (equal name (concat (car parts) (cdr parts))))
+      (should (<= (max (string-width (car parts)) (string-width (cdr parts))) width)))))
+
 (provide 'test-chiasmus-flow)
 ;;; test-chiasmus-flow.el ends here

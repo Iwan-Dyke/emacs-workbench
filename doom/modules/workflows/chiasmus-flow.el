@@ -66,6 +66,20 @@
       (setq name (concat "…" (match-string 1 name))))
     (workbench-graph-fit-label name width measure)))
 
+(defun workbench-flow-split-name (name width measure)
+  "Keep NAME intact across two lines when a natural split fits WIDTH.
+Prefer the most balanced split at a separator or a camel case boundary."
+  (when (< width (funcall measure name) (1+ (* 2 width)))
+    (let ((best width) lines)
+      (cl-loop for i from 1 below (length name)
+               when (or (memq (aref name (1- i)) '(?- ?/ ?. ?: ?_))
+                        (and (<= ?a (aref name (1- i)) ?z) (<= ?A (aref name i) ?Z)))
+               do (let* ((a (substring name 0 i)) (b (substring name i))
+                         (w (max (funcall measure a) (funcall measure b))))
+                    (when (<= w best)
+                      (setq best w lines (cons a b)))))
+      lines)))
+
 (defun workbench-flow-select (page card &optional endpoint)
   "Highlight CARD, preserving both ends when inspecting the middle.
 Choosing a new branch or an explicit ENDPOINT replaces only that side."

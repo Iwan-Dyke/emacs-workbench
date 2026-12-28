@@ -123,7 +123,7 @@ Placing big groups first lets small folders fill the remaining gaps."
          (boxes (make-hash-table :test 'eq)))
     (cl-loop for card in path for i from 0
              do (puthash card (list (+ 39 (* 304 (% i columns)))
-                                    (+ 33 (* 144 (/ i columns))) 226 78) boxes))
+                                    (+ 17 (* 144 (/ i columns))) 226 110) boxes))
     (make-workbench-graph-layout :boxes boxes :width (* 304 columns)
                                  :height (* 144 (ceiling (length path) columns)))))
 
