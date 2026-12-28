@@ -6,6 +6,11 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # A query must never launch an editor or source machine-local shell code.
 # Isolated Python also keeps the queried repository off the import path.
 case "${1:-}" in
+    observe)
+        # Unlike trace, this is an explicit request to execute a trusted script.
+        shift
+        exec python3 -I "$repo_root/tools/chiasmus/observe.py" "$@"
+        ;;
     trace | chiasmus)
         tool="$repo_root/tools/chiasmus"
         server="$tool/node_modules/chiasmus/dist/mcp-server.js"
@@ -76,6 +81,7 @@ if [[ $# -gt 1 || ( "$profile" != personal && "$profile" != work ) ]]; then
     printf "usage: %s [start|terminal|stop|restart] [personal|work]\n" "$0" >&2
     printf "       %s context|mcp [personal|work]\n" "$0" >&2
     printf "       %s trace [--from ENTRY] TARGET [FILE ...] | chiasmus\n" "$0" >&2
+    printf "       %s observe --output NEW.json SCRIPT.py [ARGS ...]\n" "$0" >&2
     exit 1
 fi
 

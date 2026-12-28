@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -161,6 +161,67 @@ function track(cwd) {
   git("init", "-q");
   git("add", "--all");
 }
+
+function observe(cwd, script, ...args) {
+  return spawnSync(launcher, ["observe", "--output", "calls.json", script, ...args],
+    {cwd, encoding: "utf8", timeout: 15000});
+}
+
+test("runtime trace runs only on explicit request and exports verified endpoints without call data", t => {
+  const cwd = scratch(t);
+  const text = "def table(value): return value\ndef csv(value): return value\n";
+  writeFileSync(join(cwd,"formats.py"), "\uFEFF" + text);
+  writeFileSync(join(cwd,"report.py"), `import sys
+import formats
+from excluded import indirect
+def report(fn):
+    fn(sys.argv[1])
+    fn(sys.argv[1])
+    indirect(formats.csv)
+if __name__ == "__main__":
+    open("ran", "w").close()
+    report(formats.table)
+    sys.exit(0)
+`);
+  track(cwd);
+  writeFileSync(join(cwd,"excluded.py"), "def indirect(fn): fn(None)\n");
+  const scan = trace(cwd,"--explore");
+  assert.equal(scan.status,0,scan.stderr);
+  assert.equal(existsSync(join(cwd,"ran")), false);
+  const result = observe(cwd, "report.py", "sensitive argument");
+  assert.equal(result.status,0,result.stderr);
+  const path = join(cwd,"calls.json");
+  const data = readFileSync(path,"ascii");
+  assert.doesNotMatch(data,/sensitive argument|def table|sys\.argv|excluded|csv|workbench-map-/);
+  assert.equal(statSync(path).mode & 0o077, 0);
+  const {version,kind,files,nodes,edges} = JSON.parse(data);
+  assert.equal(version,1);
+  assert.equal(kind,"chiasmus-run");
+  assert.deepEqual(files.find(([name]) => name === "formats.py"),
+                   ["formats.py", createHash("sha256").update(text).digest("hex")]);
+  const endpoint = i => [files[nodes[i][0]][0], ...nodes[i].slice(1)];
+  assert.deepEqual(edges.map(row => row.map(endpoint)),
+                   [[["report.py",4,"report"],["formats.py",1,"table"]]]);
+  assert.equal(observe(cwd,"report.py").status,2);
+  assert.equal(readFileSync(path,"ascii"), data);
+});
+
+test("runtime trace rejects untracked and excluded scripts and discards stale or incomplete runs", t => {
+  const cwd = scratch(t);
+  const script = "def run(): called()\ndef called(): pass\nrun()\n";
+  for (const [name, extra] of [["stale.py", "open(__file__, 'a').write('# changed')"],
+                               ["stop.py", "raise SystemExit(9)"], ["empty.py", ""]])
+    writeFileSync(join(cwd, name), name === "empty.py" ? "pass\n" : script + extra);
+  writeFileSync(join(cwd,"private.py"), "open('ran','w').close()");
+  track(cwd);
+  writeFileSync(join(cwd,"untracked.py"), "open('ran','w').close()");
+  for (const script of ["private.py","untracked.py","empty.py","stop.py","stale.py"]) {
+    const result = observe(cwd,script);
+    assert.notEqual(result.status,0,script);
+    assert.equal(existsSync(join(cwd,"ran")),false);
+    assert.equal(existsSync(join(cwd,"calls.json")),false);
+  }
+});
 
 test("the explorer uses the same saved edges, registrations and language boundaries as Trace", t => {
   const cwd = scratch(t);

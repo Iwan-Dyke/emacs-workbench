@@ -1,4 +1,4 @@
-;;; chiasmus-observe.el --- Observe one explicit, local Elisp action -*- lexical-binding: t; -*-
+;;; chiasmus-observe.el --- Explicit, local calls for a saved graph -*- lexical-binding: t; -*-
 
 (require 'workbench-chiasmus-model
          (expand-file-name "chiasmus-model" (file-name-directory (macroexp-file-name))))
@@ -136,6 +136,66 @@ Never install an idle recorder. Remove probes even after quit or failure."
             (workbench-graph-observe-verify graph scope since path)
             (puthash path t verified)))))
     (workbench-graph-observed graph pairs 'emacs)))
+
+(defun workbench-graph-observe--read (file)
+  "Read one explicit local JSON FILE without visiting it or running modes."
+  (unless (and (not (file-remote-p file)) (string-suffix-p ".json" file)
+               (not (file-symlink-p file)) (file-regular-p file)
+               (< (file-attribute-size (file-attributes file)) 2000000))
+    (user-error "Choose a regular local .json recording under 2 MB"))
+  (condition-case nil
+      (with-temp-buffer
+        (set-buffer-multibyte nil)
+        (insert-file-contents-literally file nil 0 2000000)
+        (when (< (buffer-size) 2000000)
+          (json-parse-string (decode-coding-string (buffer-string) 'utf-8)
+                             :object-type 'hash-table :array-type 'array)))
+    (error nil)))
+
+(defun workbench-graph-observe-import (graph scope since file)
+  "Import a trusted run FILE. Resolve all endpoints exactly or discard the run.
+IDs are local to the recording, never shared with a scan. Only a mapped file
+can be rechecked on disk. A report cannot introduce a new source path."
+  (unless (workbench-trace-source-root-p scope) (user-error "Reopen the original project"))
+  (let ((run (workbench-graph-observe--read file))
+        (lookup (make-hash-table :test 'equal)) (paths (make-hash-table :test 'equal))
+        (seen (make-hash-table :test 'equal)) pairs)
+    (cl-labels ((check (valid)
+                  (unless valid (user-error "Invalid recording or wrong map. Check scope and refresh with r")))
+                (index (items i)
+                  (check (and (natnump i) (< i (length items)))) (aref items i)))
+      (check (and (hash-table-p run) (equal (gethash "kind" run) "chiasmus-run")
+                  (eq (gethash "version" run) 1)))
+      (let ((files (gethash "files" run)) (nodes (gethash "nodes" run)) (edges (gethash "edges" run)))
+        (check (and (vectorp files) (<= 1 (length files) 400)
+                    (vectorp nodes) (<= 2 (length nodes) (length (workbench-graph-nodes graph)))
+                    (vectorp edges) (<= 1 (length edges) 100000)))
+        (seq-doseq (row files)
+          (check (and (vectorp row) (= 2 (length row)) (stringp (aref row 0)) (stringp (aref row 1))))
+          (let* ((path (aref row 0)) (item (workbench-graph-find graph path)))
+            (check (and (not (gethash path paths)) (equal (plist-get item :hash) (aref row 1))))
+            (puthash path t paths)
+            (workbench-graph-observe-verify graph scope since path)
+            (dolist (node (workbench-graph-members graph item))
+              (when (memq (plist-get node :kind) '(entry definition test))
+                (let ((key (list path (plist-get node :line) (plist-get node :name))))
+                  (puthash key (if (gethash key lookup) 'ambiguous node) lookup))))))
+        (dotimes (i (length nodes))
+          (let ((row (aref nodes i)))
+            (check (and (vectorp row) (= 3 (length row)) (natnump (aref row 1)) (stringp (aref row 2))))
+            (let* ((key (list (aref (index files (aref row 0)) 0) (aref row 1) (aref row 2)))
+                   (node (gethash key lookup)))
+              (check (consp node))
+              (remhash key lookup)
+              (aset nodes i node))))
+        (seq-doseq (row edges)
+          (check (and (vectorp row) (= 2 (length row))))
+          (let ((a (index nodes (aref row 0))) (b (index nodes (aref row 1))))
+            (check (not (eq a b)))
+            (unless (gethash row seen)
+              (puthash row t seen)
+              (push (cons a b) pairs)))))
+      (workbench-graph-observed graph (nreverse pairs) 'import))))
 
 (provide 'workbench-chiasmus-observe)
 ;;; chiasmus-observe.el ends here
