@@ -5,6 +5,20 @@
 ;; This suite also tests private layout helpers directly.
 (workbench-test-load-module "modules/workflows/slides-export")
 
+(ert-deftest slides/header-uses-one-split-and-reserves-return ()
+  (let ((calls 0) (width 120) (workbench-slides--deck '(:slides [(:choices (one two))])))
+    (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) width))
+              ((symbol-function 'workbench-slide-library--pair) (lambda () (cl-incf calls))))
+      (let ((header (workbench-slides--header)))
+        (should (string-search "TAB tree" header))
+        (should (string-search "f present" header))
+        (should (= calls 1)))
+      (setq width 46)
+      (let ((header (workbench-slides--header)))
+        (should (string-search "1-2 choose" header))
+        (should (string-suffix-p "q return" header))
+        (should (<= (string-width header) width))))))
+
 (ert-deftest slides/readers-parse-both-decks-without-loading-the-stage ()
   (workbench-test-fresh-emacs
    '(progn

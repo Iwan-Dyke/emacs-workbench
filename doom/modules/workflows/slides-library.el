@@ -16,8 +16,9 @@
          (expand-file-name "slides-thumbnails" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-library-view
          (expand-file-name "slides-library-view" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-library-preview
+         (expand-file-name "slides-library-preview" (file-name-directory (macroexp-file-name))))
 (defvar workbench-slide-library--notice)
-(defvar workbench-slide-library--deck)
 (defvar evil-normal-state-cursor)
 (declare-function workbench-slides--enter "slides")
 (declare-function workbench-slides--leave "slides")
@@ -44,10 +45,6 @@ The interactive folder list is separate and private to the active profile."
 (defvar-local workbench-slide-library--status nil)
 (defvar-local workbench-slide-library--help nil)
 (defconst workbench-slide-library--page-size 200)
-(declare-function workbench-slide-library--fold-deck "slides-library-preview")
-(declare-function workbench-slide-library--close-preview "slides-library-preview")
-(declare-function workbench-slide-library--forget-outline "slides-library-preview")
-(declare-function workbench-slide-library--pair "slides-library-preview")
 
 (defun workbench-slide-library--settings ()
   "Store only folder paths and keep work out of the personal profile."
@@ -234,8 +231,6 @@ The interactive folder list is separate and private to the active profile."
              (workbench-slide-library-refresh))
     (workbench-slide-library--reveal (workbench-slide-library--selection))
     (workbench-slide-library--render)))
-
-(load! "slides-library-preview")
 
 (defun workbench-slide-library-search (&optional term)
   "Filter file and folder names interactively, or apply TERM directly."

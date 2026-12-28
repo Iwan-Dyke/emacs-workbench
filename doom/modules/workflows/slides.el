@@ -13,32 +13,16 @@
   (expand-file-name "slides-canvas" (file-name-directory load-file-name)))
 (autoload 'workbench-slides--export-deck
   (expand-file-name "slides-export" (file-name-directory load-file-name)))
-(load! "slides-source")
-(load! "slides-powerpoint")
-(load! "slides-library")
-(declare-function workbench/open-slide-library "slides-library")
-(declare-function workbench-slide-library--sync "slides-library-preview")
-(declare-function workbench-slide-library--pair "slides-library-preview")
-(declare-function workbench-slide-library--hide-tree "slides-library-preview")
-(declare-function workbench-slide-library-focus "slides-library-preview")
-(declare-function workbench-slides--powerpoint-p "slides-powerpoint")
-(declare-function workbench-slides--import "slides-powerpoint")
-(declare-function workbench-slides--resume-p "slides-powerpoint")
-(declare-function workbench-slides--release "slides-powerpoint")
-(declare-function workbench-slides--explain "slides-powerpoint")
-(declare-function workbench-slides--cancel-open "slides-powerpoint")
-(declare-function workbench-slides--waiting-p "slides-powerpoint")
-(defvar workbench-slides--cache)
-(defvar workbench-slides--failure)
-(defvar workbench-slides--opening)
-(defvar workbench-slides--rendering)
+(require 'workbench-slides-source
+         (expand-file-name "slides-source" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-powerpoint
+         (expand-file-name "slides-powerpoint" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-library
+         (expand-file-name "slides-library" (file-name-directory (macroexp-file-name))))
+(require 'workbench-workspace-navigation
+         (expand-file-name "../tools/workspace-navigation" (file-name-directory (macroexp-file-name))))
 (declare-function workbench-slides--paint "slides-canvas")
-(declare-function workbench-slides--read "slides-source")
-(declare-function workbench-slides--markdown-p "slides-source")
 (declare-function org-fold-show-context "org-fold")
-(unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
-(declare-function workbench-workspace-enter "../tools/workspace-navigation")
-(declare-function workbench-workspace-return "../tools/workspace-navigation")
 
 (defconst workbench-slides--example
   (expand-file-name "../../examples/after-hours.org" (file-name-directory load-file-name)))
@@ -133,14 +117,15 @@
 
 (defun workbench-slides--help ()
   "Describe viewer actions without showing a file path or speaker notes."
-  (let ((spec (cdr workbench-slides--image))
+  (let ((text-only (workbench-view-text-only-p))
+        (spec (cdr workbench-slides--image))
         (office (plist-get workbench-slides--deck :powerpoint)))
     (concat
      (propertize "  Slides" 'face 'workbench-slides-title)
      (cond ((eq (plist-get spec :type) 'canvas)
             (format "     Canvas   %d × %d pixels" (plist-get spec :data-width)
                     (plist-get spec :data-height)))
-           ((workbench-view-text-only-p) "     Matrix / Terminal")
+           (text-only "     Matrix / Terminal")
            (spec "     Image") (workbench-slides--text "     Text")
            (t "     Text fallback"))
      "\n\n"
@@ -150,10 +135,10 @@
        "            /             Jump by title    1–4          Follow choice\n\n")
      "  Present   f             Controls          F11          Full screen\n"
      "            b             Blank / resume    "
-     (if (workbench-view-text-only-p) "SPC w t      Change theme" "v            Text / auto")
+     (if text-only "SPC w t      Change theme" "v            Text / auto")
      "\n\n"
      "  Browse    TAB           Focus tree        L            Slide library\n"
-     (when (and (not (workbench-view-text-only-p)) (workbench-slide-library--pair))
+     (when (and (not text-only) (workbench-slide-library--pair))
        "            T             Toggle thumbnails in the tree\n")
      "            o             Open deck\n"
      (if workbench-slides--preview-label
@@ -410,53 +395,52 @@ slides already loaded in the viewer, never source buffers or speaker notes."
          (user-error "The presentation changed or closed during export"))
        (when check (with-current-buffer viewer (funcall check)))))))
 
+(defun workbench-slides--control-hints (office)
+  "Return controls in order of priority, omitting source editing for OFFICE."
+  (let ((choices (plist-get (workbench-slides--page) :choices))
+        (preview workbench-slides--preview-label)
+        (split (workbench-slide-library--pair)))
+    (list (when choices (cons (if (cdr choices) (format "1-%d" (length choices)) "1") "choose"))
+          (when preview (cons nil preview))
+          '("?" . "help") '("j/k" . "move") (when split '("TAB" . "tree")) '("/" . "jump")
+          (if preview '("E" . "export PNGs") '("L" . "library"))
+          (if split '("f" . "present") '("f" . "hide bar")) '("b" . "blank")
+          (unless preview '("o" . "open")) (unless preview '("d" . "examples"))
+          (unless office (if preview '("e" . "note") '("e" . "source")))
+          (unless preview '("g" . "reload"))
+          (cond ((workbench-view-text-only-p) '("SPC w t" . "theme"))
+                (workbench-slides--text '("v" . "auto")) (t '("v" . "text"))))))
+
 (defun workbench-slides--hint (key action)
-  "Style the shortcut separately from the action in the control strip."
-  (concat "   " (propertize key 'face 'font-lock-keyword-face) " " action))
+  "Style KEY separately from ACTION, or show an unkeyed preview label."
+  (if key (concat "   " (propertize key 'face 'font-lock-keyword-face) " " action)
+    (concat "   " action)))
 
 (defun workbench-slides--header ()
-  "Prioritize navigation and reserve space for the return key on narrow screens."
+  "Fit controls in the available width, reserving space for return."
   (let* ((pages (workbench-slides--pages))
-         (choices (plist-get (workbench-slides--page) :choices))
-         (header (concat (propertize "  Slides" 'face 'bold)
-                         (cond (workbench-slides--opening "  Opening")
-                               (workbench-slides--failure "  Error")
-                               (pages (format "  %d/%d" (1+ workbench-slides--index) (length pages))))
-                         (cond ((or workbench-slides--opening workbench-slides--failure) "")
-                               ((plist-get workbench-slides--deck :powerpoint)
-                                (if (or workbench-slides--text
-                                        (and (not workbench-slides--rendering)
-                                             (not (eq 'png (plist-get (cdr workbench-slides--image) :type)))))
-                                    "  PPT text" "  PPT"))
-                               ((and pages (not workbench-slides--image)) "  Text"))))
+         (office (plist-get workbench-slides--deck :powerpoint))
+         (state (cond (workbench-slides--opening "  Opening")
+                      (workbench-slides--failure "  Error")
+                      (pages (format "  %d/%d" (1+ workbench-slides--index) (length pages)))))
+         (mode (cond ((or workbench-slides--opening workbench-slides--failure) "")
+                     (office (if (or workbench-slides--text
+                                     (and (not workbench-slides--rendering)
+                                          (not (eq 'png (plist-get (cdr workbench-slides--image) :type)))))
+                                 "  PPT text" "  PPT"))
+                     ((and pages (not workbench-slides--image)) "  Text")))
+         (title (concat (propertize "  Slides" 'face 'bold) state mode))
          (quit (workbench-slides--hint "q" "return"))
-         (room (- (window-body-width) (string-width quit) 2)))
-    (dolist (hint (list (if choices
-                            (workbench-slides--hint
-                             (if (cdr choices) (format "1-%d" (length choices)) "1") "choose")
-                          "")
-                        (when workbench-slides--preview-label
-                          (concat "   " workbench-slides--preview-label))
-                        (workbench-slides--hint "?" "help")
-                        (workbench-slides--hint "j/k" "move")
-                        (when (workbench-slide-library--pair) (workbench-slides--hint "TAB" "tree"))
-                        (workbench-slides--hint "/" "jump")
-                        (if workbench-slides--preview-label
-                            (workbench-slides--hint "E" "export PNGs")
-                          (workbench-slides--hint "L" "library"))
-                        (workbench-slides--hint "f" (if (workbench-slide-library--pair) "present" "hide bar"))
-                        (workbench-slides--hint "b" "blank")
-                        (unless workbench-slides--preview-label (workbench-slides--hint "o" "open"))
-                        (unless workbench-slides--preview-label (workbench-slides--hint "d" "examples"))
-                        (unless (plist-get workbench-slides--deck :powerpoint)
-                          (workbench-slides--hint "e" (if workbench-slides--preview-label "note" "source")))
-                        (unless workbench-slides--preview-label (workbench-slides--hint "g" "reload"))
-                        (if (workbench-view-text-only-p)
-                            (workbench-slides--hint "SPC w t" "theme")
-                          (workbench-slides--hint "v" (if workbench-slides--text "auto" "text")))))
-      (when (and hint (<= (+ (string-width header) (string-width hint)) room))
-        (setq header (concat header hint))))
-    (concat header quit)))
+         (room (- (window-body-width) (string-width title) (string-width quit) 2))
+         (parts (list title)))
+    (dolist (entry (workbench-slides--control-hints office))
+      (when (and entry (> room 0))
+        (let* ((text (workbench-slides--hint (car entry) (cdr entry)))
+               (width (string-width text)))
+          (when (<= width room)
+            (cl-decf room width)
+            (push text parts)))))
+    (string-join (nreverse (cons quit parts)))))
 
 (defun workbench-slides-present ()
   "Present without the library or controls.  Once alone, toggle controls."
