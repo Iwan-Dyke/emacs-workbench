@@ -130,26 +130,27 @@ Placing big groups first lets small folders fill the remaining gaps."
         camera
       (vector mx my (min z (/ (float width) (+ dx 78)) (/ (float height) (+ dy 76)))))))
 
-(defun workbench-graph-route (a b)
+(defun workbench-graph-route (a b &optional kind)
   "Route A to B through the gaps between columns and rows.
-The final segment is horizontal. Opposite directions use different ports."
+Use parallel lanes for evidence KIND and separate ports for each direction."
   (pcase-let* ((`(,x ,y ,w ,h) a) (`(,u ,v ,_ ,_) b)
                (pitch (if (= w 226) 304 260))
                (right (if (= x u) (< y v) (< x u)))
                (dir (if right 1 -1))
-               (port (* dir (if (= w 226) 9 6)))
+               (shift (pcase kind ('possible -4) ('observed 4) (_ 0)))
+               (port (+ shift (* dir (if (= w 226) 9 6))))
                (start (if right (+ x w) x))
                (end (if (= x u) start (if right u (+ u w))))
                (sy (+ y (/ h 2.0) port)) (ey (+ v (/ h 2.0) port))
                (gap (/ (- pitch w) 2.0))
-               (lane (+ start (* dir gap) (if right -5 5))))
+               (lane (+ start (* dir gap) (if right -5 5) shift)))
     (append (list (cons start sy))
             (if (<= (abs (- u x)) pitch)
                 (list (cons lane sy) (cons lane ey))
-              (let ((lane2 (- end (* dir gap) (if right 5 -5)))
+              (let ((lane2 (+ (- end (* dir gap) (if right 5 -5)) shift))
                     (row (+ (if (> v y) (+ y h 1) y) (* (if (> v y) 1 -1)
                                                         (if (= w 226) 31 15))
-                            (* dir 4))))
+                            (* dir 4) shift)))
                 (list (cons lane sy) (cons lane row) (cons lane2 row) (cons lane2 ey))))
             (list (cons end ey)))))
 
@@ -171,23 +172,26 @@ The final segment is horizontal. Opposite directions use different ports."
         (push (cons (car range) (cdr range)) spans)))
     (nreverse spans)))
 
-(defun workbench-graph-context (layout outgoing)
+(defun workbench-graph-context (layout outgoing &optional graph kind)
   "Cache the union of background strokes and arrowheads in map coordinates.
-Hundreds of file links often share a long straight run. Keep the original
-directed edges in OUTGOING for inspection and selection."
-  (or (workbench-graph-layout-context layout)
+Keep one union per KIND. A new projection of GRAPH replaces OUTGOING,
+invalidating just the strokes while retaining the layout and camera."
+  (unless (eq outgoing (car (workbench-graph-layout-context layout)))
+    (setf (workbench-graph-layout-context layout) (list outgoing)))
+  (or (alist-get kind (cdr (workbench-graph-layout-context layout)))
       (let ((boxes (workbench-graph-layout-boxes layout))
             (lines (make-hash-table :test 'equal))
             (tips (make-hash-table :test 'equal)) strokes)
         (maphash
          (lambda (item a)
-           (dolist (edge (gethash item outgoing))
-             (let ((points (workbench-graph-route a (gethash (car edge) boxes))))
-               (cl-loop for ((x . y) (u . v) . tail) on points while u do
-                        (if (= y v)
-                            (push (cons (min x u) (max x u)) (gethash (cons 'row y) lines))
-                          (push (cons (min y v) (max y v)) (gethash (cons 'column x) lines)))
-                        (unless tail (puthash (list u v (if (< x u) -1 1)) t tips))))))
+           (pcase-dolist (`(,peer . ,_) (gethash item outgoing))
+             (when (or (not graph) (alist-get kind (workbench-graph-between graph item peer)))
+               (let ((points (workbench-graph-route a (gethash peer boxes) kind)))
+                 (cl-loop for ((x . y) (u . v) . tail) on points while u do
+                          (if (= y v)
+                              (push (cons (min x u) (max x u)) (gethash (cons 'row y) lines))
+                            (push (cons (min y v) (max y v)) (gethash (cons 'column x) lines)))
+                          (unless tail (puthash (list u v (if (< x u) -1 1)) t tips)))))))
          boxes)
         (maphash
          (lambda (axis ranges)
@@ -195,7 +199,8 @@ directed edges in OUTGOING for inspection and selection."
              (push (if (eq (car axis) 'row) (list lo (cdr axis) (- hi lo) 0)
                      (list (cdr axis) lo 0 (- hi lo))) strokes)))
          lines)
-        (setf (workbench-graph-layout-context layout) (cons strokes (hash-table-keys tips))))))
+        (setf (alist-get kind (cdr (workbench-graph-layout-context layout)))
+              (cons strokes (hash-table-keys tips))))))
 
 (defun workbench-graph-pan (camera dx dy)
   "Shift the camera by DX,DY display pixels, independently of zoom."

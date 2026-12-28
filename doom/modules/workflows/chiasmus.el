@@ -7,6 +7,8 @@
          (expand-file-name "trace-source" (file-name-directory (macroexp-file-name))))
 (require 'workbench-chiasmus-model
          (expand-file-name "chiasmus-model" (file-name-directory (macroexp-file-name))))
+(require 'workbench-chiasmus-observe
+         (expand-file-name "chiasmus-observe" (file-name-directory (macroexp-file-name))))
 (require 'workbench-chiasmus-view
          (expand-file-name "chiasmus-view" (file-name-directory (macroexp-file-name))))
 (require 'workbench-chiasmus-viewport
@@ -159,7 +161,10 @@
                           (plist-get (plist-get workbench-chiasmus--page :target) :file)))
                   (peer (workbench-graph-find graph (plist-get (cadr link) :file)))
                   (row (assq peer (plist-get workbench-chiasmus--page (car link)))))
-        (workbench-chiasmus--inspect (list (car link) peer (cdr row)))))))
+        (let* ((side (car link))
+               (groups (workbench-graph-peer-groups workbench-chiasmus--page side peer)))
+          (when (alist-get (nth 3 link) groups)
+            (workbench-chiasmus--inspect (list side peer (cdr row) (nth 3 link)))))))))
 
 (defun workbench-chiasmus--result (status text old)
   (let ((graph (when (eq status 0)
@@ -226,9 +231,36 @@
              (workbench-chiasmus--select level (plist-get page :focus) choice))
             (t (workbench-chiasmus--select level (workbench-graph-focus (plist-get page :graph) choice)))))))
 
-(defun workbench-chiasmus--inspect (link)
-  (setq workbench-chiasmus--page (workbench-graph-inspect (workbench-chiasmus--require-page) link))
+(defun workbench-chiasmus--inspect (link &optional index)
+  (setq workbench-chiasmus--page (workbench-graph-inspect (workbench-chiasmus--require-page) link index))
   (workbench-chiasmus--redraw))
+
+(defun workbench/chiasmus-example (direction)
+  "Inspect the next or previous definition pair in this evidence group."
+  (interactive (list (if (eq last-command-event ?\[) -1 1)))
+  (let* ((page (workbench-chiasmus--require-page))
+         (link (or (plist-get page :relation) (user-error "Press Tab to inspect a link first"))))
+    (workbench-chiasmus--inspect link (+ direction (plist-get page :fact-index)))))
+
+(defun workbench-chiasmus--reproject (page graph)
+  "Install GRAPH only on the original PAGE, keeping the selection and camera."
+  (unless (and (eq page workbench-chiasmus--page) (workbench-chiasmus--owner-p)
+               (equal workbench-context-exclude-regexp workbench-chiasmus--policy))
+    (user-error "Map changed. Evidence discarded"))
+  ;; An impact walk and link history are valid only in one projection.
+  (setq workbench-chiasmus--page
+        (workbench-graph-page (list :graph graph) (plist-get page :focus)
+                              (plist-get page :level) workbench-chiasmus--previous
+                              (plist-get page :choice) (plist-get page :section))
+        workbench-chiasmus--link-origin nil)
+  (workbench-chiasmus--redraw))
+
+(defun workbench/chiasmus-evidence ()
+  "Cycle all, possible, observed and static links without rescanning."
+  (interactive)
+  (let* ((page (workbench-chiasmus--require-page)) (graph (plist-get page :graph))
+         (kind (cadr (memq (workbench-graph-filter graph) '(nil possible observed static)))))
+    (workbench-chiasmus--reproject page (workbench-graph-project graph kind))))
 
 (defun workbench/chiasmus-next (count) (interactive "p") (workbench-chiasmus--move count))
 (defun workbench/chiasmus-previous (count) (interactive "p") (workbench-chiasmus--move (- count)))
@@ -372,6 +404,58 @@
     (when (and (window-live-p origin) (eq (window-frame origin) (selected-frame)))
       (select-window origin))))
 
+(defun workbench-chiasmus--observe-command (page scope since live)
+  "Run one confirmed, already loaded command in the original editor."
+  (let* ((graph (plist-get page :graph))
+         (choices (cl-loop for symbol being the hash-keys of live using (hash-values node)
+                           when (and (eq (plist-get node :kind) 'entry)
+                                     (commandp symbol) (not (get symbol 'disabled))
+                                     (not (eq symbol 'workbench/chiasmus-observe)))
+                           collect (cons (symbol-name symbol) symbol)))
+         (command (workbench-view-choose-private "Observe command: " (sort choices :key #'car) t)))
+    (when (and command (yes-or-no-p (format "Run %s once in the editor with normal permissions? " command)))
+      (unless (eq page (workbench-chiasmus--require-page)) (user-error "Map changed"))
+      (let ((checked (workbench-graph-observe-targets graph scope since))
+            (policy workbench-chiasmus--policy))
+        (unless (and (gethash command checked) (commandp command) (not (get command 'disabled)))
+          (user-error "Command changed. Choose again"))
+        (workbench/chiasmus-hide)
+        (unless (equal policy workbench-context-exclude-regexp) (user-error "Project exclusions changed"))
+        (workbench-graph-observe-run
+         graph scope since checked
+         (lambda ()
+           (let ((this-command command) (current-prefix-arg nil))
+             (call-interactively command))))))))
+
+(defun workbench/chiasmus-observe ()
+  "Observe a redraw or one Emacs command, import a local run, or clear evidence."
+  (interactive)
+  (let* ((page (workbench-chiasmus--require-page)) (graph (plist-get page :graph))
+         (view (current-buffer)) (scope workbench-chiasmus--scope)
+         (since workbench-chiasmus--started)
+         (key (read-char-choice "Observe   r redraw   c command   f run file   x clear   q cancel  "
+                                '(?r ?c ?f ?x ?q)))
+         (next
+          (pcase key
+            (?x (workbench-graph-observed graph nil nil))
+            (?f (let* ((history-add-new-input nil) (file-name-history nil)
+                       (file (read-file-name "Trusted local run (.json): " nil nil t)))
+                  (unless (eq page (workbench-chiasmus--require-page)) (user-error "Map changed"))
+                  (workbench-graph-observe-import graph scope since file)))
+            ((or ?c ?r)
+             (let ((live (workbench-graph-observe-targets graph scope since)))
+               (if (eq key ?c)
+                   (workbench-chiasmus--observe-command page scope since live)
+                 (unless (gethash 'workbench-graph-display live)
+                   (user-error "Redraw requires the loaded Workbench checkout. Try o c or o f"))
+                 (workbench-graph-observe-run graph scope since live #'workbench-chiasmus--redraw)))))))
+    (when next
+      (unless (buffer-live-p view) (user-error "Original map closed. Recording discarded"))
+      (with-current-buffer view
+        (workbench-chiasmus--reproject page next)
+        (message "Chiasmus · %d observed links%s" (alist-get 'observed (workbench-graph-totals next) 0)
+                 (if (get-buffer-window view (selected-frame)) "" " · SPC c g to resume"))))))
+
 (defun workbench/chiasmus-open ()
   "Enter the selected group or return to the editor at a verified source line."
   (interactive)
@@ -448,6 +532,8 @@
               ((eq hit 'inspect) (workbench/chiasmus-section))
               ((eq hit 'example) (workbench/chiasmus-down))
               ((eq hit 'links) (workbench/chiasmus-links))
+              ((eq hit 'evidence) (workbench/chiasmus-evidence))
+              ((eq hit 'observe) (workbench/chiasmus-observe))
               ((eq hit 'languages) (workbench/chiasmus-languages))
               ((or (numberp hit) (memq hit '(fit centre mini))) (workbench/chiasmus-camera hit pos))
               ((memq (car-safe hit) '(:left :right)) (workbench-chiasmus--inspect hit))
@@ -479,6 +565,8 @@
    ("RET" workbench/chiasmus-open) ("i" workbench/chiasmus-impact)
    ("m" workbench/chiasmus-map) ("M" workbench/chiasmus-languages) ("." workbench/chiasmus-here)
    ("a" workbench/chiasmus-links)
+   ("e" workbench/chiasmus-evidence) ("o" workbench/chiasmus-observe)
+   (("[" "]") workbench/chiasmus-example)
    (("+" "=" "-" "0" "c" "H" "J" "K" "L" "S-<left>" "S-<right>" "S-<up>" "S-<down>")
     workbench/chiasmus-camera)
    (("TAB" "<tab>") workbench/chiasmus-section)

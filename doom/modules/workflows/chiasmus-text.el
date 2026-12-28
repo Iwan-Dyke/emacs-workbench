@@ -13,16 +13,23 @@
                                     'face face 'workbench-graph-item item))
         (cl-loop for i from (1+ start) below end do (aset row i ""))))))
 
-(defun workbench-graph-text--line (grid x y u v face)
-  "Draw a clipped orthogonal segment in GRID."
+(defun workbench-graph-text--mark (kind)
+  (pcase kind ('observed "==") ('possible "..") ('static "--") (_ "")))
+
+(defun workbench-graph-text--line (grid x y u v face kind)
+  "Draw a clipped orthogonal segment in GRID. KIND survives monochrome."
   (let* ((w (length (aref grid 0))) (h (length grid))
-         (mark (propertize (if (= y v) "-" "|") 'face face)))
+         (mark (propertize (pcase kind
+                             ('observed (if (= y v) "=" "#"))
+                             ('possible (if (= y v) "." ":"))
+                             (_ (if (= y v) "-" "|")))
+                           'face face)))
     (cl-loop for j from (max 0 (min y v)) to (min (1- h) (max y v))
              for row = (aref grid j) do
              (cl-loop for i from (max 0 (min x u)) to (min (1- w) (max x u))
                       for old = (aref row i)
                       do (aset row i (cond ((member old '(">" "<")) old)
-                                           ((and old (not (equal old mark)))
+                                           ((and (eq kind 'static) old (not (equal old mark)))
                                             (propertize "+" 'face face))
                                            (t mark)))))))
 
@@ -38,16 +45,18 @@
         ((col (x) (floor (+ (/ width 2.0) (* (- x cx) (/ z 10)))))
          (row (y) (floor (+ (/ rows 2.0) (* (- y cy) (/ z 22)))))
          (middle (box) (row (+ (cadr box) (/ (nth 3 box) 2.0))))
-         (edge (a b side)
-           (let* ((points (workbench-graph-route a b))
-                  (face (pcase side (:left 'font-lock-constant-face) (:right 'success) (_ 'shadow)))
+         (edge (a b side kind)
+           (let* ((points (workbench-graph-route a b kind))
+                  (face (cond ((eq kind 'observed) '(bold font-lock-keyword-face))
+                              ((null side) 'shadow) ((eq side :left) 'font-lock-constant-face)
+                              (t 'success)))
                   (x (col (caar points))) (y (middle a)))
              ;; Snap the two horizontal ports to the single-row labels.
              (cl-loop for p in (cdr points) for n downfrom (1- (length points))
                       for u = (col (car p))
                       for v = (cond ((= n (1- (length points))) y)
                                     ((<= n 2) (middle b)) (t (row (cdr p)))) do
-                      (workbench-graph-text--line grid x y u v face)
+                      (workbench-graph-text--line grid x y u v face kind)
                       (when (= n 1)
                         (workbench-graph-text--put grid (if (< x u) (1- u) u) v
                                                    (if (< x u) ">" "<") face))
@@ -86,19 +95,35 @@
   (let ((peers (plist-get page side)))
     (format "%-7s %3d   %s" (if (eq side :left) "Used by" "Uses") (length peers)
             (if peers
-                (mapconcat (lambda (pair) (format "%s (%d)" (plist-get (car pair) :file) (cdr pair)))
+                (mapconcat (lambda (pair)
+                             (format "%s %s"
+                                     (mapconcat (lambda (group)
+                                                  (format "%s%d" (workbench-graph-text--mark (car group))
+                                                          (length (cdr group))))
+                                                (workbench-graph-peer-groups page side (car pair)) " ")
+                                     (plist-get (car pair) :file)))
                            (seq-take peers 6) "   ")
-              "None resolved in scope"))))
+              "None in this view"))))
+
+(defun workbench-graph-text--legend (graph width)
+  (let* ((totals (workbench-graph-totals graph))
+         (label (workbench-graph-filter-label graph))
+         (full (format "-- Static %d   .. Possible %d   == Observed %d   e %s"
+                       (alist-get 'static totals 0) (alist-get 'possible totals 0)
+                       (alist-get 'observed totals 0) label)))
+    (cond ((<= (length full) width) full)
+          ((>= width 47) (concat "-- Static  .. Possible  == Observed  e " label))
+          (t (concat "--Static ..Possible ==Observed e " label)))))
 
 (defun workbench-graph-text--keys (page width)
   "Keep whole shortcuts on the screen in small terminals."
   (let ((link (plist-get page :relation)) (narrow (< width 62)))
     (dolist (row (list
-                  (if link '("j/k Link" "RET Follow" "l Example" "Tab Back")
+                  (if link '("j/k Link" "RET Follow" "l Code" "Tab Back" "[ ] Pair")
                     (list "j/k Select" (if narrow "l In" "l/RET Enter") "h Back" "Tab Links"
                           (unless narrow "i Impact") (unless narrow "/ Find")))
                   '("HJKL Pan" "+/- Zoom" "0 Fit" "c Centre" "f Pick" "m Map" ". Cursor")
-                  (list "? Keys" "q Hide" (when (or narrow link) "/ Find") (when (or narrow link) "i Impact")
+                  (list "? Keys" "q Hide" "o Observe" (when (or narrow link) "/ Find") (when (or narrow link) "i Impact")
                         "r Refresh" (plist-get page :scope-action) (when (plist-get page :can-switch) "v View"))))
       (let ((used 0))
         (dolist (hint row)
@@ -113,7 +138,7 @@
 (defun workbench-graph-text-map (page window)
   "Insert the map, selection and keyboard controls. Return its viewport."
   (let* ((w (max 1 (1- (window-body-width window))))
-         (h (max 1 (- (window-body-height window) 10)))
+         (h (max 1 (- (window-body-height window) 11)))
          (view (workbench-graph-viewport page (list 0 0 (* 10 w) (* 22 h))))
          (graph (plist-get page :graph)) (target (plist-get page :target))
          (link (plist-get page :relation)) (pair (plist-get page :example))
@@ -139,19 +164,23 @@
         (line (format "%s   %s" label (workbench-graph-summary graph target)) 'bold))
       (if link
           (progn
-            (line (format "%d/%d  %s %s   (%d link%s)" (1+ (cl-position link links :test #'equal))
+            (line (format "%d/%d %s  %s  %d/%d [ ]  %s" (1+ (cl-position link links :test #'equal))
                           (length links) (if (eq (car link) :left) "Used by" "Uses")
-                          (plist-get (cadr link) :file) (nth 2 link)
-                          (if (= (nth 2 link) 1) "" "s")) 'font-lock-constant-face)
+                          (workbench-graph-fact-label (plist-get page :fact))
+                          (1+ (plist-get page :fact-index)) (nth 2 link) (plist-get (cadr link) :file))
+                  'font-lock-constant-face)
             (line (format "From  %s   %s" (workbench-graph-at (car pair) (>= w 70))
                           (plist-get (car pair) :name)) 'default)
             (line (format "To    %s   %s" (workbench-graph-at (cdr pair) (>= w 70))
                           (plist-get (cdr pair) :name)) 'default))
         (line (workbench-graph-text--peers page :left) 'font-lock-constant-face)
         (line (workbench-graph-text--peers page :right) 'success)
-        (line (format "A -> B means A uses B    a %s%s"
-                      (if (plist-get view :all) "focus links" "show all links")
-                      (if (< w 65) "" "    (n) definition links")) 'shadow))
+        (line (if (and (eq (workbench-graph-filter graph) 'observed)
+                       (not (alist-get 'observed (workbench-graph-totals graph))))
+                  "No calls recorded yet. Press o to observe."
+                (format "A -> B means A uses B    a %s"
+                        (if (plist-get view :all) "focus links" "show all links"))) 'shadow))
+      (line (workbench-graph-text--legend graph w) 'bold)
       (workbench-graph-text--keys page w))
     view))
 
@@ -170,13 +199,14 @@
            (insert "  " (propertize (truncate-string-to-width label width nil nil "…")
                                     'face face 'workbench-graph-item item) "\n"))
          (count-label (group) (format "%s  %d" (car group) (length (cdr group)))))
-      (line (format "Chiasmus   /   %s   /   %s"
+      (line (format "Chiasmus / %s   e %s   o Observe   %s"
                     (pcase level ('impact "Change impact") ('file "Definitions") (_ "Function"))
-                    (plist-get page :project)) 'bold)
-      (line (if narrow "j/k pick  h/l level  RET open  q hide"
+                    (workbench-graph-filter-label graph) (plist-get page :project)) 'bold)
+      (line (if narrow "j/k pick  h/l in/out  RET open  q hide"
               "j/k select   h/l level   RET source   i impact   m map   q hide") 'help-key-binding)
-      (line (if narrow "? keys  / find  i impact  m map  r refresh"
-              "/ find   . cursor   r refresh   v view   ? keys   ·   Static links") 'shadow)
+      (line (concat "? keys   -- Static  .. Possible  == Observed"
+                    (cond (narrow "") ((< width 93) "   / find   r refresh")
+                          (t "    / find   . cursor   r refresh   v view"))) 'shadow)
       (line (if narrow
                 (format "%d files  %d skipped  %d ambiguous" (length (workbench-graph-files graph))
                         (workbench-graph-skipped graph) (workbench-graph-ambiguous graph))
@@ -204,15 +234,21 @@
              (preview (max 0 (min 5 (- body (length rows) 1)))))
         (unless rows (line "No matching locations in this scope" 'shadow))
         (dolist (item rows)
-          (let ((selected (eq item choice)))
-            (line (format "%s %s   %s" (if selected "›" " ") (plist-get item :name)
+          (let ((selected (eq item choice)) (kind (workbench-graph-step-kind page item)))
+            (line (format "%s %s%s   %s" (if selected "›" " ")
+                          (if kind (concat (workbench-graph-text--mark kind) " ") "") (plist-get item :name)
                           (workbench-graph-summary graph item))
                   (if selected 'highlight 'default) item)))
         (when choice
           (let* ((path (workbench-graph-at choice t)) (path-width (string-width path)))
-            (line (if (<= path-width width) path
-                    (concat "…" (truncate-string-to-width path path-width (1+ (- path-width width)))))
-                  'font-lock-function-name-face 'open))
+            (let* ((kind (workbench-graph-step-kind page choice))
+                   (prefix (if kind
+                               (format "%s%s  " (if (eq level 'impact) "First hop " "")
+                                       (capitalize (symbol-name kind))) ""))
+                   (space (- width (length prefix))))
+              (line (concat prefix (if (<= path-width space) path
+                                     (concat "…" (truncate-string-to-width path path-width (1+ (- path-width space))))))
+                    'font-lock-function-name-face 'open)))
           (if-let* ((lines (plist-get page :lines)))
               (cl-loop for s in (seq-take lines preview) for i from (plist-get choice :line)
                        do (line (format "%4d   %s" i s) 'default 'open))
@@ -222,8 +258,11 @@
           (dolist (group groups)
             (line (count-label group) 'bold)
             (dolist (item (seq-take (cdr group) 3))
-              (line (format "  %s   %s" (plist-get item :name) (workbench-graph-at item))
-                    'default item)))))
+              (let ((kind (workbench-graph-step-kind page item
+                                                    (unless (eq level 'impact)
+                                                      (if (eq group (car groups)) :left :right)))))
+                (line (format "  %s %s   %s" (workbench-graph-text--mark kind)
+                              (plist-get item :name) (workbench-graph-at item)) 'default item))))))
       (line (format (if narrow "%d indirect  %d events  %d candidate tests"
                       "%d indirect callers   ·   %d events   ·   %d candidate tests")
                     (length (plist-get impact :indirect)) (length (plist-get impact :events))

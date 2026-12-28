@@ -112,16 +112,43 @@
   (cl-loop for y from 236 below (+ 206 height) by 23 do
            (cl-loop for x from 376 below 1482 by 23 do (workbench-map--box x y 2 2 :grid))))
 
-(defun workbench-map--wire (x y x2 y2 col)
+(defun workbench-map--stroke-span (x y w h colour kind &optional background)
+  "Paint one clipped axis-aligned span with KIND's non-colour encoding."
+  (let* ((wide (> w h)) (length (max w h))
+         (radius (if background .575 1.25)))
+    (cl-labels ((bar (offset size r ink)
+                  (workbench-map--box (+ (- x r) (if wide offset 0)) (+ (- y r) (if wide 0 offset))
+                                      (+ (* 2 r) (if wide size 0)) (+ (* 2 r) (if wide 0 size)) ink)))
+      (pcase kind
+        ('possible
+         (cl-loop for pos from 0 below length by 13 do
+                  (bar pos (min 5.5 (- length pos)) radius colour)))
+        ('observed
+         (bar 0 length (if background 1.6 2.65) colour)
+         (bar 0 length (if background .45 .8) :bg))
+        (_ (bar 0 length radius colour))))))
+
+(defun workbench-map--wire (x y x2 y2 col &optional kind)
   (let* ((span (- x2 x 10)) (end (- x2 10))
          (bend (* span 0.47)) (mx (/ (+ x x2) 2)) (my (/ (+ y y2) 2)))
-    (workbench-canvas-path workbench-map--brush col
-      (vector (vector x (- y 1.3))
-              (vector (+ x bend) (- y 1.3) (- mx 5) (- my 1.3))
-              (vector (- end bend) (- y2 1.3) end (- y2 1.3))
-              (vector end (+ y2 1.3))
-              (vector (- end bend) (+ y2 1.3) (- mx 5) (+ my 1.3))
-              (vector (+ x bend) (+ y 1.3) x (+ y 1.3))))
+    (cl-labels
+        ((curve (r ink)
+           (workbench-canvas-path workbench-map--brush ink
+             (vector (vector x (- y r))
+                     (vector (+ x bend) (- y r) (- mx 5) (- my r))
+                     (vector (- end bend) (- y2 r) end (- y2 r))
+                     (vector end (+ y2 r))
+                     (vector (- end bend) (+ y2 r) (- mx 5) (+ my r))
+                     (vector (+ x bend) (+ y r) x (+ y r)))))
+         (altitude (p) (+ y (* p p (- 3 (* 2 p)) (- y2 y)))))
+      (pcase kind
+        ('possible
+         (dotimes (i 6)
+           (let ((a (/ i 6.0)) (b (/ (+ i .6) 6.0)))
+             (workbench-map--segment (+ x (* a span)) (altitude a)
+                                     (+ x (* b span)) (altitude b) 2.6 col))))
+        ('observed (setq col :active) (curve 3.2 col) (curve 1 :graph))
+        (_ (curve 1.3 col))))
     (workbench-map--triangle end y2 col)))
 
 (defun workbench-map--node (x y w h type title subtitle &optional variant font)
@@ -204,7 +231,7 @@
           (workbench-map--label 62 748 (workbench-map--short entry) 2 :ink 230)
           (workbench-map--label 62 778 (workbench-graph-at entry) 7 :low 230)
           (workbench-map--hit 20 697 270 99 entry))
-      (workbench-map--label 28 708 "STATIC ANALYSIS" 0 :dim)
+      (workbench-map--label 28 708 "ENTRY POINTS" 0 :dim)
       (workbench-map--label 28 748 "No entry point resolved" 1 :low 260))
     (workbench-map--rule 0 817 1534 :edge)
     (let ((x 28))
@@ -214,8 +241,12 @@
                           (when (eq level 'impact) '("Tab" "Section"))
                           '("/" "Find") '("g" "Refresh") '("v" "Text") '("q" "Return")))
         (when item (setq x (apply #'workbench-map--hint x 855 item))))
-      (workbench-map--label x 855 (or status "Static links   /   Saved code") 1
-                            (if status :warn :dim) (- 1503 x) 'right))))
+      (if status (workbench-map--label x 855 status 1 :warn (- 1503 x) 'right)
+        (let ((filter (workbench-graph-filter-label (plist-get page :graph))))
+          (workbench-map--hint 1244 855 "e" filter)
+          (workbench-map--hit 1244 830 128 50 'evidence)
+          (workbench-map--hint 1380 855 "o" "Observe")
+          (workbench-map--hit 1380 830 124 50 'observe))))))
 
 (defun workbench-map--heading (title detail extra)
   (workbench-map--label 356 132 title 5 :ink 820)
@@ -235,29 +266,31 @@
                                    (if (> (length links) 3)
                                        (format "%d–%d of " (1+ start) (+ start 3)) "")
                                    (length links)) 0 :dim)
-    (unless links (workbench-map--centre (+ x 152) 409 "None resolved" 1 :dim))
+    (unless links (workbench-map--centre (+ x 152) 409 "None in this view" 1 :dim))
     (cl-loop for (item . _) in shown for i from 0
              for dy = (* 96 (- i (/ (1- (length shown)) 2.0)))
              for y = (+ 409 dy) for mid = (+ 409 (* dy 0.26))
              for on = (eq choice item)
+             for kind = (workbench-graph-step-kind page item side)
              for test = (eq (plist-get item :kind) 'test) do
              (if left
                  (workbench-map--wire (+ x w) y 762 mid
-                                      (cond (on :active) (test :purple) (t :wire)))
-               (workbench-map--wire 1086 mid x y :green))
+                                      (cond (on :active) (test :purple) (t :wire)) kind)
+               (workbench-map--wire 1086 mid x y :green kind))
              (workbench-map--node x y w 74 (workbench-map--kind item) (workbench-map--short item)
-                                  (if (eq (plist-get item :kind) 'file)
-                                      (workbench-graph-folder (plist-get item :file))
-                                    (workbench-graph-summary graph item))
+                                  (format "%s · %s" (capitalize (symbol-name kind))
+                                          (workbench-graph-summary graph item))
                                   (cond (on 'focus) (test 'test) ((not left) 'output)) 9)
              (workbench-map--hit x (- y 37) w 74 item))))
 
 (defun workbench-map--flow (page)
   (let ((target (plist-get page :target)))
-    (workbench-map--heading
-     (plist-get target :name)
-     (format "Direct links at %s. Select a step to preview its saved source." (workbench-graph-at target))
-     (workbench-map--count page))
+    (workbench-map--heading (plist-get target :name) "" (workbench-map--count page))
+    (workbench-map--label 357 178 (workbench-graph-at target) 3 :low 625)
+    (cl-loop for kind in '(static possible observed) for x from 1008 by 164
+             for ink = (if (eq kind 'observed) :active :body) do
+             (workbench-map--stroke-span x 178 31 0 ink kind)
+             (workbench-map--label (+ x 42) 178 (capitalize (symbol-name kind)) 1 ink 112))
     (workbench-map--stage 348)
     (workbench-map--links page :left)
     (workbench-map--links page :right)
@@ -271,9 +304,15 @@
   (let ((item (plist-get page :choice)) (lines (plist-get page :lines)))
     (workbench-map--box x y w h :panel 10 :edge)
     (workbench-map--icon 'file (+ x 25) (+ y 26) :active .85)
-    (workbench-map--label (+ x 47) (+ y 26) (if item (workbench-graph-at item t) "Candidate tests")
-                          1 :body (- w 222))
-    (workbench-map--label (+ x w -161) (+ y 26) "Saved source" 1 :dim 138 'right)
+    (let* ((fact (workbench-graph-step-fact page item))
+           (label (cond ((not fact) "Saved source")
+                        ((eq (plist-get page :level) 'impact)
+                         (concat "First hop · " (capitalize (symbol-name (workbench-graph-kind fact)))))
+                        (t (workbench-graph-fact-label fact))))
+           (size (+ 4 (workbench-map--width 1 label))))
+      (workbench-map--label (+ x 47) (+ y 26) (if item (workbench-graph-at item t) "Candidate tests")
+                            1 :body (- w size 90))
+      (workbench-map--label (- (+ x w) size 23) (+ y 26) label 1 :dim size 'right))
     (workbench-map--rule (1+ x) (+ y 52) (- w 2))
     (if (not lines)
         (workbench-map--label (+ x 26) (+ y 97)
@@ -319,19 +358,24 @@
                    (workbench-map--label 383 (- cy offset) (car lines) 9 (if on :active :body) (- w 54))
                    (when (cdr lines)
                      (workbench-map--label 383 cy (cadr lines) 9 (if on :active :body) (- w 54)))
-                   (workbench-map--label 383 (+ cy offset) (workbench-graph-at item) 7 :low (- w 54)))
+                   (workbench-map--label 383 (+ cy offset)
+                                         (format "%s · %s"
+                                                 (capitalize (symbol-name (workbench-graph-step-kind page item)))
+                                                 (workbench-graph-at item)) 7 :low (- w 54)))
                (workbench-map--icon (workbench-map--kind item) 390 cy (if on :active :dim) .82)
                (workbench-map--label 414 cy (workbench-map--short item) 6 (if on :active :body) 371)
                (workbench-map--label 791 cy (number-to-string (plist-get item :line))
                                      7 (if on :active :dim) 47 'right)))))
 
-(defun workbench-map--group (x y w title items limit colour)
+(defun workbench-map--group (page x y w title items limit colour &optional side)
   (workbench-map--label x y (format "%s   /   %d" title (length items)) 0 colour)
   (unless items (workbench-map--label x (+ y 45) "None resolved in this scope" 1 :dim))
-  (cl-loop for item in (seq-take items limit) for mid from (+ y 44) by 43 do
+  (cl-loop for item in (seq-take items limit) for mid from (+ y 44) by 43
+           for kind = (workbench-graph-step-kind page item side) do
            (workbench-map--icon (workbench-map--kind item) (+ x 12) mid colour .87)
-           (workbench-map--label (+ x 36) mid (workbench-map--short item) 6 :ink (- w 222))
-           (workbench-map--label (+ x w -178) mid (workbench-graph-at item) 7 :low 178 'right)
+           (workbench-map--label (+ x 36) mid (workbench-map--short item) 6 :ink (- w 265))
+           (workbench-map--label (+ x w -215) mid (format "%s · %s" (capitalize (symbol-name kind))
+                                                           (workbench-graph-at item)) 7 :low 215)
            (workbench-map--hit x (- mid 20) w 41 item))
   (when (> (length items) limit)
     (workbench-map--label x (+ y 44 (* limit 43)) (format "+ %d more" (- (length items) limit)) 11 :dim)))
@@ -349,9 +393,9 @@
                                       (if target "Source unavailable. Press r to refresh."
                                         "Press RET to open the saved file.")) 1 :low 540)
     (workbench-map--rule 924 377 532)
-    (workbench-map--group 924 411 540 "CALLS THIS" (mapcar #'car (plist-get page :left)) 3 :low)
+    (workbench-map--group page 924 411 540 "CALLS THIS" (mapcar #'car (plist-get page :left)) 3 :low :left)
     (workbench-map--rule 924 617 532)
-    (workbench-map--group 924 648 540 "IT CALLS" (mapcar #'car (plist-get page :right)) 2 :green)))
+    (workbench-map--group page 924 648 540 "IT CALLS" (mapcar #'car (plist-get page :right)) 2 :green :right)))
 
 (defun workbench-map--impact (page)
   (let ((impact (plist-get page :impact)))
@@ -361,8 +405,8 @@
     (workbench-map--preview page 782 216 711 292)
     (workbench-map--box 782 531 711 255 :panel 12 :rule)
     (if (eq (plist-get page :section) :direct)
-        (workbench-map--group 810 565 655 "CANDIDATE TESTS" (plist-get impact :tests) 3 :low)
-      (workbench-map--group 810 565 655 "DIRECT CALLERS" (plist-get impact :direct) 3 :low))))
+        (workbench-map--group page 810 565 655 "CANDIDATE TESTS" (plist-get impact :tests) 3 :low)
+      (workbench-map--group page 810 565 655 "DIRECT CALLERS" (plist-get impact :direct) 3 :low))))
 
 (defun workbench-map--paint (page fit previous painter)
   "Return an image and its hit regions for PAGE, reusing PREVIOUS when it fits."

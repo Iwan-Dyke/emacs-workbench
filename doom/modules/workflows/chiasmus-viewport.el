@@ -65,33 +65,37 @@
         (setf (workbench-graph-view-camera state) camera))
       (setf (workbench-graph-view-target state) target)
       ;; Inspecting a link is temporary. TAB back restores even a custom pan.
-      (unless (eq link (car inspection)) (setf (workbench-graph-view-inspection state) nil))
+      (unless (equal link (car inspection)) (setf (workbench-graph-view-inspection state) nil))
       (list :level level :layout layout :area area :all (workbench-graph-view-all state)
             :relation link
             :camera (cond ((not link) camera)
-                          ((eq link (car inspection)) (workbench-graph-camera layout w h (cdr inspection)))
+                          ((equal link (car inspection)) (workbench-graph-camera layout w h (cdr inspection)))
                           (t (workbench-graph-frame-link
                               layout (plist-get page :target) (cadr link) w h camera)))))))
 
 (defun workbench-graph-each-edge (page draw &optional background)
-  "Call DRAW with source box, destination box and direction relative to selection.
+  "Call DRAW with source box, destination box, direction and evidence kind.
 BACKGROUND can paint the shared strokes in bulk. Inspection isolates one link."
   (let* ((boxes (workbench-graph-layout-boxes (plist-get page :layout)))
          (target (plist-get page :target)) (link (plist-get page :relation))
-         (out (workbench-graph-outgoing (plist-get page :graph))))
+         (graph (plist-get page :graph)) (out (workbench-graph-outgoing graph)))
     (when (and (not link) (plist-get page :all))
       (if background
-          (funcall background (workbench-graph-context (plist-get page :layout) out))
+          (dolist (kind '(static possible observed))
+            (when (and (alist-get kind (workbench-graph-totals graph))
+                       (or (not (workbench-graph-filter graph)) (eq kind (workbench-graph-filter graph))))
+              (funcall background (workbench-graph-context (plist-get page :layout) out graph kind) kind)))
         (maphash
          (lambda (item box)
            (unless (eq item target)
              (dolist (edge (gethash item out))
                (unless (eq target (car edge))
-                 (funcall draw box (gethash (car edge) boxes) nil)))))
+                 (dolist (group (reverse (workbench-graph-between graph item (car edge))))
+                   (funcall draw box (gethash (car edge) boxes) nil (car group)))))))
          boxes)))
-    (pcase-dolist (`(,side ,other ,_) (if link (list link) (workbench-graph-relations page)))
+    (pcase-dolist (`(,side ,other ,_ ,kind) (if link (list link) (reverse (workbench-graph-relations page))))
       (let ((a (gethash target boxes)) (b (gethash other boxes)))
-        (if (eq side :left) (funcall draw b a side) (funcall draw a b side))))))
+        (if (eq side :left) (funcall draw b a side kind) (funcall draw a b side kind))))))
 
 (defun workbench-graph--pointer (pos)
   (when-let* ((scale (plist-get workbench-graph--display :scale)) (xy (posn-object-x-y pos)))
