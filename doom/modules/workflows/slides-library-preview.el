@@ -16,6 +16,11 @@
 (defvar workbench-slides--opening-file)
 (defvar workbench-slides--failure)
 (defvar workbench-slides--cache)
+
+(defvar-local workbench-slide-library--deck nil "Path of the one unfolded presentation.")
+(defvar-local workbench-slide-library--pages nil "Visible pages borrowed from the current viewer.")
+(defvar-local workbench-slide-library--playing nil "Zero-based page marked in the outline.")
+(defvar-local workbench-slide-library--notice nil "Pending or failed preview status.")
 (defvar-local workbench-slides--library nil "Library observing this viewer, if any.")
 (declare-function workbench/open-slide-library "slides-library")
 (declare-function workbench-slide-library-next "slides-library")

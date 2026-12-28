@@ -3,19 +3,18 @@
 (require 'cl-lib)
 (require 'subr-x)
 
-(defvar-local workbench-slide-library--roots nil)
+(defvar workbench-slide-library--pages)
+(defvar workbench-slide-library--deck)
+(defvar workbench-slide-library--sort)
+(defvar workbench-slide-library--flat)
+(defvar workbench-slide-library--folder)
+(defvar workbench-slide-library--query)
+(defvar workbench-slide-library--roots)
+
 (defvar-local workbench-slide-library--rows nil)
-(defvar-local workbench-slide-library--query "")
-(defvar-local workbench-slide-library--folder nil)
-(defvar-local workbench-slide-library--sort 'modified)
 (defvar-local workbench-slide-library--matches 0)
 (defvar-local workbench-slide-library--children nil "Directory to ordered rows.  Nil names the top level.")
 (defvar-local workbench-slide-library--expanded nil "Set of open directory paths, including trailing slash.")
-(defvar-local workbench-slide-library--flat nil "Show all files even without a search.")
-(defvar-local workbench-slide-library--deck nil "Path of the one unfolded presentation.")
-(defvar-local workbench-slide-library--pages nil "Visible pages borrowed from the current viewer.")
-(defvar-local workbench-slide-library--playing nil "Zero-based page marked in the outline.")
-(defvar-local workbench-slide-library--notice nil "Pending or failed preview status.")
 
 (defun workbench-slide-library--order (rows)
   "Sort ROWS on arrival or sort change, never on each search keystroke."

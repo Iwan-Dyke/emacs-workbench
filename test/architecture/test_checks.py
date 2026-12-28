@@ -49,6 +49,8 @@ class Boundaries(unittest.TestCase):
   (workbench-example-cycle)
   (run-hooks 'workbench-knot-snapshot-installed-hook)
   (setf (plist-get workbench-jira--cache :tickets) nil)
+  (setq workbench-slide-library--query "" workbench-slide-library--pages nil
+        workbench-slide-library--offset 0 workbench-slide-library--rows nil)
   (puthash 'example nil workbench-async--processes))
 """, encoding="utf-8")
             (tree / "doom/modules/workflows/cycle.el").write_text("""
@@ -74,6 +76,10 @@ class Boundaries(unittest.TestCase):
                          "home-canvas accesses workbench--workspace-destinations",
                          "home-art accesses workbench-cc--data",
                          "Unexpected writer of workbench--recent-projects",
+                         "Unexpected writer of workbench-slide-library--query",
+                         "Unexpected writer of workbench-slide-library--pages",
+                         "Unexpected writer of workbench-slide-library--offset",
+                         "Unexpected writer of workbench-slide-library--rows",
                          "New direct cycle involving workflows/cycle.el"):
                 self.assertIn(name, check.stderr)
             self.assertNotIn("workbench/open-slides", check.stderr)
