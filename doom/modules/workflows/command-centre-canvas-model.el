@@ -202,6 +202,14 @@ first card."
 (defconst workbench-cc-canvas--lane-width 200
   "Minimum space per lane at normal zoom, including its share of the gaps.")
 
+(defun workbench-cc-canvas--step-zoom (current step)
+  "Clamp STEP to the presets around CURRENT. Zero requests automatic fit."
+  (let* ((levels workbench-cc-canvas--zoom-levels)
+         (index (seq-position levels current)))
+    (unless index (user-error "No canvas board here"))
+    (unless (zerop step)
+      (nth (max 0 (min (1- (length levels)) (+ index step))) levels))))
+
 (defun workbench-cc-canvas--nearest-zoom (target)
   "Return the preset closest to TARGET percent, bounded by the endpoints."
   (cl-loop for (z next) on workbench-cc-canvas--zoom-levels

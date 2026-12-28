@@ -15,7 +15,7 @@ only one owner.
 | Presentation | `system/interface.el`, `themes/`, `tools/display.el` | The picker loads one theme per daemon. Check `workbench-view-graphics-p` for optional graphics and `workbench-canvas-available-p` for Canvas. Use physical frame capabilities for geometry. Repaint from cache without changing view preferences. |
 | Display sizing | `system/monitor.el` | Each graphical editor frame owns its baseline font. One timer coalesces display changes per daemon. On multi-monitor PGTK connections it also checks for silent moves. Consumers use `workbench-frame-font-change-functions` to reflow cached views even when pixel dimensions are unchanged. |
 | Home | `workflows/home.el`, `workflows/home-canvas.el` | One buffer per frame, a shared keyboard and click path and a native text fallback. The painter receives data and callbacks. |
-| Command discovery | `system/keybindings.el`, `system/action-search.el` | Keybindings owns global keys and which-key labels. The finder checks current bindings, including remaps, before offering an action and again before dispatch. Local maps and commands stay with their owners. |
+| Command discovery | `system/keybindings.el`, `system/action-search.el` | Keybindings owns global keys and which-key labels. The finder checks current bindings, including remaps, before offering an action and again before dispatch. Views install one key table for Emacs and Evil with `workbench-view-bind-keys` in `tools/display.el`. |
 | One response from a child process | `tools/async-eval.el` | Keyed cancellation, input, byte limit, deadline, output and cleanup. Use `:started` to register the owner before sending input and `:private t` for private replies. Adapters decode their own schemas. |
 | Small local state | `tools/profile-state.el` | Profile path, bounded literal bytes, cooperative writer lock and same-directory atomic replacement. Callers validate the complete document. |
 | Return location | `tools/workspace-navigation.el` | Each frame records destinations and origins. Session notifies it on rename or deletion and supplies the Home command. |
@@ -106,9 +106,9 @@ Features, parents and verified home accounts once. `delivery-tasks.el`
 and `delivery-report.el` use the same evidence with different admission
 rules. An account alone cannot import a Task from an unrelated Feature.
 
-`delivery-selection.el` owns selection and week disclosure. Keyboard,
-Canvas and text use the same ordered visible tickets. `delivery-labels.el`
-formats evidence, capacity and unknown states for both views.
+`delivery-selection.el` owns selection, visible ticket order and week disclosure.
+`delivery-input.el` translates keys, gestures and clicks into controller commands.
+`delivery-labels.el` formats evidence, capacity and unknown states for both views.
 `delivery-text-core.el` provides shared rows to the text, ticket, list and People views.
 `command-centre-surface.el` shares board and overview display operations.
 See [delivery rules](delivery.md) for metric definitions.

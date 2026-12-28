@@ -4,38 +4,25 @@
 ;; local workflow planning without changing the individual or legacy views.
 ;; ADR 0058.
 
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
-(declare-function workbench-view-text-only-p "../tools/display")
-(declare-function workbench-view-graphics-p "../tools/display")
-(declare-function workbench-view-font-zoom "../tools/display")
 (declare-function workbench-cc-canvas-available-p "command-centre-surface")
-(declare-function workbench-view-window "../tools/display")
 (declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
-(declare-function workbench-view-buffer "../tools/display")
-(declare-function workbench-view-highlight-rows "../tools/display")
-(declare-function workbench-view-resize "../tools/display")
 (declare-function workbench-cc--ticket-on-line "command-centre-text")
 (declare-function workbench-cc--collect-all "command-centre-data")
 (declare-function workbench-cc--collect-team-lead "command-centre-data")
-(declare-function workbench-cc-next-ticket "command-centre-text")
-(declare-function workbench-cc-previous-ticket "command-centre-text")
-(declare-function workbench-cc--open-ticket-at-point "command-centre-text")
 (declare-function workbench-cc--render-compact "command-centre-text")
 (declare-function workbench-cc--render-svg "command-centre-svg")
 (declare-function workbench-cc--render-team-lead "command-centre-team")
 (declare-function workbench-cc--render-jira-canvas "command-centre-canvas")
 (declare-function workbench-cc-canvas--viewport "command-centre-canvas")
-(declare-function workbench-cc-canvas-left "command-centre-canvas")
-(declare-function workbench-cc-canvas-right "command-centre-canvas")
-(declare-function workbench-cc-canvas-up "command-centre-canvas")
-(declare-function workbench-cc-canvas-down "command-centre-canvas")
 (declare-function workbench-cc-canvas-bind-keys "command-centre-canvas")
 (declare-function workbench-cc-canvas-clear "command-centre-canvas")
 (declare-function workbench-cc--collect-jira-canvas "command-centre-data")
 (declare-function workbench-jira--config-form "../tools/jira")
 (declare-function workbench-jira-start-timer "../tools/jira")
 (declare-function workbench-async-cancel "../tools/async-eval")
-(declare-function workbench-view-release "../tools/display")
 (declare-function workbench-jira-begin-refresh "../tools/jira")
 (declare-function workbench-jira-refresh-consumer "../tools/jira")
 (declare-function workbench-jira-error-p "../tools/jira")
@@ -326,26 +313,16 @@ Continue when hidden so Org consumers receive current personal tickets."
   (interactive)
   (workbench-workspace-leave-view 'pace))
 
-(defvar workbench-cc-mode-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map "r" #'workbench-cc-redraw)
-    (define-key map "R" #'workbench-cc-refresh)
-    (define-key map (kbd "TAB") #'workbench-cc-next-ticket)
-    (define-key map [tab] #'workbench-cc-next-ticket)
-    (define-key map [backtab] #'workbench-cc-previous-ticket)
-    (define-key map (kbd "RET") #'workbench-cc--open-ticket-at-point)
-    (define-key map "q" #'workbench-cc-quit)
-    (define-key map "h" #'workbench-cc-canvas-left)
-    (define-key map "l" #'workbench-cc-canvas-right)
-    (define-key map "k" #'workbench-cc-canvas-up)
-    (define-key map "j" #'workbench-cc-canvas-down)
-    (define-key map [left] #'workbench-cc-canvas-left)
-    (define-key map [right] #'workbench-cc-canvas-right)
-    (define-key map [up] #'workbench-cc-canvas-up)
-    (define-key map [down] #'workbench-cc-canvas-down)
-    (workbench-cc-canvas-bind-keys
-     (lambda (key binding) (define-key map key binding)))
-    map))
+(defvar workbench-cc-mode-map (make-sparse-keymap))
+(workbench-view-bind-keys
+ workbench-cc-mode-map
+ '(("r" workbench-cc-redraw) ("R" workbench-cc-refresh)
+   (("TAB" [tab]) workbench-cc-next-ticket) ([backtab] workbench-cc-previous-ticket)
+   ("RET" workbench-cc--open-ticket-at-point) ("q" workbench-cc-quit)
+   (("h" [left]) workbench-cc-canvas-left) (("l" [right]) workbench-cc-canvas-right)
+   (("k" [up]) workbench-cc-canvas-up) (("j" [down]) workbench-cc-canvas-down))
+ 'workbench-cc-mode)
+(workbench-cc-canvas-bind-keys workbench-cc-mode-map)
 
 (define-derived-mode workbench-cc-mode special-mode "PACE"
   "Mode for the workbench command centre."
@@ -365,30 +342,6 @@ Continue when hidden so Org consumers receive current personal tickets."
             workbench-jira-external-refresh-p t)
       (workbench-jira-stop-timer 'pace-fallback))
     (add-hook 'kill-buffer-hook #'workbench-cc--cancel-timer-on-kill nil t)))
-
-(after! evil
-  (evil-set-initial-state 'workbench-cc-mode 'normal))
-
-(after! evil
-  (workbench-cc-canvas-bind-keys
-   (lambda (key binding)
-     (evil-define-key 'normal workbench-cc-mode-map key binding)))
-  (evil-define-key 'normal workbench-cc-mode-map
-    "r" #'workbench-cc-redraw
-    "R" #'workbench-cc-refresh
-    (kbd "TAB") #'workbench-cc-next-ticket
-    [tab] #'workbench-cc-next-ticket
-    [backtab] #'workbench-cc-previous-ticket
-    (kbd "RET") #'workbench-cc--open-ticket-at-point
-    "h" #'workbench-cc-canvas-left
-    "l" #'workbench-cc-canvas-right
-    "k" #'workbench-cc-canvas-up
-    "j" #'workbench-cc-canvas-down
-    [left] #'workbench-cc-canvas-left
-    [right] #'workbench-cc-canvas-right
-    [up] #'workbench-cc-canvas-up
-    [down] #'workbench-cc-canvas-down
-    "q" #'workbench-cc-quit))
 
 (load! "delivery")
 

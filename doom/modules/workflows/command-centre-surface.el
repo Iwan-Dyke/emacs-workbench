@@ -62,6 +62,33 @@ Reuse the existing spec when the size matches."
   (setq workbench-cc-canvas--image
         (workbench-canvas-image workbench-cc-canvas--image (/ width k) (/ height k) k)))
 
+(defvar-local workbench-cc-canvas--pinch-start nil
+  "Zoom percentage at the start of the current trackpad gesture.")
+
+(declare-function workbench-cc-canvas--nearest-zoom "command-centre-canvas-model")
+
+(defun workbench-cc-canvas--pinch (event current-zoom set-zoom)
+  "Read CURRENT-ZOOM in the window under EVENT. Call SET-ZOOM at a midpoint."
+  (pcase-let* ((`(,_ ,pos ,dx ,dy ,ratio ,angle) event)
+               (window (posn-window pos)))
+    (when (window-live-p window)
+      (with-selected-window window
+        (when-let* ((current (funcall current-zoom)))
+          ;; The ratio is cumulative from the beginning of the gesture.
+          (when (or (null workbench-cc-canvas--pinch-start)
+                    (and (zerop dx) (zerop dy) (zerop angle)))
+            (setq workbench-cc-canvas--pinch-start current))
+          (let ((zoom (workbench-cc-canvas--nearest-zoom (* ratio workbench-cc-canvas--pinch-start))))
+            (unless (= current zoom) (funcall set-zoom zoom))))))))
+
+(defun workbench-cc-canvas--show-zoom (name shown preferred)
+  "Report the zoom SHOWN for NAME, including any limit on PREFERRED."
+  (when shown
+    (message "%s  %d%%%s" name shown
+             (cond ((null preferred) "  ·  Auto fit")
+                   ((< shown preferred) "  ·  Window limit")
+                   (t "")))))
+
 (defun workbench-cc-canvas--zoom-controls (zoom available)
   "Fit clickable controls for ZOOM in AVAILABLE cells, leaving room for help."
   (cl-flet ((button (text step help &optional face)

@@ -7,14 +7,12 @@
 (require 'cl-lib)
 (require 'seq)
 
-(defvar workbench-cc-canvas--zoom-levels)
 (declare-function workbench-cc-canvas--card-at "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--inside-p "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--keys "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--layout "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--model "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--move "command-centre-canvas-model")
-(declare-function workbench-cc-canvas--nearest-zoom "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--position "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--threshold "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--zoom-controls "command-centre-surface")
@@ -58,8 +56,11 @@ are never sent to the message log by this option."
 (defvar-local workbench-cc-canvas--state nil
   "Board state of the buffer: (:model M :layout L :selected KEY :image I).")
 
-(defvar-local workbench-cc-canvas--pinch-start nil
-  "Zoom percentage at the start of the current trackpad gesture.")
+(defvar workbench-cc-canvas--pinch-start)
+(declare-function workbench-cc-canvas--pinch "command-centre-surface")
+(declare-function workbench-cc-canvas--show-zoom "command-centre-surface")
+(declare-function workbench-cc-canvas--step-zoom "command-centre-canvas-model")
+(declare-function workbench-view-bind-keys "../tools/display")
 
 (defun workbench-cc-canvas--viewport (window)
   "Return logical dimensions, backing scale, footer columns and type zoom.
@@ -223,35 +224,15 @@ so also check that the board image is still in the buffer."
 
 (defun workbench-cc-canvas--zoom (step)
   "Adjust the board by STEP presets.  Zero restores automatic fit."
-  (let* ((levels workbench-cc-canvas--zoom-levels)
-         (index (seq-position levels (workbench-cc-canvas--current-zoom))))
-    (unless index (user-error "No canvas board here"))
-    (workbench-cc-canvas--set-zoom
-     (unless (zerop step)
-       (nth (max 0 (min (1- (length levels)) (+ index step))) levels)))
-    (let ((shown (workbench-cc-canvas--current-zoom)))
-      (message "Jira board  %d%%%s" shown
-               (cond ((null workbench-cc-canvas-zoom) "  ·  Auto fit")
-                     ((< shown workbench-cc-canvas-zoom) "  ·  Window limit")
-                     (t ""))))))
+  (workbench-cc-canvas--set-zoom
+   (workbench-cc-canvas--step-zoom (workbench-cc-canvas--current-zoom) step))
+  (workbench-cc-canvas--show-zoom
+   "Jira board" (workbench-cc-canvas--current-zoom) workbench-cc-canvas-zoom))
 
 (defun workbench-cc-canvas-pinch (event)
   "Resize cards in the window under trackpad EVENT, one preset at a time."
   (interactive "e")
-  (pcase-let* ((`(,_ ,pos ,dx ,dy ,ratio ,angle) event)
-               (window (posn-window pos)))
-    (when (window-live-p window)
-      (with-selected-window window
-        (when-let* ((current (workbench-cc-canvas--current-zoom)))
-          ;; Like `text-scale-pinch', use the cumulative ratio from the
-          ;; start of the gesture.  Only repaint when we cross a midpoint.
-          (when (or (null workbench-cc-canvas--pinch-start)
-                    (and (zerop dx) (zerop dy) (zerop angle)))
-            (setq workbench-cc-canvas--pinch-start current))
-          (let ((zoom (workbench-cc-canvas--nearest-zoom
-                       (* ratio workbench-cc-canvas--pinch-start))))
-            (unless (= current zoom)
-              (workbench-cc-canvas--set-zoom zoom))))))))
+  (workbench-cc-canvas--pinch event #'workbench-cc-canvas--current-zoom #'workbench-cc-canvas--set-zoom))
 
 (defun workbench-cc-canvas-zoom-in ()
   "Enlarge the cards and text on this Jira board."
@@ -535,25 +516,24 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
         ((and (eq command #'workbench-cc-canvas-info) (equal workbench/profile "work"))
          #'workbench-cc--inspect-ticket-at-point)))
 
-(defun workbench-cc-canvas-bind-keys (bind)
-  "Call BIND with each board-only key and a dynamically filtered command."
-  (cl-flet ((keys (command &rest bindings)
-              (dolist (key bindings)
-                (funcall bind (if (stringp key) (kbd key) key)
-                         (list 'menu-item "" command :filter #'workbench-cc-canvas--binding)))))
-    (keys #'workbench-cc-canvas-find "/" "C-s")
-    (keys #'workbench-cc-canvas-zoom-out "-" "s--" "C--" "C-x C--")
-    (keys #'workbench-cc-canvas-zoom-in "+" "=" "s-+" "s-=" "C-+" "C-=" "C-x C-+" "C-x C-=")
-    (keys #'workbench-cc-canvas-fit "0" "s-0" "C-0" "C-x C-0")
-    (keys #'workbench-cc-canvas-pinch [pinch])
-    ;; Doom's Evil Snipe takes precedence over normal state maps.
-    (keys #'workbench-cc-canvas-stale "s" [remap evil-snipe-s])
-    (keys #'workbench-cc-canvas-info "i" "I")
-    (keys #'workbench-cc-canvas-help "?")
-    (keys #'workbench-cc-canvas-page-up [prior])
-    (keys #'workbench-cc-canvas-page-down [next])
-    (keys #'workbench-cc-canvas-wheel [wheel-up] [wheel-down] [mouse-4] [mouse-5])
-    (keys #'workbench-cc-canvas-click [mouse-1])))
+(defun workbench-cc-canvas-bind-keys (map)
+  "Install board-only commands on MAP. Leave native keys alone in text views."
+  (workbench-view-bind-keys
+   map
+   (cl-loop for (keys command) in
+            '((("/" "C-s") workbench-cc-canvas-find)
+              (("-" "s--" "C--" "C-x C--") workbench-cc-canvas-zoom-out)
+              (("+" "=" "s-+" "s-=" "C-+" "C-=" "C-x C-+" "C-x C-=") workbench-cc-canvas-zoom-in)
+              (("0" "s-0" "C-0" "C-x C-0") workbench-cc-canvas-fit)
+              ([pinch] workbench-cc-canvas-pinch)
+              (("s" [remap evil-snipe-s]) workbench-cc-canvas-stale)
+              (("i" "I") workbench-cc-canvas-info)
+              ("?" workbench-cc-canvas-help)
+              ([prior] workbench-cc-canvas-page-up)
+              ([next] workbench-cc-canvas-page-down)
+              (([wheel-up] [wheel-down] [mouse-4] [mouse-5]) workbench-cc-canvas-wheel)
+              ([mouse-1] workbench-cc-canvas-click))
+            collect (list keys (list 'menu-item "" command :filter #'workbench-cc-canvas--binding)))))
 
 (provide 'workbench-command-centre-canvas)
 ;;; workflows/command-centre-canvas.el ends here

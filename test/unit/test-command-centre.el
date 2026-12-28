@@ -21,6 +21,18 @@
 
 (workbench-test-load-module "modules/workflows/command-centre")
 
+(ert-deftest cc-view/evil-snipe-remaps-follow-the-active-view ()
+  (dolist (key '("f" "F" "s" "S" "t" "T"))
+    (let ((command (lookup-key workbench-delivery-mode-map key))
+          (remap (vector 'remap (intern (concat "evil-snipe-" key)))))
+      (should (commandp command))
+      (should (eq command (lookup-key workbench-delivery-mode-map remap)))))
+  (cl-letf (((symbol-function 'workbench-cc-canvas-active-p) #'always))
+    (dolist (key '("s" [remap evil-snipe-s]))
+      (should (eq #'workbench-cc-canvas-stale (lookup-key workbench-cc-mode-map key)))))
+  (cl-letf (((symbol-function 'workbench-cc-canvas-active-p) #'ignore))
+    (should-not (lookup-key workbench-cc-mode-map [remap evil-snipe-s]))))
+
 (ert-deftest cc-view/personal-activity-labels-are-explicit-in-text ()
   (with-temp-buffer
     (let ((workbench-cc--buffer-name (buffer-name)))

@@ -1,5 +1,6 @@
 ;;; delivery-selection.el --- Buffer-local navigation and report disclosure -*- lexical-binding: t; -*-
 
+(require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
 (defvar workbench-delivery--model)
@@ -43,6 +44,15 @@
           (append (plist-get report :current) (plist-get report :earlier))
         (plist-get report :current))
     (plist-get row :tickets)))
+
+(defun workbench-delivery--report-targets ()
+  "List the folded headers and the visible branches in report order."
+  (cl-loop for row in (plist-get workbench-delivery--model :rows)
+           for id = (plist-get row :id)
+           collect id
+           when (workbench-delivery--open-p row)
+           append (mapcar (lambda (story) (cons id (plist-get story :key)))
+                          (workbench-delivery--visible-tickets row))))
 
 (defun workbench-delivery--week-hint (row)
   "Explain ROW's folded completions and missing resolution dates."
