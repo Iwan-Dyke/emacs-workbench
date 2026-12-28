@@ -180,14 +180,32 @@ SORT-TYPE is one of: name, status, dirty."
 
 ;;; ── Pull eligibility ───────────────────────────────────────────────────────
 
+(defun workbench-repos--pullable-p (repo)
+  "Whether REPO is clean, tracking a branch and strictly behind."
+  (and (eq (plist-get repo :state) 'clean)
+       (plist-get repo :upstream)
+       (zerop (or (plist-get repo :ahead) 0))
+       (> (plist-get repo :behind) 0)))
+
 (defun workbench-repos--pullable (repos)
-  "Return clean, behind branches in REPOS eligible for fast-forward."
-  (seq-filter (lambda (r)
-                (and (eq (plist-get r :state) 'clean)
-                     (plist-get r :upstream)
-                     (zerop (or (plist-get r :ahead) 0))
-                     (> (plist-get r :behind) 0)))
-              repos))
+  "Return the branches in REPOS eligible for fast-forward."
+  (seq-filter #'workbench-repos--pullable-p repos))
+
+(defun workbench-repos--tally (rows)
+  "Count statuses in ROWS in `workbench-repos-filter-names' order.
+A checkout can be both ahead and behind. Only a clean checkout can pull."
+  (let ((total (length rows)) (clean 0) (dirty 0) (behind 0) (ahead 0) (stashed 0) (eligible 0))
+    (dolist (row rows)
+      (pcase (plist-get row :state)
+        ('dirty (cl-incf dirty))
+        ('clean (cl-incf clean)
+                (when (workbench-repos--pullable-p row) (cl-incf eligible))))
+      (when (> (plist-get row :behind) 0) (cl-incf behind))
+      (when (> (plist-get row :ahead) 0) (cl-incf ahead))
+      (when (> (or (plist-get row :stash) 0) 0) (cl-incf stashed)))
+    (list :filters `((all . ,total) (dirty . ,dirty) (clean . ,clean)
+                     (behind . ,behind) (ahead . ,ahead) (unknown . ,(- total clean dirty)))
+          :eligible eligible :stashed stashed)))
 
 ;;; ── Fetch/Pull operations ──────────────────────────────────────────────────
 
@@ -206,7 +224,7 @@ Only local Git operations are allowed here."
           (seq-some (lambda (key) (not (equal (plist-get live key) (plist-get expected key))))
                     '(:branch :oid :upstream)))
       "Checkout changed since the scan. Press [r] to refresh")
-     ((not (workbench-repos--pullable (list live)))
+     ((not (workbench-repos--pullable-p live))
       "No fast-forward available. Press [r] to refresh"))))
 
 (provide 'workbench-repos-data)

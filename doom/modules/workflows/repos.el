@@ -7,53 +7,25 @@
          (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'seq)
 (require 'cl-lib)
-(unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
-(unless (featurep 'workbench-dashboard-canvas) (load! "dashboard-canvas"))
+(require 'workbench-workspace-navigation
+         (expand-file-name "../tools/workspace-navigation" (file-name-directory (macroexp-file-name))))
+(require 'workbench-dashboard-canvas
+         (expand-file-name "dashboard-canvas" (file-name-directory (macroexp-file-name))))
+(require 'workbench-repos-data
+         (expand-file-name "repos-data" (file-name-directory (macroexp-file-name))))
+(require 'workbench-repos-cache
+         (expand-file-name "repos-cache" (file-name-directory (macroexp-file-name))))
+(require 'workbench-repos-render
+         (expand-file-name "repos-render" (file-name-directory (macroexp-file-name))))
+(require 'workbench-repos-queue
+         (expand-file-name "repos-queue" (file-name-directory (macroexp-file-name))))
 
-(unless (fboundp 'workbench-repos--scan-roots)
-  (load! "repos-data"))
-
-(declare-function workbench-workspace-enter "../tools/workspace-navigation")
-(declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
 (declare-function face-remap-add-relative "face-remap")
-(declare-function workbench-canvas--resize "../tools/canvas-ui")
-(declare-function workbench-canvas-watch "../tools/canvas-ui")
-(declare-function workbench-panel-toggle "dashboard-canvas")
-(declare-function workbench-panel--changed "dashboard-canvas")
-(declare-function workbench-repos--update-header "repos-queue")
-(declare-function workbench-repos--schedule "repos-queue")
-(declare-function workbench-repos-stop "repos-queue")
-(declare-function workbench-repos-retire "repos-queue")
-(declare-function workbench-repos--filter "repos-data")
-(declare-function workbench-repos--path-at-point "repos-render")
-(declare-function workbench-repos--pullable "repos-data")
-(declare-function workbench-repos--render-table-view "repos-render")
-(declare-function workbench-repos--selected-checkout "repos-render")
-(declare-function workbench-repos--accept-snapshot "repos-cache")
-(declare-function workbench-repos-begin-refresh "repos-cache")
-(defvar workbench-repos--statuses)
-(defvar workbench-repos--refresh-generation)
-(defvar workbench-repos--stale-reason)
-(defvar workbench-repos-snapshot-functions)
-(declare-function workbench-repos--search "repos-data")
-(declare-function workbench-repos--select-row "repos-render")
-(declare-function workbench-repos--sort "repos-data")
-(declare-function workbench-repos--sync-label "repos-render")
-(declare-function workbench-repos--width "repos-render")
-
-(defvar workbench-repos-filter-names)
-(defvar workbench-repos-roots)
-(defvar workbench-repos-sort-names)
-(defvar workbench-repos--failures)
-(defvar workbench-panel-keys)
-(defvar evil-normal-state-cursor)
-(defvar evil-snipe-disabled-modes)
-
 (declare-function workbench/open-project-workspace "coding")
 (declare-function workbench/open-project-workspace-full-layout "coding")
 (declare-function workbench/toggle-popup-magit "../tools/git")
-
-(defvar workbench-repos-ignore) ; Defined by repos-data.el, loaded above.
+(defvar evil-normal-state-cursor)
+(defvar evil-snipe-disabled-modes)
 
 ;;; ── State ──────────────────────────────────────────────────────────────────
 
@@ -124,10 +96,6 @@
     ("?" "keys" workbench-repos-help)
     ("q" "back" workbench-repos-quit))
   "Key, label and command shared by the footer and both keymaps.")
-
-(load! "repos-cache")
-(load! "repos-render")
-(load! "repos-queue")
 
 ;;; ── Mode ───────────────────────────────────────────────────────────────────
 

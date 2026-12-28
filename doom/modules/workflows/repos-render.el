@@ -5,29 +5,12 @@
 
 (require 'cl-lib)
 (require 'seq)
-(declare-function workbench-view-window "../tools/display")
-(declare-function workbench-view-text-only-p "../tools/display")
-(declare-function workbench-view-save-selections "../tools/display")
-(declare-function workbench-view-restore-selections "../tools/display")
-(declare-function workbench-view-save-starts "../tools/display")
-(declare-function workbench-view-restore-starts "../tools/display")
+(require 'workbench-repos-data
+         (expand-file-name "repos-data" (file-name-directory (macroexp-file-name))))
+(require 'workbench-dashboard-canvas
+         (expand-file-name "dashboard-canvas" (file-name-directory (macroexp-file-name))))
 (declare-function make-vtable "vtable")
-(declare-function workbench-icon "../tools/display")
-(declare-function workbench-insert-groups "../tools/display")
-(declare-function workbench-panel-columns "dashboard-canvas")
-(declare-function workbench-panel-insert "dashboard-canvas")
-(declare-function workbench-panel-hit "dashboard-canvas")
-(declare-function workbench-panel-emblem "dashboard-design")
-(declare-function workbench-panel-frame "dashboard-design")
-(declare-function workbench-canvas-grid "../tools/canvas-ui")
-(declare-function workbench-canvas-label-at "../tools/canvas-ui")
-(declare-function workbench-panel-style-selection "dashboard-canvas")
-(declare-function workbench-repos--search "repos-data")
-(declare-function workbench-repos--filter "repos-data")
-(declare-function workbench-repos--pullable "repos-data")
-(declare-function workbench-repos--checkout-p "repos-data")
 
-(defvar workbench-repos-filter-names)
 (defvar workbench-repos--scan-time)
 (defvar workbench-repos--statuses)
 (defvar workbench-repos--stale-reason)
@@ -144,16 +127,10 @@
             "  Configure roots in profiles/local.el and press [r] to rescan.\n"
             "    (setq workbench-repos-roots '(\"~/code/\"))\n")))
 
-(defalias 'workbench-repos--icon #'workbench-icon)
-
 (defun workbench-repos--counts ()
-  "Summarize the current name search before applying its status filter."
-  (let ((rows (workbench-repos--search workbench-repos--current-search workbench-repos--statuses)))
-    (list :filters (mapcar (lambda (key)
-                             (cons key (length (workbench-repos--filter key rows))))
-                           workbench-repos-filter-names)
-          :eligible (length (workbench-repos--pullable rows))
-          :stashed (cl-count-if (lambda (r) (> (or (plist-get r :stash) 0) 0)) rows))))
+  "Summarize all name matches for the cards, before the status filter."
+  (workbench-repos--tally
+   (workbench-repos--search workbench-repos--current-search workbench-repos--statuses)))
 
 (defun workbench-repos--panel-height (width)
   "Return the height of the summary at logical WIDTH."
@@ -220,60 +197,44 @@
   "Insert GROUPS within LIMIT columns and the table's rendered width."
   (workbench-insert-groups groups (min (or limit 106) (- workbench-repos--rendered-width 2))))
 
-(defun workbench-repos--stat (count label face family icon)
-  "Build a single COUNT and LABEL with FACE and an optional FAMILY ICON."
-  (let ((glyph (workbench-repos--icon family icon face)))
-    (concat (unless (string-empty-p glyph) (concat glyph " "))
-            (propertize (format "%d %s" count label) 'face face))))
-
 (defun workbench-repos--render-header (repos)
-  "Render the summary header for REPOS."
-  (let* ((total (length repos))
-         (dirty (cl-count-if (lambda (r) (eq (plist-get r :state) 'dirty)) repos))
-         (clean (cl-count-if (lambda (r) (eq (plist-get r :state) 'clean)) repos))
-         (unknown (- total dirty clean))
-         (behind (cl-count-if (lambda (r) (> (plist-get r :behind) 0)) repos))
-         (ahead (cl-count-if (lambda (r) (> (plist-get r :ahead) 0)) repos))
-         (stashed (cl-count-if (lambda (r) (> (or (plist-get r :stash) 0) 0)) repos)))
-    (insert "\n")
-    (insert "  "
-            (workbench-repos--icon 'nerd-icons-octicon "nf-oct-repo" 'font-lock-keyword-face)
-            " "
-            (propertize "REPOS" 'face 'workbench-dashboard-title)
-            "\n\n")
-    (workbench-repos--insert-groups
-     (list (concat (propertize (format "%d" total) 'face '(:weight bold))
-                   (propertize (if (= total 1) " repo" " repos") 'face 'shadow))
-           (workbench-repos--stat clean "clean" 'workbench-repos-clean
-                                  'nerd-icons-octicon "nf-oct-check")
-           (when (> unknown 0) (propertize (format "%d unknown" unknown) 'face 'warning))
-           (when (> dirty 0)
-             (workbench-repos--stat dirty "dirty" 'workbench-repos-dirty
-                                    'nerd-icons-octicon "nf-oct-dot_fill"))
-           (when (> behind 0)
-             (workbench-repos--stat behind "behind" 'workbench-repos-behind
-                                    'nerd-icons-codicon "nf-cod-arrow_down"))
-           (when (> ahead 0)
-             (workbench-repos--stat ahead "ahead" 'workbench-repos-dim
-                                    'nerd-icons-codicon "nf-cod-arrow_up"))
-           (when (> stashed 0)
-             (workbench-repos--stat stashed "stashed" 'workbench-repos-dim
-                                    'nerd-icons-octicon "nf-oct-archive"))))
+  "Render the text summary for the visible REPOS."
+  (let* ((counts (workbench-repos--tally repos))
+         (filters (plist-get counts :filters))
+         (total (alist-get 'all filters))
+         (unknown (alist-get 'unknown filters)))
+    (insert "\n  " (workbench-icon 'nerd-icons-octicon "nf-oct-repo" 'font-lock-keyword-face)
+            " " (propertize "REPOS" 'face 'workbench-dashboard-title) "\n\n")
+    (cl-labels ((stat (key face family icon)
+                  (let ((n (if (eq key 'stashed) (plist-get counts :stashed) (alist-get key filters))))
+                    (when (or (> n 0) (eq key 'clean))
+                      (let ((glyph (workbench-icon family icon face)))
+                        (concat (unless (string-empty-p glyph) (concat glyph " "))
+                                (propertize (format "%d %s" n key) 'face face)))))))
+      (workbench-repos--insert-groups
+       (list (concat (propertize (format "%d" total) 'face '(:weight bold))
+                     (propertize (if (= total 1) " repo" " repos") 'face 'shadow))
+             (stat 'clean 'workbench-repos-clean 'nerd-icons-octicon "nf-oct-check")
+             (when (> unknown 0) (propertize (format "%d unknown" unknown) 'face 'warning))
+             (stat 'dirty 'workbench-repos-dirty 'nerd-icons-octicon "nf-oct-dot_fill")
+             (stat 'behind 'workbench-repos-behind 'nerd-icons-codicon "nf-cod-arrow_down")
+             (stat 'ahead 'workbench-repos-dim 'nerd-icons-codicon "nf-cod-arrow_up")
+             (stat 'stashed 'workbench-repos-dim 'nerd-icons-octicon "nf-oct-archive"))))
     (insert "\n")))
 
 (defun workbench-repos--render-toolbar ()
   "Render the filter/sort toolbar."
   (insert "  "
-          (workbench-repos--icon 'nerd-icons-mdicon "nf-md-filter" 'shadow) " "
+          (workbench-icon 'nerd-icons-mdicon "nf-md-filter" 'shadow) " "
           (propertize (capitalize (symbol-name workbench-repos--current-filter))
                       'face 'font-lock-keyword-face)
           "    "
-          (workbench-repos--icon 'nerd-icons-mdicon "nf-md-sort" 'shadow) " "
+          (workbench-icon 'nerd-icons-mdicon "nf-md-sort" 'shadow) " "
           (propertize (capitalize (symbol-name workbench-repos--current-sort))
                       'face 'font-lock-keyword-face))
   (when (not (string-empty-p workbench-repos--current-search))
     (insert "    "
-            (workbench-repos--icon 'nerd-icons-mdicon "nf-md-magnify" 'shadow) " "
+            (workbench-icon 'nerd-icons-mdicon "nf-md-magnify" 'shadow) " "
             (propertize workbench-repos--current-search
                         'face 'font-lock-keyword-face)))
   (insert "\n")
@@ -304,21 +265,17 @@
        name)
      width)))
 
-(defun workbench-repos--render-table (repos)
-  "Render REPOS as a vtable, prioritizing status and sync in narrow splits."
-  (require 'vtable)
-  (let* ((width workbench-repos--rendered-width)
-         (wide (>= width 106))
-         (rows (or workbench-repos--statuses repos))
-         (counts (workbench-repos--names rows))
+(defun workbench-repos--column-widths (width rows counts)
+  "Fit the complete snapshot ROWS with name COUNTS into WIDTH columns.
+Return widths in display order, using nil for each hidden field."
+  (let* ((wide (>= width 106))
          (compact (< width 68))
-         (tiny (< width 44))
          ;; On wide displays align the two identifiers with the first
          ;; two filter cards. Each short field takes half a card, less
          ;; the two-column separator. The subject uses the remaining space.
          (slot (/ width 6))
          (half-slot (- (/ slot 2) 2))
-         (status-width (if tiny 8 (max 12 half-slot)))
+         (status-width (if (< width 44) 8 (max 12 half-slot)))
          (sync-width (if (< width 36) 8 (max 11 half-slot)))
          (age-width (max 18 half-slot))
          ;; Start at a readable phrase and reserve two fifths of any
@@ -334,8 +291,7 @@
                     (min (* 2 (max 34 (- slot 2))) (- room 2 subject-budget))
                   room))
          (name-width (cond (compact (max 5 names)) (wide (/ names 2)) (t (min 30 (/ names 2)))))
-         (branch-width (- names name-width))
-         subject-width)
+         (branch-width (- names name-width)))
     ;; Protect the original 34-column allowance when a checkout actually
     ;; needs it. Measure the complete snapshot to keep filters from jumping.
     (when subject-budget
@@ -344,14 +300,23 @@
           (setq name-width (max name-width
                                 (if (> (gethash name counts 0) 1) 34
                                   (min 34 (string-width name))))
-                branch-width (max branch-width (min 34 (string-width (or (plist-get row :branch) "")))))))
-      (setq subject-width (- room 2 name-width branch-width)))
+                branch-width (max branch-width (min 34 (string-width (or (plist-get row :branch) ""))))))))
+    (list name-width (unless compact branch-width) status-width sync-width
+          (when wide age-width) (when subject-budget (- room 2 name-width branch-width)))))
+
+(defun workbench-repos--render-table (repos)
+  "Show REPOS with stable column widths across searches and filters."
+  (require 'vtable)
+  (pcase-let* ((rows (or workbench-repos--statuses repos))
+               (counts (workbench-repos--names rows))
+               (`(,name-width ,branch-width ,status-width ,sync-width ,age-width ,subject-width)
+                (workbench-repos--column-widths workbench-repos--rendered-width rows counts)))
     ;; Return styled strings directly. vtable can reuse its initial width
     ;; measurements when no formatter changes the string at insertion.
     (make-vtable
      :use-header-line nil
      :face 'default
-     :separator-width (if wide 2 1)
+     :separator-width (if age-width 2 1)
      :objects repos
      ;; :actions wraps commands in anonymous functions, hiding them from
      ;; describe-key and search.  Both named commands already resolve the
@@ -373,7 +338,7 @@
                   :getter (lambda (repo _table)
                             (propertize (workbench-repos--display-name repo counts name-width)
                                         'face 'workbench-repos-name)))
-            (unless compact
+            (when branch-width
               (list :name "Branch" :width branch-width
                     :getter (lambda (repo _table)
                               (propertize (or (plist-get repo :branch) "—") 'face 'workbench-repos-branch))))
@@ -382,7 +347,8 @@
                             (pcase (plist-get repo :state)
                               ('clean (propertize "Clean" 'face 'workbench-repos-dim))
                               ('dirty (propertize
-                                       (format (if tiny "%d dirty" "%d changed") (plist-get repo :dirty))
+                                       (format (if (< status-width 12) "%d dirty" "%d changed")
+                                               (plist-get repo :dirty))
                                        'face 'workbench-repos-dirty))
                               (_ (propertize "unknown" 'face 'workbench-repos-dirty)))))
             (list :name "Sync" :width sync-width
@@ -391,7 +357,7 @@
                                         'face (if (> (plist-get repo :behind) 0)
                                                   'workbench-repos-behind
                                                 'workbench-repos-dim))))
-            (when wide
+            (when age-width
               (list :name "Last Commit" :width age-width
                     :getter (lambda (repo _table)
                               (propertize (or (plist-get repo :last-commit) "") 'face 'workbench-repos-dim))))
@@ -430,7 +396,7 @@ The commands themselves remain available in every layout."
                    for count = (pcase key
                                  ("F" matches)
                                  ("u" (length all))
-                                 ("P" (length (workbench-repos--pullable all))))
+                                 ("P" (cl-count-if #'workbench-repos--pullable-p all)))
                    when (and (equal key "C-c v") (workbench-view-text-only-p))
                    do (setq key "SPC w t" label "theme")
                    collect (cons key (concat (propertize (format "[%s]" key)

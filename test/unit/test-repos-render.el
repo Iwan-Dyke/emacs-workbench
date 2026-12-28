@@ -21,6 +21,24 @@
               :branch "main" :state 'clean :dirty 0 :ahead 0 :behind 3
               :last-commit "1d ago" :stash 0)))
 
+(ert-deftest repos-render/tallies-agree-with-actions-without-materializing-filtered-lists ()
+  (let* ((workbench-repos--statuses
+          (append test-repos-render--sample
+                  '((:name "sample" :state clean :ahead 1 :behind 2 :upstream "origin/main")
+                    (:name "sample2" :state clean :ahead 0 :behind 2 :upstream "origin/main")
+                    (:name "missing" :state unknown :ahead 0 :behind 0))))
+         (workbench-repos--current-search "S")
+         (rows (workbench-repos--search workbench-repos--current-search workbench-repos--statuses))
+         (counts (cl-letf (((symbol-function 'workbench-repos--filter)
+                            (lambda (&rest _) (ert-fail "Built a list just to count rows"))))
+                   (workbench-repos--counts))))
+    (should (equal workbench-repos-filter-names (mapcar #'car (plist-get counts :filters))))
+    (dolist (filter workbench-repos-filter-names)
+      (should (= (alist-get filter (plist-get counts :filters))
+                 (length (workbench-repos--filter filter rows)))))
+    (should (= 1 (plist-get counts :eligible) (length (workbench-repos--pullable rows))))
+    (should (= 1 (plist-get counts :stashed)))))
+
 (ert-deftest repos-render/creates-buffer ()
   "Render creates the repos buffer with correct name."
   (let ((buf (workbench-repos--render test-repos-render--sample)))
