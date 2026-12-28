@@ -226,10 +226,12 @@
            (insert "  " (propertize (truncate-string-to-width label width nil nil "…")
                                     'face face 'workbench-graph-item item) "\n"))
          (count-label (group) (format "%s  %d" (car group) (length (cdr group)))))
-      (line (format "Chiasmus / %s   e %s   o Observe   %s"
-                    (pcase level ('impact "Change impact") ('file "Definitions") (_ "Function"))
-                    (workbench-graph-filter-label graph) (plist-get page :project)) 'bold)
-      (line (if narrow "j/k pick  h/l in/out  RET open  q hide"
+      (line (format "Chiasmus / %s   e %s   o Observe%s"
+                    (pcase level ('impact (if narrow "Impact" "Change impact"))
+                           ('file (if narrow "File" "Definitions")) (_ "Function"))
+                    (workbench-graph-filter-label graph)
+                    (if narrow "" (concat "   " (plist-get page :project)))) 'bold)
+      (line (if narrow "j/k pick  h back  l in  RET open  q hide"
               "j/k select   h/l level   RET source   i impact   m map   q hide") 'help-key-binding)
       (line (concat "? keys   -- Static  .. Possible  == Observed"
                     (cond (narrow "") ((< width 93) "   / find   r refresh")
@@ -254,10 +256,12 @@
       ;; previews first. All results stay reachable with j/k and Tab.
       (let* ((room (- (window-body-height window) (line-number-at-pos) 1))
              (links-height (cl-loop for group in groups sum (1+ (min 3 (length (cdr group))))))
-             ;; Prefer three choices, one file location and five source lines.
+             ;; In a short terminal make room for the focus plus three
+             ;; neighbours before allocating extra lines to the preview.
              (compact (or (eq level 'function) (< room (+ 9 links-height))))
              (body (- room (if compact 1 links-height)))
-             (row-limit (max 1 (min (- body 2) (max 3 (- body 6)))))
+             (preferred (if (eq level 'function) 4 3))
+             (row-limit (max 1 (min (- body 2) (max preferred (- body 6)))))
              (rows (workbench-graph-rows page row-limit))
              (preview (max 0 (min 5 (- body (length rows) 1)))))
         (unless rows (line "No matching locations in this scope" 'shadow))

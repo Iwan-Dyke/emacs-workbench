@@ -139,5 +139,24 @@
     (should (eq (plist-get first :fact) (plist-get (workbench-graph-inspect last link 2) :fact)))
     (should (equal "Possible · funcall L2" (workbench-graph-fact-label (plist-get first :fact))))))
 
+(ert-deftest chiasmus-evidence/short-terminal-fits-one-neighbour-of-each-kind-with-the-focus ()
+  (let* ((graph (workbench-test-evidence-seen (workbench-test-evidence-map)))
+         (focus (workbench-graph-focus graph (aref (workbench-graph-nodes graph) 0)))
+         (page (workbench-graph-page (list :graph graph) focus 'function nil nil)))
+    (pcase-dolist (`(,width ,height) '((48 15) (60 17) (80 22)))
+      (with-temp-buffer
+        (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) width))
+                  ((symbol-function 'window-body-height) (lambda (&rest _) height)))
+          (workbench-graph-text-details
+           (append '(:lines ("(defun view ()" "  (direct)" "  (funcall renderer))")) page)
+           (selected-window)))
+        (let ((text (buffer-string)))
+          (dolist (row '("-- Static +direct" "[.][.] Possible +text" "== Observed +map"))
+            (should (string-match-p row text)))
+          (should (string-search "(defun view ()" text))
+          (should (string-search "candidate tests" text))
+          (should (< (count-lines (point-min) (point-max)) height))
+          (should (seq-every-p (lambda (s) (< (string-width s) width)) (split-string text "\n"))))))))
+
 (provide 'test-chiasmus-evidence)
 ;;; test-chiasmus-evidence.el ends here
