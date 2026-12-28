@@ -2,99 +2,192 @@
 
 ## Find a command
 
-Press **`SPC ?`** in normal mode. While typing, including in an assistant
-terminal, press **`Ctrl-x` then `?`**. Try `open ai`, `split right`,
-`git`, `bigger text` or part of a remembered shortcut like `spc tx`.
-Use the arrows to choose, Enter to run or `Ctrl-g` to cancel. A blank
-Enter does nothing. The finder checks the active keys in your pane.
-On PACE try `ticket comments`. In Repos try `selected repo`.
+**Press `SPC ?` and describe what you want to do.** Try `open ai`,
+`resize pane`, `change theme`, `ticket comments` on PACE, or even a key
+you half remember, like `spc tx`. While typing use **`Ctrl-x ?`**.
+Choose with ↑ or ↓, then press Enter. `Ctrl-g` cancels. A blank Enter
+does nothing. The finder checks the keys in the current pane and shows
+the shortcut beside each result.
 
-![Typing open ai shows the configured agent, the workspace and the other agents with their shortcuts](images/find-action.png)
+![Searching for open ai in Work shows the default Kiro pane and the separate AI workspace](images/find-action.png)
 
-Prefer to browse? Press Space and pause. Follow a letter such as `a`
-for assistants, `p` for projects or `w` for windows and tools. A pause
-after `Ctrl-x` shows the everyday Emacs keys. `SPC +` switches between
-short and full menus for the session. Hidden keys still work. For full
-menus at every launch put `(setq workbench-short-key-menus nil)` in
+**To browse, press Space and pause.** Pick the group that describes what
+you want to change. Pause again for its actions. `SPC +` switches between
+short and full menus for this session. Both use the same bindings. For
+full menus at every launch set `(setq workbench-short-key-menus nil)` in
 `doom/profiles/local.el`.
 
-`SPC` means Space. `C-x` means hold Ctrl and tap x, then release.
-`M-` means Meta, usually Alt. `RET` means Enter. Uppercase letters need
-Shift. In a file, `i` starts typing, `Esc` returns to normal mode and
-`v` selects text. During typing, `M-SPC` can also start the Space menu.
-Inside a prompt, finish or cancel it first.
+`SPC` means Space. `P` means Shift-p. Press the keys in order.
+`C-x` means hold Ctrl and tap x, then release both. `M-` means Meta,
+usually Alt. `RET` means Enter. In Insert mode use **`Alt-Space`**
+in place of the first Space. Finish or cancel an active prompt first.
 
-| I want to… | Keys |
-| --- | --- |
-| Toggle the terminal | `C-t` or `SPC t p` |
-| Toggle the local code graph | `Ctrl+Shift+G` or `SPC a g` |
-| Toggle my assistant beside code | `SPC a p` uses the profile default. `SPC a a` opens its workspace |
-| Choose Codex, Kiro or Claude | `SPC a x`, `SPC a k`, `SPC a c`. The same letters work after `SPC t` |
-| Open or save a file | `SPC f f` or `C-x C-f` to open. `SPC f s` or `C-x C-s` to save |
-| Switch or close a buffer | `SPC b b` within this workspace, `C-x b` across workspaces, `SPC b k` to close |
-| Split right or below | `SPC w 3` or `C-x 3` for right, `SPC w 2` or `C-x 2` for below |
-| Focus the next pane or balance panes | `C-x o` to move, `SPC w =` or `C-x +` to balance |
-| Keep just this pane or close it | `SPC w 1` or `C-x 1` to keep. `SPC w 0` to close. Doom’s `C-x 0` can close the workspace at its last pane |
-| Understand a key or list shortcuts | `SPC h k` then the key. `SPC h b m` lists mode keys, `SPC h b b` lists active bindings |
-| Run any Emacs command by name | `SPC :` or `M-x` |
-
-In Insert mode, `C-x F` completes a file path, `C-x S` completes a
-snippet and `C-x T` indents a line or demotes a heading in Org or Markdown.
-These keep Open, Save and the terminal consistent while you type.
-In Org normal mode, `] h` and `[ h` visit sibling headings. In Org Agenda
-`g j` and `g k` move between items.
+| Start with | What it controls | Try this |
+| --- | --- | --- |
+| `SPC w` | Workspaces | `r` Repos · `d` Agenda · `h` Home · `/` choose by name |
+| `SPC p` | Panes in this window | `r` resize · `3` split right · `0` close pane |
+| `SPC P` | Projects | `o` coding layout · `h` dashboard · `f` file |
+| `SPC e` | Emacs | `t` theme · `f` full screen · `w` wrap lines |
+| `SPC a` | AI assistants | `p` default pane · `v` preview context |
+| `SPC t` | Terminals | `p` popup · `t` new terminal · `x` Codex · `k` Kiro |
+| `SPC f` | Files | `f` open a file · `s` save · `t` toggle the file tree |
+| `SPC b` | Buffers | `b` switch buffer · `k` close this buffer |
+| `SPC s` | Search | `s` search here |
+| `SPC c` | Code | `g` code graph · `T` trace a symbol |
+| `SPC g` | Git | `g` status |
+| `SPC n` | Notes | `c` capture · `f` find a note |
+| `SPC TAB` | Open tabs | `.` switch tab · `r` rename |
+| `SPC q` | Session | `f` close frame · `q` quit |
+| `SPC h` | Help | `k` explain a key · `b m` show keys in this mode |
 
 ## Workspaces, projects and tools
 
-**On [Home](home.md)** press `r` for Repos, `a` for the full-screen
-assistant, `f` for Files, `n` for KNOT, `s` for Slides or `w` for Web.
-`p` opens PACE on work. `u` opens Resume on personal. Use the arrows
-or `h j k l`, then Enter. `x` asks before ending a session. `q` goes back.
+**Use the [Home](home.md) letter everywhere.** On Home press `r` for Repos.
+From code use `SPC w r`. While typing use `Alt-Space w r`. Returning to an
+open workspace resumes the same session. **`SPC w /`** (just `/` on Home) lists available
+workspaces and open project or terminal tabs. Type a name and press Enter.
 
-| Keys | Action |
+![Workspace picker in Doom showing Home letters and what each workspace does](images/workspace-picker.png)
+
+| Keys | Destination | Keys | Destination |
+| --- | --- | --- | --- |
+| `SPC w h` | Home · also `C-x H` | `SPC w /` | Workspace picker |
+| `SPC w p` | [PACE](delivery.md) · work | `SPC w u` | [Resume](project-links.md#personal-home) · personal |
+| `SPC w r` | Repos | `SPC w f` | Files |
+| `SPC w a` | AI assistant | `SPC w n` | [KNOT](knot.md) |
+| `SPC w d` | [Agenda](agenda.md) | `SPC w t` | Weeknote |
+| `SPC w s` | [Slides](slides.md) | `SPC w w` | [Web](project-links.md#web-search) |
+
+- **Open a new tab** with `SPC w +` for a blank one, `SPC w T` for a
+  terminal or `SPC w o` for a coding project. `SPC w O` opens the lighter layout.
+- **Change tabs** with `SPC TAB .` by name, `SPC TAB [` and `SPC TAB ]`
+  for previous and next, `SPC TAB TAB` to show them and `SPC TAB r` to rename.
+- **Close** with `SPC w x` or `SPC TAB d`. On Home this targets the
+  selected tile. Registered workspaces ask before stopping their services.
+  To leave one running, go Home with `SPC w h`. On Home, `q` goes back.
+- **Return to a specific view** with `SPC w b` for Web’s start page or
+  `SPC w l` for the Slides library. `SPC w w` and `SPC w s` resume your page
+  or deck. In a saved Org or Slidev file use `SPC f v` to present it.
+
+## Panes and Emacs
+
+| Action | Space menu | Other keys |
+| --- | --- | --- |
+| Focus left, down, up or right | `SPC p` then `h j k l` | `C-h C-j C-k C-l` in normal mode or vterm |
+| Resize repeatedly | `SPC p r` | Arrows or `h j k l`, `=` balance, `RET` or `Esc` finish |
+| Split below or right | `SPC p 2` or `SPC p 3` | `C-x 2` or `C-x 3` |
+| Balance panes | `SPC p =` | `C-x +` |
+| Keep this pane only | `SPC p 1` | `C-x 1` |
+| Close this pane, protecting the last one | `SPC p 0` | `C-x 0` |
+| Choose [theme](profiles.md#themes) or toggle full screen | `SPC e t` or `SPC e f` | `F11` for full screen |
+| Increase, decrease or reset text size | `SPC e +`, `SPC e -`, `SPC e 0` | `C-x C-=`, `C-x C--`, `C-x C-0` |
+| Line numbers or word wrap | `SPC e l` or `SPC e w` | |
+| Check profile or default assistant | `SPC e p` or `SPC e a` | |
+| Retry configured startup tabs or change menu detail | `SPC e s` or `SPC e m` | `SPC +` for menus |
+
+`C-x o` cycles panes. In Evil’s Emacs state `C-h` stays available for help.
+On dashboards with local zoom use `+`, `-` or `0`. `C-c v` switches
+between Canvas and text where the view supports both.
+
+## Edit and navigate
+
+In a file, press `i` to start typing and `Esc` to return to normal mode.
+Press `v` to select characters, `V` for lines or `C-v` for a block. Extend
+the selection with a movement, then press `y` to copy. `y y` copies the
+whole line. Doom’s `Y` copies from the cursor to the end of the line.
+
+| I want to… | Normal mode | Emacs or insert mode |
+| --- | --- | --- |
+| Start typing after the cursor or at line end | `a` or `A` | |
+| Start a line below or above | `o` or `O` | |
+| Go to first or last line | `g g` or `G` | `Alt-<` or `Alt->` |
+| Go to a line number | Enter the number, then `G` | `Alt-g g` |
+| Find text and repeat | `/` then `n` or `N` | `C-s` to search forward |
+| Select everything or copy selection | `C-x h` or `y` with a selection | `C-x h` or `Alt-w` |
+| Paste after or before | `p` or `P` | `Alt-y` for clipboard history |
+| Undo or redo | `u` or `C-r` | `C-x u` to undo |
+| Open or save | `SPC f f` or `SPC f s` | `C-x C-f` or `C-x C-s` |
+| Save as or open read-only | `SPC f S` to save as | `C-x C-w` or `C-x C-r` |
+| Choose a directory or insert a file | | `C-x d` or `C-x i` |
+| Switch buffer or choose one to close | `SPC b b` or `SPC b k` for the current one | `C-x b` or `C-x k` |
+| Previous or next buffer | `SPC b p` or `SPC b n` | `C-x ←` or `C-x →` |
+
+Pause after `Ctrl-x` for the common keys. In Insert mode, `C-x F` completes
+a file path, `C-x S` a snippet and `C-x T` indents a line or demotes a
+heading in Org or Markdown. In Org normal mode `] h` and `[ h` visit
+sibling headings. In Org Agenda `g j` and `g k` move between items.
+
+## Work on code
+
+| Start with | Then press |
 | --- | --- |
-| `SPC TAB TAB` | Show the workspace list |
-| `SPC TAB .` | Switch workspace by name |
-| `SPC TAB n`, `SPC TAB r`, `SPC TAB d` | Create, rename or delete a workspace |
-| `SPC w h`, `C-x H` | Return to Home, including while typing with Ctrl-x then Shift-h |
-| `SPC w c` | Open or resume PACE on work |
-| `SPC w m`, `SPC w u` | Save a [personal next step](project-links.md#personal-home) in a pinned project or open Resume |
-| `C-c e` in the PACE overview | Follow the [selected Feature](project-links.md#work-feature-links) to local code, decisions and tests |
-| `SPC w b` | Open or resume [Web](project-links.md#web-search). Press it again for the start page. `o` opens an HTTPS address, `b` selects an open page and `q` returns to the previous workspace |
-| `SPC s w`, `/` on Web’s start page | Search in EWW with a blank prompt. Work requires a configured provider and confirmation |
-| `SPC w d`, `SPC w n` | Reopen the project dashboard or visit this week’s note in its own workspace |
-| `SPC w s`, `SPC w g` | Retry configured startup entries or open Repos |
-| `SPC w l` | [Browse local PowerPoints](slides.md#local-powerpoints). `a` adds a folder, `h/l` navigates the tree, `TAB` folds or expands, `T` toggles thumbnails, `/` searches and `RET` opens a deck or slide |
-| `SPC w v` | [Present a PowerPoint in Dired, a saved Org or Slidev slide at point, or resume Slides](slides.md). Use `L` for the library, `d` for demos, `o` to open and `?` for help |
-| `SPC w p`, `SPC w a` | Show profile or default agent |
-| `SPC w t` | Choose [Wayne Tech, Imperial, TARDIS OS or either Matrix theme](profiles.md#themes) |
-| `SPC w r` | Resize with `h l` for width, `j k` for height, `=` to balance, `Esc` to exit |
-| `SPC f m`, `SPC e` | Open Dired or toggle the project tree |
-| `SPC p o`, `SPC p O` | Open the full coding layout or just the project workspace |
-| `SPC p p`, `SPC p f`, `SPC p s` | Switch project, find a project file or search |
-| `SPC p S` | Save the project’s buffers |
-| `SPC g g` | Toggle full-frame Magit |
-| `SPC t t`, `SPC t p` | Create a terminal workspace or toggle a popup terminal |
-| `SPC a a`, `SPC a p` | Open the default agent workspace or toggle its project pane |
-| `SPC a v` | Preview [agent context](ai-context.md). `Tab` switches to JSON and `q` returns |
-| `SPC a s` | Share this project, or stop sharing from any workspace |
-| `SPC a r` | Copy a [change impact prompt](code-maps.md) without sending code |
-| `C-S-g`, `SPC a g` | Toggle [Chiasmus](code-maps.md#explore-with-chiasmus) in the current workspace. Use the leader shortcut in a terminal |
-| `SPC a t` | Open [Trace](code-maps.md) on the selected symbol or the symbol at point. Sharing stays unchanged |
-| `SPC t c`, `SPC t k`, `SPC t x` | Toggle Claude, Kiro or Codex in a project |
-| `SPC q f`, `SPC q q` | Close the frame or quit Emacs |
+| `SPC P` Projects | `p` switch, `o` coding layout, `O` lightweight, `h` dashboard, `m` save a personal [next step](project-links.md#personal-home) |
+| `SPC P` Project files | `f` find, `r` recent, `s` search, `S` save project buffers, `c` compile, `T` test |
+| `SPC f` Files | `t` tree, `m` file manager here, `r` recent files, `R` rename, `y` copy path, `v` present slides |
+| `SPC b` Buffers | `b` within this workspace, `B` across all, `l` last, `N` new, `x` scratch, `k` close |
+| `SPC s` Search | `s` this buffer, `B` open buffers, `d` directory, `p` project, `i` symbol, `w` web |
+| `SPC c` Code | `d` definition, `D` references, `t` type, `i` implementations, `k` docs, `f` format, `x` diagnostics |
+| `SPC c` [Code maps](code-maps.md) | `g` toggle Chiasmus, `T` Trace from a function |
+| `SPC g` Git | `g` toggle Magit, `b` branch, `L` file history, `B` blame, `S` stage file, `U` unstage, `/` more |
+| `SPC h` Help | `k` describe key, `w` find a command’s keys, `m` explain mode, `e` messages, `b b` all bindings |
+| `SPC q` Session | `s` save, `l` restore, `r` restart, `f` close frame, `q` quit |
 
-Use `C-h`, `C-j`, `C-k` and `C-l` for left, down, up and right, including
-inside vterm. When Evil is in Emacs state, `C-h` stays available for help.
-`C-t` toggles the terminal. The [workflow guide](workflows.md) covers
-terminal input and agent escape keys.
+Use `SPC SPC` to find project files, `SPC /` to search code, `g d` to
+jump to a definition, `C-o` to jump back or `Ctrl-Shift-g` for Chiasmus.
+Code navigation and refactoring depend on the tools available in that
+buffer. `SPC :` or `Alt-x` runs any command by name.
+
+## Assistants and terminals
+
+- **`Ctrl-t`** shows or hides the popup shell. `SPC t t` creates a terminal tab.
+- **`SPC a p`** toggles the project’s default assistant. Use `SPC t x`
+  for Codex, `SPC t k` for Kiro and `SPC t c` for Claude. The same final
+  letters work under `SPC a`.
+- **`SPC w a`** resumes the AI workspace and its layout. `SPC a a`
+  focuses the default assistant full screen.
+- **`SPC a v`** previews [local context](ai-context.md). `SPC a s`
+  starts or stops sharing, including unsaved edits. `SPC a r` copies
+  review instructions. Searching for a command never enables sharing.
+- In the [agent terminal](workflows.md#terminals-and-ai), `Esc` switches
+  to normal mode. `C-u` scrolls back and `i` resumes input. `Alt-Esc`
+  or `C-c Esc` sends Escape to the agent. `C-y` pastes. `C-c t` opens
+  the Codex transcript while typing.
+
+## If you remember the previous keys
+
+| Previous shortcut | Use now | What the previous keys do now |
+| --- | --- | --- |
+| `SPC w t` theme | `SPC e t` | Weeknote |
+| `SPC w r` resize | `SPC p r` | Repos |
+| `SPC w d` project dashboard | `SPC P h` | Agenda |
+| `SPC w n` weekly note | `SPC w t` | KNOT |
+| `SPC w s` startup list | `SPC e s` | Slides |
+| `SPC w p` profile | `SPC e p` | PACE on work |
+| `SPC w a` default agent name | `SPC e a` | AI workspace |
+| `SPC e` file tree | `SPC f t` | Emacs menu |
+| `SPC p r` recent project files | `SPC P r` | Resize panes |
+| `SPC p k` close project buffers | `SPC P k` | Focus pane above |
+
+Common existing shortcuts such as `SPC p o`, `SPC p f`, `SPC w 2`,
+`SPC w 3`, `SPC a g` and `SPC a t` still work. The short menus show
+the preferred paths. Local workspace letters take priority over aliases.
 
 ## Dashboard controls
 
+Try `j` and `k` to move, `RET` to open, `i` to inspect and `q` to go
+back. `?` opens local help or action search in Workbench views.
+`SPC ?` searches from any normal-mode pane.
+
 | View | Keys | Action |
 | --- | --- | --- |
+| [Trace](code-maps.md) | `j k`, `TAB`, `i`, `RET`, `r`, `q` | Move, change section, preview, visit, refresh, close |
+| [Personal Resume](project-links.md#personal-home) | `RET`, `D`, `r`, `q` | Resume a file, remove saved step, reread, return |
+| [Feature links](project-links.md#work-feature-links) | `C-c e` on PACE, `RET`, `t`, `q` | Inspect code, decisions and tests, follow the selection, trace a symbol, return |
+| [Web](project-links.md#web-search) | `/`, `o`, `b`, `q` | Search, enter address, choose page, go back |
+| [Slides library](slides.md#local-powerpoints) | `a`, `h l`, `TAB`, `T`, `/`, `RET` | Add folder, navigate, fold, toggle thumbnails, find deck, open |
+| [Presenter](slides.md) | `j k`, `/`, `f`, `r`, `q` | Move, jump, toggle controls, reload, return |
 | Chiasmus | `h l`, `j k`, `/`, `RET` | Change level, select, find, enter a group or open source |
-| Chiasmus | `i`, `Tab`, `g`, `v`, `q` | Toggle impact, cycle evidence, refresh, switch view, hide |
+| Chiasmus | `i`, `Tab`, `r`, `v`, `q` | Toggle impact, cycle evidence, refresh, switch view, hide |
 | [Team delivery](delivery.md#keyboard-reference) | `j k`, `RET` or `l`, `h` or `q` | Follow visible rows, enter the inline ticket list, go up |
 | Delivery report | `Tab`, `Shift-Tab`, `Page Up` and `Page Down` | Toggle one workflow, toggle all, scroll the report |
 | Delivery report | `H` | Show or fold earlier completions in this workflow’s last seven days |
@@ -137,18 +230,18 @@ terminal input and agent escape keys.
 
 | Keys | Action |
 | --- | --- |
-| `SPC n k` | Open [KNOT](knot.md#keyboard-reference) for a configured profile |
-| `C-c C-p` or `SPC w v` in a KNOT reader | [Preview a saved note](slides.md#saved-knot-notes), `q` to return |
+| `SPC n k` | Focus [KNOT](knot.md#keyboard-reference) for a configured profile |
+| `C-c C-p` or `SPC f v` in a KNOT reader | [Preview a saved note](slides.md#saved-knot-notes), `q` to return |
 | KNOT only · `C-c 1 / 2 / 3` | Library, Graph or Questions. The tab names are clickable |
 | `SPC n a`, `SPC n w` | Open Agenda or the current ISO weeknote |
 | `SPC n f`, `SPC n i`, `SPC n b` | Find a node, insert a link or toggle backlinks |
 | `SPC n c` | Capture a note, decision or meeting |
-| `SPC n d`, `SPC n j` | Discover design decisions or open `jira.org` |
+| `SPC n d`, `SPC n j` | Discover design decisions or open `jira.org` on work |
 
 In [Work Agenda](agenda.md), `j` and `k` move, `h` and `l` change lists and
 `i` opens evidence. `/` finds an action across all lists. `1`, `2` and `3`
-set Focus, Next and Later. Use `a` to
-accept, `d` to dismiss, `x` to complete, `u` to reopen and `o` for Org Today.
+set Focus, Next and Later. Use `a` to accept, `d` to dismiss, `x` to
+complete, `u` to reopen and `o` for Org Today.
 
 In Org Agenda, `j` and `k` move, `RET` visits the item, `o` opens a link, `r`
 redraws and `q` quits. Save personal changes in authored notes. See

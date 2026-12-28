@@ -1,6 +1,6 @@
 # Work Agenda
 
-Press **`d` on work Home** or **`SPC n a`**. With an authorised local work
+Press **`d` on work Home** or **`SPC w d`** from anywhere. With an authorised local work
 [KNOT dataset](knot.md), Agenda opens the actions from your reviewed notebook
 pages. Otherwise it opens [Org Today](knowledge.md). Personal keeps Org Today.
 

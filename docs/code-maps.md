@@ -23,7 +23,7 @@ If an older Workbench daemon is running, save your work and run
 ## Explore with Chiasmus
 
 Press **`Ctrl+Shift+G`** (G for graph) in a project. In terminal Emacs use
-**`SPC a g`** because some terminals send `Ctrl+G` for both chords.
+**`SPC c g`** because some terminals send `Ctrl+G` for both chords.
 The graph opens over the current layout. It runs locally on demand,
 without saving files, starting an agent or enabling sharing.
 
@@ -47,7 +47,7 @@ without saving files, starting an agent or enabling sharing.
 | `/` | Find a mapped file or definition by name or path |
 | `RET` | Enter a folder or file from the map. On a definition, step or test, open the saved location |
 | `i` / `Tab` | Toggle impact for the focused folder, file or function. Cycle candidate tests, direct callers, indirect callers and hooks or keys |
-| `g` | Refresh from saved files. Use after changing branches or saving edits |
+| `r` or `g` | Refresh from saved files. Use after changing branches or saving edits |
 | `v` or `C-c v` | Switch between Canvas and text. Small windows, Matrix Terminal and builds without Canvas use text automatically |
 | `q` / `Ctrl+Shift+G` | Restore the layout. Reopen from the same location to resume the map. Hiding cancels an unfinished scan |
 
@@ -71,7 +71,7 @@ written to a project index.
 
 1. Visit [editor-context.el](../doom/modules/tools/editor-context.el).
    Put point on `workbench-context--selection` or select just the name.
-   Press **`SPC a t`**. Trace opens below the current project and keeps the
+   Press **`SPC c T`**. Trace opens below the current project and keeps the
    agent pane available. It neither saves your work nor starts sharing.
 2. Press `f`, type `workbench/preview-ai-context` and press `RET`. Follow
    `SPC a v` through the snapshot and range helpers to the highlighted
@@ -79,7 +79,7 @@ written to a project index.
    reach the same function.
 3. Use `Tab` to inspect direct callers, leader keys, registered hooks,
    indirect callers and candidate tests. Empty sections are omitted.
-   Press `o` on a row to see the source without leaving the list.
+   Press `i` on a row to see the source without leaving the list.
    Check the diff in Magit with `SPC g g`. Repeat the shortcut to return.
 4. For an agent review, press `y` in Trace and close it with `q`. The
    copied request contains the source path and symbol names. Paste it
@@ -89,12 +89,12 @@ written to a project index.
 
 | In Trace | Action |
 | --- | --- |
-| `n` / `p` | Move to the next or previous result. A numeric prefix moves several rows |
+| `j` / `k` or `n` / `p` | Move to the next or previous result. A numeric prefix moves several rows |
 | `Tab` | Jump to the next section |
-| `o` / `RET` | Preview in the original editor or move there. `C-j` from the editor returns to Trace |
+| `i` (also `o`) / `RET` | Preview in the original editor or move there. `C-j` from the editor returns to Trace |
 | `f` | Pick a suggested entry, type a name, or choose **Automatic path** to reset |
 | `t` | Choose another target in the same language scope, starting with the selected row |
-| `g` | Rebuild from disk, cancel the previous request and keep the selected result if it still exists |
+| `r` or `g` | Rebuild from disk, cancel the previous request and keep the selected result if it still exists |
 | `y` | Copy a focused review request. `SPC a r` copies the general live review request |
 | `q` | Close Trace and cancel outstanding work |
 
@@ -116,7 +116,7 @@ definitions or registrations. Check the actual call sites before deciding.
 The graph uses saved files. When a buffer has unsaved edits, the header
 warns you. A jump follows the exact saved line if it still occurs once in
 the live buffer. Changed or repeated lines require manual review. After
-saving, press `g` to refresh. Trace never widens the source permanently.
+saving, press `r` to refresh. Trace never widens the source permanently.
 
 ### Use the same graph from a terminal or an agent
 
@@ -163,7 +163,7 @@ would exceed 2 MB, choose a smaller package.
   Independent terminal commands and the upstream MCP server have no
   access to this Emacs setting.
 * **Size.** The local command stops at 400 files or 8 MiB of input.
-  Open a package folder with `SPC p O` or pass a short file list. The
+  Open a package folder with `SPC P O` or pass a short file list. The
   lists below the path show up to 100 entries each and report omissions.
 * **Limits.** Name matching can miss or conflate methods, macros,
   higher-order calls, test helpers and dynamic dispatch. The adapter

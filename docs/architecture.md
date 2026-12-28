@@ -20,7 +20,8 @@ describes a call to the compiler without loading its implementation.
 | Presentation | `system/interface.el`, `themes/`, `tools/display.el` | The picker loads one theme per daemon. Check `workbench-view-graphics-p` for optional graphics and `workbench-canvas-available-p` for Canvas. Use physical frame capabilities for geometry. Repaint from cache without changing view preferences. |
 | Display sizing | `system/monitor.el` | Each graphical editor frame owns its baseline font. One timer coalesces display changes per daemon. On multi-monitor PGTK connections it also checks for silent moves. Consumers use `workbench-frame-font-change-functions` to reflow cached views even when pixel dimensions are unchanged. |
 | Home | `workflows/home.el`, `workflows/home-canvas.el` | One buffer per frame, a shared keyboard and click path and a native text fallback. The painter receives data and callbacks. |
-| Command discovery | `system/keybindings.el`, `system/action-search.el` | Keybindings owns global keys and which-key labels. The finder checks current bindings, including remaps, before offering an action and again before dispatch. Views install one key table for Emacs and Evil with `workbench-view-bind-keys` in `tools/display.el`. |
+| Shortcuts | `system/keybindings.el`, `system/key-hints.el` | Global routes and short which-key menus. Local views install a key table for Emacs and Evil through `workbench-view-bind-keys` in `tools/display.el`. |
+| Command discovery | `system/action-search.el`, `system/action-catalogue.el`, `system/action-screens.el` | Search names, synonyms and live shortcuts. Check active bindings, including remaps, before listing a command and again before running it in the same pane. |
 | One response from a child process | `tools/async-eval.el` | Keyed cancellation, input, byte limit, deadline, output and cleanup. Use `:started` to register the owner before sending input and `:private t` for private replies. Adapters decode their own schemas. |
 | Small local state | `tools/profile-state.el` | Profile path, bounded literal bytes, cooperative writer lock and same-directory atomic replacement. Callers validate the complete document. |
 | Return location | `tools/workspace-navigation.el` | Each frame records destinations and origins. Session notifies it on rename or deletion and supplies the Home command. |
@@ -33,6 +34,12 @@ describes a call to the compiler without loading its implementation.
 | Shared rendering | `tools/display.el`, `tools/canvas-*.el`, `workflows/dashboard-canvas.el` | Window recovery, logical coordinates, pixel scaling, theme colours, stable row identity and resize handling. Workflows choose labels and commands. |
 
 ### Session ownership
+
+The registration hook rebuilds the inherited `SPC w` letters when the
+catalogue changes. It reads only definitions. User bindings remain in the
+child map. The [workspace picker](keybindings.md#workspaces-projects-and-tools)
+also lists keyless tools and open tabs. Both routes use the same activation
+as Home. See [ADR 0089](../design_decisions/0089-group-shortcuts-by-intent.md).
 
 Home reads the [registration contract](home.md#register-a-workspace) and
 the open Doom perspectives. The registry reserves names before the first
@@ -59,7 +66,10 @@ from changing a file in place.
 
 Delivery validates the revision token and keeps its own backup and
 recovery copies. Slides merges folder edits against the latest list.
-Resume verifies the selected saved step before deletion. None of these
+Resume verifies the selected saved step before deletion. Saving a step
+or publishing a Repos scan refreshes visible Resume views. Hidden views
+apply pending changes once when their original frame and workspace show
+them again. A display error leaves a retry prompt. None of these
 formats is used for KNOT revisions. KNOT owns the dataset lock, revision
 test and write receipt.
 

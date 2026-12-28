@@ -3,18 +3,18 @@
 On [Home](home.md), press **`s`** to open the Slides library or resume
 your existing session. The library scans only your configured folders
 after you open it. Presentations stay closed until you choose one.
-Press **`SPC w l`** to
+Use **`SPC w s`** to open or resume Slides. Press **`SPC w l`** to
 [find a local PowerPoint](#local-powerpoints).
 
-Press **`SPC w v`** on a PowerPoint in Dired or in a saved Org or Slidev
+Press **`SPC f v`** on a PowerPoint in Dired or in a saved Org or Slidev
 Markdown file to present from the slide at point.
 In a KNOT reader it previews the [verified saved note](#saved-knot-notes).
-Elsewhere, `SPC w v` resumes the last deck or opens an example on first use.
+Elsewhere, `SPC f v` resumes the last deck or opens an example on first use.
 
-**Try it in a minute.** Press `SPC w v` then `d` for [After hours](../doom/examples/after-hours.org)
+**Try it in a minute.** Press `SPC f v` then `d` for [After hours](../doom/examples/after-hours.org)
 or [The 7am feed](../doom/examples/pipeline.md). Step through with `j` and `k`.
 Press `e` to inspect the source. Copy the example before editing it, save
-and press `SPC w v` again. Both examples use fictional data.
+and press `SPC f v` again. Both examples use fictional data.
 
 | Org • After hours | Slidev Markdown • The 7am feed |
 | --- | --- |
@@ -31,7 +31,7 @@ These are full HD exports from the same Canvas painter used in Emacs.
 1. Press `SPC w l`, then `a`. Choose an existing folder. Repeat for other
    folders in this profile. A single `~/Documents/Slides/` works too.
 2. Click a folder to unfold it. Press `RET` on a PowerPoint name to open
-   the viewer. For graphics and thumbnails, press `g` and approve that
+   the viewer. For graphics and thumbnails, press `r` and approve that
    conversion only if you trust the file. Click a **title or thumbnail**
    to jump to a slide. The small arrows fold branches in the tree.
 3. In the preview, use `j/k` to turn pages. The triangle marks the current
@@ -84,7 +84,7 @@ read only metadata. Keep synced files locally available for offline use.
 ### Viewing options
 
 Opening or expanding a modern deck uses the local text reader. For graphics
-on a trusted deck, press `RET` on its name, press `g` in the viewer and confirm
+on a trusted deck, press `RET` on its name, press `r` in the viewer and confirm
 the file name. Declining keeps a modern deck in text mode. Legacy decks
 require approval because they have no local text reader. Approval applies
 to one conversion of the selected revision. A reload asks again.
@@ -109,7 +109,7 @@ fails, keep browsing by title or fold and reopen the deck to retry.
 - Older `.ppt` and `.pps` files require the graphics tools. Use graphical
   Emacs with PNG support. Slides are static. Fonts, diagrams and spacing
   can differ from Microsoft PowerPoint. Check the deck before presenting.
-- Previews are read-only. Use `g` after saving changes in PowerPoint.
+- Previews are read-only. Use `r` after saving changes in PowerPoint.
   Press `q` to cancel a pending import. If you need a precise reproduction,
   open a folder of exported PNGs with `o`.
 
@@ -153,12 +153,12 @@ batch. Searching folders never requests previews of unopened decks.
 PowerPoint checks the file identifier, size, modification and status change
 times and graphics preference before publishing a conversion or resuming it.
 These are metadata checks. Filesystems with coarse timestamps may miss an
-in-place edit. Use `g` to reload after changing a file. If a conversion
+in-place edit. Use `r` to reload after changing a file. If a conversion
 became stale, dismiss the warning to recover the previous good presentation.
 
 ## Saved KNOT notes
 
-From the current KNOT reader press `C-c C-p` or `SPC w v`. Check the short
+From the current KNOT reader press `C-c C-p` or `SPC f v`. Check the short
 revision and public slide count, then confirm. The note must be a clean,
 current Org or Markdown revision in the active, verified dataset. Wait
 for an outstanding save or refresh. Resolve conflicts or a stale snapshot
@@ -185,9 +185,9 @@ revision before publishing the folder. A preview ends with its reader.
 | `F11`, `f` | Toggle frame fullscreen, hide the tree and toggle the viewer's controls |
 | `b` | Blank the slide. Move with `j` or `k` and press `b` to resume |
 | `?` | Show the shortcuts and current rendering size |
-| `v` | Switch between public source text and automatic display |
+| `v` or `C-c v` | Switch between public source text and automatic display |
 | `L`, `o`, `d` | Browse the PowerPoint library, open a file or image folder, choose an example |
-| `e`, `g` | Visit the source, or reload the saved deck at the same slide |
+| `e`, `r` (also `g`) | Visit the source, or reload the saved deck at the same slide |
 | `E` | Export the loaded Canvas deck to a new full HD or 4K PNG folder |
 | `q` | Dismiss the guide or blank screen, then return to the library or previous workspace |
 
@@ -359,7 +359,7 @@ already installed, run this in the project directory.
 ./node_modules/.bin/slidev export slides.md --format png --scale 2 --output presentation
 ```
 
-Press `o` and select `presentation/`. `g` reloads all updated pictures.
+Press `o` and select `presentation/`. `r` reloads all updated pictures.
 Images preserve the exported appearance as static pages. Use the actual
 Slidev runtime for interactive components or motion. A folder of PNGs
 or JPEGs also works for PowerPoint, Keynote and PDF exports. Names are
@@ -379,7 +379,7 @@ to prevent clipping after a refresh.
 Use `E` to choose 1920 × 1080 or 3840 × 2160 independently of the window.
 Give it a **new local folder**. The optional exporter uses Python 3 and
 its standard library locally. It renders the loaded public pages from
-scratch and publishes the numbered PNGs together. Press `g` first if
+scratch and publishes the numbered PNGs together. Press `r` first if
 the saved deck changed. A text-only page stops the export with its page
 number. For image decks or mixed decks, keep the originals or use the
 upstream exporter. Org, Markdown and image folders work without Python.

@@ -21,7 +21,7 @@ moving any notes. A daemon name alone does not isolate shared folders.
 1. Pin individual, existing local Git checkouts. Home lists up to three
    pinned or recent roots. `u` on Home or `SPC w u` opens the full Resume list.
 2. In a pinned project workspace, open a file already on disk. Press
-   `SPC w m` and type a short next step, up to 160 characters. For example,
+   `SPC P m` and type a short next step, up to 160 characters. For example,
    “Test the route fallback when the network drops”. This replaces the
    previous step for that checkout. File contents are never recorded.
 3. Press `SPC w u`. Resume lists recent saved steps first, then the
@@ -40,8 +40,9 @@ moving any notes. A daemon name alone does not isolate shared folders.
 * The branch, tree changes, stash, ahead and behind figures come from
   the latest local [Repos snapshot](workflows.md#check-multiple-repositories).
   Local tracking refs may lag the server. A failed refresh is marked stale.
-  A visible Resume view updates when a scan finishes. `r` rereads the snapshot
-  without launching Git. Use `SPC w g` then `r` to scan the roots again.
+  Saving a step or finishing a scan updates Resume immediately if visible
+  or when you return to it. `r` rereads the snapshot without launching Git.
+  Use `SPC w r` then `r` to scan the roots again.
 * Resume stores up to 50 steps as versioned JSON at
   `$XDG_STATE_HOME/emacs-workbench/personal/resume.json`, defaulting to
   `~/.local/state/emacs-workbench/personal/resume.json`. Each record has
@@ -117,7 +118,7 @@ The first visit contacts no site. If you want the tab open at startup,
 include `web` in your [startup list](profiles.md#startup-order).
 No new packages or browser process are required.
 
-Press `SPC w b` to open Web. Click the address field or press `a` to
+Press `SPC w w` to open or resume Web. Click the address field or press `a` to
 type a site such as `example.org` or a search such as `GNU Emacs`. Each
 request opens a new tab. A link followed with `RET` stays in its tab.
 Press `q` to return to the workspace you came from. Your tabs and reading
@@ -125,7 +126,8 @@ positions stay available for this session.
 
 | In Web | Action |
 | --- | --- |
-| `SPC w b` | Resume Web from another workspace, or show Web home |
+| `SPC w w` | Open or resume Web |
+| `SPC w b` | Go to the start page from within Web |
 | `a`, `C-c l` | Search or open a site. Bare domain names use HTTPS |
 | `o` | Open a complete HTTPS address without searching |
 | `/` on home or `SPC s w` anywhere | Search explicitly, even for URL-shaped text |

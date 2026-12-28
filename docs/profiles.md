@@ -23,7 +23,7 @@ frame leaves its daemon available for reconnection.
 | Personal | `workbench-personal` | Codex | [Home](home.md), `u` for Resume |
 | Work | `workbench-work` | Kiro via `kiro-cli` | [Home](home.md), `p` for PACE |
 
-Use `SPC w p` and `SPC w a` to check the active profile and agent.
+Use `SPC e p` and `SPC e a` to check the active profile and agent.
 `M-x workbench-cc-open` opens Command Centre on demand. Personal defaults
 to the individual view.
 
@@ -66,7 +66,7 @@ each running profile. Moving windows afterwards needs no restart.
 
 ## Themes
 
-Press **`SPC w t`**, type part of the theme name and press Enter. Both profiles
+Press **`SPC e t`**, type part of the theme name and press Enter. Both profiles
 start with **Wayne Tech** unless you [set a different default](#remember-a-theme).
 If you forget the shortcut, search for `theme` with `SPC ?`. The action finder
 also recognises `Batman`, `Batcomputer`, `Arkham`, `Empire`, `Doctor Who` and `Matrix`.
@@ -121,7 +121,7 @@ the same time. `Ctrl-t` still toggles your popup shell inside Workbench.
 
 ### Remember a theme
 
-`SPC w t` lasts for the current session. To start Work in Imperial and
+`SPC e t` lasts for the current session. To start Work in Imperial and
 Personal in TARDIS OS, put this in your untracked `doom/profiles/local.el`.
 
 ```elisp
@@ -183,7 +183,7 @@ Project, Repos, Web and Slide library headers. The delivery dashboard has its ow
 ## Startup order
 
 A cold launch opens **[Home](home.md)**. Both profiles keep tools
-available until you select one. `SPC w h` returns to Home. Use `SPC w c`
+available until you select one. `SPC w h` returns to Home. Use `SPC w p`
 for PACE on work, or `SPC w u` for Resume on personal. The tab list only
 contains sessions you have opened.
 
@@ -207,7 +207,7 @@ work and `resume` to personal. Personal [KNOT](knot.md#setup) startup
 requires a grant and `workbench-knot-startup` set to `t`. When you specify
 a nonempty list, include `knot` to keep that opt-in.
 
-`SPC w s` opens missing configured entries without reordering tabs or
+`SPC e s` opens missing configured entries without reordering tabs or
 restarting an assistant. The new order applies on a fresh daemon start.
 For Home only, set `workbench-startup-workspaces` and
 `workbench-knot-startup` to `nil`. Projects that share a tool's name get

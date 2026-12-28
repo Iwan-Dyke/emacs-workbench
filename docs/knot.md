@@ -1,6 +1,6 @@
 # KNOT in Emacs Workbench
 
-Press **`SPC n k`** for a KNOT workspace with three clickable tabs.
+Press **`SPC w n`** for a KNOT workspace with three clickable tabs.
 They share one verified local snapshot. The tabs belong to KNOT buffers
 and leave the rest of Workbench's tabs, perspectives and keys alone.
 
@@ -71,7 +71,7 @@ the separate profile option below.
            workbench-knot-live-profiles '(("personal" "/absolute/path/to/node"))))
    ```
 
-   Press `n` on [Home](home.md) or `SPC n k` to open KNOT. Home checks only
+   Press `n` on [Home](home.md) or `SPC w n` to open KNOT. Home checks only
    whether the profile has a grant. It does not open a dataset. Choose `'graph` or
    `'questions` for a different initial tab. The last tab is remembered per
    frame while the workspace is open. Omit `workbench-knot-live-profiles` to
@@ -92,7 +92,7 @@ the separate profile option below.
 
 3. Save work in the affected daemon, then use `workbench restart personal`
    and `workbench personal`. A new daemon reads the edited configuration.
-   Open with `SPC n k` or `M-x workbench/open-knot`. Close KNOT before
+   Open with `SPC w n` or `M-x workbench/open-knot`. Close KNOT before
    changing the dataset. No service, MCP change or external renderer is needed.
 
 ## Try the community garden
@@ -185,7 +185,8 @@ closing KNOT discards that cache.
 
 | Where | Keys | Action |
 | --- | --- | --- |
-| Workbench | `SPC n k` | Open or return to KNOT |
+| Workbench | `SPC w n` | Open or resume the KNOT workspace |
+| Notes | `SPC n k` | Run `workbench/open-knot` directly |
 | KNOT buffer | `C-c 1` · `C-c 2` · `C-c 3` | Library · Graph · Questions |
 | Library or Questions | `Tab` · `S-Tab` · `RET` | Next control · previous control · activate |
 | Library or Questions | `/` · `b` | Search list or picker · switch the sidebar |
@@ -219,7 +220,7 @@ an actual evidence pin highlights a quotation.
 
 ## Editing and recovery
 
-Press `C-c C-p` or `SPC w v` on a saved current note for a private
+Press `C-c C-p` or `SPC f v` on a saved current note for a private
 [slide preview](slides.md#saved-knot-notes). Confirm the revision and
 page count. Export is a separate action. `q` returns to your note.
 
@@ -302,7 +303,7 @@ The optional third element in a profile entry selects an absolute path
 to a specific trusted `library_forces.js`. By default the bridge locates
 the module alongside KNOT's Questions engine. Never point it at a dataset.
 
-Open KNOT with `SPC n k`. Select **Graph** and press `o` for the overview. Motion runs in short
+Open KNOT with `SPC w n`. Select **Graph** and press `o` for the overview. Motion runs in short
 bursts, with the selection pinned. Press `m` to pause or restart. The arrows
 nudge the pin. A selection change, navigation or a new data snapshot cancels
 the animation. A paused map stays paused until `m`. Use `0` to fit the result.

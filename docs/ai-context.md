@@ -10,7 +10,7 @@ profile. Opening an agent pane never turns it on.
    affected profile once with `workbench restart work` or `workbench restart personal`.
    Make sure `~/.local/bin` is on your PATH. The terminal command uses Python 3
    and `emacsclient`, with no additional Python packages.
-2. Open a project with `SPC p o` and visit a source file. Optionally select
+2. Open a project with `SPC P o` and visit a source file. Optionally select
    the code you want reviewed. `SPC a v` shows a snapshot before sharing.
    Use `Tab` to inspect the JSON, then `q` to return and discard it.
    Each client frame has its own preview.
@@ -118,7 +118,7 @@ Try this with a selected change and `SPC g g` for your own inspection in Magit.
 > Recheck the path and editor revision before concluding. If either has
 > changed, flag which conclusions need checking. Leave my files unchanged.
 
-Use `SPC a t` for a [local trace](code-maps.md) of the saved code. Press
+Use `SPC c T` for a [local trace](code-maps.md) of the saved code. Press
 `y` inside Trace to copy a focused request with the file and symbol names.
 Return to the editor before asking the agent for live context. `SPC a s`
 controls only the editor query. A shell or an independent Chiasmus server
@@ -182,7 +182,7 @@ process running as your OS user. Direct access to `emacsclient --eval`
 permits arbitrary Lisp. Never expose the daemon socket to an untrusted
 client. A cloud agent on a different computer cannot use the local socket.
 
-If a query fails, check `SPC w p`, the active frame, the current file,
+If a query fails, check `SPC e p`, the active frame, the current file,
 the project directory and `SPC a v`. Close the preview with `q`. If the
 command works locally but a sandboxed assistant cannot reach the socket,
 use the local stdio integration where permitted. Keep sandbox restrictions

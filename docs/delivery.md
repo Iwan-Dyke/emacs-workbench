@@ -1,7 +1,7 @@
 # Team delivery in PACE
 
 **PACE** stands for Planning, Allocation, Commitments and Evidence. On
-work, press `p` on [Home](home.md) or `SPC w c` anywhere to start or resume
+work, press `p` on [Home](home.md) or `SPC w p` anywhere to start or resume
 the team workspace. `SPC w h` leaves it running. The dashboard opens with
 one folded card per workflow. Scan the people, Feature, current ticket,
 yesterday and Next. The right side separates working time from the last

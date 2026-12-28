@@ -177,6 +177,14 @@ weeknote return, the visible Treemacs root, project and Repos controls,
 Canvas zoom and text fallback. Delivery tests exercise the weekly fold
 using synthetic Jira data, including an old ticket edited today.
 
+The interface suite inspects Doom's live short menus in Normal and Insert
+mode. Each advertised command in a project file must be searchable under
+its effective key. It checks search results for plain language, key
+spellings and case, then drives the real prompt with keyboard input.
+The Home journeys verify the workspace letters in the tools themselves,
+including an assistant terminal. The KNOT journeys use a separate fixture
+for authorised Work Agenda and knowledge navigation.
+
 Both profiles check that Web starts on its local page and returns to the
 profile home. Synthetic EWW responses exercise search, following a link,
 returning to the editor, resuming without another request, and typing

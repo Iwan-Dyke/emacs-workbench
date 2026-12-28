@@ -10,15 +10,15 @@ use your own tree, keep `jira.org` and `.org-roam.db` out of version control.
 
 | Task | Command |
 | --- | --- |
-| Open the optional [KNOT workspace](knot.md) | `SPC n k` |
-| Open [Work Agenda](agenda.md) with a work KNOT grant, or Org Today otherwise | `SPC n a` |
+| Open or resume the [KNOT workspace](knot.md) | `SPC w n` |
+| Resume [Work Agenda](agenda.md) with a work KNOT grant, or Org Today otherwise | `SPC w d` |
 | Open Org Today directly | `o` in Work Agenda or `M-x workbench-org/open-today` |
 | Choose another agenda view | `M-x org-agenda`, then `s` for stale tickets, `w` for weeknotes or `i` for inbox |
-| Open this week’s note | `SPC n w` creates `weeknotes/` as needed and uses the ISO week year |
+| Open this week’s note | `SPC w t` resumes Weeknote. `SPC n w` opens this ISO week's note here and creates `weeknotes/` as needed |
 | Capture | `SPC n c`, then `n` for a note, `d` for a decision or `m` for a meeting |
 | Link to a node | `SPC n i` |
 | Find a node or inspect backlinks | `SPC n f` or `SPC n b` |
-| Open the Jira export | `SPC n j` |
+| Open the Jira export on work | `SPC n j` |
 | Index project decisions | `SPC n d` |
 
 ## Jira refresh

@@ -105,7 +105,7 @@ The [justfile](../justfile) also provides `just doctor`, `just sync`,
 
 Doctor reports missing optional programs as warnings. If a workspace
 failed to open, correct its configuration and select its tile again.
-`SPC w s` retries entries in the startup list. Restart the affected profile
+`SPC e s` retries entries in the startup list. Restart the affected profile
 to apply a new startup order. If stop or restart refuses to proceed, check
 for unsaved files in the original session.
 

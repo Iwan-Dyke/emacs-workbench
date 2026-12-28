@@ -1,11 +1,14 @@
 # Home
 
-**Open a workspace with one letter.** Press `r` for Repos, `a` for the
-full-screen assistant or `p` for PACE on work. **`SPC w h`** returns to Home
-without ending your session. While typing, use **Ctrl-x then Shift-h**.
-Press the same letter again to resume the workspace. Forgot a command?
-Press `?` on Home and describe the task. Try `tile` for workspace letters,
-including those of tools you registered yourself.
+**Press a tile’s letter on Home. Use `SPC w` and that letter anywhere else.**
+For example, `r` opens Repos from Home and `SPC w r` resumes it from code.
+**`SPC w h`** returns to Home without ending your session. While typing,
+use **Alt-Space** instead of Space or **Ctrl-x then Shift-h** to return.
+
+Forgot the letter? Press **`/`** on Home or **`SPC w /`** elsewhere and
+type the workspace name. This also finds open project and terminal tabs
+and tools without a letter.
+For a particular task use `?` on Home or [`SPC ?`](keybindings.md) elsewhere.
 
 ![Work Home shows active sessions, local project shortcuts and the available tools](images/home-work.png)
 
@@ -37,10 +40,10 @@ separate terminal from `a` on Home. `Ctrl-t` still toggles the popup shell.
 | Open or resume | `Enter`, the displayed letter or a click |
 | Jump through a long list | `PgUp`, `PgDn`, `g g`, `G` or the page arrows |
 | Go back to the workspace that brought you here | `q` |
-| Close the selected session | `x` and confirm. From within a tool use `SPC TAB d` |
+| Close the selected session | `x` and confirm. `SPC w x` closes the selected tile on Home or the current workspace elsewhere |
 | Refresh the local display | `R`. Use the tool itself for fresh data |
 | Adjust size or switch to text | `+`, `-`, `0` to reset, `Ctrl-c v` for this buffer |
-| Change the profile's theme | `SPC w t` opens the [theme picker](profiles.md#themes). Choose Matrix / Terminal for text everywhere. |
+| Change the profile's theme | `SPC e t` opens the [theme picker](profiles.md#themes). Choose Matrix / Terminal for text everywhere. |
 | Find an action | `?` here, `SPC ?` in normal mode or `Ctrl-x ?` while typing |
 
 Home [adjusts to each monitor](profiles.md#moving-between-screens) automatically.
@@ -107,12 +110,13 @@ grant permission to read a notes dataset or share editor context.
 ## Register a workspace
 
 To add a local tool, use the existing registry in `doom/profiles/local.el`.
-This example adds a tile without changing either renderer.
+This example adds a tile, `SPC w z` and an action you can find by typing
+`scratchpad` or `jot`.
 
 ```elisp
 (workbench-register-workspace 'scratchpad
   :name "Scratchpad" :label "Scratchpad" :description "A local working buffer"
-  :icon "S" :key "z" :profiles '("personal" "work")
+  :icon "S" :key "z" :keywords "jot" :profiles '("personal" "work")
   :command (lambda () (switch-to-buffer (get-buffer-create "*Scratchpad*")))
   :status (lambda () (when (get-buffer "*Scratchpad*") "Buffer available")))
 ```
@@ -121,7 +125,9 @@ The stable ID is a symbol. `:name` defaults to its spelling and reserves
 the Doom name. `:profiles` defaults to both profiles. Supply a short label,
 description and icon. Icons may use built-in glyph names such as `'folder`
 or a letter. The optional one-letter `:key` must be free in the supported
-profiles. Registering the same ID updates it in place.
+profiles. Leave `:key` out for a picker-only shortcut. Optional `:keywords`
+are public labels. Keep personal information out of them. Registering the
+same ID updates it in place.
 
 - `:command` is called with no arguments, inside a newly selected
   perspective. Signal an error to roll back a failed launch. It is skipped

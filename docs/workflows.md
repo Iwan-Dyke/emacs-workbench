@@ -2,35 +2,38 @@
 
 Run `startup` for personal or `startup-work` for work. Each has its own
 daemon. A fresh session starts on **[Home](home.md)**. Pick a tile with
-its letter, the arrow keys and Enter, or a click. `SPC w h` or `Ctrl-x`
-then `Shift-h` gets you back. Open the same tile to pick up where you
+its letter, the arrow keys and Enter, or a click. From elsewhere use
+**`SPC w` then that letter** or `SPC w /` to find a workspace by name.
+`SPC w h` or `Ctrl-x` then `Shift-h` gets you back.
+Open the same tile to pick up where you
 left off. `SPC TAB TAB` lists open sessions and `SPC TAB .` switches by
-name. `SPC w s` retries the [optional startup list](profiles.md#startup-order).
+name. `SPC e s` retries the [optional startup list](profiles.md#startup-order).
 
 For a team check-in, press `p` on work Home to open PACE. Press `d` for
 [Work Agenda](agenda.md) with a work KNOT grant or Org Today without one.
-`SPC w n` opens this week’s note. To begin coding, press `r`
-on Home or `SPC w g` for Repos. Pick a checkout and press `o` for the
-coding layout or `RET` for just the project. From an editor `SPC w d`
+`SPC w t` opens this week’s note. To begin coding, press `r`
+on Home or `SPC w r` for Repos. Pick a checkout and press `o` for the
+coding layout or `RET` for just the project. From an editor `SPC P h`
 brings back the project dashboard, keeping the other panes and agent.
-`SPC w c` returns to the team's live PACE session.
+`SPC w p` returns to the team's live PACE session.
 
 Press `C-c e` on a workflow or a Story with a confirmed parent to inspect
 [local Feature links](project-links.md#work-feature-links). On personal,
-`SPC w m` records a next step in a pinned project. `SPC w u` opens Resume.
+`SPC P m` records a next step in a pinned project. `SPC w u` opens Resume.
 
 ## Browse in Emacs
 
-`SPC w b` opens the [Web workspace](project-links.md#web-search).
+`SPC w w` opens the [Web workspace](project-links.md#web-search).
 Press `o` to visit a full HTTPS address or `/` to search. `SPC s w` starts
 a search from an editor. Work asks before opening a typed address and
 requires a configured provider and confirmation for searches. Press `q`
-to return to your workspace and `SPC w b` to resume the same page.
+to return to your workspace and `SPC w w` to resume the same page.
+`SPC w b` takes you to Web home from a page.
 
 ## Present a deck
 
-The Slides workspace starts in the library with no deck open. Use `SPC w l`
-to visit it. Press `a` to add an existing folder to this profile.
+Use `SPC w s` to open or resume Slides. It starts in the library with no deck open.
+Use `SPC w l` to focus the library. Press `a` to add an existing folder to this profile.
 Click a folder, a deck and then a slide thumbnail or title. The preview opens beside
 the tree when space allows. `T` toggles thumbnails in either pane.
 Use `j/k` to move, `h/l` to navigate the tree,
@@ -40,7 +43,7 @@ presents at full width. `q` returns to the selected row and `q` again
 restores your previous workspace. See [viewing options](slides.md#viewing-options)
 for graphical previews and the built-in text reader.
 
-Press `SPC w v` in a saved Org or Slidev Markdown file to preview the slide
+Press `SPC f v` in a saved Org or Slidev Markdown file to preview the slide
 at point. Use `d` for the illustrated demos and `o` to open a deck or folder
 of exported images. Press `F11` then `f` to present, `b` to blank the slide
 and `q` to return. See [Slides](slides.md) for native layouts, Slidev
@@ -48,20 +51,21 @@ compatibility and full HD or 4K export.
 
 ## A project from Files
 
-1. Press `f` on Home for `files` or use `SPC f m` for a Dired window in your current layout.
+1. Press `f` on Home or `SPC w f` for Files. Use `SPC f m` for a Dired
+   window in the current layout.
    The Files workspace has a listing and preview. In Dired, `F` toggles the
    full-frame preview when Dirvish is active.
-2. Select a directory, or a file inside it, and press `SPC p o`. Workbench
+2. Select a directory, or a file inside it, and press `SPC P o`. Workbench
    uses that directory as the workspace root, including folders inside a
    repository. The agent starts at the detected project root. In Repos
    the same keys use the selected checkout. Elsewhere they ask for a directory.
-3. Use `SPC p O` for a lightweight project workspace. A new one starts on
+3. Use `SPC P O` for a lightweight project workspace. A new one starts on
    the project dashboard. Press `Tab` to step through actions, `RET` to use
    one, `r` for the README and `R` to recollect project data.
 4. The full layout places Treemacs on the left and the profile’s agent on
    the right. Reopening it keeps your project files and editor splits. The
    agent respects the width of the file tree. If the right pane cannot fit,
-   widen the frame or close a split and try again. Use `SPC w r` to adjust
+   widen the frame or close a split and try again. Use `SPC p r` to adjust
    pane sizes or `=` within resize mode to balance them.
 
 Files remembers each frame’s directory and selected file. After the last
@@ -84,7 +88,7 @@ includes extensionless files. Line counts exclude binary files.
 
 ## Check multiple repositories
 
-Open `SPC w g`. The scanner follows configured roots, recognises Git worktrees
+Open `SPC w r`. The scanner follows configured roots, recognises Git worktrees
 and stops at the first checkout on each path. Hidden directories, child
 symlinks and ignored directories are skipped. See [profiles](profiles.md) to
 change roots, timeouts or concurrency.
@@ -134,7 +138,7 @@ have separate behaviour. See [configuration](profiles.md#local-settings).
 
 ## Read and refresh Command Centre
 
-On work use `SPC w c` for PACE. `M-x workbench-cc-open` can still display
+On work use `SPC w p` for PACE. `M-x workbench-cc-open` can still display
 the dashboard in the current workspace in either profile. PACE uses
 [Team delivery](delivery.md) with a card per workflow. Read yesterday's
 evidence, today's outcome and the next ranked work together. Use
@@ -256,14 +260,15 @@ need an explicit `:file`. Rendering a diagram requires `mmdc`.
 
 ## Terminals and AI
 
-Use `SPC t t` for a terminal workspace. `C-t` and `SPC g g` toggle a
+Use `SPC w T` or `SPC t t` for a terminal workspace. `C-t` and `SPC g g` toggle a
 full-frame terminal and Magit respectively. Each frame remembers its own
 previous layout, even when two clients share a workspace. Hiding a terminal
 leaves its process running. A terminated session can remain available as a
 transcript while a new session starts.
 
 Press `SPC a` and pause to see the profile’s default agent. Use `SPC a p`
-for its project pane or `SPC a a` for its workspace. In the
+for its project pane. `SPC w a` resumes the AI workspace with its layout.
+`SPC a a` focuses the default assistant full screen. In the
 [action finder](keybindings.md#find-a-command), try `open ai` to start
 or `hide ai` to put away a pane. Choose Claude, Kiro or Codex with
 `SPC a c`, `SPC a k` or `SPC a x`. The same letters still work after `SPC t`. Switching
@@ -271,14 +276,14 @@ agents reuses the right pane. The terminal and agent toggles leave unrelated
 notes with the same buffer name alone. Rename a conflicting buffer to free the
 name. Agent CLIs need separate installation and authentication.
 
-Press `Ctrl+Shift+G` or `SPC a g` for a [Chiasmus map](code-maps.md#explore-with-chiasmus)
+Press `Ctrl+Shift+G` or `SPC c g` for a [Chiasmus map](code-maps.md#explore-with-chiasmus)
 of the current project. Use `h` and `l` to move between repository,
 folder, file and function. Press `i` for possible change impact. Like the
 popup terminal, `q` or the toggle restores the editor and keeps your place.
 
 For a smaller panel beside your code, open [Trace](code-maps.md) with
-`SPC a t` on a function. Use `f` to name an entry point and `Tab` to
-move from the flow to callers, triggers and tests. Press `o` to compare
+`SPC c T` on a function. Use `f` to name an entry point and `Tab` to
+move from the flow to callers, triggers and tests. Press `i` to compare
 several locations without leaving the list. `SPC g g` opens Magit and
 the same key returns to the layout. `q` in Trace closes it.
 

@@ -56,9 +56,9 @@ negotiation and validation to the [official SDK](https://github.com/modelcontext
 ## A lead review in the current workspace
 
 [Trace](code-maps.md) uses Chiasmus locally. Run `just setup-trace` in
-Workbench once. Press `SPC a t` on a function to see a possible path,
+Workbench once. Press `SPC c T` on a function to see a possible path,
 affected callers and candidate tests. Inspect bindings and callbacks
-separately. Use `o` to preview each step, `RET` to jump, `SPC g g` for
+separately. Use `i` to preview each step, `RET` to jump, `SPC g g` for
 the diff and `q` in Trace to return to the editor. Keep the existing
 project agent on the right. No agent or running graph server is needed.
 

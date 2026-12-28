@@ -47,7 +47,7 @@ follow a claim through the graph to its source.
 
 **Present from Emacs.** Browse [local PowerPoint decks](docs/slides.md#local-powerpoints)
 by thumbnail or present slides written in Org or a supported subset of
-Slidev Markdown. Try the [example decks](docs/slides.md) with `SPC w v` then `d`.
+Slidev Markdown. Try the [example decks](docs/slides.md) with `SPC f v` then `d`.
 
 ## Get started
 
@@ -64,7 +64,8 @@ cd ~/code/emacs-workbench
 
 Each profile has its own Emacs daemon and a launcher in `~/.local/bin`.
 Both start with **[Home](docs/home.md)**. Click a tile or press its letter
-to open a tool. Return with `SPC w h` and select it again to resume.
+to open a tool. In any workspace press **`SPC w`** and the same letter
+to open or resume it. `SPC w h` brings you back to Home.
 
 ![Home with the personal tools available and only one open tab](docs/images/home.png)
 
@@ -72,7 +73,7 @@ to open a tool. Return with `SPC w h` and select it again to resume.
 - **Work** (`startup-work`) offers PACE for team delivery and defaults to Kiro.
 
 Run `workbench terminal` for Personal or `workbench terminal work` for Work
-inside a terminal. In a desktop window, press `SPC w t` to choose
+inside a terminal. In a desktop window, press `SPC e t` to choose
 [Wayne Tech, Imperial, TARDIS OS or either Matrix theme](docs/profiles.md#themes).
 
 AI tools and Jira need [separate setup](docs/setup.md#optional-tools).
@@ -86,11 +87,14 @@ and `RET` means Enter.
 **Forgot a shortcut?** Press `SPC ?`, type `open ai` or `split right`
 and press Enter. The [action finder](docs/keybindings.md) shows the keys
 you can use next time. While typing, open it with `Ctrl-x` then `?`.
+To browse, press Space and pause. Use `w` for workspaces, `p` for panes,
+`P` (Shift-p) for projects and `e` for Emacs settings. `Ctrl-t` toggles
+the shell. `SPC t x` and `SPC t k` toggle Codex and Kiro beside the editor.
 
-1. Press `r` on Home for Repos, or `SPC w g` elsewhere. Press `/`, type `emacs-workbench` and press `RET`.
+1. Press `r` on Home for Repos, or `SPC w r` elsewhere. Press `/`, type `emacs-workbench` and press `RET`.
 2. Press `RET` for the project dashboard. Use `r` to read this file or `f` to find another.
 3. Press `SPC g g` to inspect Git status. Press it again to restore the editor.
-4. Press `SPC w d` for the dashboard, `SPC w h` for home or `SPC TAB .` to switch workspaces.
+4. Press `SPC P h` for the dashboard, `SPC w h` for home or `SPC w /` to find a workspace.
 
 With an assistant configured, press `o` instead of `RET` in Repos to open
 the dashboard with a file tree and an assistant pane.
