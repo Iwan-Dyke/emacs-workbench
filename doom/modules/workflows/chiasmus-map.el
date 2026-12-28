@@ -10,6 +10,11 @@
   (workbench-map--label x y text 9 (if on :active :body) width 'centre)
   (workbench-map--hit x (- y 18) width 36 action))
 
+(defun workbench-map--name (item x y width font colour)
+  "Keep distinctive labels on both large and compact map nodes."
+  (let ((name (workbench-graph-node-name item width (lambda (s) (workbench-map--width font s)))))
+    (workbench-map--label x y name font colour width)))
+
 (defun workbench-map--header (page width)
   (let* ((graph (plist-get page :graph)) (folder (eq (plist-get page :level) 'repo))
          (x (- width 315)))
@@ -61,21 +66,33 @@
                     ("i" "Impact") ("f" "Pick") ("/" "Find") ("?" "Keys")))
       (setq x (- (apply #'workbench-map--hint x (+ y 32) item) trim)))))
 
-(defun workbench-map--pipe (a b dx dy scale colour strong)
+(defun workbench-map--tip (x y direction z colour)
+  (let* ((r (min 6 (max 2 (* z (if (eq colour :edge) 4 5.5)))))
+         (end (+ x (* direction r 1.6))))
+    (workbench-canvas-path workbench-map--brush colour
+                           (vector (vector end (- y r)) (vector x y) (vector end (+ y r))))))
+
+(defun workbench-map--context (paths dx dy z width height)
+  "Redraw only the background strokes that intersect the viewport."
+  (pcase-dolist (`(,l ,top ,w ,h) (car paths))
+    (let ((x (+ dx (* z l))) (y (+ dy (* z top))))
+      (when (and (< x width) (< y height) (>= (+ x (* w z)) 0) (>= (+ y (* h z)) 84))
+        (workbench-map--box (- x .575) (- y .575) (+ 1.15 (* w z)) (+ 1.15 (* h z)) :edge))))
+  (when (> z .58)
+    (pcase-dolist (`(,l ,top ,direction) (cdr paths))
+      (let ((x (+ dx (* z l))) (y (+ dy (* z top))))
+        (when (and (< -10 x (+ width 10)) (< 78 y (+ height 6)))
+          (workbench-map--tip x y direction z :edge))))))
+
+(defun workbench-map--pipe (a b dx dy scale colour)
   "Draw a directed link on the fixed grid, behind its endpoints."
-  (let* ((points (workbench-graph-route a b)) (end (car (last points)))
-        (size (if strong 2.5 1.15)) px py)
+  (let* ((points (workbench-graph-route a b)) (end (car (last points))) px py)
     (dolist (point points)
       (let ((x (+ dx (* scale (car point)))) (y (+ dy (* scale (cdr point)))))
         (when px
-          (workbench-map--box (- (min x px) (/ size 2)) (- (min y py) (/ size 2))
-                              (+ size (abs (- x px))) (+ size (abs (- y py))) colour)
-          (when (and (eq point end) (or strong (> scale .58)))
-            (let* ((r (min 6 (max 2 (* scale (if strong 5.5 4)))))
-                   (left (+ x (* (if (< px x) -1 1) r 1.6))))
-              (workbench-canvas-path workbench-map--brush colour
-                                     (vector (vector left (- y r)) (vector x y)
-                                             (vector left (+ y r)))))))
+          (workbench-map--box (- (min x px) 1.25) (- (min y py) 1.25)
+                              (+ 2.5 (abs (- x px))) (+ 2.5 (abs (- y py))) colour)
+          (when (eq point end) (workbench-map--tip x y (if (< px x) -1 1) scale colour)))
         (setq px x py y)))))
 
 (defun workbench-map--group-box (group dx dy z active)
@@ -112,10 +129,10 @@
         (workbench-map--label (+ x w -90) (+ cy 15) (format "%d file%s" n (if (= 1 n) "" "s"))
                               11 :body 76 'right)))
      ((and (>= h 22) (> w 84))
-      (let ((icon (and (not group) (> w 180))))
+      (let ((icon (and (or selected side) (not group) (> w 180))))
         (when icon (workbench-map--icon 'file (+ x 18) cy ink .76))
-        (workbench-map--label (+ x (if icon 35 9)) cy title (if (> z 1.24) 10 9) ink
-                              (- w (if icon 43 18)))))
+        (workbench-map--name item (+ x (if icon 35 9)) cy (- w (if icon 43 18))
+                             (if (> z 1.24) 10 9) ink)))
      ((or selected side)
       (workbench-map--box (+ x 3) (- cy 1) (- w 6) 3 ink)))
     (workbench-map--hit x y w h item)))
@@ -132,8 +149,8 @@
       (workbench-map--group-box group dx dy z (eq (car group) folder)))
     (workbench-graph-each-edge
      page (lambda (a b side)
-            (workbench-map--pipe a b dx dy z
-                                 (pcase side (:left :purple) (:right :green) (_ :edge)) side)))
+            (workbench-map--pipe a b dx dy z (if (eq side :left) :purple :green)))
+     (lambda (paths) (workbench-map--context paths dx dy z width (+ y0 height))))
     (maphash
      (lambda (item box)
        (pcase-let* ((`(,left ,top ,bw ,bh) box)
@@ -176,7 +193,7 @@
         (workbench-map--label x (+ y 35) "None resolved in this scope" 1 :dim 285)
       (cl-loop for (item . count) in (seq-take links limit) for cy from (+ y 35) by 32 do
                (workbench-map--icon (workbench-map--kind item) (+ x 10) cy colour .76)
-               (workbench-map--label (+ x 31) cy (workbench-map--short item) 1 :body 210)
+               (workbench-map--name item (+ x 31) cy 210 1 :body)
                (workbench-map--label (+ x 245) cy (number-to-string count) 6 colour 45 'right)
                (workbench-map--hit x (- cy 15) 293 31 (list side item count)))
       (when (> n limit)
@@ -187,12 +204,18 @@
 (defun workbench-map--evidence (page x y)
   (let* ((link (plist-get page :relation)) (example (plist-get page :example))
          (links (workbench-graph-relations page)) (n (nth 2 link))
-         (left (eq (car link) :left)))
+         (left (eq (car link) :left)) (peer (cadr link))
+         (folder (and (eq (plist-get peer :kind) 'file)
+                      (workbench-graph-folder (plist-get peer :file)))))
     (workbench-map--label x y (if left "Used by" "Uses") 2 (if left :purple :green))
     (workbench-map--label (+ x 175) y (format "%d / %d" (1+ (cl-position link links :test #'equal))
                                               (length links)) 6 :low 115 'right)
-    (workbench-map--label x (+ y 34) (plist-get (cadr link) :file) 10 :ink 292)
-    (workbench-map--label x (+ y 63) (format "%d definition link%s" n (if (= 1 n) "" "s")) 1 :low 292)
+    (workbench-map--name peer x (+ y 34) 292 10 :ink)
+    (if folder
+        (progn
+          (workbench-map--label x (+ y 63) (format "%d link%s" n (if (= 1 n) "" "s")) 1 :low 87)
+          (workbench-map--label (+ x 91) (+ y 63) folder 11 :low 200 'right))
+      (workbench-map--label x (+ y 63) (format "%d definition link%s" n (if (= 1 n) "" "s")) 1 :low 292))
     (workbench-map--rule x (+ y 91) 290)
     (workbench-map--label x (+ y 116) "EXAMPLE    CALLER  →  TARGET" 0 :dim 290)
     (workbench-map--box (+ x 10) (+ y 167) 2 29 :wire)
@@ -214,8 +237,12 @@
     (workbench-map--label x 118 (if (eq (plist-get page :level) 'repo) "FOLDER" "FILE") 0 :active)
     (workbench-map--label (+ x 144) 118 (workbench-graph-summary (plist-get page :graph) target)
                           1 :low 146 'right)
-    (workbench-map--label x 156 (workbench-map--short target) 4 :ink 294)
-    (workbench-map--label x 184 (plist-get target :file) 11 :low 294)
+    (if (eq (plist-get target :kind) 'file)
+        (progn
+          (workbench-map--name target x 156 294 4 :ink)
+          (workbench-map--label x 184 (workbench-graph-folder (plist-get target :file)) 11 :low 294))
+      (workbench-map--label x 156 (workbench-map--short target) 4 :ink 294)
+      (workbench-map--label x 184 (plist-get target :file) 11 :low 294))
     (workbench-map--button x 226 149 (if (plist-get page :relation) "Tab   Back" "Tab   Links")
                            'inspect (plist-get page :relation))
     (workbench-map--button (+ x 160) 226 130 "i   Impact" 'impact)

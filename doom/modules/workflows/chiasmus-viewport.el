@@ -73,20 +73,22 @@
                           (t (workbench-graph-frame-link
                               layout (plist-get page :target) (cadr link) w h camera)))))))
 
-(defun workbench-graph-each-edge (page draw)
+(defun workbench-graph-each-edge (page draw &optional background)
   "Call DRAW with source box, destination box and direction relative to selection.
-Paint background context first. Inspecting one link isolates just that link."
+BACKGROUND can paint the shared strokes in bulk. Inspection isolates one link."
   (let* ((boxes (workbench-graph-layout-boxes (plist-get page :layout)))
          (target (plist-get page :target)) (link (plist-get page :relation))
          (out (workbench-graph-outgoing (plist-get page :graph))))
     (when (and (not link) (plist-get page :all))
-      (maphash
-       (lambda (item box)
-         (unless (eq item target)
-           (dolist (edge (gethash item out))
-             (unless (eq target (car edge))
-               (funcall draw box (gethash (car edge) boxes) nil)))))
-       boxes))
+      (if background
+          (funcall background (workbench-graph-context (plist-get page :layout) out))
+        (maphash
+         (lambda (item box)
+           (unless (eq item target)
+             (dolist (edge (gethash item out))
+               (unless (eq target (car edge))
+                 (funcall draw box (gethash (car edge) boxes) nil)))))
+         boxes)))
     (pcase-dolist (`(,side ,other ,_) (if link (list link) (workbench-graph-relations page)))
       (let ((a (gethash target boxes)) (b (gethash other boxes)))
         (if (eq side :left) (funcall draw b a side) (funcall draw a b side))))))

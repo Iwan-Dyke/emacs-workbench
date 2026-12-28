@@ -65,9 +65,11 @@
                (workbench-graph-text--put
                 grid x y
                 (if (< size 5) (if on "*" "o")
-                  (let ((name (truncate-string-to-width
-                               (workbench-graph-label item) (- size 2) nil ?\s "~")))
-                    (format (if on "{%s}" "[%s]") name))) face item)))))
+                  (let* ((name (workbench-graph-node-name item (- size 2)))
+                         (padding (- size 2 (string-width name))))
+                    (format (if on "{%s%s%s}" "[%s%s%s]")
+                            (make-string (/ padding 2) ?\s) name
+                            (make-string (ceiling padding 2) ?\s)))) face item)))))
       (workbench-graph-each-edge page #'edge)
       (when (>= (* z 78) 22)
         (pcase-dolist (`(,folder ,x ,y ,w ,_) (workbench-graph-layout-groups layout))

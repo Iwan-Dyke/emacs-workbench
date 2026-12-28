@@ -6,7 +6,29 @@
 ;; A layout belongs to one immutable snapshot. A camera is cheap to replace.
 ;; Boxes are (left top width height) in map coordinates. A group surrounds
 ;; the files in one folder. No overlapping nodes, even for cycles or isolates.
-(cl-defstruct workbench-graph-layout width height boxes groups)
+(cl-defstruct workbench-graph-layout width height boxes groups context)
+
+(defun workbench-graph-node-name (item width &optional measure)
+  "Fit ITEM to WIDTH in terminal cells or using a pixel MEASURE function.
+Use the most specific folder components that fit. Keep both ends of long
+file names, so siblings like library-tree and library-view stay distinct."
+  (let* ((measure (or measure #'string-width))
+         (name (if (and (eq (plist-get item :kind) 'folder)
+                        (not (equal (plist-get item :file) "./")))
+                   (directory-file-name (plist-get item :file))
+                 (workbench-graph-label item))))
+    (while (and (> (funcall measure name) width) (string-match "/" name))
+      (setq name (substring name (match-end 0))))
+    (if (<= (funcall measure name) width) name
+      (let ((lo 0) (hi (length name)) (best ""))
+        (while (<= lo hi)
+          (let* ((n (/ (+ lo hi) 2))
+                 (label (concat (substring name 0 (/ n 2)) "…"
+                                (substring name (- (length name) (ceiling n 2))))))
+            (if (<= (funcall measure label) width)
+                (setq best label lo (1+ n))
+              (setq hi (1- n)))))
+        best))))
 
 (defun workbench-graph--flow-order (graph folder)
   "Put callers towards the left, libraries towards the right.
@@ -139,6 +161,41 @@ The final segment is horizontal. Opposite directions use different ports."
       (vector (min w (max 0 (aref camera 0)))
               (min h (max 0 (aref camera 1)))
               (max (min fit .25) (min 2.75 (aref camera 2)))))))
+
+(defun workbench-graph--union (ranges)
+  "Merge overlapping ranges on one grid line. Leave disjoint paths separate."
+  (let (spans)
+    (dolist (range (sort ranges :key #'car))
+      (if (and spans (<= (car range) (cdar spans)))
+          (setcdr (car spans) (max (cdr range) (cdar spans)))
+        (push (cons (car range) (cdr range)) spans)))
+    (nreverse spans)))
+
+(defun workbench-graph-context (layout outgoing)
+  "Cache the union of background strokes and arrowheads in map coordinates.
+Hundreds of file links often share a long straight run. Keep the original
+directed edges in OUTGOING for inspection and selection."
+  (or (workbench-graph-layout-context layout)
+      (let ((boxes (workbench-graph-layout-boxes layout))
+            (lines (make-hash-table :test 'equal))
+            (tips (make-hash-table :test 'equal)) strokes)
+        (maphash
+         (lambda (item a)
+           (dolist (edge (gethash item outgoing))
+             (let ((points (workbench-graph-route a (gethash (car edge) boxes))))
+               (cl-loop for ((x . y) (u . v) . tail) on points while u do
+                        (if (= y v)
+                            (push (cons (min x u) (max x u)) (gethash (cons 'row y) lines))
+                          (push (cons (min y v) (max y v)) (gethash (cons 'column x) lines)))
+                        (unless tail (puthash (list u v (if (< x u) -1 1)) t tips))))))
+         boxes)
+        (maphash
+         (lambda (axis ranges)
+           (pcase-dolist (`(,lo . ,hi) (workbench-graph--union ranges))
+             (push (if (eq (car axis) 'row) (list lo (cdr axis) (- hi lo) 0)
+                     (list (cdr axis) lo 0 (- hi lo))) strokes)))
+         lines)
+        (setf (workbench-graph-layout-context layout) (cons strokes (hash-table-keys tips))))))
 
 (defun workbench-graph-pan (camera dx dy)
   "Shift the camera by DX,DY display pixels, independently of zoom."

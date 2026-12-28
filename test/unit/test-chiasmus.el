@@ -335,6 +335,23 @@
             (push (cons x y) occupied)))
         (should (= (hash-table-count boxes) (length (delete-dups occupied))))))))
 
+(ert-deftest chiasmus/compact-labels-retain-directory-context-and-distinguishing-file-endings ()
+  (let* ((graph (workbench-graph-read
+                 (workbench-test-graph-json
+                  [] ["tools/read.el" "app/modules/tools/read.el"
+                      "src/slides-library-tree.el" "src/slides-library-view.el"])))
+         (a (workbench-graph-find graph "src/slides-library-tree.el"))
+         (b (workbench-graph-find graph "src/slides-library-view.el")))
+    (should (equal "tools" (workbench-graph-node-name (workbench-graph-find graph "tools/") 14)))
+    (should (equal "modules/tools"
+                   (workbench-graph-node-name (workbench-graph-find graph "app/modules/tools/") 14)))
+    (should (string-suffix-p "tree.el" (workbench-graph-node-name a 16)))
+    (should (string-suffix-p "view.el" (workbench-graph-node-name b 16)))
+    (dotimes (width 32)
+      (should (<= (string-width (workbench-graph-node-name a width)) width)))
+    (should (equal (workbench-graph-node-name a 16)
+                   (workbench-graph-node-name a 32 (lambda (s) (* 2 (string-width s))))))))
+
 (ert-deftest chiasmus/reciprocal-links-have-directed-counts-and-real-definition-pairs ()
   (let* ((graph (workbench-graph-read (workbench-test-graph-json [[0 1] [0 2] [2 0] [4 2]])))
          (focus (workbench-graph-focus graph (workbench-graph-find graph "app/ui.el"))))
@@ -350,6 +367,31 @@
                    (should (assq (cdr pair) (gethash (car pair) (workbench-graph-outgoing graph))))))
         (should-not (plist-get page :relation))
         (should-not (plist-get page :impact))))))
+
+(ert-deftest chiasmus/muted-routes-preserve-gaps-arrows-and-all-resolved-segments ()
+  (should (equal (workbench-graph--union '((1 . 4) (20 . 30) (2 . 8) (8 . 9) (2 . 3)))
+                 '((1 . 9) (20 . 30))))
+  (let* ((graph (workbench-graph-read (workbench-test-graph-json [[0 1] [0 2] [2 0] [3 0] [6 1]])))
+         (out (workbench-graph-outgoing graph)))
+    (dolist (layout (list (workbench-graph-folder-layout graph) (workbench-graph-file-layout graph)))
+      (let* ((boxes (workbench-graph-layout-boxes layout))
+             (context (workbench-graph-context layout out)) tips)
+        (should (eq context (workbench-graph-context layout out)))
+        (maphash
+         (lambda (item a)
+           (dolist (link (gethash item out))
+             (cl-loop for ((x . y) (u . v) . rest) on (workbench-graph-route a (gethash (car link) boxes))
+                      while u do
+                      (should (cl-some
+                               (pcase-lambda (`(,l ,top ,w ,h))
+                                 (and (<= l (min x u) (max x u) (+ l w))
+                                      (<= top (min y v) (max y v) (+ top h))))
+                               (car context)))
+                      (unless rest (cl-pushnew (list u v (if (< x u) -1 1)) tips :test #'equal)))))
+         boxes)
+        (should tips)
+        (should (equal (length tips) (length (cdr context))))
+        (dolist (tip tips) (should (member tip (cdr context))))))))
 
 (ert-deftest chiasmus/keyboard-select-inspect-follow-drill-return-without-a-second-scan ()
   (workbench-test-with-graph
