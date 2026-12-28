@@ -55,7 +55,6 @@ print(f"{len(stats)} Lisp modules, {sum(v[0] for v in stats.values())} lines,"
 if any(v > 1 for v in defcounts.values()):
     print("Excluded duplicate names:", sorted(n for n,v in defcounts.items() if v > 1))
 graph = {k: set() for k in stats}
-reverse = {k: set() for k in stats}
 edges = collections.defaultdict(list)
 tests = collections.defaultdict(set)
 callers = collections.defaultdict(set)
@@ -94,39 +93,60 @@ for f, caller, start, target, kind in refs:
     callers[target].add((source,caller))
     if source != dest:
         graph[source].add(dest)
-        reverse[dest].add(source)
         edges[source,dest].append((caller, start, target))
 
-# Kosaraju's algorithm. The vertices are files, not runtime objects.
-def visit(graph, node, visited, done):
-    if node not in visited:
-        visited.add(node)
-        for target in sorted(graph[node]):
-            visit(graph, target, visited, done)
+def cycle_groups(paths, label):
+    """Index strongly connected sets of two or more files using Kosaraju."""
+    reverse = {n: set() for n in paths}
+    for source, targets in paths.items():
+        for dest in targets:
+            reverse[dest].add(source)
+
+    def visit(links, node, done):
+        if node in seen:
+            return
+        seen.add(node)
+        for target in sorted(links[node]):
+            visit(links, target, done)
         done.append(node)
-seen, order = set(), []
-for n in sorted(graph):
-    visit(graph, n, seen, order)
-seen, components = set(), []
-for n in reversed(order):
-    if n in seen:
-        continue
-    c = []
-    visit(reverse, n, seen, c)
-    components.append(sorted(c))
-component = {}
-cycles = []
-for c in sorted(components, key=lambda c: (-len(c), c[0])):
-    if len(c) < 2:
-        continue
-    cycles.append(c)
-    print("Cycle group", len(cycles), len(c), " ".join(Path(v).stem for v in c))
-    for n in c:
-        component[n] = len(cycles)
-print(f"{len(edges)} directed file pairs, {sum(map(len, edges.values()))} cross-file call sites, "
-      f"{len(component)} modules in cycle groups.")
-write("modules.csv","module lines definitions explicit_commands callers callees cycle_group",
-      ([m,*stats[m],len(reverse[m]),len(graph[m]),component.get(m,"")] for m in sorted(stats)))
+
+    seen, order = set(), []
+    for node in sorted(paths):
+        visit(paths, node, order)
+    seen.clear()
+    groups = []
+    for node in reversed(order):
+        members = []
+        visit(reverse, node, members)
+        if len(members) > 1:
+            groups.append(sorted(members))
+    groups.sort(key=lambda group: (-len(group), group[0]))
+    print(f"{label}: {sum(map(len, paths.values()))} file pairs, {len(groups)} cycle groups,"
+          f" {sum(map(len, groups))} modules in cycles.")
+    return {node: i for i, group in enumerate(groups, 1) for node in group}
+
+
+# Keep the original direct graph and its counts comparable. Registration,
+# load and state dependencies are evidence of coupling, not function calls.
+component = cycle_groups(graph, "Direct calls")
+incoming = collections.Counter(b for a, b in edges)
+control = {n: targets.copy() for n, targets in graph.items()}
+for source, _, _, dest, *_ in callbacks | loads:
+    if source in control and source != dest:
+        control[source].add(dest)
+for source, _, _, access, owner, *_ in state:
+    if access != "reference" and source in control and source != owner:
+        control[source].add(owner)
+control_group = cycle_groups(control, "With callbacks, imports, hooks and writes")
+for source, _, _, access, owner, *_ in state:
+    if access == "reference" and source in control and source != owner:
+        control[source].add(owner)
+reference_group = cycle_groups(control, "Including state references")
+print(f"{sum(map(len, edges.values()))} cross-file call sites.")
+write("modules.csv", "module lines definitions explicit_commands callers callees cycle_group "
+      "control_cycle_group reference_cycle_group",
+      ([m, *stats[m], incoming[m], len(graph[m]), component.get(m, ""),
+        control_group.get(m, ""), reference_group.get(m, "")] for m in sorted(stats)))
 write("edges.csv","caller_module callee_module sites distinct_callees reverse_sites",
       ([a,b,len(calls),len(set(e[2] for e in calls)),len(edges.get((b,a), []))]
        for (a,b),calls in sorted(edges.items())))

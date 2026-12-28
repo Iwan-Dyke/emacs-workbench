@@ -20,8 +20,9 @@ nodes = {}
 groups = defaultdict(set)
 for row in rows("modules.csv"):
     nodes[row["module"]] = set()
-    if row["cycle_group"]:
-        groups[row["cycle_group"]].add(row["module"])
+    for label, field in (("New direct", "cycle_group"), ("Control", "control_cycle_group")):
+        if row[field]:
+            groups[label, row[field]].add(row["module"])
 for row in rows("edges.csv"):
     nodes[row["caller_module"]].add(row["callee_module"])
 
@@ -42,15 +43,10 @@ def workflow(name):
 
 issues = []
 
-# Permit shrinking or dissolving the established controller groups, but do
-# not allow new direct cycles or absorbing independent modules into a group.
-knot_controllers = {"knot-" + part for part in "context graph library mouse physics questions reader tabs ui".split()}
-controllers = [
-    knot_controllers,
-]
-for group in groups.values():
-    if not any(group <= {workflow(name) for name in allowed} for allowed in controllers):
-        issues.append("New direct cycle involving " + ", ".join(sorted(group)))
+# Report the whole component, including cycles longer than two files.
+# A read of a shared constant is inventoried separately from control.
+for (label, _), group in sorted(groups.items()):
+    issues.append(f"{label} cycle involving " + ", ".join(sorted(group)))
 
 for caller in sorted(nodes):
     if caller.startswith("tools/"):
@@ -161,9 +157,12 @@ for module in ("knot-types", "knot-snapshot", "knot-config", "slides-content", "
     check(module, allow=())
 check("knot-data", allow=("tools/async-eval.el", workflow("knot-config"),
                           workflow("knot-snapshot"), workflow("knot-types")))
-for module in ("knot-geometry", "knot-labels", "knot-canvas", "knot-live",
-               "knot-widgets", "knot-panels"):
-    check(module, forbid=(*knot_controllers, "knot-workspace"))
+knot_controllers = ("knot-workspace", "knot-commands", "knot-context", "knot-graph",
+                    "knot-mouse", "knot-physics", "knot-questions", "knot-reader", "knot-tabs")
+for module in ("knot-geometry", "knot-labels", "knot-canvas", "knot-live", "knot-library",
+               "knot-widgets", "knot-panels", "knot-question-view"):
+    check(module, forbid=(*knot_controllers, "knot-ui"))
+check("knot-ui", forbid=knot_controllers)
 for module in ("slides-source", "slides-markdown"):
     check(module, allow=(workflow("slides-content"), workflow("slides-markdown")))
 for module in ("slides-typeset", "slides-charts"):

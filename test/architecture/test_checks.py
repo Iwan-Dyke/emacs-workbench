@@ -56,12 +56,31 @@ class Boundaries(unittest.TestCase):
             (tree / "doom/modules/workflows/cycle.el").write_text("""
 (defun workbench-example-cycle () (workbench-example-view))
 """, encoding="utf-8")
+            # None of these paths involves a direct function call. The callback
+            # and require close a loop only when the cross-file write is included.
+            (tree / "doom/modules/workflows/first.el").write_text("""
+(defvar workbench-example-cache nil)
+(add-hook 'post-command-hook #'workbench-example-notify)
+""", encoding="utf-8")
+            (tree / "doom/modules/workflows/second.el").write_text("""
+(require 'workbench-example-store)
+(defun workbench-example-notify () (ignore workbench-example-constant))
+""", encoding="utf-8")
+            (tree / "doom/modules/workflows/third.el").write_text("""
+(defun workbench-example-publish () (setq workbench-example-cache t))
+(provide 'workbench-example-store)
+""", encoding="utf-8")
+            (tree / "doom/modules/workflows/fourth.el").write_text("""
+(defconst workbench-example-constant 4)
+(defun workbench-example-consume () (workbench-example-notify))
+""", encoding="utf-8")
             subprocess.run([sys.executable, "-I", HERE / "map.py", "out"], cwd=tree,
                            stdout=subprocess.PIPE, check=True)
             modules = tree / "doom/modules"
             with (tree / "out/modules.csv").open(encoding="utf-8") as stream:
+                inventory = {row["module"]: row for row in csv.DictReader(stream)}
                 self.assertEqual({str(path.relative_to(modules)) for path in modules.rglob("*.el")},
-                                 {row["module"] for row in csv.DictReader(stream)})
+                                 set(inventory))
             check = subprocess.run([sys.executable, "-I", HERE / "boundaries.py", "out"],
                                    cwd=tree, capture_output=True, text=True)
             self.assertNotEqual(0, check.returncode)
@@ -80,8 +99,16 @@ class Boundaries(unittest.TestCase):
                          "Unexpected writer of workbench-slide-library--pages",
                          "Unexpected writer of workbench-slide-library--offset",
                          "Unexpected writer of workbench-slide-library--rows",
-                         "New direct cycle involving workflows/cycle.el"):
+                         "New direct cycle involving workflows/cycle.el",
+                         "Control cycle involving workflows/first.el, workflows/second.el, workflows/third.el"):
                 self.assertIn(name, check.stderr)
+            first, second, third, fourth = (inventory[f"workflows/{n}.el"]
+                                             for n in ("first", "second", "third", "fourth"))
+            self.assertFalse(any(row["cycle_group"] for row in (first, second, third, fourth)))
+            self.assertTrue(first["control_cycle_group"])
+            self.assertFalse(fourth["control_cycle_group"])
+            self.assertTrue(fourth["reference_cycle_group"])
+            self.assertEqual(second["reference_cycle_group"], fourth["reference_cycle_group"])
             self.assertNotIn("workbench/open-slides", check.stderr)
             with (tree / "out/callbacks.csv").open(encoding="utf-8") as stream:
                 self.assertTrue(any(row["caller_module"] == "config.el" and
