@@ -100,7 +100,10 @@
            (side (cond (reader (plist-get reader :side)) (hover (nth 2 hover))
                        (t (plist-get page :column))))
            (size (workbench-graph-code-size window workbench-chiasmus--text reader (plist-get page :level)))
-           (slice (and item (workbench-graph-source-slice
+           (outline (and (plist-get page :outline) (not reader)
+                         (or workbench-chiasmus--text
+                             (not (workbench-graph-fit (workbench-graph--geometry window) t)))))
+           (slice (and item (not outline) (workbench-graph-source-slice
                              (plist-get page :graph) workbench-chiasmus--scope workbench-chiasmus--started
                              item size (plist-get reader :row) (plist-get reader :col)))))
       (when reader
@@ -322,11 +325,9 @@
 
 (defun workbench-chiasmus--branch (page)
   "Toggle an open branch, follow a loop or read a leaf."
-  (let ((card (plist-get page :column)))
-    (if (and (not (plist-get page :solo))
-             (or (plist-get card :cycle) (> (workbench-flow-count page card) 0)))
-        (workbench-chiasmus--show-flow (workbench-flow-toggle page))
-      (workbench/chiasmus-preview t))))
+  (if (eq (workbench-flow-action page) 'code)
+      (workbench/chiasmus-preview t)
+    (workbench-chiasmus--show-flow (workbench-flow-toggle page))))
 
 (defun workbench-chiasmus--path (page)
   "Select a reachable endpoint without probing source files."

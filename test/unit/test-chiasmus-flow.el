@@ -136,5 +136,18 @@
     (should (eq (nth 2 (plist-get other :items))
                 (plist-get (workbench-flow-move other 'up t) :column)))))
 
+(ert-deftest chiasmus-flow/narrow-rows-keep-distinct-names-and-separated-source-locations ()
+  (workbench-test-load-module "modules/workflows/chiasmus-text")
+  (let ((a '(:name "workbench-map--segment" :file "app/graph.el" :line 1))
+        (b '(:name "workbench-canvas-segment" :file "app/graph.el" :line 4)))
+    (dolist (item (list a b))
+      (let ((location (workbench-graph-text--flow-location item 26)))
+        (should (<= (string-width location) 26))
+        (should (string-search (if (eq item a) "map--segment" "canvas-segment") location))
+        (should (string-search " graph.el:" location))))
+    (should (string-search " … -> "
+                           (workbench-graph-text--flow-path
+                            (list (list :item a) (list :item a) (list :item b)) 40)))))
+
 (provide 'test-chiasmus-flow)
 ;;; test-chiasmus-flow.el ends here

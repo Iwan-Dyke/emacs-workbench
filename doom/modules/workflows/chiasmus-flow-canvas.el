@@ -25,24 +25,18 @@
     (workbench-map--button (+ x 420) 42 87 "x   Cards" 'flow)
     (workbench-map--rule 0 83 width)))
 
-(defun workbench-flow--action (page)
-  (let ((card (plist-get page :column)))
-    (cond ((plist-get page :solo) "Code")
-          ((plist-get card :cycle) "Jump")
-          ((workbench-flow-children page card) "Fold")
-          ((> (workbench-flow-count page card) 0) "Open")
-          (t "Code"))))
-
 (defun workbench-flow--footer (page width height)
   (let ((top (- height 58)) (y (- height 29)) (x 19)
-        (reading (plist-get page :reading)))
+        (reading (plist-get page :reading)) (action (workbench-flow-action page)))
     (workbench-map--box 0 top width 58 :panel)
     (workbench-map--rule 0 top width)
     (dolist (item (if reading
                       '(("j/k" "Scroll") ("h/l" "Pan") ("PgUp/Dn" "Page") ("BS" "Back")
                         ("RET" "Open source") ("q" "Hide"))
-                    `(("hjkl" "Move") ("RET" ,(workbench-flow--action page)) ("BS" "Back") ("p" "Code")
-                      ("s" "Source") ("HJKL" "Pan") ("i" "Impact") ("?" "Keys") ("q" "Hide"))))
+                    `(("hjkl" "Move") ("RET" ,(capitalize (symbol-name action))) ("BS" "Back")
+                      ,@(unless (eq action 'code) '(("p" "Code")))
+                      ("s" "Source") ("HJKL" "Pan") ,@(when (>= width 1390) '(("i" "Impact")))
+                      ("?" "Keys") ("q" "Hide"))))
       (setq x (apply #'workbench-map--hint x y item)))
     (unless reading
       (when (cdr (plist-get page :route))
@@ -54,11 +48,8 @@
 
 (defun workbench-flow--name (x y item font colour width)
   "Keep the distinguishing tail of a long qualified name on screen."
-  (let ((name (plist-get item :name)))
-    (when (and (> (workbench-map--width font name) width)
-               (string-match "\\`[[:alnum:]_]+[-./:]+\\(.+\\)" name))
-      (setq name (concat "…" (match-string 1 name))))
-    (workbench-map--location x y name font colour width)))
+  (let ((label (workbench-flow-name item (- width 2) (lambda (s) (workbench-map--width font s)))))
+    (workbench-map--label x y label font colour width)))
 
 (defun workbench-flow--draw-card (page card x y w h)
   "Draw one occurrence. Reduce detail before labels can overlap."

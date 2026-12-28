@@ -46,6 +46,23 @@
                          (length (gethash item (workbench-graph-outgoing graph)))))
           (t (length (workbench-flow--links graph item side))))))
 
+(defun workbench-flow-action (page)
+  "Return the action of Enter on the current flow card."
+  (let ((card (plist-get page :column)))
+    (cond ((plist-get page :solo) 'code)
+          ((plist-get card :cycle) 'jump)
+          ((workbench-flow-children page card) 'fold)
+          ((> (workbench-flow-count page card) 0) 'open)
+          (t 'code))))
+
+(defun workbench-flow-name (item width measure)
+  "Fit ITEM in WIDTH, dropping a long namespace before abbreviating a name."
+  (let ((name (plist-get item :name)))
+    (when (and (> (funcall measure name) width)
+               (string-match "\\`[[:alnum:]_]+[-./:]+\\(.+\\)" name))
+      (setq name (concat "…" (match-string 1 name))))
+    (workbench-graph-fit-label name width measure)))
+
 (defun workbench-flow-select (page card &optional endpoint)
   "Highlight CARD, preserving both ends when inspecting the middle.
 Choosing a new branch or an explicit ENDPOINT replaces only that side."

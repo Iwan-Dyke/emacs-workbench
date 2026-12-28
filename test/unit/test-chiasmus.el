@@ -552,6 +552,13 @@
       (should (string-search "Static" (buffer-string)))
       (should (< (count-lines (point-min) (point-max)) 15))
       (should (seq-every-p (lambda (s) (< (string-width s) 48)) (split-string (buffer-string) "\n")))
+      (cl-letf (((symbol-function 'workbench-graph-source-slice)
+                 (lambda (&rest _) (ert-fail "Outline mode should not read source"))))
+        (execute-kbd-macro (kbd "0 a"))
+        (should (string-search "c preview" (buffer-string)))
+        (should (string-search "a branches" (buffer-string))))
+      (execute-kbd-macro (kbd "c a"))
+      (should (string-search "(add-hook" (buffer-string)))
       (execute-kbd-macro (kbd "DEL DEL DEL"))
       (should (eq 'function (plist-get workbench-chiasmus--page :level))))))
 
