@@ -224,9 +224,10 @@
     (workbench-map--keycap 254 577 "i")
     (workbench-map--hit 13 553 287 78 'impact)
     (workbench-map--rule 27 677 259)
-    (if-let* ((entry (or (plist-get impact :entry) (car (plist-get impact :events)))))
+    (if-let* ((entry (or (and (eq (plist-get (plist-get page :target) :kind) 'entry) (plist-get page :target))
+                           (plist-get impact :entry) (car (plist-get impact :events)))))
         (progn
-          (workbench-map--label 28 708 "POSSIBLE ENTRY" 0 :dim)
+          (workbench-map--label 28 708 (if (eq entry (plist-get page :target)) "ENTRY POINT" "POSSIBLE ENTRY") 0 :dim)
           (workbench-map--icon (workbench-map--kind entry) 39 748 :active)
           (workbench-map--label 62 748 (workbench-map--short entry) 2 :ink 230)
           (workbench-map--label 62 778 (workbench-graph-at entry) 7 :low 230)

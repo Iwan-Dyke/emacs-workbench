@@ -216,6 +216,11 @@ test_chiasmus() {
                               (= (line-number-at-pos) (plist-get selected :line))
                               (looking-at-p "(ert-deftest"))))))'
 
+    assert_true "Chiasmus observes one real callback, distinguishes all three types and clears the run" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (set-buffer (window-buffer))
+           (wb-graph-check-evidence))'
+
     assert_true "Closing the workspace discards its graph without starting another service" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (+workspace-switch workbench-test-graph-origin)

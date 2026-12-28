@@ -16,6 +16,26 @@
 (defun workbench-graph-text--mark (kind)
   (pcase kind ('observed "==") ('possible "..") ('static "--") (_ "")))
 
+(defun workbench-graph-text--evidence (kind)
+  (format "%s %-8s" (workbench-graph-text--mark kind) (capitalize (symbol-name kind))))
+
+(defun workbench-graph-text--step (page item narrow)
+  "Identify direction and evidence even in a monochrome terminal."
+  (pcase (plist-get page :level)
+    ('function
+     (let ((in (workbench-graph-step-kind page item :left))
+           (out (workbench-graph-step-kind page item :right)))
+       (cond
+        ((and in out)
+         (if narrow (format "In %s Out %s " (workbench-graph-text--mark in) (workbench-graph-text--mark out))
+           (format "In %s Out %s  " (workbench-graph-text--evidence in) (workbench-graph-text--evidence out))))
+        ((or in out)
+         (concat (if narrow (if in "<- " "-> ") (if in "Used by  " "Uses     "))
+                 (workbench-graph-text--evidence (or in out)) "  "))
+        (t (if narrow "Focus           " "Focus                 ")))))
+    ('impact (concat (workbench-graph-text--evidence (workbench-graph-step-kind page item)) "  "))
+    (_ "")))
+
 (defun workbench-graph-text--line (grid x y u v face kind)
   "Draw a clipped orthogonal segment in GRID. KIND survives monochrome."
   (let* ((w (length (aref grid 0))) (h (length grid))
@@ -219,7 +239,7 @@
                 (workbench-graph-at target t))
               'font-lock-function-name-face))
       (line (format "%s   %d / %d"
-                    (pcase level ('file "Definitions") ('function "Incoming · target · outgoing")
+                    (pcase level ('file "Definitions") ('function "Connected functions")
                       ('impact (concat (plist-get page :section-title) "   Tab section")))
                     (if choice (1+ (plist-get page :index)) 0) (length (plist-get page :items))) 'bold)
       ;; Reserve the footer before filling the list. Drop duplicate neighbour
@@ -227,7 +247,7 @@
       (let* ((room (- (window-body-height window) (line-number-at-pos) 1))
              (links-height (cl-loop for group in groups sum (1+ (min 3 (length (cdr group))))))
              ;; Prefer three choices, one file location and five source lines.
-             (compact (< room (+ 9 links-height)))
+             (compact (or (eq level 'function) (< room (+ 9 links-height))))
              (body (- room (if compact 1 links-height)))
              (row-limit (max 1 (min (- body 2) (max 3 (- body 6)))))
              (rows (workbench-graph-rows page row-limit))
@@ -236,19 +256,20 @@
         (dolist (item rows)
           (let ((selected (eq item choice)) (kind (workbench-graph-step-kind page item)))
             (line (format "%s %s%s   %s" (if selected "›" " ")
-                          (if kind (concat (workbench-graph-text--mark kind) " ") "") (plist-get item :name)
+                          (workbench-graph-text--step page item narrow) (plist-get item :name)
                           (workbench-graph-summary graph item))
-                  (if selected 'highlight 'default) item)))
+                  (cond (selected 'highlight) ((eq kind 'observed) '(bold font-lock-keyword-face))
+                        ((eq item target) 'bold) (t 'default)) item)))
         (when choice
-          (let* ((path (workbench-graph-at choice t)) (path-width (string-width path)))
-            (let* ((kind (workbench-graph-step-kind page choice))
-                   (prefix (if kind
-                               (format "%s%s  " (if (eq level 'impact) "First hop " "")
-                                       (capitalize (symbol-name kind))) ""))
-                   (space (- width (length prefix))))
-              (line (concat prefix (if (<= path-width space) path
-                                     (concat "…" (truncate-string-to-width path path-width (1+ (- path-width space))))))
-                    'font-lock-function-name-face 'open)))
+          (let* ((path (workbench-graph-at choice t)) (path-width (string-width path))
+                 (fact (workbench-graph-step-fact page choice))
+                 (prefix (cond ((not fact) "Saved source   ")
+                               ((eq level 'impact) "First hop   ")
+                               (narrow "") (t (concat (workbench-graph-fact-label fact) "   "))))
+                 (space (- width (length prefix))))
+            (line (concat prefix (if (<= path-width space) path
+                                   (concat "…" (truncate-string-to-width path path-width (1+ (- path-width space))))))
+                  'font-lock-function-name-face 'open))
           (if-let* ((lines (plist-get page :lines)))
               (cl-loop for s in (seq-take lines preview) for i from (plist-get choice :line)
                        do (line (format "%4d   %s" i s) 'default 'open))
@@ -261,7 +282,7 @@
               (let ((kind (workbench-graph-step-kind page item
                                                     (unless (eq level 'impact)
                                                       (if (eq group (car groups)) :left :right)))))
-                (line (format "  %s %s   %s" (workbench-graph-text--mark kind)
+                (line (format "  %s  %s   %s" (workbench-graph-text--evidence kind)
                               (plist-get item :name) (workbench-graph-at item)) 'default item))))))
       (line (format (if narrow "%d indirect  %d events  %d candidate tests"
                       "%d indirect callers   ·   %d events   ·   %d candidate tests")
