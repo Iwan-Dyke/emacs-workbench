@@ -228,6 +228,11 @@ test_chiasmus() {
            (set-buffer (window-buffer))
            (wb-graph-check-flow))'
 
+    assert_true "Chiasmus follows file starts and ends, zooms independently and opens the same card across views" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (set-buffer (window-buffer))
+           (wb-graph-check-file-flow))'
+
     assert_true "Closing the workspace discards its graph without starting another service" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (+workspace-switch workbench-test-graph-origin)
