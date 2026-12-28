@@ -68,8 +68,17 @@ each running profile. Moving windows afterwards needs no restart.
 
 Press **`SPC e t`**, type part of the theme name and press Enter. Both profiles
 start with **Matrix / Graphical** unless you [set a different default](#remember-a-theme).
-If you forget the shortcut, search for `theme` with `SPC ?`. The action finder
-also recognises `Batman`, `Batcomputer`, `Arkham`, `Empire`, `Doctor Who` and `Matrix`.
+If you forget the shortcut, press `SPC ?` and search for `theme` or a name
+such as `Professional`, `Matrix`, `Batman`, `Arkham`, `Empire` or `Doctor Who`.
+
+| Matrix / Graphical (default) | Professional | Matrix / Terminal |
+| --- | --- | --- |
+| [![Green Canvas tiles on black](images/matrix-graphical.png)](images/matrix-graphical.png) | [![White Home with black text and a mint selection](images/professional.png)](images/professional.png) | [![Green text menu on black](images/matrix-terminal.png)](images/matrix-terminal.png) |
+| `workbench-matrix` | `workbench-professional` | `workbench-matrix-terminal` |
+
+Type `prof` in the picker for **Professional**. It uses white backgrounds,
+black text and light green selections. In Magit, added lines are mint and
+removed lines are grey. Warnings use bold text and errors add an underline.
 
 | Wayne Tech | Imperial | TARDIS OS / Twelve |
 | --- | --- | --- |
@@ -93,12 +102,9 @@ layout after choosing a graphical theme.
 
 ### Matrix themes
 
-Type `terminal` or `graphical` in the theme picker to choose the Matrix variant.
-
-| Matrix / Terminal | Matrix / Graphical |
-| --- | --- |
-| ![Home as a green-on-black text menu](images/matrix-terminal.png) | ![The same selection on the Home tile grid](images/matrix-graphical.png) |
-| Text rows, keyboard hints and a bright selection on black, even in a desktop window. | Phosphor green on black with Canvas tiles, diagrams and icons. Slides and image previews retain their original colours. |
+Type `graphical` for phosphor green on black with Canvas tiles, diagrams
+and icons. Slides and image previews retain their original colours.
+Type `terminal` for text rows and keyboard hints even in a desktop window.
 
 Terminal uses text for PACE, the KNOT graph, slide titles and available
 slide text. It skips automatic media previews, thumbnail jobs and Office
@@ -121,19 +127,18 @@ the same time. `Ctrl-t` still toggles your popup shell inside Workbench.
 
 ### Remember a theme
 
-`SPC e t` lasts for the current session. To start Work in Imperial and
-Personal in TARDIS OS, put this in your untracked `doom/profiles/local.el`.
+`SPC e t` lasts for the current session. To start Work in Professional
+and keep Personal in Matrix / Graphical, add this to your untracked
+`doom/profiles/local.el`.
 
 ```elisp
-(setq workbench/default-theme
-      (if (equal workbench/profile "work")
-          'workbench-imperial
-        'workbench-tardis))
+(when (equal workbench/profile "work")
+  (setq workbench/default-theme 'workbench-professional))
 ```
 
-You can substitute `workbench-matrix` for Matrix / Graphical or
-`workbench-matrix-terminal` for Matrix / Terminal. Remove the override to
-restore Matrix / Graphical on the next daemon start.
+Use any of the theme identifiers under the screenshots. The change takes
+effect the next time the profile's daemon starts. Remove the override to
+restore Matrix / Graphical.
 
 ## Local settings
 

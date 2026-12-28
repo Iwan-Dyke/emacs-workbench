@@ -446,59 +446,9 @@ test_theme() {
         '(car custom-enabled-themes)' \
         "workbench-matrix"
 
-    # Check the faces Doom actually resolves, including theme inheritance.
     assert_true "all themes keep secondary text and selected rows legible" \
-        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
-           (let ((original workbench/default-theme))
-             (cl-labels
-                 ((linear (channel)
-                    (let ((x (/ channel 65535.0)))
-                      (if (<= x 0.04045) (/ x 12.92) (expt (/ (+ x 0.055) 1.055) 2.4))))
-                  (luminance (color)
-                    (apply (function +)
-                           (cl-mapcar (lambda (v weight) (* weight (linear v)))
-                                      (color-values color) (quote (0.2126 0.7152 0.0722)))))
-                  (pixel-luminance (pixel)
-                    (luminance (format "#%06x" (logand #xffffff pixel))))
-                  (readable (ink fill)
-                    (>= (/ (+ 0.05 (pixel-luminance ink)) (+ 0.05 (pixel-luminance fill))) 4.5))
-                  (board (role) (workbench-cc-canvas--colour role))
-                  (console-contrast (palette)
-                    (and
-                     (not (= (plist-get palette :active) (plist-get palette :bad)))
-                     (seq-every-p
-                      (lambda (role)
-                        (readable (plist-get palette role) (plist-get palette :focus)))
-                      (quote (:fg :muted :accent :active :good :warn :bad)))
-                     (seq-every-p
-                      (lambda (ink)
-                        (readable ink (workbench-canvas-mix (board :focused) ink 0.15)))
-                      (list (board :decoration) (board :dim)))))
-                  (select-theme (theme)
-                    (cl-letf (((symbol-function (quote completing-read))
-                               (lambda (&rest _) (workbench--theme-label theme))))
-                      (workbench/switch-theme))))
-               (unwind-protect
-                   (seq-every-p
-                    (lambda (theme)
-                      (select-theme theme)
-                      (let ((background (luminance (face-background (quote default)))))
-                        (let* ((row (quote workbench-selected-row))
-                               (fill (luminance (face-background row nil t)))
-                               (text (luminance (face-foreground row nil t))))
-                          (and (>= (/ (+ 0.05 fill) (+ 0.05 background)) 3)
-                               (>= (/ (+ 0.05 fill) (+ 0.05 text)) 4.5)
-                               (or (not (eq theme (quote workbench-matrix)))
-                                   (readable (board :dim) (board :focused)))
-                               (or (not (get theme (quote workbench-canvas-design)))
-                                   (console-contrast (workbench-canvas-palette)))
-                               (seq-every-p
-                                (lambda (face)
-                                  (>= (/ (+ 0.05 (luminance (face-foreground face nil t)))
-                                         (+ 0.05 background)) 4.5))
-                                (quote (shadow font-lock-comment-face line-number)))))))
-                    workbench/themes)
-                 (select-theme original)))))'
+        '(progn (load (expand-file-name "~/bin/theme-steps.el") nil t)
+                (wb-theme-check-contrast))'
 
     if [[ $(timeout "$TIMEOUT" emacsclient --socket-name "$SOCKET" --eval \
         '(image-type-available-p (quote svg))' 2>/dev/null) == nil ]]; then
@@ -510,7 +460,7 @@ test_theme() {
              (workbench-cc-mode)
              (let* ((original workbench/default-theme)
                     (alternate (if (eq original (quote workbench-matrix))
-                                   (quote workbench-wayne-tech) (quote workbench-matrix)))
+                                   (quote workbench-professional) (quote workbench-matrix)))
                     (workbench-cc--buffer-name (buffer-name))
                     (svg (image-type-available-p (quote svg)))
                     (workbench/command-centre-view (quote ic))

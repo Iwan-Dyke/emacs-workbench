@@ -32,6 +32,21 @@
         (should-not (plist-get palette :title))
         (should (= (plist-get palette :active) (plist-get palette :accent)))))))
 
+(ert-deftest canvas-ui/panel-faces-work-without-a-banner-or-emblem ()
+  (let ((custom-enabled-themes nil)
+        (frame (selected-frame))
+        (panel (face-attribute 'workbench-canvas-panel :background))
+        (focus (face-attribute 'workbench-canvas-focus :background)))
+    (unwind-protect
+        (progn
+          (set-face-background 'workbench-canvas-panel "white" frame)
+          (set-face-background 'workbench-canvas-focus "green" frame)
+          (let ((palette (workbench-canvas-palette)))
+            (should-not (plist-get palette :design))
+            (should (= (plist-get palette :focus) #xff00ff00))))
+      (set-face-background 'workbench-canvas-panel panel frame)
+      (set-face-background 'workbench-canvas-focus focus frame))))
+
 (ert-deftest canvas-ui/matrix-terminal-wins-over-a-capable-frame-without-an-image-probe ()
   (let ((custom-enabled-themes '(workbench-matrix-terminal)) (queries 0))
     (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional frame) (eq frame 'gui)))

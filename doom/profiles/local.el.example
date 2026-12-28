@@ -6,9 +6,10 @@
 (setq user-full-name "Your Name")
 
 ;; SPC e t changes the theme for this session. Both profiles start in
-;; workbench-matrix (graphical). Other themes include workbench-wayne-tech,
-;; workbench-imperial, workbench-tardis and workbench-matrix-terminal (text).
-;; (setq workbench/default-theme 'workbench-matrix-terminal)
+;; workbench-matrix (graphical). To use the light theme in Work only, uncomment
+;; the next two lines. See docs/profiles.md for the other theme identifiers.
+;; (when (equal workbench/profile "work")
+;;   (setq workbench/default-theme 'workbench-professional))
 
 ;; Monitor-aware sizing is on for graphical frames. Usually leave this alone.
 ;; M-x workbench/show-display-scale reports the current monitor and row height.

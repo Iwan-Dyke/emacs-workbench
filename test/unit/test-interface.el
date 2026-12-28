@@ -81,6 +81,7 @@
 (ert-deftest interface/themes-list-defined ()
   "workbench/themes contains available themes."
   (should (listp workbench/themes))
+  (should (memq 'workbench-professional workbench/themes))
   (should (memq 'workbench-wayne-tech workbench/themes))
   (should (memq 'workbench-imperial workbench/themes))
   (should (memq 'workbench-tardis workbench/themes))
@@ -93,6 +94,7 @@
         selected)
     (dolist (pair '(("Matrix / Terminal" . workbench-matrix-terminal)
                     ("Matrix / Graphical" . workbench-matrix)
+                    ("Professional" . workbench-professional)
                     ("Wayne Tech" . workbench-wayne-tech)
                     ("Imperial" . workbench-imperial)
                     ("TARDIS OS / Twelve" . workbench-tardis)

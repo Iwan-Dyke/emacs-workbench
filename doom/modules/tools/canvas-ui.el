@@ -212,7 +212,8 @@ MIDDLE is its vertical centre.  ALIGN is left (default), centre or right."
      (list :bg bg :fg fg :muted (funcall mix bg fg 0.72)
            :good (funcall mix good fg 0.2) :warn (funcall mix warn fg 0.14)
            :bad (funcall mix bad fg 0.16))
-     (if theme
+     ;; A theme can supply panel faces without a banner or emblem.
+     (if (or theme (face-background 'workbench-canvas-panel))
          (list :design (get theme 'workbench-canvas-design)
                :title (get theme 'workbench-canvas-title)
                :panel (workbench-canvas-colour 'workbench-canvas-panel :background bg)

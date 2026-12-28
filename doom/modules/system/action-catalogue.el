@@ -53,7 +53,7 @@
      ("SPC e -" text-scale-adjust "Make text smaller" "zoom out font size decrease" "C-x C--")
      ("SPC e 0" text-scale-adjust "Reset text size" "zoom font" "C-x C-0")
      ("SPC e t" workbench/switch-theme "Switch theme"
-      "change choose wayne tech batman arkham batcomputer imperial empire star wars starwars tardis doctor who 12th twelve twelfth matrix terminal tui graphical canvas colours colors appearance dark light mode")
+      "change choose wayne tech batman arkham batcomputer imperial empire star wars starwars tardis doctor who 12th twelve twelfth matrix terminal tui graphical canvas professional white green colours colors appearance dark light mode")
      ("+" workbench-delivery-zoom-in "Zoom in on PACE" "larger" "=" "C-x C-=")
      ("-" workbench-delivery-zoom-out "Zoom out of PACE" "smaller" "C-x C--")
      ("0" workbench-delivery-fit "Fit PACE to the window" "zoom reset" "C-x C-0")

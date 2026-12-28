@@ -1,16 +1,18 @@
 ;;; workbench-console-common.el --- Shared faces for graphical consoles -*- lexical-binding: t; no-byte-compile: t; -*-
 
+(require 'cl-lib)
 (require 'doom-themes)
 
-(defmacro workbench-define-console-theme (name description design title palette)
-  "Define a dark Doom theme NAME with DESCRIPTION and PALETTE.
-DESIGN and TITLE are metadata for graphical panels. Native buffers, terminals
-and standalone theme loads need no Canvas dependencies."
+(cl-defmacro workbench-define-console-theme
+    (name description design title palette &key (background 'dark) faces)
+  "Define a Doom theme NAME with DESCRIPTION and PALETTE.
+BACKGROUND defaults to dark. DESIGN and TITLE may be nil for plain panels.
+FACES overrides the shared defaults without loading any graphical modules."
   (declare (indent 2))
   `(progn
      (def-doom-theme ,name ,description
        :family ',name
-       :background-mode 'dark
+       :background-mode ',background
        (,@palette
         (bg-alt      base1)
         (fg-alt      base6)
@@ -86,7 +88,8 @@ and standalone theme loads need no Canvas dependencies."
         (workbench-cc-metadata :foreground base7)
         (workbench-canvas-panel :background base1 :foreground base4)
         (workbench-canvas-focus :background base3 :foreground highlight)
-        (workbench-canvas-detail :background base2 :foreground instrument)))
+        (workbench-canvas-detail :background base2 :foreground instrument)
+        ,@faces))
      (put ',name 'workbench-canvas-design ',design)
      (put ',name 'workbench-canvas-title ,title)))
 

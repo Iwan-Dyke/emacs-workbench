@@ -242,7 +242,8 @@
 
 (defun wb-home-appearance ()
   (wb-home-empty)
-  (wb-home-check-cursor)
+  (should (eq (car custom-enabled-themes) 'workbench-matrix))
+  (wb-home-check-phosphor)
   (let ((canvas (workbench-canvas-available-p (selected-frame))))
     (should (eq (not (null workbench-home--layout)) (not (null canvas))))
     (wb-home-keys "g g l")
@@ -274,6 +275,22 @@
   (should (eq 'bold (face-attribute 'warning :weight nil t)))
   (should (eq t (face-attribute 'error :underline nil t))))
 
+(defun wb-home-check-professional ()
+  "Check the light theme on the client, including the shared Canvas colours."
+  (let ((palette (workbench-canvas-palette)))
+    (should (eq (frame-parameter nil 'background-mode) 'light))
+    (should (= (plist-get palette :bg) #xffffffff))
+    (should-not (workbench-view-text-only-p))
+    (should-not (plist-get palette :design))
+    (should (eq workbench--previous-line-spacing :inactive))
+    (should (eq (face-attribute 'warning :weight nil t) 'bold))
+    (should (eq (face-attribute 'error :underline nil t) t))
+    (should (= (plist-get palette :focus)
+               (workbench-canvas-colour 'region :background nil)))
+    (pcase-let ((`(,r ,g ,b) (color-values (face-background 'region))))
+      (should (> g (max r b)))
+      (should (> (min r b) 32767)))))
+
 (defun wb-home-consoles ()
   "Change the current Home through the picker without launching a workspace."
   (wb-home-empty)
@@ -282,7 +299,8 @@
         (canvas (workbench-canvas-available-p))
         (targets (mapcar (lambda (hit) (seq-take hit 4)) workbench-panel--hits))
         (actions (workbench-actions--choices)))
-    (dolist (word '("Batman" "Arkham" "Batcomputer" "Empire" "Starwars" "TARDIS" "Doctor" "Twelfth"))
+    (dolist (word '("Batman" "Arkham" "Batcomputer" "Empire" "Starwars" "TARDIS" "Doctor" "Twelfth"
+                    "Professional" "white"))
       (should (string-match-p (workbench-actions--match actions word) "Switch theme")))
     (unwind-protect
         (progn
@@ -290,11 +308,13 @@
           (pcase-dolist (`(,query ,theme ,design)
                          '(("i m p e r i a l" workbench-imperial fleet)
                            ("t a r d i s" workbench-tardis orrery)
-                           ("w a y n e" workbench-wayne-tech scanner)))
+                           ("w a y n e" workbench-wayne-tech scanner)
+                           ("p r o f" workbench-professional nil)))
             (wb-home-keys (concat "SPC e t " query " RET"))
             (sit-for 0.35)
             (should (eq (car custom-enabled-themes) theme))
             (should (eq (plist-get (workbench-canvas-palette) :design) design))
+            (when (eq theme 'workbench-professional) (wb-home-check-professional))
             (when (eq design 'scanner)
               (pcase-let ((`(,r ,g ,b) (color-values (doom-color 'highlight))))
                 (should (< r g b))

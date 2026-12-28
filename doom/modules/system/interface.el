@@ -8,8 +8,8 @@
              (expand-file-name "themes/" doom-user-dir))
 
 (defvar workbench/themes
-  '(workbench-wayne-tech workbench-imperial workbench-tardis
-    workbench-matrix workbench-matrix-terminal)
+  '(workbench-matrix workbench-matrix-terminal workbench-professional
+    workbench-wayne-tech workbench-imperial workbench-tardis)
   "List of workbench themes available for switching.")
 
 (defvar workbench/default-theme nil
@@ -54,6 +54,7 @@
     ('workbench-tardis "TARDIS OS / Twelve")
     ('workbench-matrix "Matrix / Graphical")
     ('workbench-matrix-terminal "Matrix / Terminal")
+    ('workbench-professional "Professional")
     (_ (symbol-name theme))))
 
 (defun workbench/switch-theme ()

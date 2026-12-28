@@ -123,11 +123,12 @@ test_markdown_preview() {
 
 test_web_themes() {
     # The daemon may already have loaded Gnus, hiding a first-use EWW failure.
-    local version theme
+    local version theme file
     version=$(emacs -Q --batch --eval '(princ emacs-version)') || die "Cannot identify test Emacs"
-    for theme in workbench-wayne-tech workbench-imperial workbench-tardis workbench-matrix workbench-matrix-terminal; do
+    for file in "$DOOMDIR"/themes/workbench-*-theme.el; do
+        theme=$(basename "$file" -theme.el)
         if emacs -Q --batch -L "$EMACSDIR/.local/straight/build-$version/doom-themes" \
-                -l "$DOOMDIR/themes/$theme-theme.el" --eval "(enable-theme '$theme)" \
+                -l "$file" --eval "(enable-theme '$theme)" \
                 --eval "(require 'eww)"; then
             pass "EWW loads after $theme in a fresh Emacs"
         else

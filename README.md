@@ -78,9 +78,10 @@ to open or resume it. `SPC w h` brings you back to Home.
 - **Personal** (`startup`) offers Resume for saved next steps and defaults to Codex.
 - **Work** (`startup-work`) offers PACE for team delivery and defaults to Kiro.
 
+Both profiles start in **Matrix / Graphical**. For a light workspace, press
+`SPC e t`, type `prof` and press Enter to [choose **Professional**](docs/profiles.md#themes).
 Run `workbench terminal` for Personal or `workbench terminal work` for Work
-inside a terminal. Both profiles start in **Matrix / Graphical**. Press
-`SPC e t` to [switch themes](docs/profiles.md#themes) in the current profile.
+inside a terminal.
 
 AI tools and Jira need [separate setup](docs/setup.md#optional-tools).
 Their tiles start no services. You can [choose extra startup tabs](docs/setup.md#choose-what-opens).
