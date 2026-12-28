@@ -107,13 +107,26 @@ class TestAgenda(unittest.TestCase):
     def test_malformed_source_marker_cannot_create_an_item(self):
         row = ("review", "Confirm date", "Date?", "No owner.")
         page(self.root, 10, "Edited", [row], transform=lambda meta: meta.update(start=300))
-        self.assertIn("error", self.send())
+        response = self.send()
+        self.assertEqual("invalid_evidence", response["state"])
+        self.assertNotIn("Confirm date", str(response))
         self.assertNotIn(CHECKLIST, {n["note"] for n in list_notes(self.root)})
+
+    def test_wrong_source_digest_is_not_treated_as_a_valid_action(self):
+        from unittest.mock import patch
+        populate(self.root)
+        signature, model = text_client.snapshot(self.root)
+        row = next(n for n in model["notes"].values() if n["title"] == "Book the rehearsal room")
+        row["sources"][0]["text_sha256"] = "0" * 64
+        with patch.object(text_client, "snapshot", return_value=(signature, model)):
+            response = agenda(text_client, self.root, dict(profile="work", op="agenda"))
+        self.assertEqual("invalid_evidence", response["state"])
+        self.assertNotIn(row["title"], str(response))
 
     def test_checklist_collision_is_never_overwritten(self):
         saved = create_note(self.root, "A private draft", note_id=CHECKLIST, title=TITLE)
         response = self.send()
-        self.assertIn("error", response)
+        self.assertEqual("invalid_checklist", response["state"])
         self.assertNotIn("private draft", str(response))
         self.assertEqual(saved["revision"], read_note(self.root, CHECKLIST)["revision"])
 

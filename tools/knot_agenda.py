@@ -58,6 +58,8 @@ def action(model, note, body):
     expected = uuid5(NAMESPACE_URL, f"remarkable-knot-intake-v1:{doc}:{page}:{ink}:source")
     transcription = text(model, source)
     if (source["note"] != f"urn:knot:note:{expected}" or source.get("derivation")
+            or source["verification"] != "NativeNote"
+            or pin["sha256"] != source["sha256"] or pin["text_sha256"] != source["text_sha256"]
             or pin["character_offset"] != 0 or pin["quote"] != transcription
             or start + length > len(transcription)):
         raise ValueError("Mismatched notebook source")
@@ -105,8 +107,8 @@ def restore(model, items):
         item = items[key]
         if tick != ("x" if status == "Done" else " ") or item["changed"]:
             raise ValueError("Inconsistent decision")
-        if datetime.fromisoformat(changed).tzinfo is None:
-            raise ValueError("Missing timezone")
+        if datetime.fromisoformat(changed).tzinfo != timezone.utc:
+            raise ValueError("Expected UTC decision time")
         item.update(status=status.lower(), priority=priority.lower(), changed=changed,
                     saved_title=title)
     if not body[len(HEADER):] or checklist(items) != body:
@@ -155,8 +157,15 @@ def agenda(client, root, request):
     if request.get("profile") != "work":
         return {"error": "Work Agenda requires the work profile"}
     _, model = client.snapshot(root)
-    items = actions(model)
-    revision = restore(model, items)
+    # Name only the failing stage. Validation errors can contain private text.
+    try:
+        items = actions(model)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return {"state": "invalid_evidence", "error": "Check the published notebook actions"}
+    try:
+        revision = restore(model, items)
+    except (KeyError, TypeError, ValueError):
+        return {"state": "invalid_checklist", "error": "Check Work Agenda decisions in KNOT"}
     if request["op"] == "agenda_update":
         row = items.get(request["id"])
         if (not row or request["revision"] != row["revision"]
