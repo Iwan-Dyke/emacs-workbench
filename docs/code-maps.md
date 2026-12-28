@@ -29,7 +29,8 @@ without saving files, starting an agent or enabling sharing.
 
 * From a project dashboard, a selected checkout in Repos or a Dired
   directory, start at the repository map. Each folder groups files
-  directly inside it. `./` contains files at the chosen root.
+  directly inside it. The first selection has the most incoming links
+  from other folders. `./` contains files at the chosen root.
 * From a tracked code buffer, start at the symbol or saved definition
   when it can be located, otherwise at its file. This scan covers that
   language family under the project or package. Use the dashboard for

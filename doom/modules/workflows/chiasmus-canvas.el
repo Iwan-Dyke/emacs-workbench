@@ -194,9 +194,10 @@
     (workbench-map--box 25 573 40 38 :violetbox 8)
     (workbench-map--icon 'impact 45 592 :purple)
     (workbench-map--label 77 579 "Change impact" 2 :ink)
-    (workbench-map--label 77 605 (format "%d callers · %d tests"
-                                         (length (plist-get impact :direct))
-                                         (length (plist-get impact :tests))) 11 :low 208)
+    (let ((n (length (plist-get impact :direct))) (m (length (plist-get impact :tests))))
+      (workbench-map--label 77 605 (format "%d caller%s · %d test%s"
+                                           n (if (= n 1) "" "s") m (if (= m 1) "" "s"))
+                            11 :low 208))
     (workbench-map--keycap 254 577 "i")
     (workbench-map--hit 13 553 287 78 'impact)
     (workbench-map--rule 27 677 259)

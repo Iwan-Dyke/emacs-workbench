@@ -130,17 +130,19 @@
           (name (capitalize name)))
       (format "%d languages" (length languages)))))
 
+(defun workbench-graph--start-folder (graph)
+  "Start a project overview where the most cross-folder links arrive."
+  (let ((highest -1) selected)
+    (dolist (folder (workbench-graph-folders graph) selected)
+      (let ((count (cl-loop for link in (gethash folder (workbench-graph-incoming graph))
+                            sum (cdr link))))
+        (when (> count highest)
+          (setq highest count selected folder))))))
+
 (defun workbench-graph-focus (graph item)
   "Return a (FOLDER FILE DEFINITION) trail through ITEM, or the first items."
   (let* ((kind (plist-get item :kind))
-         (folder (cond ((null item)
-                        ;; Start at a connected folder when the dashboard has
-                        ;; no editor selection, even if the first is isolated.
-                        (or (seq-find (lambda (dir)
-                                        (or (gethash dir (workbench-graph-incoming graph))
-                                            (gethash dir (workbench-graph-outgoing graph))))
-                                      (workbench-graph-folders graph))
-                            (car (workbench-graph-folders graph))))
+         (folder (cond ((null item) (workbench-graph--start-folder graph))
                        ((eq kind 'folder) item)
                        (t (workbench-graph-find graph (workbench-graph-folder (plist-get item :file))))))
          (file (if (or (null item) (eq kind 'folder)) (car (workbench-graph-members graph folder))

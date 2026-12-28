@@ -20,6 +20,7 @@
          (impact (workbench-graph-impact graph item))
          (incoming (workbench-graph-incoming graph)))
     (should (equal (workbench-graph-language-label graph) "Emacs Lisp"))
+    (should (eq (car trail) (car (workbench-graph-focus graph nil))))
     (should (equal (mapcar (lambda (x) (plist-get x :name)) trail) '("pkg/" "core.el" "draw")))
     (dolist (part (butlast trail))
       (let ((links (gethash part incoming)))
