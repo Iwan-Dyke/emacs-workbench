@@ -182,6 +182,23 @@ For a folder or file, start at every definition and exclude internal links."
   (seq-remove (lambda (link) (eq 'test (plist-get (car link) :kind)))
               (gethash target (workbench-graph-incoming graph))))
 
+(defun workbench-graph-file-map-p (page)
+  "A non-empty file opens on its local map. The list is an explicit alternative."
+  (and (eq (plist-get page :level) 'file) (plist-get page :target)
+       (not (plist-get page :listing))))
+
+(defun workbench-graph-local-links (node links)
+  "Keep only LINKS within NODE's exact saved path, using their original IDs."
+  (let ((file (plist-get node :file)))
+    (seq-filter (lambda (edge) (equal file (plist-get (car edge) :file))) links)))
+
+(defun workbench-graph--local-totals (graph items)
+  "Count each visible, directed local definition pair once."
+  (let ((out (workbench-graph-outgoing graph)) totals)
+    (dolist (node items totals)
+      (dolist (link (workbench-graph-local-links node (gethash node out)))
+        (cl-incf (alist-get (caar (workbench-graph-between graph node (car link))) totals 0))))))
+
 (defun workbench-graph-page (page focus level previous step &optional section column)
   "Project PAGE's graph onto LEVEL with a new FOCUS trail.
 PREVIOUS identifies the scope of an impact query. STEP picks a neighbour
@@ -190,10 +207,16 @@ A fresh snapshot starts with just a :graph."
   (let* ((graph (plist-get page :graph))
          (base (if (eq level 'impact) previous level))
          (target (pcase base ('repo (car focus)) ('folder (cadr focus)) (_ (nth 2 focus))))
-         (left (if (memq level '(file function))
+         (listing (and (equal (plist-get page :listing) (plist-get (cadr focus) :file))
+                       (plist-get page :listing)))
+         (local (and target (eq level 'file) (not listing)))
+         ;; Tests inside the file have their own cards on the local map.
+         (left (if (and (memq level '(file function)) (not local))
                    (workbench-graph-callers graph target)
                  (gethash target (workbench-graph-incoming graph))))
          (right (gethash target (workbench-graph-outgoing graph)))
+         (callers (and local (workbench-graph-local-links target left)))
+         (calls (and local (workbench-graph-local-links target right)))
          ;; Do not walk the transitive closure while browsing the map.
          (impact (and target
                       (or (and (eq target (plist-get page :target)) (plist-get page :impact))
@@ -217,7 +240,15 @@ A fresh snapshot starts with just a :graph."
                           ((assq choice right) :right) (t :left)))
           :section group :section-title (alist-get group workbench-graph-sections)
           :index (or (cl-position choice items) 0) :impact impact
-          :left left :right right)))
+          :listing listing
+          :left (if local callers left) :right (if local calls right)
+          :outside (and local (cons (- (length left) (length callers))
+                                    (- (length right) (length calls))))
+          :local-totals (when local
+                          (if (and (eq graph (plist-get page :graph)) (eq items (plist-get page :items))
+                                   (workbench-graph-file-map-p page))
+                              (plist-get page :local-totals)
+                            (workbench-graph--local-totals graph items))))))
 
 (defun workbench-graph-function-step (page direction)
   "Return (ITEM COLUMN) in DIRECTION, without recentering the call graph."

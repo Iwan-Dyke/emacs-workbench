@@ -58,9 +58,7 @@ Never transfer a delayed event to a different view, window or frame."
 (defun workbench-graph-reveal (level)
   "Ask LEVEL to reveal even the same node after an explicit search."
   (when-let* ((state (alist-get level workbench-graph--views)))
-    (setf (workbench-graph-view-target state) nil)
-    (when (eq level 'flow)
-      (setf (workbench-graph-view-camera state) nil))))
+    (setf (workbench-graph-view-target state) nil)))
 
 (defun workbench-graph-visible-items (view)
   "List the visible nodes of VIEW in reading order, including clipped labels."
@@ -101,12 +99,22 @@ Never transfer a delayed event to a different view, window or frame."
 (defun workbench-graph-viewport (page area)
   "Project the same map into a Canvas or terminal AREA in logical pixels."
   (let* ((level (plist-get page :level)) (files (eq level 'folder))
+         (local (workbench-graph-file-map-p page))
          (graph (plist-get page :graph)) (flow (eq level 'flow))
          (target (plist-get page (if flow :column :target)))
          (state (alist-get level workbench-graph--views)))
     (when flow
       (setq state (workbench-graph--flow-view page area state))
       (setf (alist-get level workbench-graph--views) state))
+    (when (and local (not (and state (eq (plist-get page :items) (workbench-graph-view-cards state)))))
+      (let* ((cards (plist-get page :items))
+             (plan (workbench-graph-definition-layout graph cards))
+             (w (nth 2 area)) (h (nth 3 area)))
+        (setq state (make-workbench-graph-view
+                     :cards cards :layout plan :all (<= (length cards) 60)
+                     :camera (when (< (aref (workbench-graph-camera plan w h nil) 2) .78)
+                               (workbench-graph-frame-node plan target w h 1.0))))
+        (setf (alist-get level workbench-graph--views) state)))
     (unless state
       (let ((plan (if files (workbench-graph-file-layout graph)
                     (workbench-graph-folder-layout graph))))
@@ -123,12 +131,10 @@ Never transfer a delayed event to a different view, window or frame."
       ;; Follow a new keyboard selection. Returning from a detail preserves
       ;; the previous view, even if the user panned away from the selection.
       (when (and (not (eq target (workbench-graph-view-target state)))
-                 (or (and flow (< (aref camera 2) .82))
-                     (and (workbench-graph-view-camera state)
-                          (not (workbench-graph--visible-p (gethash target (workbench-graph-layout-boxes layout))
-                                                           camera w h)))))
-        (setq camera (workbench-graph-frame-node layout target w h
-                                                (if flow (max 1.0 (aref camera 2)) (aref camera 2))))
+                 (workbench-graph-view-camera state)
+                 (not (workbench-graph--visible-p (gethash target (workbench-graph-layout-boxes layout))
+                                                  camera w h)))
+        (setq camera (workbench-graph-frame-node layout target w h (aref camera 2)))
         (setf (workbench-graph-view-camera state) camera))
       (setf (workbench-graph-view-target state) target)
       ;; Inspecting a link is temporary. TAB back restores even a custom pan.
@@ -156,7 +162,7 @@ BACKGROUND can paint the shared strokes in bulk. Inspection isolates one link."
          (lambda (item box)
            (unless (eq item target)
              (dolist (edge (gethash item out))
-               (unless (eq target (car edge))
+               (when (and (not (eq target (car edge))) (gethash (car edge) boxes))
                  (dolist (group (reverse (workbench-graph-between graph item (car edge))))
                    (funcall draw box (gethash (car edge) boxes) nil (car group)))))))
          boxes)))

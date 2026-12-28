@@ -1,0 +1,123 @@
+;;; test-chiasmus-file.el --- The definition graph within one file -*- lexical-binding:t; -*-
+
+(require 'test-helper)
+(workbench-test-load-module "modules/workflows/chiasmus")
+
+(defun workbench-test-local-file ()
+  ;; Two local definitions named parse, an external namesake, a diamond,
+  ;; a mutual call, one registration and a definition with no local calls.
+  (let* ((graph (workbench-graph-read
+                 (json-serialize
+                  '(:version 1 :kind "explore" :languages ["elisp"] :skipped 0 :ambiguous 1
+                    :scope ["orders.el" "lib/orders.el" "test.el"]
+                    :nodes [[0 1 "run" "entry" 8] [0 10 "parse" "definition" 12]
+                            [0 14 "parse" "definition" 19] [0 20 "save" "definition" 23]
+                            [0 24 "ping" "definition" 27] [0 28 "pong" "definition" 32]
+                            [0 36 "isolated" "definition" 39] [0 42 "hook/ready" "hook" 0]
+                            [1 1 "parse" "definition" 4] [2 10 "test/run" "test" 12]]
+                    :edges [[0 1] [1 3] [2 3] [4 5] [5 4] [7 0] [0 8] [8 0] [9 0] [6 8]]
+                    :possible [[0 2 5 "conditional"] [0 8 6 "conditional"]]))))
+         (nodes (workbench-graph-nodes graph))
+         (verified (workbench-graph-observed graph (list (cons (aref nodes 1) (aref nodes 3))) 'local)))
+    (workbench-graph-page (list :graph verified)
+                          (workbench-graph-focus verified (aref nodes 0)) 'file nil nil)))
+
+(ert-deftest chiasmus-file/follows-real-identities-and-separates-external-links ()
+  (let* ((page (workbench-test-local-file)) (graph (plist-get page :graph))
+         (nodes (workbench-graph-nodes graph)))
+    (should (workbench-graph-file-map-p page))
+    (should (= 8 (length (plist-get page :items))))
+    (should (equal (mapcar #'car (plist-get page :right)) (list (aref nodes 1) (aref nodes 2))))
+    (should (equal (mapcar #'car (plist-get page :left)) (list (aref nodes 7))))
+    (should (equal (plist-get page :outside) '(2 . 1)))
+    (should (equal '(static static possible) (mapcar (lambda (r) (nth 3 r)) (workbench-graph-relations page))))
+    (let ((totals (plist-get page :local-totals)))
+      (should (= 5 (alist-get 'static totals)))
+      (should (= 1 (alist-get 'observed totals)))
+      (should (= 1 (alist-get 'possible totals))))
+    (let ((entry (workbench-graph-page page (plist-get page :focus) 'function nil nil)))
+      (should (assq (aref nodes 8) (plist-get entry :right)))
+      (should (assq (aref nodes 8) (plist-get entry :left)))
+      (should (memq (aref nodes 9) (plist-get (plist-get entry :impact) :tests))))
+    (should (memq (aref nodes 8) (mapcar (lambda (c) (plist-get c :item))
+                                         (plist-get (workbench-flow-start page) :items))))))
+
+(ert-deftest chiasmus-file/one-box-per-definition-cycles-and-filters-do-not-move-cards ()
+  (let* ((page (workbench-test-local-file)) (graph (plist-get page :graph))
+         (workbench-graph--views nil) (area '(0 84 1380 540))
+         (view (workbench-graph-viewport page area)) (layout (plist-get view :layout))
+         (boxes (workbench-graph-layout-boxes layout))
+         (nodes (workbench-graph-nodes graph))
+         (x (lambda (id) (car (gethash (aref nodes id) boxes)))))
+    (should (= 8 (hash-table-count boxes)))
+    (should-not (gethash (aref nodes 8) boxes))
+    (should (< (funcall x 7) (funcall x 0) (funcall x 1) (funcall x 3)))
+    (should (= (funcall x 4) (funcall x 5)))
+    (should (gethash (aref nodes 6) boxes))
+    (let (used)
+      (dolist (item (plist-get page :items))
+        (pcase-let ((`(,x ,y ,w ,h) (gethash item boxes)))
+          (should (<= 0 x (+ x w) (workbench-graph-layout-width layout)))
+          (should (<= 0 y (+ y h) (workbench-graph-layout-height layout)))
+          (pcase-dolist (`(,left ,top) used)
+            (should (or (>= (abs (- x left)) w) (>= (abs (- y top)) h))))
+          (push (list x y) used))))
+    (pcase-dolist (`(,filter ,expected) '((nil 7) (possible 1) (observed 1) (static 5)))
+      (let* ((projection (workbench-graph-project graph filter))
+             (next (workbench-graph-page (list :graph projection) (plist-get page :focus) 'file nil nil))
+             (same (workbench-graph-viewport next area)) (count 0))
+        (should (eq (plist-get same :layout) layout))
+        (workbench-graph-each-edge (append same next)
+         (lambda (a b _side kind)
+           (should (and a b (or (not filter) (eq kind filter))))
+           (cl-incf count)))
+        (should (= count expected))
+        ;; Canvas uses the bulk fast path for inactive edges.
+        (workbench-graph-each-edge (append same next) #'ignore
+          (lambda (paths _kind) (should (car paths))))))))
+
+(ert-deftest chiasmus-file/no-links-keeps-rows-separate-and-new-files-invalidate-the-layout ()
+  (let* ((page (workbench-test-local-file)) (graph (plist-get page :graph))
+         (workbench-graph--views nil) (area '(0 84 1250 460))
+         (first (workbench-graph-viewport page area))
+         (target (aref (workbench-graph-nodes graph) 8))
+         (next (workbench-graph-page page (workbench-graph-focus graph target) 'file nil nil))
+         (view (workbench-graph-viewport next area)))
+    (should (workbench-graph-file-map-p next))
+    (should-not (eq (plist-get first :layout) (plist-get view :layout)))
+    (should-not (workbench-graph-relations next))
+    (should (equal (list target) (workbench-graph-visible-items view)))))
+
+(ert-deftest chiasmus-file/long-chain-and-back-edge-have-bounded-iterative-layout ()
+  (let* ((n 1100)
+         (graph (workbench-graph-read
+                 (json-serialize
+                  (list :version 1 :kind "explore" :languages ["python"] :skipped 0 :ambiguous 0
+                        :scope ["batch.py"]
+                        :nodes (vconcat (cl-loop for i from 1 to n
+                                                 collect (vector 0 i (format "step%d" i) "definition" i)))
+                        :edges (vconcat (cl-loop for i from 1 below n collect (vector (1- i) i))
+                                        [[1099 1097]])))))
+         (nodes (workbench-graph-nodes graph))
+         (layout (workbench-graph-definition-layout graph (append nodes nil)))
+         (boxes (workbench-graph-layout-boxes layout)))
+    (should (= (hash-table-count boxes) n))
+    (should (< (car (gethash (aref nodes 0) boxes)) (car (gethash (aref nodes 1097) boxes))))
+    (should (= (car (gethash (aref nodes 1097) boxes)) (car (gethash (aref nodes 1099) boxes))))))
+
+(ert-deftest chiasmus-file/manual-zoom-survives-selecting-neighbours-even-on-a-flow ()
+  (let* ((file (workbench-test-local-file)) (area '(0 84 1400 570))
+         (workbench-graph--views nil))
+    (dolist (page (list file (workbench-flow-start file)))
+      (let* ((workbench-graph--display (workbench-graph-viewport page area))
+             (next (if (eq page file)
+                       (workbench-graph-page page (workbench-graph-focus (plist-get page :graph)
+                                                                         (caar (plist-get page :right)))
+                                             'file nil nil)
+                     (workbench-flow-move page 'right t))))
+        (should (<= (aref (plist-get workbench-graph--display :camera) 2) 1.0))
+        (workbench-graph-adjust .7 nil)
+        (should (< (aref (plist-get (workbench-graph-viewport next area) :camera) 2) .8))))))
+
+(provide 'test-chiasmus-file)
+;;; test-chiasmus-file.el ends here
