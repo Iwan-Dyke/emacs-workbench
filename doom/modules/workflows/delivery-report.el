@@ -76,23 +76,34 @@ Keep today's Stories first, then other active work, then Next and Done."
             (seq-sort-by (lambda (i) (or (workbench-delivery--time (plist-get i :resolved)) 0))
                          #'> done))))
 
-(defun workbench-delivery--report-slice (tickets data)
+(defun workbench-delivery--resolution-index (data)
+  "Index fallback completion evidence by key for this snapshot of DATA.
+Use a hit in a day queue first, then the first verified history timestamp,
+then a week hit. The issue's own resolution timestamp outranks all three."
+  (let ((index (make-hash-table :test 'equal))
+        (history (plist-get data :history)))
+    (cl-flet ((remember (row value)
+                (let ((key (plist-get row :key)))
+                  (unless (gethash key index) (puthash key value index)))))
+      (dolist (day '(:today :yesterday))
+        (dolist (row (workbench-delivery--rows data day)) (remember row day)))
+      (when (and (plist-get history :fetched) (not (plist-get history :error)))
+        (dolist (row (plist-get history :rows)) (remember row (plist-get row :time))))
+      (dolist (week '(:recent :workflow-week))
+        (dolist (row (workbench-delivery--rows data week)) (remember row :week))))
+    index))
+
+(defun workbench-delivery--report-slice (tickets data &optional resolutions)
   "Project TICKETS onto the working view at DATA's collection time.
 Keep the full joined list for ownership, search, Feature totals and WIP.
-Bucket each ticket once, preserving Jira rank within each priority.
+Share RESOLUTIONS across workflows, preserving Jira rank within each priority.
 An edit, a comment and an undated Done status cannot date a completion."
   (let* ((checked (or (plist-get data :checked) (float-time)))
          (today (workbench-delivery--date-of checked))
          (yesterday (workbench-delivery--previous-date checked))
          (since (- checked (* 7 86400)))
-         (resolved-today (workbench-delivery--keys (workbench-delivery--rows data :today)))
-         (resolved-yesterday (workbench-delivery--keys (workbench-delivery--rows data :yesterday)))
-         (resolved-week (workbench-delivery--keys (append (workbench-delivery--rows data :recent)
-                                                         (workbench-delivery--rows data :workflow-week))))
-         (history (plist-get data :history))
-         (records (and (plist-get history :fetched) (not (plist-get history :error))
-                       (plist-get history :rows)))
-         violations investigate other next finished previous earlier undated expired)
+         (fallback (or resolutions (workbench-delivery--resolution-index data)))
+         (undated 0) violations investigate other next finished previous earlier expired)
     (dolist (issue tickets)
       (let ((state (plist-get issue :state))
             (band (plist-get (plist-get issue :pace) :band)))
@@ -102,36 +113,54 @@ An edit, a comment and an undated Done status cannot date a completion."
          ((or (eq state 'done)
               (and (eq state 'unknown) (workbench-delivery--done-status-p issue)))
           (let* ((key (plist-get issue :key))
-                 (time (or (workbench-delivery--time (plist-get issue :resolved))
-                           ;; The first child search may omit the resolution
-                           ;; already present in verified account history.
-                           (unless (or (member key resolved-today) (member key resolved-yesterday))
-                             (plist-get (seq-find (lambda (record) (equal key (plist-get record :key)))
-                                                  records) :time))))
+                 (value (or (workbench-delivery--time (plist-get issue :resolved))
+                            (gethash key fallback)))
+                 (time (and (numberp value) value))
                  (date (and time (<= time checked) (workbench-delivery--date-of time))))
             (cond
              ((and time (< time since)) (push key expired))
-             ((or (equal date today) (and (not time) (member key resolved-today)))
-              (push (cons "Today" issue) finished))
-             ((or (equal date yesterday) (and (not time) (member key resolved-yesterday)))
-              (push (cons "Yesterday" issue) previous))
+             ((or (equal date today) (eq value :today))
+              (push (cl-list* :completed-label "Today" issue) finished))
+             ((or (equal date yesterday) (eq value :yesterday))
+              (push (cl-list* :completed-label "Yesterday" issue) previous))
              (date
-              (push (cons (format-time-string "%d %b" (seconds-to-time time)
-                                              workbench-delivery-time-zone) issue) earlier))
-             ((and (not time) (member key resolved-week))
-              (push (cons "Past 7 days" issue) earlier))
-             (t (push issue undated)))))
+              (let ((label (format-time-string "%d %b" (seconds-to-time time) workbench-delivery-time-zone)))
+                (push (cl-list* :completed-label label issue) earlier)))
+             ((eq value :week)
+              (push (cl-list* :completed-label "Past 7 days" issue) earlier))
+             (t (cl-incf undated)))))
          ((eq band 'violation) (push issue violations))
          ((and (eq state 'next) (not (plist-get issue :local))) (push issue next))
          ((plist-get issue :type-violation) (push issue violations))
          ((or (eq band 'past-target) (workbench-delivery--stale-p issue)) (push issue investigate))
          (t (push issue other)))))
-    (cl-flet ((dated (pairs)
-                (mapcar (lambda (pair) (append (list :completed-label (car pair)) (cdr pair)))
-                        (nreverse pairs))))
-      (list :current (append (nreverse violations) (nreverse investigate) (nreverse other)
-                             (nreverse next) (dated finished) (dated previous))
-            :earlier (dated earlier) :undated (length undated) :expired expired))))
+    (list :current (append (nreverse violations) (nreverse investigate) (nreverse other)
+                           (nreverse next) (nreverse finished) (nreverse previous))
+          :earlier (nreverse earlier) :undated undated :expired expired)))
+
+(defun workbench-delivery--finish-report (row data resolutions)
+  "Order the admitted tickets in ROW and apply its focus and type warnings.
+DATA and RESOLUTIONS describe one snapshot. An open Task can still need
+attention after the last Story closed, without creating a Feature slot."
+  (let* ((tickets (workbench-delivery--report-sort (nreverse (plist-get row :tickets))))
+         (report (workbench-delivery--report-slice tickets data resolutions))
+         (focus (plist-get row :focus))
+         (current (seq-find (lambda (ticket)
+                              (and (not (plist-get ticket :also-assigned))
+                                   (or (plist-get ticket :local)
+                                       (eq (plist-get ticket :state) 'active))))
+                            tickets)))
+    (when current
+      (setf (plist-get row :pull-ready) nil)
+      (when (or (not focus) (eq (plist-get focus :state) 'done))
+        (setf (plist-get row :focus) current))
+      (when (memq (plist-get row :state) '(empty done))
+        (setf (plist-get row :state) 'active)))
+    (setf (plist-get row :tickets) tickets
+          (plist-get row :report) report
+          (plist-get row :type-violations)
+          (seq-filter (lambda (i) (plist-get i :type-violation))
+                      (append (plist-get report :current) (plist-get report :earlier))))))
 
 (defun workbench-delivery--report-rows (rows data index ownership)
   "Populate ROWS with unique, scoped tickets from DATA and INDEX.
@@ -141,6 +170,7 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
   (let* ((owners (copy-hash-table (plist-get ownership :direct)))
          (features (plist-get ownership :features))
          (homes (copy-hash-table (plist-get ownership :homes)))
+         (resolutions (workbench-delivery--resolution-index data))
          (seen (make-hash-table :test 'equal))
          (families (plist-get ownership :families))
          (assigned (plist-get ownership :assigned))
@@ -207,29 +237,8 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
       (dolist (row rows)
         (dolist (issue (plist-get (plist-get row :delivered) :recent))
           (add issue row)))
-      (dolist (row rows)
-        (let* ((tickets (workbench-delivery--report-sort (nreverse (plist-get row :tickets))))
-               (report (workbench-delivery--report-slice tickets data))
-               (current (seq-find (lambda (ticket)
-                                    (and (not (plist-get ticket :also-assigned))
-                                         (or (plist-get ticket :local)
-                                             (eq (plist-get ticket :state) 'active))))
-                                  tickets)))
-          ;; An open Task or another Jira type can still need attention
-          ;; after the last Story closed. This never creates a Feature slot.
-          (when current
-            (setf (plist-get row :pull-ready) nil)
-            (when (or (not (plist-get row :focus))
-                      (eq (plist-get (plist-get row :focus) :state) 'done))
-              (setf (plist-get row :focus) current))
-            (when (memq (plist-get row :state) '(empty done))
-              (setf (plist-get row :state) 'active)))
-          (setf (plist-get row :tickets) tickets
-                (plist-get row :report) report
-                (plist-get row :type-violations)
-                (seq-filter (lambda (i) (plist-get i :type-violation))
-                            (append (plist-get report :current) (plist-get report :earlier)))))))
-    rows))
+      (dolist (row rows rows)
+        (workbench-delivery--finish-report row data resolutions)))))
 
 (defun workbench-delivery--delivery-day (row)
   "Return the recorded previous-day result for ROW without inferring activity."
