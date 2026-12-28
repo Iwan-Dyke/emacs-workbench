@@ -28,6 +28,7 @@
 (declare-function shr-next-link "shr")
 (declare-function shr-previous-link "shr")
 (defvar eww-data)
+(defvar workbench-action-local-entries)
 (defvar url-http-response-status)
 (defvar url-callback-function)
 (defvar url-callback-arguments)
@@ -419,6 +420,9 @@ EWW calls this in the transport buffer, before discarding its headers."
     (user-error "Profile changed. Open the page in this profile first"))
   (unless (memq (current-buffer) workbench-web--tabs)
     (setq-local workbench-web--managed (workbench-web--profile))
+    ;; Both finders use the same fixed labels. Page titles, addresses and
+    ;; bookmarks never become command names or completion history.
+    (setq-local workbench-action-local-entries workbench-web--page-keys)
     (setq workbench-web--tabs (append (seq-filter #'buffer-live-p workbench-web--tabs)
                                      (list (current-buffer))))
     (add-hook 'kill-buffer-hook #'workbench-web--forget nil t)

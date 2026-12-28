@@ -118,14 +118,20 @@
   (interactive)
   (workbench-repos--move -1))
 
+(defvar workbench-action-local-entries)
+(defconst workbench-repos--filter-actions
+  (cl-loop for filter in workbench-repos-filter-names for index from 1
+           collect (let ((choice filter))
+                     (list (number-to-string index)
+                           (lambda () (interactive) (workbench-repos--apply-filter choice))
+                           (format "Show %s repos" choice) "filter status repositories")))
+  "Keep numbered filters and their searchable actions in dashboard order.")
+
 (defconst workbench-repos--navigation
   (append workbench-panel-keys
           '(("j" workbench-repos-next) ("k" workbench-repos-previous)
             ("<down>" workbench-repos-next) ("<up>" workbench-repos-previous))
-          (cl-loop for filter in workbench-repos-filter-names for index from 1
-                   collect (let ((choice filter))
-                             (list (number-to-string index)
-                                   (lambda () (interactive) (workbench-repos--apply-filter choice))))))
+          (cl-loop for (key command) in workbench-repos--filter-actions collect (list key command)))
   "Direct keyboard equivalents for the summary filters and row navigation.")
 
 (defvar workbench-repos-mode-map (make-sparse-keymap))
@@ -137,6 +143,7 @@
 
 (define-derived-mode workbench-repos-mode special-mode "Repos"
   "Major mode for the workbench repos dashboard."
+  (setq-local workbench-action-local-entries workbench-repos--filter-actions)
   (workbench-view-highlight-rows #'workbench-repos--path-at-point)
   ;; The inline vtable heading ends just before the row's safety padding.
   (face-remap-add-relative 'header-line :extend t)

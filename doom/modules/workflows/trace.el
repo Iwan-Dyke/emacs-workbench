@@ -94,7 +94,7 @@
                (or (not (workbench--workspace-directory))
                    (equal (workbench-context--directory (workbench--workspace-directory))
                           (workbench-context--scope-root workbench-trace--scope))))
-    (user-error "Open Trace with SPC a t in this project")))
+    (user-error "Open Trace with SPC c T in this project")))
 
 (defun workbench-trace--watch-buffer (buffer)
   "Remember BUFFER's initial state when opened or previewed during this trace."
@@ -287,11 +287,13 @@
 
 (workbench-view-bind-keys
  workbench-trace-mode-map
- '(("RET" workbench/trace-visit) ("n" workbench/trace-next) ("p" workbench/trace-previous)
+ '(("RET" workbench/trace-visit)
+   (("j" "<down>" "n") workbench/trace-next) (("k" "<up>" "p") workbench/trace-previous)
    (("TAB" "<tab>") workbench/trace-section)
-   ("o" workbench/trace-preview) ("f" workbench/trace-from)
-   ("t" workbench/trace-target) ("g" workbench/trace-refresh)
-   ("y" workbench/trace-copy-review) ("q" workbench/trace-quit))
+   (("i" "o") workbench/trace-preview) ("f" workbench/trace-from)
+   ("t" workbench/trace-target) (("r" "g") workbench/trace-refresh)
+   ("y" workbench/trace-copy-review) ("q" workbench/trace-quit)
+   ("?" workbench/find-action))
  'workbench-trace-mode)
 ;; Text buttons take precedence over the mode map for terminal TAB.
 (define-key workbench-trace-mode-map [remap forward-button] #'workbench/trace-section)

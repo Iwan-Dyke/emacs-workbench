@@ -211,7 +211,8 @@ test_repos_workspace() {
                      (let ((action (cdr (assoc (cadr entry) rows))))
                        (and action (equal (workbench-action-keys action) (list (car entry)))
                             (eq (workbench-action-command action) (key-binding (car entry))))))
-                   (quote (("r" "Refresh repos locally") ("f" "Cycle repo filter")
+                   (quote (("1" "Show all repos") ("2" "Show dirty repos") ("6" "Show unknown repos")
+                           ("r" "Refresh repos locally") ("f" "Cycle repo filter")
                            ("s" "Change repo sort order") ("c" "Clear repo search and filter")
                            ("!" "Find next failed repo") ("x" "Stop pending repo operations")
                            ("P" "Preview all eligible repo pulls")))))))'
@@ -236,7 +237,7 @@ test_repos_workspace() {
                (workbench/open-repos)
                (and opened (equal (workbench-repos--path-at-point) path)))))'
 
-    assert_true "SPC p o uses the selected checkout and SPC w d retains both tool panes" \
+    assert_true "SPC p o uses the selected checkout and SPC P h retains both tool panes" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (set-buffer (window-buffer))
            (let ((path (workbench-repos--path-at-point)))
@@ -250,7 +251,7 @@ test_repos_workspace() {
                    (let ((tree (workbench--treemacs-window)) (agent (workbench--project-ai-window)))
                      (workbench--select-main-window)
                      (find-file (expand-file-name "README.md" path))
-                     (call-interactively (key-binding (kbd "SPC w d")))
+                     (call-interactively (key-binding (kbd "SPC P h")))
                      (and (derived-mode-p (quote workbench-project-dashboard-mode))
                           (file-equal-p path workbench--dashboard-directory)
                           (let ((roots (treemacs-workspace->projects (treemacs-current-workspace))))

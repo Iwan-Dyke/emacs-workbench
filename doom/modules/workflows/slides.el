@@ -135,7 +135,7 @@
        "            /             Jump by title    1–4          Follow choice\n\n")
      "  Present   f             Controls          F11          Full screen\n"
      "            b             Blank / resume    "
-     (if text-only "SPC w t      Change theme" "v            Text / auto")
+     (if text-only "SPC e t      Change theme" "v            Text / auto")
      "\n\n"
      "  Browse    TAB           Focus tree        L            Slide library\n"
      (when (and (not text-only) (workbench-slide-library--pair))
@@ -144,7 +144,7 @@
      (if workbench-slides--preview-label
          (concat "  Preview   " workbench-slides--preview-label
                  "   e  Return to note   E  Export public PNGs\n\n")
-       (concat "            d             Example decks     g            Reload saved deck\n"
+       (concat "            d             Example decks     r            Reload saved deck\n"
                (if office "            PowerPoint previews are read-only.\n\n"
                  "            e             Edit source       E            Export PNGs\n\n")))
      "  Return    ? / q         Close this guide. Press q on a slide to leave."
@@ -152,16 +152,22 @@
                              (and (plist-get (workbench-slides--page) :raster-failed) "render"))))
        (concat "\n\n  PowerPoint text    " (workbench-slides--explain reason))))))
 
+(defvar workbench-action-local-entries)
+
 (defun workbench-slides--render ()
   "Redraw the selected slide entirely from the in-memory deck."
   (unless (derived-mode-p 'workbench-slides-mode)
-    (user-error "Open Slides with SPC w v first"))
+    (user-error "Open Slides with SPC f v first"))
   (let* ((inhibit-read-only t)
          (page (workbench-slides--page))
          (text (concat (propertize (or (plist-get page :title) "") 'face 'workbench-slides-title)
                        "\n\n" (plist-get page :body))))
     (when (workbench-view-text-only-p)
       (setq workbench-slides--image nil))
+    (setq-local workbench-action-local-entries
+                (unless workbench-slides--panel
+                  (workbench-view-numbered-actions "Follow slide choice" 'workbench-slides-choose
+                                                  (min 4 (length (plist-get page :choices))))))
     (erase-buffer)
     (setq header-line-format (and workbench-slides--controls (not workbench-slides--panel)
                                   '(:eval (workbench-slides--header)))
@@ -174,7 +180,7 @@
       (insert "\n  Opening PowerPoint…    q cancel"))
      (workbench-slides--failure
       (insert "\n  " (propertize "PowerPoint unavailable" 'face 'warning)
-              "\n\n  " (cdr workbench-slides--failure) "\n\n  g retry    L library    q return"))
+              "\n\n  " (cdr workbench-slides--failure) "\n\n  r retry    L library    q return"))
      ((null page) (insert "\n  L library    o open    d examples"))
      ((workbench-slides--waiting-p page)
       (setq workbench-slides--image nil)
@@ -292,7 +298,7 @@
   (interactive)
   (workbench-slides--ready)
   (when (plist-get workbench-slides--deck :powerpoint)
-    (user-error "PowerPoint is read-only. Use L for the library or g to reload"))
+    (user-error "PowerPoint is read-only. Use L for the library or r to reload"))
   (let ((page (workbench-slides--page)))
     (cond (workbench-slides--preview-label (quit-window t))
           ((not (plist-get page :begin)) (find-file (plist-get page :image)))
@@ -407,8 +413,8 @@ slides already loaded in the viewer, never source buffers or speaker notes."
           (if split '("f" . "present") '("f" . "hide bar")) '("b" . "blank")
           (unless preview '("o" . "open")) (unless preview '("d" . "examples"))
           (unless office (if preview '("e" . "note") '("e" . "source")))
-          (unless preview '("g" . "reload"))
-          (cond ((workbench-view-text-only-p) '("SPC w t" . "theme"))
+          (unless preview '("r" . "reload"))
+          (cond ((workbench-view-text-only-p) '("SPC e t" . "theme"))
                 (workbench-slides--text '("v" . "auto")) (t '("v" . "text"))))))
 
 (defun workbench-slides--hint (key action)
@@ -461,12 +467,12 @@ slides already loaded in the viewer, never source buffers or speaker notes."
    (("p" "k" "h" "<left>" "<prior>") workbench-slides-previous)
    ("<home>" workbench-slides-first) ("<end>" workbench-slides-last)
    (("1" "2" "3" "4") workbench-slides-choose)
-   ("/" workbench-slides-jump) ("g" workbench-slides-reload)
+   ("/" workbench-slides-jump) (("r" "g") workbench-slides-reload)
    ("e" workbench-slides-source) ("f" workbench-slides-present)
    ("?" workbench-slides-guide) ("b" workbench-slides-blank) ("d" workbench-slides-demo)
    ("E" workbench-slides-export) ("T" workbench-slide-library-toggle-thumbnails)
    (("TAB" "<tab>") workbench-slide-library-focus) ("L" workbench/open-slide-library)
-   ("v" workbench-slides-toggle-text) ("o" workbench-slides-open-file)
+   (("v" "C-c v") workbench-slides-toggle-text) ("o" workbench-slides-open-file)
    ("q" workbench-slides-quit))
  'workbench-slides-mode)
 

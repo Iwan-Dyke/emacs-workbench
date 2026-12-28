@@ -3,7 +3,7 @@
 
 test_trace() {
     info "── Local feature trace ──"
-    assert_true "SPC a t opens Trace beside the project agent without sharing" \
+    assert_true "SPC c T opens Trace beside the project agent without sharing" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (+workspace-switch "trace-test" t)
            (find-file (expand-file-name "doom/modules/tools/editor-context.el"
@@ -17,8 +17,16 @@ test_trace() {
                                                (window-buffer (workbench--project-ai-window)))
                    workbench-trace-program (getenv "WORKBENCH_TEST_LAUNCHER"))
              (save-excursion (goto-char (point-max)) (insert "\n;; unsaved draft\n"))
-             (execute-kbd-macro (kbd "SPC a t"))
+             (execute-kbd-macro (kbd "SPC c T"))
              (and (eq major-mode (quote workbench-trace-mode))
+                  (eq (key-binding "?") (quote workbench/find-action))
+                  (eq (key-binding "r") (key-binding "g"))
+                  (eq (key-binding "n") (key-binding "j"))
+                  (eq (key-binding "p") (key-binding "k"))
+                  (eq (key-binding "i") (key-binding "o"))
+                  (equal (workbench-action-keys
+                          (cdr (assoc "Preview the selected location" (workbench-actions--choices))))
+                         (list "i" "o"))
                   (eq (window-parameter nil (quote window-side)) (quote bottom))
                   (eq editor workbench-trace--editor)
                   (equal workbench-trace--target "workbench-context--selection")
@@ -47,7 +55,7 @@ test_trace() {
                                "workbench/preview-ai-context")
                         (string-match-p "unsaved" (workbench-trace--header))
                         (plist-get workbench-trace--data :relatedTests)
-                        (progn (execute-kbd-macro (kbd "n o"))
+                        (progn (execute-kbd-macro (kbd "j i"))
                                (and (eq (current-buffer) view)
                                     (with-selected-window source
                                       (looking-at-p "(defun workbench-context--inspect"))))))))'

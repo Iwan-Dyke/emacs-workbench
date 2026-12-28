@@ -123,7 +123,7 @@
                '("/  Match name and path" "f  Filter folder" "c  Clear" "s  Sort files"
                  "i  Details" "o  Open file" "a  Add folder" "D  Forget folder"
                  "r  Rescan" "R  Scan one source" "[ / ]  Page")
-               (if (workbench-view-text-only-p) '("SPC w t  Theme") '("C-c v  Toggle Canvas"))
+               (if (workbench-view-text-only-p) '("SPC e t  Theme") '("C-c v  Toggle Canvas"))
                '("+/-/0  Zoom" "?  Hide help" "q  Return"))
        workbench-slide-library--width))
     (when workbench-slide-library--notice

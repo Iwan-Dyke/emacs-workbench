@@ -52,6 +52,7 @@
 
 (defvar-local workbench-web--columns 0)
 (defvar-local workbench-web--rows nil)
+(defvar workbench-action-local-entries)
 
 (defun workbench-web--paint (brush width profile provider)
   "Draw the local address launcher in the active Workbench palette."
@@ -157,6 +158,9 @@
                          (concat "Search with " (if (equal host "html.duckduckgo.com") "DuckDuckGo" host)))
                      "Direct addresses only"))
          (name (concat (upcase profile) "   /   EWW")))
+    (setq-local workbench-action-local-entries
+                (workbench-view-numbered-actions "Switch to Web tab" 'workbench-web-number
+                                                (min 5 (length tabs))))
     (erase-buffer)
     (let ((graphic (workbench-panel-insert
                     (lambda (_) 174)
@@ -164,8 +168,8 @@
                     (concat name "   Workbench Web   " provider) t)))
       (setq workbench-web--columns (workbench-web--width) workbench-web--rows nil
             header-line-format (if (> workbench-web--columns 68)
-                                   "   j/k  Move     RET  Open     a  Address     b  Tabs     q  Return"
-                                 "   j/k Move   RET Open   q Return"))
+                                   "   j/k  Move    RET  Open    a  Address    b  Tabs    ?  Keys    q  Return"
+                                 "   j/k Move   RET Open   ? Keys   q Return"))
       (workbench-panel-style-selection graphic)
       (unless graphic
         (insert "\n   " (propertize "Workbench Web" 'face 'bold)
@@ -219,8 +223,9 @@
   (append '(("/" workbench/web-search) ("o" workbench/web-open-url)
             ("a" workbench/web-go) ("C-c l" workbench/web-go)
             ("B" workbench-web-bookmarks) ("D" workbench-web-unsave)
-            ("C-c r" workbench-web--render) ("b" workbench-web-pages) ("q" workbench-web-leave)
-            ("j" workbench-web-next) ("k" workbench-web-previous)
+            (("r" "C-c r") workbench-web--render) ("b" workbench-web-pages) ("q" workbench-web-leave)
+            ("?" workbench/find-action)
+            (("j" "<down>") workbench-web-next) (("k" "<up>") workbench-web-previous)
             ("TAB" workbench-web-next) ("<tab>" workbench-web-next)
             ("<backtab>" workbench-web-previous)
             ("RET" push-button) ("<return>" push-button))

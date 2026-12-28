@@ -87,7 +87,8 @@
 (workbench-view-bind-keys
  workbench-project-dashboard-mode-map
  (append (cl-loop for (key _label command) in workbench--dashboard-actions collect (list key command))
-         workbench-panel-keys '(("TAB" forward-button) ([backtab] backward-button)))
+         workbench-panel-keys '(("TAB" forward-button) ([backtab] backward-button)
+                                ("?" workbench/find-action)))
  'workbench-project-dashboard-mode)
 
 (defun workbench--dashboard-after-pull (path)

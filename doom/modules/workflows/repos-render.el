@@ -398,7 +398,7 @@ The commands themselves remain available in every layout."
                                  ("u" (length all))
                                  ("P" (cl-count-if #'workbench-repos--pullable-p all)))
                    when (and (equal key "C-c v") (workbench-view-text-only-p))
-                   do (setq key "SPC w t" label "theme")
+                   do (setq key "SPC e t" label "theme")
                    collect (cons key (concat (propertize (format "[%s]" key)
                                                          'face 'font-lock-keyword-face)
                                              " " label (when count (format " (%d)" count))))))

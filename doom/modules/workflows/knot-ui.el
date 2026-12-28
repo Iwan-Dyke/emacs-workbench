@@ -485,6 +485,7 @@
  '((("TAB" "<tab>") forward-button)
    ("<backtab>" backward-button)
    (("RET" "<return>") push-button)
+   ("?" workbench/find-action)
    ("/" workbench-knot--page-search)
    ("b" workbench-knot--page-sidebar)))
 

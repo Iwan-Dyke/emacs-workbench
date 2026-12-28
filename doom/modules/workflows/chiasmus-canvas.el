@@ -305,7 +305,7 @@
     (workbench-map--rule (1+ x) (+ y 52) (- w 2))
     (if (not lines)
         (workbench-map--label (+ x 26) (+ y 97)
-                              (if item "Source unavailable or changed. Press g to refresh."
+                              (if item "Source unavailable or changed. Press r to refresh."
                                 "No test links found in this scope. Coverage is unknown.")
                               1 (if item :warn :dim) (- w 52))
       (workbench-map--hit x y w h 'open)
@@ -374,7 +374,7 @@
     (workbench-map--label 924 254 "SELECTED SYMBOL" 0 :active)
     (workbench-map--label 924 298 (or (plist-get target :name) "No definitions mapped") 10 :ink 544)
     (workbench-map--label 924 334 (or (cadr lines) (car lines)
-                                      (if target "Source unavailable. Press g to refresh."
+                                      (if target "Source unavailable. Press r to refresh."
                                         "Press RET to open the saved file.")) 1 :low 540)
     (workbench-map--rule 924 377 532)
     (workbench-map--group 924 411 540 "INCOMING" (mapcar #'car (plist-get page :left)) 3 :low)

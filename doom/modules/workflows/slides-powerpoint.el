@@ -61,7 +61,7 @@ Set to nil for text only.  Browsing and opening never launch Office."
     ("trust" "Press g in the viewer to render this deck only if you trust it.")
     ("disabled" "PowerPoint graphics are disabled in this profile.")
     ("terminal" (if (workbench-view-text-only-p)
-                    "Choose a graphical theme with SPC w t to enable previews."
+                    "Choose a graphical theme with SPC e t to enable previews."
                   "Press g to request a preview of a trusted deck."))
     ("linked" "Active content or external media. Office rendering skipped.")
     ("mismatch" "The renderer returned a different slide count.")

@@ -22,9 +22,9 @@
               ((or modified (/= (buffer-chars-modified-tick buffer) tick)) (setq stale t)))))
     (let* ((width (window-body-width))
            (hint (cond ((< width 60) "  q close")
-                       ((not data) "  t target   f from   g retry   q close")
-                       ((< width 100) "  RET jump   g refresh   q close")
-                       (t "  RET jump   o preview   g refresh   q close")))
+                       ((not data) "  t target   f from   r retry   q close")
+                       ((< width 100) "  RET jump   r refresh   q close")
+                       (t "  RET jump   i preview   r refresh   q close")))
            (warning (cond (dirty "unsaved edits excluded") (stale "changed since trace")))
            (count (length (plist-get data :scope))))
       (concat (propertize " Trace " 'face 'bold)
@@ -107,7 +107,7 @@
                                 (length (plist-get data :callers)) (length (plist-get data :callees))
                                 (length (plist-get data :indirect)) (length (plist-get data :hooks))
                                 (length (plist-get data :relatedTests))) 'face 'shadow))
-    (insert (propertize "  n/p move   TAB next section   f from   t target   y copy review\n"
+    (insert (propertize "  j/k move   TAB next section   f from   t target   y copy review\n"
                         'face 'shadow))
     (unless (zerop (+ skipped ambiguous omitted))
       (insert "  " (propertize

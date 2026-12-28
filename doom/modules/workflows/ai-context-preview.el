@@ -93,7 +93,8 @@
 
 (workbench-view-bind-keys
  workbench-ai-preview-mode-map
- '(("q" workbench/quit-ai-preview) (("TAB" [tab]) workbench/toggle-ai-preview-json))
+ '(("q" workbench/quit-ai-preview) (("TAB" [tab]) workbench/toggle-ai-preview-json)
+   ("?" workbench/find-action))
  'workbench-ai-preview-mode)
 
 (defun workbench-context--show-preview (view)

@@ -77,7 +77,7 @@
         (if (buffer-modified-p buffer) (setq dirty t)
           (when (time-less-p workbench-chiasmus--started (with-current-buffer buffer (visited-file-modtime)))
             (setq saved t)))))
-    (cond (saved "Saved changes · g refresh") (dirty "Unsaved edits excluded"))))
+    (cond (saved "Saved changes · r refresh") (dirty "Unsaved edits excluded"))))
 
 (defun workbench-chiasmus--preview (item)
   "Read a few saved lines of ITEM without visiting the file or running modes."
@@ -184,7 +184,7 @@
   (workbench-chiasmus--require-owner)
   (unless (and workbench-chiasmus--page
                (equal workbench-chiasmus--policy workbench-context-exclude-regexp))
-    (user-error "Wait for a map or press g to refresh"))
+    (user-error "Wait for a map or press r to refresh"))
   workbench-chiasmus--page)
 
 (defun workbench-chiasmus--move (count)
@@ -356,7 +356,8 @@
    (("j" "<down>") workbench/chiasmus-next) (("k" "<up>") workbench/chiasmus-previous)
    ("RET" workbench/chiasmus-open) ("i" workbench/chiasmus-impact)
    (("TAB" "<tab>") workbench/chiasmus-section)
-   ("/" workbench/chiasmus-find) ("g" workbench/chiasmus-refresh)
+   ("/" workbench/chiasmus-find) (("r" "g") workbench/chiasmus-refresh)
+   ("?" workbench/find-action)
    (("v" "C-c v") workbench/chiasmus-toggle-text)
    ("<mouse-1>" workbench/chiasmus-click) ("q" workbench/chiasmus-hide))
  'workbench-chiasmus-mode)

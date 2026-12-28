@@ -56,7 +56,7 @@
                     (pcase level ('repo "Repository") ('impact "Change impact")
                       (_ (capitalize (symbol-name level))))) 'bold)
       (line "h/l level   j/k select   i impact   RET open   q hide" 'help-key-binding)
-      (line "/ find   g refresh   v view   ·   Static links from saved files" 'shadow)
+      (line "/ find   r refresh   v view   ·   Static links from saved files" 'shadow)
       (line (format "%s   ·   %s" (workbench-graph-language-label graph) (plist-get page :summary)) 'shadow)
       (when-let* ((status (plist-get page :status))) (line status 'warning))
       (when target
@@ -119,7 +119,7 @@
               (error nil))))
     (cond
      (notice (insert "\n  " (propertize "Chiasmus" 'face 'bold) "\n\n  " notice
-                     "\n\n  g refresh    q return to editor\n"))
+                     "\n\n  r refresh    q return to editor\n"))
      (workbench-graph--display
       (let ((margin (/ (- (car geometry) (car fit)) 2)))
         (when (> margin 2)
