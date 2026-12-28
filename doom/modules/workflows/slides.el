@@ -138,7 +138,7 @@
      (if text-only "SPC e t      Change theme" "v            Text / auto")
      "\n\n"
      "  Browse    TAB           Focus tree        L            Slide library\n"
-     (when (and (not text-only) (workbench-slide-library--pair))
+     (when (and workbench-slides--cache (not text-only) (workbench-slide-library--pair))
        "            T             Toggle thumbnails in the tree\n")
      "            o             Open deck\n"
      (if workbench-slides--preview-label
@@ -275,6 +275,16 @@
   (when (and file (fboundp 'clear-image-cache))
     (clear-image-cache file)))
 
+(defun workbench-slides--read-saved (file)
+  "Read FILE as data and tag a local text deck with its verified revision.
+Use the same revision check as PowerPoint before reusing its outline."
+  (let* ((stamp (unless (or (file-remote-p file) (file-directory-p file))
+                  (workbench-slides--stamp file)))
+         (deck (workbench-slides--read file)))
+    (when (and stamp (not (workbench-slides--same-revision-p file stamp)))
+      (user-error "The presentation changed while opening. Try again"))
+    (if stamp (plist-put deck :stamp stamp) deck)))
+
 (defun workbench-slides-reload (&optional offer)
   "Reload the saved deck.  Interactively OFFER trusted PowerPoint rendering."
   (interactive (list t))
@@ -287,7 +297,7 @@
      ((or workbench-slides--failure (plist-get workbench-slides--deck :powerpoint))
       (workbench-slides--import file (equal file (plist-get workbench-slides--deck :file)) offer))
      (t
-      (let ((deck (workbench-slides--read file)))
+      (let ((deck (workbench-slides--read-saved file)))
         (cl-loop for page across (plist-get deck :slides)
                  do (workbench-slides--flush-file (plist-get page :image)))
         (workbench-slides--install deck nil t)
@@ -547,7 +557,7 @@ The first visit outside a deck shows the example. Use a prefix to choose a file.
                        workbench-slides--example)))
          (office (and source (workbench-slides--powerpoint-p source)
                       (or (file-remote-p source) (not (file-directory-p source)))))
-         (deck (when (and source (not office)) (workbench-slides--read source)))
+         (deck (when (and source (not office)) (workbench-slides--read-saved source)))
          (pos (and file (equal buffer-file-name file) (point))))
     (when (and office (or (file-remote-p source) (file-symlink-p source)
                           (not (file-regular-p source)) (not (file-readable-p source))))

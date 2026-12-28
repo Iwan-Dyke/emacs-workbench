@@ -27,6 +27,9 @@
 (defvar workbench-slide-library--scan-root)
 (defvar workbench-slide-library--help)
 (defvar workbench-slide-library--page-size)
+(defvar nerd-icons-font-family)
+(defvar workbench-slide-library--icons nil)
+(declare-function find-font "font.c" (font-spec &optional frame) t)
 (defvar-local workbench-slide-library--width nil)
 (defvar-local workbench-slide-library--offset 0)
 (defvar-local workbench-slide-library--total 0 "Number of navigable rows, including folders and pages.")
@@ -111,15 +114,18 @@
     (when workbench-slide-library--limited
       (insert (propertize "  First 20,000 only   R scan one source   Newer files may be missing\n"
                           'face 'warning)))
-    (cond (workbench-slide-library--scan (insert "  Scanning local folders…\n"))
+    (cond ((eq (car-safe workbench-slide-library--scan) 'scan) (insert "  Scanning local folders…\n"))
           (workbench-slide-library--status
            (insert "  " (propertize workbench-slide-library--status 'face 'warning) "\n")))
     (when workbench-slide-library--help
       (insert "\n  " (propertize "Find a presentation" 'face 'bold) "\n")
+      (insert "  PowerPoint, Org and Slidev\n"
+              "  Plain decks can use these names\n  Talk.slides.org  ·  Talk.slidev.md\n\n")
       (workbench-insert-groups
        (append '("RET  Open" "TAB  Expand or fold" "h/l  Parent or child" "j/k  Move"
                  "t  Tree or all files")
-               (when (workbench-view-graphics-p) '("T  Thumbnails"))
+               (when (and workbench-slide-thumbnails--source (workbench-view-graphics-p))
+                 '("T  Thumbnails"))
                '("/  Match name and path" "f  Filter folder" "c  Clear" "s  Sort files"
                  "i  Details" "o  Open file" "a  Add folder" "D  Forget folder"
                  "r  Rescan" "R  Scan one source" "[ / ]  Page")
@@ -144,6 +150,10 @@
                       (t (truncate-string-to-width clean width nil nil "…")))))
     (concat (propertize shown 'face face) (make-string (max 0 (- width (string-width shown))) ?\s))))
 
+(defun workbench-slide-library--format (file)
+  (let ((ext (downcase (or (file-name-extension file) ""))))
+    (pcase ext ((or "md" "markdown") "Slidev") ("org" "Org") (_ (upcase ext)))))
+
 (defun workbench-slide-library--line (row)
   "Build a single selectable row or headings for a nil ROW."
   (let* ((w workbench-slide-library--width)
@@ -153,7 +163,8 @@
          (room (- w 2 (if type 7 0) (if date 13 0) (if size 10 0)))
          (folder (if (< room 25) 0 (floor (* room 0.45))))
          (title (- room folder))
-         (name (if path (file-name-base path) "Presentation"))
+         (name (cond ((not path) "Presentation") (type (file-name-base path))
+                     (t (file-name-nondirectory path))))
          (location (when path (workbench-slide-library--location
                                (directory-file-name (file-name-directory path)) root)))
          (head (lambda (key) (if (eq workbench-slide-library--sort key)
@@ -161,7 +172,7 @@
     (concat
      "  "
      (when type
-       (workbench-slide-library--cell (if path (upcase (file-name-extension path)) "Type")
+       (workbench-slide-library--cell (if path (workbench-slide-library--format path) "Type")
                                       7 (if path 'font-lock-type-face 'shadow)))
      (workbench-slide-library--cell name (- title 1) (if path 'default (funcall head 'name))) " "
      (when (> folder 0)
@@ -183,15 +194,22 @@
          (open "▾ ") (t "▸ "))
    'face 'font-lock-keyword-face 'slide-library-toggle t))
 
-(defun workbench-slide-library--symbol (folder open)
-  "Add a small folder or presentation glyph when the dashboard fonts exist."
-  (when (and (workbench-view-graphics-p) (>= workbench-slide-library--width 30))
-    (let ((icon (workbench-icon 'nerd-icons-mdicon
-                                (cond ((not folder) "nf-md-file_powerpoint_outline")
-                                      (open "nf-md-folder_open_outline")
-                                      (t "nf-md-folder_outline"))
-                                (if folder 'font-lock-keyword-face 'font-lock-constant-face))))
-      (unless (string-empty-p icon) (concat icon " ")))))
+(defun workbench-slide-library--symbol (folder open path)
+  "Add a format-specific glyph only when this frame can display it."
+  (when (and workbench-slide-library--icons (>= workbench-slide-library--width 30))
+    (let* ((name (if folder (if open "nf-md-folder_open_outline" "nf-md-folder_outline")
+                   (pcase (workbench-slide-library--format path)
+                     ("Org" "nf-md-file_document_outline")
+                     ("Slidev" "nf-md-presentation")
+                     (_ "nf-md-file_powerpoint_outline"))))
+           (icon (workbench-icon 'nerd-icons-mdicon name)))
+      (when (and (not (string-empty-p icon)) (char-displayable-p (aref icon 0)))
+        ;; Keep the icon's font family when applying the theme colour.
+        (let ((text (concat icon " ")))
+          (add-face-text-property 0 (length icon)
+                                  (if folder 'font-lock-keyword-face 'font-lock-constant-face)
+                                  nil text)
+          text)))))
 
 (defvar-local workbench-slide-library--page-starts nil)
 (defvar-local workbench-slide-library--current-line nil)
@@ -244,12 +262,13 @@
            (make-string (min indent (* 2 depth)) ?\s)
            (cond (page slide)
                  (row (concat (workbench-slide-library--arrow open)
-                              (workbench-slide-library--symbol folder open)))
+                              (workbench-slide-library--symbol folder open path)))
                  (t ""))))
          (title (cond ((not row) (if (workbench-slide-library--tree-p) "Folders and decks" "Presentations"))
                       (folder (if root (abbreviate-file-name (directory-file-name path))
                                 (file-name-nondirectory (directory-file-name path))))
                       (page (plist-get row :title))
+                      ((not details) (file-name-nondirectory path))
                       (t (file-name-base path))))
          (extra (cond ((null row) "Contents")
                       (folder (let ((n (plist-get row :count))) (format "%d deck%s" n (if (= n 1) "" "s"))))
@@ -257,7 +276,7 @@
                       ((and open workbench-slide-library--pages)
                        (let ((n (length workbench-slide-library--pages)))
                          (format "%d slide%s" n (if (= n 1) "" "s"))))
-                      (t (upcase (file-name-extension path)))))
+                      (t (workbench-slide-library--format path))))
          (file (and row (not kind))))
     (concat
      (make-string lead ?\s) prefix
@@ -298,17 +317,24 @@
    ((null workbench-slide-library--roots)
     (insert "\n  " (propertize "Where do you keep your slides?" 'face 'bold)
             "\n\n  a  Add a local folder to this profile.\n  o  Open a deck without adding its folder.\n"
-            "\n  Search matches file names and folders, including subfolders.\n"))
-   (workbench-slide-library--scan nil)
+            "\n  Find PowerPoint, Org and Slidev decks in this folder and its subfolders.\n"))
+   ((eq (car-safe workbench-slide-library--scan) 'scan) nil)
    (workbench-slide-library--rows (insert "\n  No matches. Press c to clear the search and folder.\n"))
    (workbench-slide-library--status (insert "\n  Check folder access and press r to retry.\n"))
-   (t (insert "\n  No PowerPoints found. Use a to add a folder or r to rescan.\n"))))
+   (t (insert "\n  No presentations found. Use a to add a folder or r to rescan.\n"
+              "  For plain text decks, try Talk.slides.org or Talk.slidev.md.\n"))))
 
 (defun workbench-slide-library--render (&optional select)
   "Keep selection and scroll across redraws. SELECT a row key or zero-based index.
 Only format one page of matches, even when thousands of decks are indexed."
   (workbench-slide-library--check-buffer)
   (let* ((inhibit-read-only t)
+         ;; A terminal daemon can report private-use glyphs as displayable
+         ;; even though a graphical client lacks the actual symbols font.
+         (workbench-slide-library--icons
+          (and (workbench-view-graphics-p) (bound-and-true-p nerd-icons-font-family)
+               (find-font (font-spec :family nerd-icons-font-family)
+                          (window-frame (workbench-view-window (current-buffer))))))
          (before (workbench-view-save-selections #'workbench-slide-library--selection))
          (starts (workbench-view-save-starts #'workbench-slide-library--selection))
          (positions (make-hash-table :test 'equal))

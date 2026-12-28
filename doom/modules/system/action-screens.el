@@ -48,7 +48,7 @@
     ("TAB" workbench/toggle-ai-preview-json "Toggle AI preview JSON")
     ("q" workbench/quit-ai-preview "Close AI preview")
     ("f" workbench-slides-present "Toggle presentation controls" "slides present hide tree")
-    ("o" workbench-slides-open-file "Open slides from a file" "PowerPoint")
+    ("o" workbench-slides-open-file "Open slides from a file" "PowerPoint Org Slidev")
     ("T" workbench-slide-library-toggle-thumbnails "Toggle slide thumbnails")
     ("C-x C-s" org-save-all-org-buffers "Save all Org buffers")))
 
@@ -194,7 +194,7 @@
      ("h" workbench/chiasmus-up "Go up a level" "zoom out folder parent")
      ("l" workbench/chiasmus-down "Go down a level" "zoom in file definition"))
     (workbench-slide-library-mode
-     ("/" workbench-slide-library-search "Find a PowerPoint" "search slides deck")
+     ("/" workbench-slide-library-search "Find a presentation" "search slides deck PowerPoint Org Slidev")
      ("j" workbench-slide-library-next "Next slide library row")
      ("k" workbench-slide-library-previous "Previous slide library row")
      ("h" workbench-slide-library-left "Collapse or move to parent" "folder tree")

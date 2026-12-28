@@ -102,7 +102,7 @@
      ("SPC n j" workbench-org/open-jira-file "Open jira.org" "tickets")
      ("SPC w g" workbench/open-repos "Show Repos dashboard" "repositories")
      ("SPC w b" workbench/open-web "Show Web start page" "browser eww")
-     ("SPC w l" workbench/open-slide-library "Browse PowerPoint slides" "presentation deck library")
+     ("SPC w l" workbench/open-slide-library "Browse slide library" "PowerPoint Org Slidev presentation decks")
      ("SPC f v" workbench/open-slides "Present slides" "presentation deck viewer" "SPC w v"))
     ("Tabs and sessions"
      ("SPC w x" workbench/close-workspace "Close workspace" "tab project" "SPC TAB d")

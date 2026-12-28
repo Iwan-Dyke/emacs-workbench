@@ -1,0 +1,97 @@
+;;; test-slide-watch.el --- Lifecycle of a monitored slide library -*- lexical-binding: t; -*-
+
+(require 'test-helper)
+(workbench-test-load-module "modules/workflows/slides-library-watch")
+
+(ert-deftest slide-watch/bursts-coalesce-and-delayed-events-cannot-revive-a-retired-watch ()
+  (workbench-test-with-temp-dir dir
+    (with-temp-buffer
+      (let ((owner (current-buffer)) (runs 0) callbacks removed)
+        (cl-letf (((symbol-function 'file-notify-add-watch)
+                   (lambda (_dir _flags callback) (push callback callbacks) (length callbacks)))
+                  ((symbol-function 'file-notify-valid-p) (lambda (_id) t))
+                  ((symbol-function 'file-notify-rm-watch)
+                   (lambda (id) (push id removed)
+                     (funcall (car callbacks) (list id 'stopped dir))))
+                  ((symbol-function 'get-buffer-window) (lambda (&rest _) t)))
+          (unwind-protect
+              (let ((refresh (lambda () (cl-incf runs))))
+                (workbench-slide-watch-update (vector dir) refresh)
+                (let ((first workbench-slide-watch--timer))
+                  (funcall (car callbacks) '(1 changed "build.log"))
+                  (should (eq first workbench-slide-watch--timer))
+                  (funcall (car callbacks) '(1 changed "sample.ORG"))
+                  (let ((coalesced workbench-slide-watch--timer))
+                    (should-not (eq first coalesced))
+                    (funcall (car callbacks) '(1 created "nested"))
+                    (funcall (car callbacks) '(1 renamed "a" "b"))
+                    (should (eq coalesced workbench-slide-watch--timer))
+                    (workbench-slide-watch--fire owner first)
+                    (should (zerop runs))
+                    (workbench-slide-watch--fire owner coalesced)
+                    (should (= runs 1))
+                    (funcall (car callbacks) '(1 deleted "folder"))
+                    (should workbench-slide-watch--pending)
+                    (should-not workbench-slide-watch--timer)
+                    (workbench-slide-watch-update (vector dir) refresh)
+                    (should (= 1 (length callbacks)))
+                    (should workbench-slide-watch--pending)
+                    (workbench-slide-watch--fire owner workbench-slide-watch--timer)
+                    (should (= runs 2))))
+                (workbench-slide-watch-update [] refresh)
+                (should (equal '(1) removed))
+                (workbench-slide-watch-update (vector dir) refresh)
+                (should (= 2 (length callbacks)))
+                (funcall (cadr callbacks) '(1 created "before.md"))
+                (should-not workbench-slide-watch--pending)
+                (let ((last workbench-slide-watch--timer))
+                  (workbench-slide-watch-stop)
+                  (should (equal '(2 1) removed))
+                  (funcall (car callbacks) '(2 created "late.md"))
+                  (workbench-slide-watch--fire owner last)
+                  (should-not workbench-slide-watch--timer)
+                  (should-not workbench-slide-watch--pending)
+                  (should (= runs 2))))
+            (workbench-slide-watch-stop)))))))
+
+(ert-deftest slide-watch/fallback-detects-returns-without-scanning-hidden-workspaces ()
+  (workbench-test-with-temp-dir dir
+    (with-temp-buffer
+      (let ((owner (current-buffer)) (runs 0) visible)
+        (cl-letf (((symbol-function 'file-notify-add-watch) (lambda (&rest _) (error "No watches")))
+                  ((symbol-function 'get-buffer-window) (lambda (&rest _) visible)))
+          (unwind-protect
+              (progn
+                (workbench-slide-watch-update (vector dir) (lambda () (cl-incf runs)))
+                (should (zerop (hash-table-count workbench-slide-watch--directories)))
+                (workbench-slide-watch--fire owner workbench-slide-watch--timer)
+                (should (zerop runs))
+                (should (timerp workbench-slide-watch--timer))
+                (setq visible t)
+                (workbench-slide-watch--fire owner workbench-slide-watch--timer)
+                (should (= runs 1))
+                (let ((workbench-slide-library-refresh-seconds nil))
+                  (workbench-slide-watch-update (vector dir) #'ignore)
+                  (should-not workbench-slide-watch--timer)
+                  (should-not workbench-slide-watch--directories)))
+            (workbench-slide-watch-stop)))))))
+
+(ert-deftest slide-watch/replaced-folder-needs-a-fresh-handle ()
+  (workbench-test-with-temp-dir root
+    (let ((dir (expand-file-name "slides" root)) (id 0) retired)
+      (make-directory dir)
+      (with-temp-buffer
+        (cl-letf (((symbol-function 'file-notify-add-watch) (lambda (&rest _) (cl-incf id)))
+                  ((symbol-function 'file-notify-valid-p) (lambda (_) t))
+                  ((symbol-function 'file-notify-rm-watch) (lambda (key) (push key retired))))
+          (unwind-protect
+              (progn
+                (workbench-slide-watch-update (vector dir) #'ignore)
+                (rename-file dir (expand-file-name "old" root))
+                (make-directory dir)
+                (workbench-slide-watch-update (vector dir) #'ignore)
+                (should (= 2 id))
+                (should (equal '(1) retired)))
+            (workbench-slide-watch-stop)))))))
+
+;;; test-slide-watch.el ends here

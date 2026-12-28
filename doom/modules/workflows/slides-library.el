@@ -12,6 +12,8 @@
          (expand-file-name "dashboard-canvas" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-library-tree
          (expand-file-name "slides-library-tree" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-library-watch
+         (expand-file-name "slides-library-watch" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-thumbnails
          (expand-file-name "slides-thumbnails" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-library-view
@@ -28,9 +30,14 @@
 (declare-function workbench-async-cancel "../tools/async-eval")
 
 (defcustom workbench-slide-library-roots nil
-  "Extra local folders to search recursively for PowerPoint files.
+  "Extra local folders to search recursively for PowerPoint, Org and Slidev decks.
 The interactive folder list is separate and private to the active profile."
   :type '(repeat directory) :group 'workbench :risky t)
+
+(defcustom workbench-slide-library-probe-text t
+  "Check the first 16 KiB of local Org and Markdown files for slide markers.
+Nil limits discovery to PowerPoints and explicitly named text decks."
+  :type 'boolean :group 'workbench :risky t)
 
 (defvar workbench-slide-library--name "*Slide Library*")
 (defvar-local workbench-slide-library--roots nil)
@@ -42,6 +49,8 @@ The interactive folder list is separate and private to the active profile."
   "One configured root selected for a temporary rescan, or nil for all.")
 (defvar-local workbench-slide-library--limited nil)
 (defvar-local workbench-slide-library--scan nil)
+(defvar-local workbench-slide-library--signature nil)
+(defvar-local workbench-slide-library--probes nil "Opaque text detection results, for this scan scope only.")
 (defvar-local workbench-slide-library--status nil)
 (defvar-local workbench-slide-library--help nil)
 (defconst workbench-slide-library--page-size 200)
@@ -122,24 +131,41 @@ The interactive folder list is separate and private to the active profile."
     (setq workbench-slide-library--scan nil)
     (workbench-async-cancel 'slides-scan)))
 
+(defun workbench-slide-library--stop ()
+  (workbench-slide-watch-stop)
+  (workbench-slide-library--cancel)
+  (setq workbench-slide-library--signature nil workbench-slide-library--probes nil))
+
 (defun workbench-slide-library--receive (token result)
   "Only a current scan can replace indexed names or report a failure."
   (when (eq token workbench-slide-library--scan)
     (setq workbench-slide-library--scan nil)
-    (let ((rows (plist-get result :rows)) (missing (plist-get result :unavailable)))
-      (if (not (and (vectorp rows) (natnump missing)))
+    (let* ((rows (plist-get result :rows)) (missing (plist-get result :unavailable))
+           (status workbench-slide-library--status)
+           (limited workbench-slide-library--limited)
+           (same (and workbench-slide-library--signature (plist-get result :unchanged)
+                      (equal workbench-slide-library--signature (plist-get result :signature))
+                      (natnump missing))))
+      (when workbench-slide-library--roots
+        (workbench-slide-watch-update (plist-get result :directories)
+                                      #'workbench-slide-library--auto-refresh))
+      (if (not (or same (and (vectorp rows) (natnump missing))))
           (setq workbench-slide-library--status
                 (concat (if workbench-slide-library--rows "Showing previous results. " "")
                         (workbench-slides--explain (plist-get result :error))))
-        (workbench-slide-library--set-rows (append rows nil))
-        (setq workbench-slide-library--limited (eq t (plist-get result :limited))
+        (unless same (workbench-slide-library--set-rows (append rows nil)))
+        (when (plist-member result :probes)
+          (setq workbench-slide-library--probes (plist-get result :probes)))
+        (setq workbench-slide-library--signature (plist-get result :signature)
+              workbench-slide-library--limited (eq t (plist-get result :limited))
               workbench-slide-library--status
-              (when (> missing 0) (format "Partial results. Could not read %d locations." missing)))
-        (when (and workbench-slide-library--deck
-                   (not (seq-some (lambda (row) (equal workbench-slide-library--deck (plist-get row :path)))
-                                  workbench-slide-library--rows)))
-          (workbench-slide-library--forget-outline))))
-    (workbench-slide-library--render)))
+              (when (> missing 0) (format "Partial results. Could not read %d locations." missing))))
+      ;; A quiet poll must not move a cursor or rebuild the Canvas or tree.
+      (unless (and same (equal status workbench-slide-library--status)
+                   (eq limited workbench-slide-library--limited))
+        (when (and workbench-slide-library--deck (not same) (vectorp rows))
+          (workbench-slide-library--reconcile-preview))
+        (workbench-slide-library--render)))))
 
 (defun workbench-slide-library-scan-folder ()
   "Scan one configured source without altering the saved folder list."
@@ -159,28 +185,48 @@ The interactive folder list is separate and private to the active profile."
       (setq workbench-slide-library--scan-root nil)
       roots)))
 
-(defun workbench-slide-library-refresh ()
-  "Scan only configured roots, off the UI thread, without reading slide content."
-  (interactive)
-  (workbench-slide-library--check-buffer)
+(defun workbench-slide-library--start-scan (automatic)
+  "Start a scoped read. AUTOMATIC reads reuse metadata and avoid flashing the UI."
   (let ((roots (workbench-slide-library--scan-roots))
-        (owner (current-buffer)) (token (list 'scan)))
+        (owner (current-buffer)) (token (list (if automatic 'auto 'scan))))
     (workbench-slide-library--cancel)
+    (workbench-slide-watch-pause)
     (unless (equal roots workbench-slide-library--roots)
+      (workbench-slide-library--stop)
       (workbench-slide-library--forget-outline)
       (clrhash workbench-slide-library--expanded)
       (workbench-slide-library--set-rows nil)
       (setq workbench-slide-library--status nil workbench-slide-library--limited nil
-            workbench-slide-library--folder nil))
+            workbench-slide-library--folder nil automatic nil))
     (setq workbench-slide-library--roots roots
           workbench-slide-library--scan (and roots token))
-    (workbench-slide-library--render)
+    (unless automatic (workbench-slide-library--render))
     (when roots
       (workbench-slides--worker
-       'slides-scan "slide_library.py" (list :roots (vconcat roots))
+       'slides-scan "slide_library.py"
+       (list :roots (vconcat roots) :probe (if workbench-slide-library-probe-text t :false)
+             :known (and automatic workbench-slide-library--signature)
+             :probes (or (and automatic workbench-slide-library--probes) []))
        (lambda (result)
          (when (buffer-live-p owner)
            (with-current-buffer owner (workbench-slide-library--receive token result))))))))
+
+(defun workbench-slide-library--auto-refresh ()
+  "Refresh the current scope without interrupting a foreground operation."
+  (when (and (derived-mode-p 'workbench-slide-library-mode) (not workbench-slide-library--scan))
+    (condition-case nil
+        (workbench-slide-library--start-scan t)
+      (error
+       (workbench-slide-library--cancel)
+       (workbench-slide-watch-update nil #'workbench-slide-library--auto-refresh)
+       (setq workbench-slide-library--status "Automatic scan failed. Check slide folders and press r.")
+       (workbench-slide-library--render)))))
+
+(defun workbench-slide-library-refresh ()
+  "Rescan configured folders in the background, including format checks."
+  (interactive)
+  (workbench-slide-library--check-buffer)
+  (workbench-slide-library--start-scan nil))
 
 (defun workbench-slide-library-toggle-list ()
   "Switch between the folder tree and all files, revealing the selected file."
@@ -198,7 +244,7 @@ The interactive folder list is separate and private to the active profile."
   (let ((library (if (derived-mode-p 'workbench-slides-mode)
                      (if-let* ((pair (workbench-slide-library--pair)))
                          (window-buffer (car pair))
-                       (user-error "Expand a PowerPoint in the library first"))
+                       (user-error "Expand a deck in the library first"))
                    (current-buffer))))
     (with-current-buffer library
       (workbench-slide-library--check-buffer)
@@ -300,7 +346,7 @@ The interactive folder list is separate and private to the active profile."
   "Show path and file details without logging them."
   (interactive)
   (let ((row (workbench-slide-library--at-point)) (message-log-max nil))
-    (unless row (user-error "Select a PowerPoint first"))
+    (unless row (user-error "Select a presentation first"))
     (message "%s    %s" (abbreviate-file-name (plist-get row :path))
              (pcase (plist-get row :kind)
                ('folder (format "%d decks" (plist-get row :count)))
@@ -365,7 +411,7 @@ The interactive folder list is separate and private to the active profile."
     (concat strip end)))
 
 (define-derived-mode workbench-slide-library-mode special-mode "Slide library"
-  "Search local presentation folders without opening the files."
+  "Search local presentation folders without launching a viewer."
   (buffer-disable-undo)
   (setq-local cursor-type nil cursor-in-non-selected-windows nil line-spacing 0.36
               evil-normal-state-cursor '(nil) truncate-lines t mode-line-format nil
@@ -384,11 +430,11 @@ The interactive folder list is separate and private to the active profile."
   (add-hook 'window-buffer-change-functions #'workbench-slide-thumbnails--schedule nil t)
   (add-hook 'kill-buffer-hook #'workbench-slide-thumbnails--reset nil t)
   (add-hook 'change-major-mode-hook #'workbench-slide-thumbnails--reset nil t)
-  (add-hook 'kill-buffer-hook #'workbench-slide-library--cancel nil t)
-  (add-hook 'change-major-mode-hook #'workbench-slide-library--cancel nil t))
+  (add-hook 'kill-buffer-hook #'workbench-slide-library--stop nil t)
+  (add-hook 'change-major-mode-hook #'workbench-slide-library--stop nil t))
 
 (defun workbench/open-slide-library ()
-  "Search local PowerPoints in the dedicated Slides workspace."
+  "Browse local presentations in the dedicated Slides workspace."
   (interactive)
   (let* ((returning (derived-mode-p 'workbench-slides-mode))
          (origin (and returning (frame-parameter nil 'workbench-slides-from-library)))

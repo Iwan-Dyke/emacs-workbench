@@ -100,7 +100,7 @@ Registration is safe before packages load and never runs those functions."
   :description "Search and read in Emacs" :keywords "browser eww"
   :command 'workbench/open-web :close 'workbench-web-close-workspace)
 (workbench-register-workspace 'slides :key "s" :label "Slides" :icon 'slides
-  :description "Browse and present decks" :keywords "powerpoint presentations"
+  :description "Browse and present decks" :keywords "powerpoint org slidev presentations"
   :command 'workbench/open-slide-library :close 'workbench-slides-close)
 (workbench-register-workspace 'agenda :key "d" :label "Agenda" :icon 'calendar
   :description "Tasks and schedule" :keywords "todo to-do calendar day priorities notebook actions"

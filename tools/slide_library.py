@@ -1,17 +1,118 @@
-"""Find local PowerPoint files by metadata only. Never open a presentation."""
+"""Index local decks. Only ambiguous text files need a bounded format probe."""
+import hashlib
 import json
 import os
+import re
+import stat
 import sys
 
 TYPES = {".pptx", ".ppsx", ".ppt", ".pps"}
+TEXT = {".org", ".md", ".markdown"}
 IGNORE = {"node_modules", "__pycache__", "target", "build", "dist", "venv",
           "site-packages", "$RECYCLE.BIN"}
 MAX_FILES = 20000
+MAX_DIRECTORIES = 128  # notification budget only, never a traversal limit
+PREFIX_BYTES = 16384
+DECK_NAME = re.compile(r"(?:^|[._ -])(?:slides|slidev|deck|presentation)$", re.I)
+ORG_MARKER = re.compile(
+    r"^#\+(?:(?:slides?_art|slide_layout|slide_focus|reveal_\w+|beamer_\w+):"
+    r"|slides:\s*(?:true|yes|t|1)\b|latex_class:\s*beamer\b|filetags:.*:slides:)", re.I)
+SLIDEV_KEY = re.compile(
+    r"^(?:theme|slidev|workbenchArt|workbenchLayout|highlighter|transition|aspectRatio):"
+    r"|^layout:\s*(?:cover|intro|section|two-cols|statement|center|end)\b")
 
 
-def scan(roots):
+def org_deck(lines):
+    """Ignore example source and ordinary notes, including multi-heading agendas."""
+    block = None
+    for line in lines:
+        line = line.lstrip().lower()
+        if block:
+            if line.startswith(block):
+                block = None
+        elif line.startswith("#+begin_"):
+            block = "#+end_" + line[8:].split(" ", 1)[0]
+        elif ORG_MARKER.match(line):
+            return True
+    return False
+
+
+def slidev_deck(lines):
+    """Recognise headmatter or an actual slide break between top-level titles."""
+    fence = None
+    comment = heading = divider = setting = False
+    header = bool(lines and lines[0].rstrip() == "---")
+    for i, line in enumerate(lines):
+        if header:
+            if i and line.rstrip() == "---":
+                if setting:
+                    return True
+                header = False
+            elif SLIDEV_KEY.match(line):
+                setting = True
+            continue
+        stripped = line.strip()
+        if fence:
+            if stripped.startswith(fence) and not stripped.strip(fence[0]):
+                fence = None
+        elif comment or stripped.startswith("<!--"):
+            comment = "-->" not in line
+        elif match := re.match(r"`{3,}|~{3,}", stripped):
+            fence = match.group()
+        elif line.startswith("# "):
+            if divider:
+                return True
+            heading = True
+        elif line.rstrip() == "---":
+            divider = heading
+        elif stripped:
+            divider = False
+    return False
+
+
+def probe_text(path, attrs, ext):
+    """Read a local prefix without following a replacement link or blocking on a pipe."""
+    if (getattr(attrs, "st_flags", 0) & getattr(stat, "SF_DATALESS", 0x40000000)
+            or getattr(attrs, "st_file_attributes", 0) & (0x1000 | 0x40000 | 0x400000)):
+        return False  # known offline or recall-on-access placeholders
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    try:
+        live = os.fstat(fd)
+        if not stat.S_ISREG(live.st_mode) or not os.path.samestat(attrs, live):
+            raise OSError("Source changed")
+        prefix = os.read(fd, PREFIX_BYTES)
+    finally:
+        os.close(fd)
+    if b"\0" in prefix:
+        return False
+    lines = prefix.decode("utf-8-sig", errors="replace").splitlines()
+    return org_deck(lines) if ext == ".org" else slidev_deck(lines)
+
+
+def revision(path, attrs):
+    """An opaque in-memory cache key. Never return a rejected filename or text."""
+    stamp = attrs.st_dev, attrs.st_ino, attrs.st_size, attrs.st_mtime_ns, attrs.st_ctime_ns
+    return hashlib.blake2s(path.encode() + repr(stamp).encode(), digest_size=16).hexdigest()
+
+
+def scan(roots, *, probe=True, probes=(), known=None):
     # Keep the first matching root for nested and overlapping collections.
     seen, rows, unavailable = set(), [], 0
+    directories, decisions = [], []
+    prior = {s[1:]: s[0] == "+" for s in probes}
+    signature = hashlib.blake2s()
+
+    def finish(limited):
+        result = dict(unavailable=unavailable, limited=limited, directories=directories,
+                      signature=signature.hexdigest())
+        if not known or decisions != probes:
+            result["probes"] = decisions
+        if result["signature"] == known:
+            result["unchanged"] = True
+        else:
+            result["rows"] = rows
+        return result
+
     for root in roots:
         if not os.path.isabs(root):
             raise ValueError("expected a local absolute path")
@@ -24,6 +125,9 @@ def scan(roots):
             seen.add(folder)
             try:
                 with os.scandir(folder) as contents:
+                    if len(directories) < MAX_DIRECTORIES:
+                        folder.encode("utf-8")
+                        directories.append(folder)
                     for entry in contents:
                         name = entry.name
                         if name.startswith((".", "~$")):
@@ -34,23 +138,42 @@ def scan(roots):
                             if entry.is_dir(follow_symlinks=False):
                                 if name not in IGNORE:
                                     todo.append(entry.path)
-                            elif (os.path.splitext(name)[1].lower() in TYPES
-                                  and entry.is_file(follow_symlinks=False)):
-                                stat = entry.stat(follow_symlinks=False)
-                                entry.path.encode("utf-8")  # Reject unrepresentable file names.
-                                if len(rows) >= MAX_FILES:
-                                    return dict(rows=rows, unavailable=unavailable, limited=True)
-                                rows.append(dict(path=entry.path, root=root, size=stat.st_size,
-                                                 modified=int(stat.st_mtime)))
+                                continue
+                            stem, ext = os.path.splitext(name)
+                            ext = ext.lower()
+                            if ext not in TYPES and ext not in TEXT:
+                                continue
+                            if not entry.is_file(follow_symlinks=False):
+                                continue
+                            attrs = entry.stat(follow_symlinks=False)
+                            key = revision(entry.path, attrs)
+                            if ext in TEXT and not DECK_NAME.search(stem):
+                                if not probe:
+                                    continue
+                                deck = prior.get(key)
+                                if deck is None:
+                                    deck = probe_text(entry.path, attrs, ext)
+                                if len(decisions) < MAX_FILES:
+                                    decisions.append(("+" if deck else "-") + key)
+                                if not deck:
+                                    continue
+                            if len(rows) >= MAX_FILES:
+                                return finish(True)
+                            signature.update(key.encode())
+                            rows.append(dict(path=entry.path, root=root, size=attrs.st_size,
+                                             modified=attrs.st_mtime))
                         except (OSError, UnicodeError):
                             unavailable += 1
-            except OSError:
+            except (OSError, UnicodeError):
                 unavailable += 1
-    return dict(rows=rows, unavailable=unavailable, limited=False)
+    return finish(False)
 
 
 if __name__ == "__main__":
     try:
-        json.dump(scan(json.load(sys.stdin)["roots"]), sys.stdout, separators=(",", ":"))
+        request = json.load(sys.stdin)
+        result = scan(request["roots"], probe=request.get("probe", True),
+                      probes=request.get("probes", ()), known=request.get("known"))
+        json.dump(result, sys.stdout, separators=(",", ":"), ensure_ascii=False)
     except (ValueError, OSError, KeyError, TypeError):
         sys.exit(1)

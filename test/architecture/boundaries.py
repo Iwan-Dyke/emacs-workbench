@@ -98,6 +98,9 @@ exclusive = {
     "workbench-slide-library--rows", "workbench-slide-library--children",
     "workbench-slide-library--query", "workbench-slide-library--folder",
     "workbench-slide-library--roots", "workbench-slide-library--sort",
+    "workbench-slide-library--scan", "workbench-slide-library--signature",
+    "workbench-slide-library--probes", "workbench-slide-watch--directories",
+    "workbench-slide-watch--timer", "workbench-slide-watch--pending",
     "workbench-slide-library--flat", "workbench-slide-library--width",
     "workbench-slide-library--offset", "workbench-slide-library--total",
     "workbench-slide-library--deck", "workbench-slide-library--pages",
@@ -148,7 +151,8 @@ check("agenda-canvas", allow=home_drawing | {workflow("agenda-model")})
 check("agenda-text", allow=(workflow("agenda-model"),))
 check("home-art", allow=canvas_tools | {workflow("dashboard-design")})
 check("dashboard-design", allow=canvas_tools)
-for module in ("knot-types", "knot-snapshot", "knot-config", "slides-content", "slides-library-tree"):
+for module in ("knot-types", "knot-snapshot", "knot-config", "slides-content", "slides-library-tree",
+               "slides-library-watch"):
     check(module, allow=())
 check("knot-data", allow=("tools/async-eval.el", workflow("knot-config"),
                           workflow("knot-snapshot"), workflow("knot-types")))

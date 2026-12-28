@@ -6,7 +6,7 @@ test_slides() {
 
     assert_equal "SPC w v → slide viewer" \
         '(lookup-key doom-leader-map "wv")' "workbench/open-slides"
-    assert_equal "SPC w l → PowerPoint library" \
+    assert_equal "SPC w l → presentation library" \
         '(lookup-key doom-leader-map "wl")' "workbench/open-slide-library"
     assert_true "Slides keeps the selected page through Matrix themes, local text and return" \
         '(with-selected-frame (seq-find (lambda (frame)
@@ -356,5 +356,14 @@ test_slides() {
                        (unless (equal home (+workspace-current-name)) (+workspace-switch home))
                        (set-frame-width nil width))))'
         fi
+        TIMEOUT=45
+        assert_true "Slides follows nested changes, reloads the saved preview and releases monitors" \
+            '(with-selected-frame (seq-find (lambda (frame)
+                                             (and (display-graphic-p frame) (frame-visible-p frame)
+                                                  (not (frame-parent frame))))
+                                           (frame-list))
+               (set-buffer (window-buffer))
+               (load (expand-file-name "~/bin/slides-steps.el") nil t)
+               (wb-slides-live-library))'
     fi
 }

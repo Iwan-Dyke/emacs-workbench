@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -96,8 +97,10 @@ class Slides(unittest.TestCase):
             path.write_text("not a real presentation")
         (self.root / "cycle").symlink_to(self.root)
         (self.root / "linked.pptx").symlink_to(self.source)
-        with patch("builtins.open", side_effect=AssertionError):
+        with patch("builtins.open", side_effect=AssertionError), \
+                patch.object(library.os, "open", wraps=library.os.open) as reads:
             result = library.scan([str(self.root), str(self.source.parent)])
+        self.assertEqual([Path(call.args[0]).name for call in reads.call_args_list], ["README.md"])
         self.assertCountEqual([row["path"] for row in result["rows"]], map(str, files))
         self.assertFalse(result["limited"])
         self.assertEqual(result["unavailable"], 0)
@@ -107,6 +110,107 @@ class Slides(unittest.TestCase):
         presentation(self.source)
         with patch.object(library, "MAX_FILES", 0):
             self.assertTrue(library.scan([str(self.root)])["limited"])
+
+    def test_discovers_mixed_decks_without_collecting_notes_or_source_text(self):
+        talks = self.root / "Talks" / "2026" / "Week 4"
+        talks.mkdir(parents=True)
+        decks = {
+            "slides.org": "* Intro\n* Summary\n",
+            "Safety.slides.ORG": "* One\n",
+            "Project.ORG": "#+TITLE: Example\n* Start\n#+SLIDE_LAYOUT: center\n",
+            "Review.org": "#+slides: true\n* Review\nPrivate text",
+            "Dev.org": "#+REVEAL_THEME: dark\n* One",
+            "Slides.MD": "# Plain\n",
+            "Design.slidev.markdown": "# A slide",
+            "Planning.md": "\ufeff---\r\ntheme: default\r\n---\r\n# Planning\r\n",
+            "Roadmap.markdown": "# Now\n\n---\n\n# Next\n",
+            "Intro.md": "---\nworkbenchArt: rail\n---\n# First",
+            "Demo.pptx": "Office bytes",
+        }
+        notes = {
+            "Daily.org": "#+TITLE: Meetings\n* TODO Act\n* Another note\n",
+            "notes.org": "#+begin_src org\n#+slide_art: rail\n#+end_src",
+            "README.md": "# Project\n\n```md\n# Start\n---\n# End\n```",
+            "Draft.md": "---\ntitle: Notes\n---\n# Draft\n\n---\n\nParagraph",
+            "binary.org": "\0\n#+slides_art: layers",
+            "Research.md": "<!--\n# Notes\n---\n# More\n-->",
+            "Unfinished.md": "---\ntheme: default\n",
+            "Code.md": "````md\n```\n# Example\n---\n# More\n```\n````",
+            "document.md": "# One\n## Two\n---\n## Three",
+            ".slides.md": "# Ignore", "~$slides.org": "* Ignore",
+        }
+        for name, body in {**decks, **notes}.items():
+            (talks / name).write_text(body, encoding="utf-8")
+        (talks / "linked.slides.org").symlink_to(talks / "slides.org")
+        result = library.scan([str(self.root), str(talks)])
+        self.assertCountEqual([Path(row["path"]).name for row in result["rows"]], decks)
+        self.assertNotIn("Private text", json.dumps(result))
+        self.assertNotIn("Daily.org", json.dumps(result))
+        self.assertIn(str(self.output), result["directories"])  # even empty folders
+        self.assertEqual(len(result["directories"]), len(set(result["directories"])))
+
+    def test_probes_skip_offline_files_and_refuse_replacements_before_reading(self):
+        source = self.root / "outline.org"
+        source.write_text("* Original")
+        with patch.object(library.os, "open", side_effect=AssertionError):
+            for offline in (SimpleNamespace(st_flags=0x40000000),
+                            SimpleNamespace(st_file_attributes=0x1000)):
+                self.assertFalse(library.probe_text(source, offline, ".org"))
+        original = source.stat()
+        replacement = self.root / "replacement.org"
+        replacement.write_text("#+slides: true\n* Other")
+        replacement.replace(source)
+        with patch.object(library.os, "read", side_effect=AssertionError):
+            with self.assertRaises(OSError):
+                library.probe_text(source, original, ".org")
+
+    def test_own_examples_are_discoverable(self):
+        result = library.scan([str(TOOLS.parent / "doom" / "examples")])
+        self.assertTrue({"after-hours.org", "pipeline.md"} <=
+                        {Path(r["path"]).name for r in result["rows"]})
+
+    def test_metadata_only_skips_all_probes_and_keeps_explicit_decks(self):
+        for name in ("slides.md", "Intro.slidev.md", "Talk.slides.org", "deck.ppsx", "ordinary.org"):
+            (self.root / name).write_text("#+slides_art: layers")
+        with patch.object(library.os, "open", side_effect=AssertionError):
+            result = library.scan([str(self.root)], probe=False)
+        self.assertCountEqual([Path(row["path"]).name for row in result["rows"]],
+                              ["slides.md", "Intro.slidev.md", "Talk.slides.org", "deck.ppsx"])
+
+    def test_automatic_pass_reuses_positive_and_negative_probes_until_saved_or_renamed(self):
+        roots = [str(self.root)]
+        talk, note = self.root / "Talk.org", self.root / "Note.md"
+        talk.write_text("#+slides_art: rail\n* One")
+        note.write_text("# One")
+        result = library.scan(roots)
+        self.assertEqual(len(result["rows"]), 1)
+        with patch.object(library.os, "open", side_effect=AssertionError):
+            same = library.scan(roots, probes=result["probes"], known=result["signature"])
+        self.assertTrue(same["unchanged"])
+        self.assertNotIn("rows", same)
+        self.assertNotIn("probes", same)
+        note.write_text("# One\n---\n# Two")
+        talk.write_text("* A normal note")
+        changed = library.scan(roots, probes=result["probes"], known=result["signature"])
+        self.assertEqual([row["path"] for row in changed["rows"]], [str(note)])
+        note.rename(self.root / "New.md")
+        renamed = library.scan(roots, probes=changed["probes"], known=changed["signature"])
+        self.assertEqual([row["path"] for row in renamed["rows"]], [str(self.root / "New.md")])
+        (self.root / "New.md").unlink()
+        self.assertEqual(library.scan(roots, known=renamed["signature"])["rows"], [])
+
+    def test_probe_and_watch_budgets_do_not_limit_recursion_or_read_the_tail(self):
+        root = self.root / "deep" / "nested"
+        root.mkdir(parents=True)
+        (root / "notes.org").write_bytes(b"a" * library.PREFIX_BYTES + b"\n#+slides_art: rail\n")
+        (root / "Talk.pptx").touch()
+        with patch.object(library, "MAX_DIRECTORIES", 1), \
+                patch.object(library.os, "read", wraps=library.os.read) as read:
+            result = library.scan([str(self.root)])
+        read.assert_called_once_with(unittest.mock.ANY, library.PREFIX_BYTES)
+        self.assertEqual(result["directories"], [str(self.root)])
+        self.assertEqual(len(result["rows"]), 1)
+        self.assertTrue(result["rows"][0]["path"].endswith("Talk.pptx"))
 
     def test_text_respects_order_and_visibility_with_no_external_tools(self):
         presentation(self.source)
