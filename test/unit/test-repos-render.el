@@ -45,6 +45,18 @@
         (workbench-repos--render-header rows))
       (should (string-search "1 stashed" (buffer-string))))))
 
+(ert-deftest repos-render/standalone-width-belongs-to-the-rendered-buffer ()
+  (workbench-test-fresh-emacs
+   '(progn
+      (workbench-test-load-module "modules/workflows/repos-render")
+      (with-temp-buffer
+        (setq-local workbench-repos--statuses nil)
+        (workbench-repos--render-table-view nil #'ignore)
+        (should (local-variable-p 'workbench-repos--rendered-width))
+        (should (> workbench-repos--rendered-width 0)))
+      (with-temp-buffer (should-not workbench-repos--rendered-width))
+      (should-not (featurep 'workbench-repos)))))
+
 (ert-deftest repos-render/creates-buffer ()
   "Render creates the repos buffer with correct name."
   (let ((buf (workbench-repos--render test-repos-render--sample)))

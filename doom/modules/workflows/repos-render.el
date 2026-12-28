@@ -18,7 +18,8 @@
 (defvar workbench-repos--current-filter)
 (defvar workbench-repos--current-sort)
 (defvar workbench-repos--current-search)
-(defvar workbench-repos--rendered-width)
+(defvar-local workbench-repos--rendered-width nil
+  "Usable width of the last table painted in this buffer, in text columns.")
 
 ;;; ── Faces ──────────────────────────────────────────────────────────────────
 

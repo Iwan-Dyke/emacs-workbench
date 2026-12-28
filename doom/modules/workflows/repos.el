@@ -32,9 +32,6 @@
 (defvar workbench-repos--buffer-name "*repos*"
   "Name of the repos dashboard buffer.")
 
-(defvar-local workbench-repos--rendered-width nil
-  "Usable width for the last table in text columns.")
-
 (defvar workbench-repos--current-filter 'all
   "Current filter applied to the repos view.")
 
