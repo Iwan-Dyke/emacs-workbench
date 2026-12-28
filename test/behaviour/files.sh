@@ -266,6 +266,31 @@ test_files_frames() {
                (dolist (buffer (list first second))
                  (when (buffer-live-p buffer) (kill-buffer buffer))))))'
 
+    assert_true "Chiasmus restores each client layout and cancels only its own request" \
+        '(let* ((frames (seq-filter (function display-graphic-p) (frame-list)))
+                (root (getenv "WORKBENCH_TEST_ROOT"))
+                (workbench-trace-program (getenv "WORKBENCH_TEST_LAUNCHER"))
+                (a (car frames)) (b (cadr frames)) first second)
+           (cl-labels ((show (frame)
+                         (with-selected-frame frame
+                           (find-file (expand-file-name "doom/modules/tools/terminals.el" root))
+                           (workbench/toggle-chiasmus)
+                           (current-buffer))))
+             (unwind-protect
+                 (progn
+                   (setq first (show a) second (show b))
+                   (and (not (eq first second))
+                        (with-selected-window (get-buffer-window first a)
+                          (workbench/chiasmus-hide)
+                          (not (gethash first workbench-async--processes)))
+                        (eq second (window-buffer (frame-selected-window b)))
+                        (with-selected-window (get-buffer-window second b)
+                          (and (workbench-chiasmus--owner-p)
+                               (progn (workbench/chiasmus-hide)
+                                      (not (gethash second workbench-async--processes)))))))
+               (dolist (buffer (list first second))
+                 (when (buffer-live-p buffer) (kill-buffer buffer))))))'
+
     assert_true "only the sharing frame may supply context in a shared workspace" \
         '(let* ((b (seq-find (lambda (frame)
                                (equal (frame-parameter frame (quote name)) "Files test frame"))
