@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { extractGraph, runAnalysisFromGraph } from "chiasmus/graph";
-import { describe } from "./graph.mjs";
+import { describe, explore } from "./graph.mjs";
 import "./register.mjs";
 
 const launcher = join(import.meta.dirname, "../../bin/workbench");
@@ -40,6 +40,16 @@ async function run(analysis, request) {
 test("cross-file paths use the real Chiasmus graph engine", async () => {
   const { paths } = await run("path", {from:"preview", to:"excerpt"});
   assert.deepEqual(paths, ["[preview,snapshot,excerpt]"]);
+});
+test("collection methods do not link the Workbench graph and KNOT Questions adapters", async () => {
+  const inputs = ["graph.mjs", "../knot_questions.cjs"].map(path => ({
+    path, content: readFileSync(join(import.meta.dirname, path), "utf8")
+  }));
+  const graph = await extractGraph(inputs);
+  const {nodes, edges} = explore([graph], inputs.map(input => input.path));
+  for (const file of [0, 1]) assert.ok(edges.some(([a]) => nodes[a][0] === file));
+  for (const [a, b] of edges)
+    assert.equal(nodes[a][0], nodes[b][0], nodes[a][2] + " → " + nodes[b][2]);
 });
 test("a hook is labelled separately from its installer", async () => {
   assert.deepEqual(await run("callers", {target:"revoke"}), ["hook/delete-frame-functions"]);

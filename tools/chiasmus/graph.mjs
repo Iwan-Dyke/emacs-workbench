@@ -30,7 +30,7 @@ function index(defines, calls) {
   for (const def of defines) unique.set(def.name, unique.has(def.name) ? null : def);
   const incoming = new Map(), outgoing = new Map();
   const uncertain = [];
-  function add(map, from, to) {
+  function addNeighbour(map, from, to) {
     if (!map.has(from)) map.set(from, new Set());
     map.get(from).add(to);
   }
@@ -41,8 +41,8 @@ function index(defines, calls) {
     // An external package can have its only definition in the ERT harness.
     // Production calls must never resolve to a batch-only stand-in.
     if (!allowed(a,b)) continue;
-    add(incoming, b, a);
-    add(outgoing, a, b);
+    addNeighbour(incoming, b, a);
+    addNeighbour(outgoing, a, b);
   }
   return { incoming, outgoing, uncertain, unique };
 }

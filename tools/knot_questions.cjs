@@ -106,13 +106,13 @@ function choices({Q, P, data, spec, update, replace, options},
   const [field, index, source] = picker.split('/');
   const i = Number(index);
   let items, chosen, change;
-  const set = key => update({[field]: key || undefined});
-  let clear = set('');
+  const updateField = key => update({[field]: key || undefined});
+  let clear = updateField('');
   let heading = 'Choose ' + field;
   if (field === 'review' || field === 'origin') {
     items = (field === 'review' ? ['Accepted', 'Unreviewed'] : ['Explicit', 'Inferred'])
       .map(key => ({key, name: key}));
-    change = set;
+    change = updateField;
     chosen = spec[field];
   } else if (['subject', 'predicate', 'object'].includes(field)) {
     const open = {...spec, [field]: ''};
@@ -120,7 +120,7 @@ function choices({Q, P, data, spec, update, replace, options},
       : steps.length ? data.plan(open).choices().rows[0] : data.run(open).rows;
     items = options(field, rows);
     chosen = spec[field];
-    change = set;
+    change = updateField;
     heading = {subject: 'Choose a subject', predicate: 'Choose a relationship', object: 'Choose a result'}[field];
   } else if (field === 'target') {
     const next = steps.slice();
