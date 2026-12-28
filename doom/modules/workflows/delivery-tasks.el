@@ -4,12 +4,10 @@
 ;; relationship from a display name, a supporting allocation or a subtask.
 (require 'cl-lib)
 (require 'seq)
+(require 'workbench-delivery-facts
+         (expand-file-name "delivery-facts" (file-name-directory (macroexp-file-name))))
 (declare-function workbench-delivery--rows "delivery-data")
-(declare-function workbench-delivery--distinct "delivery-facts")
-(declare-function workbench-delivery--issue "delivery-facts")
-(declare-function workbench-delivery--known-p "delivery-facts")
 (declare-function workbench-delivery--pace-label "delivery-pace")
-(declare-function workbench-delivery--task-p "delivery-facts")
 (declare-function workbench-delivery--assigned-home "delivery-ownership")
 
 (defun workbench-delivery--task-count (tasks planned)

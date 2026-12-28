@@ -5,21 +5,15 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'workbench-delivery-facts
+         (expand-file-name "delivery-facts" (file-name-directory (macroexp-file-name))))
 (defvar workbench-jira-status-backlog)
 (defvar workbench-delivery-feature-types)
 (defvar workbench-delivery-story-types)
 (defvar workbench-delivery-time-zone)
-(declare-function workbench-delivery--date-of "delivery-facts")
-(declare-function workbench-delivery--previous-date "delivery-facts")
-(declare-function workbench-delivery--stale-p "delivery-facts")
-(declare-function workbench-delivery--keys "delivery-facts")
 (declare-function workbench-delivery--rows "delivery-data")
 (declare-function workbench-delivery--time "delivery-evidence")
-(declare-function workbench-delivery--issue "delivery-facts")
-(declare-function workbench-delivery--issue-state "delivery-facts")
-(declare-function workbench-delivery--done-status-p "delivery-facts")
 (declare-function workbench-delivery--pace "delivery-pace")
-(declare-function workbench-delivery--project-key-p "delivery-facts")
 (declare-function workbench-delivery--claim "delivery-ownership")
 
 (defcustom workbench-delivery-extra-ticket-types nil

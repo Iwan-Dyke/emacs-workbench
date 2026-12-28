@@ -2,6 +2,10 @@
 
 (require 'subr-x)
 (require 'color)
+(require 'workbench-delivery-facts
+         (expand-file-name "delivery-facts" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-labels
+         (expand-file-name "delivery-labels" (file-name-directory (macroexp-file-name))))
 (defvar workbench-cc--data)
 (defvar workbench-delivery--page)
 (defvar workbench-delivery--pending)
@@ -15,16 +19,11 @@
 (defvar-local workbench-delivery--sticky nil "Cons of the sticky header text and whether a graphic header exists.")
 (declare-function workbench-delivery--hero-image "delivery-paint")
 (declare-function workbench-delivery--feature "delivery-stories")
-(declare-function workbench-delivery--signal "delivery-facts")
 (declare-function workbench-delivery--type-violation-p "delivery-report")
 (declare-function workbench-delivery--approved-ticket-types "delivery-report")
-(declare-function workbench-delivery--issue "delivery-facts")
-(declare-function workbench-delivery--age-label "delivery-facts")
 (declare-function workbench-delivery--time "delivery-evidence")
 (declare-function workbench-delivery--pace-label "delivery-pace")
 (declare-function workbench-delivery--pace-tone "delivery-pace")
-(declare-function workbench-delivery--stale-p "delivery-facts")
-(declare-function workbench-delivery--comment-summary "delivery-model")
 (declare-function workbench-delivery--section "delivery-text-core")
 (declare-function workbench-delivery--ink "delivery-text-core")
 (declare-function workbench-delivery--muted "delivery-text-core")

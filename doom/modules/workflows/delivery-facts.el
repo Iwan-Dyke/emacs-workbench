@@ -27,6 +27,13 @@
        (or (not workbench-jira-project)
            (string-prefix-p (concat workbench-jira-project "-") key))))
 
+(defun workbench-delivery--feature-active-p (feature)
+  "Use only Jira's In Progress status or category on FEATURE."
+  (and (not (plist-get feature :wrong-type))
+       (not (equal (plist-get feature :category) "done"))
+       (or (equal (plist-get feature :status) workbench-jira-status-wip)
+           (equal (plist-get feature :category) "indeterminate"))))
+
 (defun workbench-delivery--task-p (issue)
   "Recognise only an exact Jira Task in the current project."
   (and (equal (plist-get issue :type) "Task")

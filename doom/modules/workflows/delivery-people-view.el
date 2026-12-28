@@ -3,6 +3,8 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'workbench-delivery-labels
+         (expand-file-name "delivery-labels" (file-name-directory (macroexp-file-name))))
 (defvar workbench-delivery--plan)
 (defvar workbench-delivery--model)
 (defvar workbench-delivery--allocation)
@@ -22,9 +24,6 @@
 (declare-function workbench-delivery--by-id "delivery-plan")
 (declare-function workbench-delivery--display-name "delivery-plan")
 (declare-function workbench-delivery--name-only "delivery-plan")
-(declare-function workbench-delivery--outcome "delivery-model")
-(declare-function workbench-delivery--people-label "delivery-model")
-(declare-function workbench-delivery--row-wip "delivery-model")
 
 (defvar workbench-delivery--text-width)
 

@@ -3,6 +3,10 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'workbench-delivery-facts
+         (expand-file-name "delivery-facts" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-labels
+         (expand-file-name "delivery-labels" (file-name-directory (macroexp-file-name))))
 (defvar workbench-cc--data)
 (defvar workbench-delivery-story-types)
 (defvar workbench-delivery--model)
@@ -18,14 +22,7 @@
 
 (declare-function workbench-jira-queue-status "../tools/jira")
 (declare-function workbench-delivery--row "delivery-selection")
-(declare-function workbench-delivery--age-label "delivery-facts")
-(declare-function workbench-delivery--stale-p "delivery-facts")
-(declare-function workbench-delivery--readiness "delivery-model")
-(declare-function workbench-delivery--note "delivery-facts")
-(declare-function workbench-delivery--known-p "delivery-facts")
-(declare-function workbench-delivery--distinct "delivery-facts")
 (declare-function workbench-delivery--progress "delivery-stories")
-(declare-function workbench-delivery--last-comment "delivery-model")
 (declare-function workbench-delivery--task-total "delivery-tasks")
 (declare-function workbench-delivery--rows "delivery-data")
 

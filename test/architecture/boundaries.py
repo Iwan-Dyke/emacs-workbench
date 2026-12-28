@@ -151,7 +151,9 @@ for module in ("slides-typeset", "slides-charts"):
 for module in ("delivery-data", "delivery-facts", "delivery-model", "delivery-ownership",
                "delivery-pace", "delivery-plan", "delivery-report", "delivery-tasks"):
     check(module, forbid=("delivery", "delivery-selection", "delivery-session", "delivery-people",
-                          "delivery-canvas", "delivery-text", "delivery-ticket", "command-centre"))
+                          "delivery-canvas", "delivery-text", "delivery-ticket", "delivery-labels",
+                          "command-centre"))
+check("delivery-labels", forbid=("delivery-model", "delivery", "delivery-text", "delivery-canvas"))
 check("delivery-stories", forbid=("delivery-data", "delivery", "delivery-model"))
 check("delivery-ticket", forbid=("delivery-session", "delivery", "command-centre"))
 check("trace-view", forbid=("trace", "ai-context", "project-context"))

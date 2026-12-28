@@ -4,6 +4,8 @@
 (require 'seq)
 (require 'subr-x)
 
+(require 'workbench-delivery-facts
+         (expand-file-name "delivery-facts" (file-name-directory (macroexp-file-name))))
 (defvar workbench-cc--data)
 (defvar workbench-delivery--plan)
 (defvar workbench-delivery--page)
@@ -24,11 +26,7 @@
 (declare-function workbench-delivery--id "delivery-plan")
 (declare-function workbench-delivery--by-id "delivery-plan")
 (declare-function workbench-delivery--capacity "delivery-model")
-(declare-function workbench-delivery--task-p "delivery-facts")
 (declare-function workbench-delivery--task-count "delivery-tasks")
-(declare-function workbench-delivery--issue "delivery-facts")
-(declare-function workbench-delivery--known-p "delivery-facts")
-(declare-function workbench-delivery--keys "delivery-facts")
 (declare-function workbench-delivery--index "delivery-data")
 (declare-function workbench-delivery--rows "delivery-data")
 (declare-function workbench-delivery--goto "delivery")

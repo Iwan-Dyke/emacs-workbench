@@ -107,8 +107,9 @@ and `delivery-report.el` use the same evidence with different admission
 rules. An account alone cannot import a Task from an unrelated Feature.
 
 `delivery-selection.el` owns selection and week disclosure. Keyboard,
-Canvas and text use the same ordered visible tickets. `delivery-text-core.el`
-provides shared rows to the text, ticket, list and People views.
+Canvas and text use the same ordered visible tickets. `delivery-labels.el`
+formats evidence, capacity and unknown states for both views.
+`delivery-text-core.el` provides shared rows to the text, ticket, list and People views.
 `command-centre-surface.el` shares board and overview display operations.
 See [delivery rules](delivery.md) for metric definitions.
 
