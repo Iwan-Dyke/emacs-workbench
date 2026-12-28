@@ -4,6 +4,8 @@
          (expand-file-name "chiasmus-model" (file-name-directory (macroexp-file-name))))
 (require 'workbench-chiasmus-viewport
          (expand-file-name "chiasmus-viewport" (file-name-directory (macroexp-file-name))))
+(require 'workbench-chiasmus-flow
+         (expand-file-name "chiasmus-flow" (file-name-directory (macroexp-file-name))))
 (require 'workbench-canvas-ui
          (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-paint
@@ -69,6 +71,7 @@
          (graph (plist-get page :graph)))
     (setq workbench-graph--size geometry)
     (unless graph (workbench-graph-reset-views))
+    (when flow (setq page (workbench-flow-visible page)))
     (when graph
       (when (and (eq (workbench-graph-filter graph) 'observed)
                  (not (alist-get 'observed (workbench-graph-totals graph))))

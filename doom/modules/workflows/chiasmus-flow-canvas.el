@@ -25,6 +25,14 @@
     (workbench-map--button (+ x 420) 42 87 "x   Cards" 'flow)
     (workbench-map--rule 0 83 width)))
 
+(defun workbench-flow--action (page)
+  (let ((card (plist-get page :column)))
+    (cond ((plist-get page :solo) "Code")
+          ((plist-get card :cycle) "Jump")
+          ((workbench-flow-children page card) "Fold")
+          ((> (workbench-flow-count page card) 0) "Open")
+          (t "Code"))))
+
 (defun workbench-flow--footer (page width height)
   (let ((top (- height 58)) (y (- height 29)) (x 19)
         (reading (plist-get page :reading)))
@@ -33,13 +41,24 @@
     (dolist (item (if reading
                       '(("j/k" "Scroll") ("h/l" "Pan") ("PgUp/Dn" "Page") ("BS" "Back")
                         ("RET" "Open source") ("q" "Hide"))
-                    '(("hjkl" "Move") ("RET" "Fold/open") ("BS" "Parent") ("p" "Code")
+                    `(("hjkl" "Move") ("RET" ,(workbench-flow--action page)) ("BS" "Back") ("p" "Code")
                       ("s" "Source") ("HJKL" "Pan") ("i" "Impact") ("?" "Keys") ("q" "Hide"))))
       (setq x (apply #'workbench-map--hint x y item)))
     (unless reading
+      (when (cdr (plist-get page :route))
+        (workbench-map--button (- width 320) y 146
+                               (if (plist-get page :solo) "a   Branches" "a   Path only") 'links t))
       (workbench-map--button (- width 164) y 144
                              (concat "e   " (workbench-graph-filter-label (plist-get page :graph)))
                              'evidence))))
+
+(defun workbench-flow--name (x y item font colour width)
+  "Keep the distinguishing tail of a long qualified name on screen."
+  (let ((name (plist-get item :name)))
+    (when (and (> (workbench-map--width font name) width)
+               (string-match "\\`[[:alnum:]_]+[-./:]+\\(.+\\)" name))
+      (setq name (concat "…" (match-string 1 name))))
+    (workbench-map--location x y name font colour width)))
 
 (defun workbench-flow--draw-card (page card x y w h)
   "Draw one occurrence. Reduce detail before labels can overlap."
@@ -50,14 +69,15 @@
          (count (workbench-flow-count page card)) (loop (plist-get card :cycle))
          (open (workbench-flow-children page card))
          (kind (workbench-graph-step-kind page item card))
-         (title (workbench-map--short item)))
+         (solo (plist-get page :solo)))
     (when on (workbench-map--box (- x 4) (- y 4) (+ w 8) (+ h 8) :ring 12))
     (workbench-map--box x y w h (cond (on :on) (root :mintbox) (t :card))
                         (min 9 (/ h 5)) colour (if on 2 1))
     (workbench-map--card-hit page item card x y w h)
     (cond
      ((and (>= w 177) (>= h 63))
-      (let* ((label (cond (loop "Loop") ((zerop count) nil) (t (format "%s %d" (if open "−" "+") count))))
+      (let* ((label (cond (solo (format "%02d" (1+ (cl-position card (plist-get page :route)))))
+                          (loop "Loop") ((zerop count) nil) (t (format "%s %d" (if open "−" "+") count))))
              (cw (and label (+ 16 (workbench-map--width 0 label))))
              (top (- cy 22)))
         (if root
@@ -70,13 +90,24 @@
           (let ((l (- (+ x w) cw 9)))
             (workbench-map--box l (- top 11) cw 22 (if loop :violetbox :blue) 5 :edge)
             (workbench-map--label l top label 0 (if loop :purple :active) cw 'centre)
-            (workbench-map--hit (- l 4) (- top 14) (+ cw 8) 28 (list :card item card 'toggle))))
-        (workbench-map--location (+ x 14) (+ cy 1) title (if (> w 248) 10 2) ink (- w 28))
+            (unless solo
+              (workbench-map--hit (- l 4) (- top 14) (+ cw 8) 28 (list :card item card 'toggle)))))
+        (workbench-flow--name (+ x 14) (+ cy 1) item (if (> w 248) 10 2) ink (- w 28))
         (workbench-map--location (+ x 14) (+ cy 23) (workbench-graph-at item) 11 :low (- w 28))))
      ((and (> w 76) (> h 21))
-      (workbench-map--location (+ x 9) cy title 9 ink (- w 18)))
+      (workbench-flow--name (+ x 9) cy item 9 ink (- w 18)))
      ((or root path on)
       (workbench-map--box (+ x 2) (- cy 1) (max 1 (- w 4)) 2 ink)))))
+
+(defun workbench-flow--wrap (x y u v gap kind)
+  "Continue a left-to-right path through the gutter between two rows."
+  (let ((right (+ x gap)) (left (- u gap)) (mid (/ (+ y v) 2)))
+    (workbench-map--stroke-span x y gap 0 :active kind)
+    (workbench-map--stroke-span right y 0 (- mid y) :active kind)
+    (workbench-map--stroke-span left mid (- right left) 0 :active kind)
+    (workbench-map--stroke-span left mid 0 (- v mid) :active kind)
+    (workbench-map--stroke-span left v gap 0 :active kind)
+    (workbench-map--triangle (- u 9) v :active)))
 
 (defun workbench-flow--draw-tree (page)
   (pcase-let* ((`(,_ ,y0 ,width ,height) (plist-get page :area))
@@ -96,10 +127,13 @@
                            (y (+ dy (* z (+ (cadr a) 39)))) (v (+ dy (* z (+ (cadr b) 39))))
                            (kind (workbench-graph-kind (plist-get card :fact)))
                            (colour (if (memq card path) :active :wire)))
-                      (when (and (< x width) (> u 0) (>= (max y v) y0) (<= (min y v) end))
-                        (if (and (>= z .55) (<= y0 y end) (<= y0 v end))
-                            (workbench-map--wire x y u v colour kind)
-                          (workbench-map--pipe a b dx dy z colour kind width end)))))))
+                      (when (and (>= (max y v) y0) (<= (min y v) end))
+                        (cond
+                         ((< u x) (workbench-flow--wrap x y u v (* z 23) kind))
+                         ((and (< x width) (> u 0))
+                          (if (and (>= z .55) (<= y0 y end) (<= y0 v end))
+                              (workbench-map--wire x y u v colour kind)
+                            (workbench-map--pipe a b dx dy z colour kind width end)))))))))
       (dolist (card (plist-get page :items)) (unless (memq card path) (edge card)))
       (mapc #'edge path))
     (maphash
@@ -139,8 +173,8 @@
                (when (> x 162) (workbench-map--icon 'chev (- x 15) y :dim .83))
                (workbench-map--box x (- y 17) w 34 (if on :on :panel) 7
                                    (cond (on :active) (root :green) (t :rule)))
-               (workbench-map--location (+ x 10) y (workbench-map--short item) 9
-                                        (cond (root :green) (on :active) (t :body)) (- w 20))
+               (workbench-flow--name (+ x 10) y item 9
+                                     (cond (root :green) (on :active) (t :body)) (- w 20))
                (workbench-map--card-hit page item card x (- y 17) w 34)))))
 
 (defun workbench-graph-paint-flow (page fit previous)

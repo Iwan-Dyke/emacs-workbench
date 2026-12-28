@@ -117,6 +117,16 @@ Placing big groups first lets small folders fill the remaining gaps."
                                  :height (* 78 (seq-max heights)) :boxes boxes
                                  :groups (nreverse groups))))
 
+(defun workbench-graph-path-layout (page)
+  "Place a path in reading order so that one wide fan-out cannot shrink it."
+  (let* ((path (plist-get page :route)) (columns (workbench-flow-columns page))
+         (boxes (make-hash-table :test 'eq)))
+    (cl-loop for card in path for i from 0
+             do (puthash card (list (+ 39 (* 304 (% i columns)))
+                                    (+ 33 (* 144 (/ i columns))) 226 78) boxes))
+    (make-workbench-graph-layout :boxes boxes :width (* 304 columns)
+                                 :height (* 144 (ceiling (length path) columns)))))
+
 (defun workbench-graph-flow-layout (page)
   "Lay out the two open call trees of PAGE around the same starting card.
 Each leaf gets one row.  Centre parents between their outer children.

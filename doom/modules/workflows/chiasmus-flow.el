@@ -46,24 +46,28 @@
                          (length (gethash item (workbench-graph-outgoing graph)))))
           (t (length (workbench-flow--links graph item side))))))
 
-(defun workbench-flow-select (page card)
-  "Highlight CARD and keep the route on the opposite side of the start."
+(defun workbench-flow-select (page card &optional endpoint)
+  "Highlight CARD, preserving both ends when inspecting the middle.
+Choosing a new branch or an explicit ENDPOINT replaces only that side."
   (let* ((next (copy-sequence page)) (item (plist-get card :item))
          (side (plist-get card :side)) (root (plist-get page :root))
-         (left (if (eq side :left) card (plist-get page :from)))
-         (right (if (eq side :right) card (plist-get page :to))))
-    (unless (memq left (plist-get page :items)) (setq left root))
-    (unless (memq right (plist-get page :items)) (setq right root))
+         (route (plist-get page :route))
+         (left (plist-get page :from)) (right (plist-get page :to)))
+    (unless (memq left (plist-get page :items)) (setq left root route nil))
+    (unless (memq right (plist-get page :items)) (setq right root route nil))
+    (when (or endpoint (not (memq card route)))
+      (pcase side (:left (setq left card)) (:right (setq right card)))
+      (setq route (nconc (nreverse (workbench-flow--chain left))
+                         (cdr (workbench-flow--chain right)))))
     (setf (plist-get next :choice) item (plist-get next :target) item
           (plist-get next :index) (cl-position card (plist-get page :items))
           (plist-get next :focus) (workbench-graph-focus (plist-get page :graph) item)
           (plist-get next :column) card
           (plist-get next :from) left (plist-get next :to) right
-          (plist-get next :route) (nconc (nreverse (workbench-flow--chain left))
-                                        (cdr (workbench-flow--chain right))))
+          (plist-get next :route) route)
     next))
 
-(defun workbench-flow--build (page branches card)
+(defun workbench-flow--build (page branches card &optional endpoint)
   "Index only opened branches, iteratively even for very deep call paths."
   (let ((next (copy-sequence page)) (stack (list (plist-get page :root))) items)
     (while stack
@@ -71,7 +75,24 @@
         (push step items)
         (setq stack (append (gethash step branches) stack))))
     (setf (plist-get next :items) (nreverse items) (plist-get next :branches) branches)
-    (workbench-flow-select next card)))
+    (workbench-flow-select next card endpoint)))
+
+(defun workbench-flow-path-only (page)
+  "Switch between all open cards and the current end-to-end route."
+  (when (and (not (plist-get page :solo)) (not (cdr (plist-get page :route))))
+    (user-error "Select a neighbour or press f to choose an endpoint first"))
+  (plist-put (copy-sequence page) :solo (not (plist-get page :solo))))
+
+(defun workbench-flow-visible (page)
+  "Restrict presentation to the route without closing any branches."
+  (if (not (plist-get page :solo)) page
+    (let ((route (plist-get page :route)))
+      (append (list :items route :index (cl-position (plist-get page :column) route)) page))))
+
+(defun workbench-flow-columns (page)
+  "Wrap a long, isolated route into balanced rows of readable cards."
+  (let ((n (length (plist-get page :route))))
+    (if (<= n 5) n (ceiling n (ceiling n 4)))))
 
 (defun workbench-flow-toggle (page)
   "Fold or unfold the selected occurrence, or follow its cycle reference."
@@ -100,15 +121,22 @@
       (workbench-flow--build (list :graph graph :level 'flow :root root :return page)
                              branches (or card root)))))
 
-(defun workbench-flow-move (page direction)
+(defun workbench-flow-move (page direction &optional graphical)
   "Move horizontally along calls or vertically within a depth column."
   (let* ((card (plist-get page :column)) (depth (plist-get card :depth))
+         (route (plist-get page :route))
          (side (pcase direction ('left :left) ('right :right))) next)
     (cond
+     ((plist-get page :solo)
+      (let* ((stride (if (and graphical (not side)) (workbench-flow-columns page) 1))
+             (index (+ (cl-position card route) (if (memq direction '(left up)) (- stride) stride))))
+        (when (>= index 0) (setq next (nth index route)))))
      ((and side (/= depth 0) (not (eq side (plist-get card :side))))
       (setq next (plist-get card :parent)))
-     (side (setq next (cl-find side (workbench-flow-children page card)
-                               :key (lambda (c) (plist-get c :side)))))
+     (side
+      (let ((kids (workbench-flow-children page card)))
+        (setq next (or (seq-find (lambda (c) (and (eq side (plist-get c :side)) (memq c route))) kids)
+                       (cl-find side kids :key (lambda (c) (plist-get c :side)))))))
      (t
       (let ((items (plist-get page :items)) prior)
         (while (and items (not next))
@@ -155,7 +183,7 @@ Never change direction at a common caller or a shared dependency."
                                                 (eq (plist-get c :side) side)))
                                (gethash card branches))
                      (user-error "Path unavailable in this view"))))
-    (workbench-flow--build page branches card)))
+    (workbench-flow--build page branches card t)))
 
 (defun workbench-flow--locate (graph item)
   "Resolve ITEM in GRAPH only by file and unambiguous definition identity."
@@ -201,11 +229,14 @@ Filtering is temporary.  Keep the full tree only for its own snapshot."
                                                       (eq (plist-get child :side) (plist-get c :side))))
                                      (gethash card branches))))
                 (when peer (puthash child peer matches))))))
-        (workbench-flow--build (list :graph graph :level 'flow :root root :return origin
-                                     :from (gethash (plist-get prior :from) matches)
-                                     :to (gethash (plist-get prior :to) matches)
-                                     :unfiltered (and same prior))
-                               branches (gethash (plist-get prior :column) matches root)))))))
+        (let* ((from (gethash (plist-get prior :from) matches root))
+               (to (gethash (plist-get prior :to) matches root))
+               (rebuilt (workbench-flow--build (list :graph graph :level 'flow :root root :return origin
+                                                     :from from :to to :unfiltered (and same prior))
+                                               branches root))
+               (next (workbench-flow-select rebuilt (gethash (plist-get prior :column) matches root))))
+          (if (and (plist-get prior :solo) (cdr (plist-get next :route)))
+              (workbench-flow-path-only next) next)))))))
 
 (provide 'workbench-chiasmus-flow)
 ;;; chiasmus-flow.el ends here

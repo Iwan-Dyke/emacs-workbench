@@ -81,11 +81,14 @@ Never transfer a delayed event to a different view, window or frame."
   "Reuse geometry until the open set changes. Preserve manual zoom on expand."
   (let ((cards (plist-get page :items)))
     (if (and old (eq cards (workbench-graph-view-cards old))) old
-      (let* ((plan (workbench-graph-flow-layout page))
+      (let* ((plan (if (plist-get page :solo)
+                       (workbench-graph-path-layout page) (workbench-graph-flow-layout page)))
              (card (plist-get page :column)) (w (nth 2 area)) (h (nth 3 area))
              (prev (and old (workbench-graph-view-layout old)))
              (cam (and old (workbench-graph-view-camera old)))
-             (anchor (and cam (gethash card (workbench-graph-layout-boxes prev))))
+             (anchor (and cam (not (plist-get page :solo))
+                          (eq (car cards) (car (workbench-graph-view-cards old)))
+                          (gethash card (workbench-graph-layout-boxes prev))))
              (box (gethash card (workbench-graph-layout-boxes plan)))
              (camera (when anchor
                        (vector (+ (aref cam 0) (- (car box) (car anchor)))

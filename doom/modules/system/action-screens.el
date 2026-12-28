@@ -193,7 +193,7 @@
      ("l" workbench/chiasmus-direction "Move right" "callee east next example" "<right>")
      ("TAB" workbench/chiasmus-section "Inspect links or cycle impact sections"
       "uses used by dependency direct indirect tests hooks keys" "<tab>")
-     ("a" workbench/chiasmus-links "Switch between all links and selected links" "filter edges focus")
+     ("a" workbench/chiasmus-links "Show the selected path or all links" "filter edges isolate branches focus")
      ("e" workbench/chiasmus-evidence "Filter by evidence type" "static possible dynamic observed runtime")
      ("o" workbench/chiasmus-observe "Observe calls, import a run or clear observations" "record command runtime redraw")
      ("[" workbench/chiasmus-example "Previous example of this link")

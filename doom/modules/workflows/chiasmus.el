@@ -246,8 +246,9 @@
 (defun workbench-chiasmus--move (count)
   (let* ((page (workbench-chiasmus--require-page))
          (relation (plist-get page :relation))
-         (items (if relation (workbench-graph-relations page) (plist-get page :items)))
-         (index (if relation (cl-position relation items :test #'equal) (plist-get page :index)))
+         (view (workbench-flow-visible page))
+         (items (if relation (workbench-graph-relations page) (plist-get view :items)))
+         (index (if relation (cl-position relation items :test #'equal) (plist-get view :index)))
          (level (plist-get page :level))
          (choice (and items (nth (mod (+ index count) (length items)) items))))
     (when choice
@@ -322,7 +323,8 @@
 (defun workbench-chiasmus--branch (page)
   "Toggle an open branch, follow a loop or read a leaf."
   (let ((card (plist-get page :column)))
-    (if (or (plist-get card :cycle) (> (workbench-flow-count page card) 0))
+    (if (and (not (plist-get page :solo))
+             (or (plist-get card :cycle) (> (workbench-flow-count page card) 0)))
         (workbench-chiasmus--show-flow (workbench-flow-toggle page))
       (workbench/chiasmus-preview t))))
 
@@ -379,7 +381,7 @@ With SELECTION use the keyboard selection even during a pointer preview."
       (if vertical (workbench-chiasmus--scroll step)
         (workbench-chiasmus--scroll 0 (* 8 step))))
      ((eq level 'flow)
-      (let ((next (workbench-flow-move page direction)))
+      (let ((next (workbench-flow-move page direction (plist-get workbench-graph--display :image))))
         (unless (eq next page) (workbench-chiasmus--show-flow next))))
      ((plist-get page :relation)
       (if vertical (workbench-chiasmus--move step) (workbench/chiasmus-example step)))
@@ -657,15 +659,20 @@ With SELECTION use the keyboard selection even during a pointer preview."
            ((or "K" "S-<up>") 'north) ((or "J" "S-<down>") 'south)
            (_ (user-error "Pan with HJKL, zoom with +/-, fit with 0 or centre with c")))))
   (let ((page (workbench-chiasmus--require-page)))
-    (workbench-graph-adjust action (plist-get page (if (plist-get page :root) :column :target)) pos))
-  (workbench-chiasmus--redraw))
+    (if (and (eq (plist-get page :level) 'flow) (not workbench-graph--display)
+             (memq action '(fit centre)))
+        (workbench-chiasmus--show-flow (plist-put (copy-sequence page) :outline (eq action 'fit)))
+      (workbench-graph-adjust action (plist-get page (if (plist-get page :root) :column :target)) pos)
+      (workbench-chiasmus--redraw))))
 
 (defun workbench/chiasmus-links ()
-  "Switch between selected and all links on this map."
+  "Isolate the selected flow path or switch between selected and all map links."
   (interactive)
-  (when (plist-get (workbench-chiasmus--require-page) :relation)
-    (workbench-chiasmus--inspect nil))
-  (workbench/chiasmus-camera 'links))
+  (let ((page (workbench-chiasmus--require-page)))
+    (if (eq (plist-get page :level) 'flow)
+        (workbench-chiasmus--show-flow (workbench-flow-path-only page))
+      (when (plist-get page :relation) (workbench-chiasmus--inspect nil))
+      (workbench/chiasmus-camera 'links))))
 
 (defun workbench/chiasmus-wheel (event)
   (interactive "e")
