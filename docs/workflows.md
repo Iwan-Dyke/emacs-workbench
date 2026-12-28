@@ -281,7 +281,11 @@ name. Agent CLIs need separate installation and authentication.
 Press `SPC c g` for the [Chiasmus map](code-maps.md#explore-with-chiasmus)
 in a terminal or graphical frame. `Ctrl+Shift+G` also works graphically.
 Move with `h j k l` or the arrows. Press `Enter` to go deeper and
-`Backspace` to return. Pan with `H J K L` and zoom with `+ -`. Hover over
+`Backspace` to return. Pan with `H J K L` and zoom the diagram with `+ -`.
+Use `z -`, `z +` or `z 0` to shrink, enlarge or reset the entire Canvas interface.
+Press `d` to [read one file from left to right](code-maps.md#follow-a-file-from-left-to-right).
+Use `^` for starts, `$` for ends and `a` to focus on the selected function's paths.
+Press `d` again for source order. Hover over
 a function or select it with the keyboard to read its saved code. Use
 `p` to expand the preview and `s` to open the source in your editor.
 Press `x` to [follow a function across files](code-maps.md#follow-a-call-across-files).

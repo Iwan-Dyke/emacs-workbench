@@ -29,7 +29,8 @@ available commands or `q` to restore your panes.
 
 Use **`h j k l` or the arrow keys** to move left, down, up and right.
 **Enter** goes one level deeper. **Backspace** takes you back.
-The usual route is **folders → files → definitions → function → code**.
+The usual route is **folders → files → file flow → function → code**.
+From a saved definition, try **`SPC c g`** and then **`d`** once the map opens.
 
 ![Chiasmus folder map with the Workbench workflows folder selected and its incoming and outgoing links](images/chiasmus-folders.png)
 
@@ -46,6 +47,64 @@ From a tracked source file it selects your folder and scans that language
 family first. Press `M` to include all supported languages in the same
 project or package. Press `M` again to narrow the scope. `.` returns to
 your original saved definition or its file.
+
+### Follow a file from left to right
+
+Press **`Enter` on a file** or **`d` on a function**. The same definition
+appears once, even when several callers use it. Press `d` again to switch
+between the flow and a list in source order. Both views keep your selection.
+
+![Two starts in digest.py feed build_digest, which calls format_digest. Its two branches end at compact_rows and detailed_rows.](images/chiasmus-file-flow.png)
+
+Try [digest.py](../test/fixtures/chiasmus/flow/digest.py) in this checkout.
+
+1. Place the cursor inside `build_digest`. Open Chiasmus with `SPC c g`,
+   then press `d` from the folder map. Use `f` to find any definition in
+   the file, including one outside the visible area.
+2. Press **`^` or Home** and choose `weekly_digest`. Press **`a`** to
+   focus on the routes through that function. Other cards keep their places.
+3. Move right twice to `format_digest`. Its saved code explains the choice
+   of renderer. Press **`$` or End** and choose `detailed_rows`. A single
+   reachable start or end is selected immediately.
+4. Use `Tab` to inspect an arrow. `j k` step through the selected function's
+   links, `p` shows the pair and `Enter` follows the link. `Backspace`
+   retraces your steps. The arrows and `h j k l` move by position on the map.
+5. Find `build_digest` with `f`. **Other files** counts its connections
+   across the file boundary. Press `x` to see `regional_totals` in `totals.py`
+   and `x` again to return. Press `m` for the project map.
+
+![Terminal Doom showing the same local flow with build_digest selected, its callers, destination, evidence and saved code](images/chiasmus-file-flow-terminal.png)
+
+**What the endpoints mean.** A Start has outgoing links and no incoming
+links inside this file. An End has incoming links and no local destination.
+Either can have callers or dependencies elsewhere. Mutually recursive
+functions share a column marked Loop. Unlinked definitions stay available.
+These roles describe the saved graph. They cannot establish execution order.
+Changing the evidence filter with `e` keeps the roles and positions stable.
+Start and end jumps follow only the visible types of link. Larger files
+open focused on the selection. Press `a` to show all links.
+
+The screenshots include an optional [observed run](#read-the-three-link-types).
+Opening the map runs no project code. To reproduce the double lines,
+review the example, run it from this checkout, then load the printed path with `o f`.
+
+```bash
+run_dir=$(mktemp -d)
+bin/workbench observe --output "$run_dir/digest.json" test/fixtures/chiasmus/flow/digest.py
+printf '%s\n' "$run_dir/digest.json"
+```
+
+### Resize the interface or the diagram
+
+* **UI size** on Canvas changes everything in this popup, including the
+  controls and source preview. Press `z -` to shrink, `z +` to enlarge and
+  `z 0` to restore automatic sizing. The buttons in the upper right do the
+  same. The setting stays with this workspace's popup when you hide it.
+* **Graph** changes just the diagram. Use `-` or `+`, `0` to fit, `c` to
+  centre the selected card and `H J K L` to pan. On Canvas pages without a
+  diagram, `-`, `+` and `0` adjust the interface instead.
+* **Text** uses the editor or terminal font. The map still supports zoom,
+  fit and pan. Narrow windows switch to text automatically.
 
 ### Read code on a card
 
@@ -239,13 +298,17 @@ Even a chain of observed pairs might come from several different runs.
 | --- | --- |
 | `h j k l` or ← ↓ ↑ → | Move left, down, up or right within the current level |
 | `Enter` (`RET`), `Backspace` (`BS`) | Enter the selection or retrace a step. Enter opens source from expanded code or an impact result |
-| `x`, `^` or Home | Open or close a pinned function flow with `x`. Jump to its start with `^` or Home |
-| Enter, `f`, `a` in a flow | Expand or fold a branch, find a reachable endpoint, isolate the path or restore its branches |
+| `d` | Open the file flow or switch between flow and source order |
+| `^` or Home, `$` or End in a file flow | Jump to a connected start or end |
+| `f`, `a` in a file flow | Find a definition in this file, focus on its routes or restore all links |
+| `x`, `^` or Home | Open or close a pinned cross-file flow with `x`. Jump to its start with `^` or Home |
+| Enter, `f`, `a` in a cross-file flow | Expand or fold a branch, find a reachable endpoint, isolate the path or restore its branches |
 | `p`, `s` | Expand or collapse the preview, open the displayed source |
 | `Page Up`, `Page Down` | Page through expanded code with one line of overlap |
 | `H J K L` | Pan left, down, up, right. Shift and an arrow also work where supported |
-| `+` or `=`, `-` | Zoom in, zoom out |
-| `0`, `c` | Fit the map, centre the selection. In a text flow, hide or restore the preview |
+| `z -`, `z +`, `z 0` | Shrink the Canvas interface, enlarge it, restore automatic sizing |
+| `+` or `=`, `-` | Zoom the diagram in or out |
+| `0`, `c` | Fit the map, centre the selection. In a cross-file text flow, hide or restore the preview |
 | `f`, `/` | Choose a visible map item or flow endpoint, search the entire loaded map |
 | `a` on a folder or file map | Switch between all links and just those touching the selection |
 | `Tab` | Inspect one directed link or return to the map. In impact, cycle sections |

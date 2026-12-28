@@ -181,8 +181,15 @@ resolves edges once per language family. The explorer adds bounded
 dispatch alternatives, parser spans and saved source hashes. `chiasmus-evidence.el`
 indexes distinct definition pairs, grouping by file, folder and kind.
 `chiasmus-model.el` builds the shared navigation and impact pages.
-Only details and impact need the transitive caller walk. The result is
-reused while the target stays the same.
+The impact walk is reused while the target stays the same.
+
+`chiasmus-file.el` lays out one file from the existing definition IDs
+and directed pairs. Two iterative passes group strongly connected
+components, then place callers to the left of their dependencies. The
+layout uses all evidence so filtering keeps each card in place. Focus
+and endpoint jumps walk the filtered edges in each direction separately.
+The local view counts external links separately and delegates cross-file
+expansion to the existing pinned flow.
 
 `chiasmus-flow.el` builds an expandable projection of the same graph.
 Each occurrence of a definition has a parent and an incoming or outgoing
@@ -207,8 +214,10 @@ Link inspection temporarily frames both endpoints.
 Canvas can combine overlapping background strokes in that layout while
 the model retains every directed relationship.
 
-`chiasmus-view.el` dispatches the same page to `chiasmus-map.el` for the
-Canvas overview, `chiasmus-flow-canvas.el` for the two-sided tree and
+`chiasmus-view.el` fits the interface to the frame font and window,
+independently of the per-level diagram zoom. It dispatches the same page
+to `chiasmus-map.el` for the Canvas overview, `chiasmus-file-canvas.el` for
+the local flow, `chiasmus-flow-canvas.el` for the two-sided tree and
 numbered path, or `chiasmus-text.el` for terminal cells. `chiasmus-canvas.el`
 paints shared controls and the existing definition, function and impact
 views. The renderers cannot start a query or visit a file. See
