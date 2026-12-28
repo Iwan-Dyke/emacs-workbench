@@ -152,8 +152,9 @@ for module in ("delivery-data", "delivery-facts", "delivery-model", "delivery-ow
                "delivery-pace", "delivery-plan", "delivery-report", "delivery-tasks"):
     check(module, forbid=("delivery", "delivery-selection", "delivery-session", "delivery-people",
                           "delivery-canvas", "delivery-text", "delivery-ticket", "delivery-labels",
-                          "command-centre"))
+                          "delivery-header", "delivery-input", "delivery-paint", "command-centre"))
 check("delivery-labels", forbid=("delivery-model", "delivery", "delivery-text", "delivery-canvas"))
+check("delivery-header", forbid=("delivery", "delivery-paint", "delivery-ticket", "command-centre"))
 check("delivery-stories", forbid=("delivery-data", "delivery", "delivery-model"))
 check("delivery-ticket", forbid=("delivery-session", "delivery", "command-centre"))
 check("trace-view", forbid=("trace", "ai-context", "project-context"))

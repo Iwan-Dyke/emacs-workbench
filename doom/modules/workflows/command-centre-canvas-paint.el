@@ -5,24 +5,20 @@
 ;; lengths from the base design, including the user's preferred card size.
 
 (require 'cl-lib)
+(require 'workbench-canvas-ui
+         (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 (require 'seq)
 (unless (featurep 'workbench-dashboard-design) (load! "dashboard-design"))
 (declare-function workbench-panel-emblem "dashboard-design")
-(declare-function workbench-canvas-make-brush "../tools/canvas-ui" (&rest args) t)
-(declare-function workbench-canvas-palette "../tools/canvas-ui")
 
 (declare-function workbench-cc-canvas--wip-state "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--stale-p "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--threshold "command-centre-canvas-model")
 (declare-function workbench-canvas-surface-vec "../tools/canvas-draw" (surface) t)
-(declare-function workbench-canvas-fonts "../tools/canvas-ui")
-(declare-function workbench-canvas-measure "../tools/canvas-ui")
-(declare-function workbench-canvas-text-line "../tools/canvas-ui")
 (declare-function workbench-canvas-fill-rect "../tools/canvas-draw")
 (declare-function workbench-canvas-round-rect "../tools/canvas-draw")
 (declare-function workbench-canvas-wrap "../tools/canvas-draw")
 (declare-function workbench-canvas-mix "../tools/canvas-draw")
-(declare-function workbench-canvas-colour "../tools/canvas-ui")
 
 (defface workbench-cc-decoration
   '((t ()))
@@ -86,10 +82,6 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
   "Return the colour of WIP STATE."
   (workbench-cc-canvas--colour (pcase state ('ok :ok) ('over :over) ('max :max) (_ :unknown))))
 
-(defalias 'workbench-cc-canvas--fonts #'workbench-canvas-fonts)
-(defalias 'workbench-cc-canvas--measure #'workbench-canvas-measure)
-(defalias 'workbench-cc-canvas--label #'workbench-canvas-text-line)
-
 (defun workbench-cc-canvas--age-label (days)
   "Format DAYS since update without implying that an unknown date is current."
   (cond ((null days) "Unknown") ((< days 1) "Today") (t (format "%dd" (floor days)))))
@@ -99,13 +91,13 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
   (let* ((state (workbench-cc-canvas--wip-state count limit))
          (colour (workbench-cc-canvas--state-colour state))
          (value (format "%s / %s" (or count "?") (or limit "?")))
-         (space (min width (workbench-cc-canvas--measure face value)))
+         (space (min width (workbench-canvas-measure face value)))
          (bar (round (* 4 unit)))
          (radius (round (* 2 unit)))
          (track-y (+ y (round (* 15 unit)))))
-    (workbench-cc-canvas--label surface face label x y (- width space bar)
+    (workbench-canvas-text-line surface face label x y (- width space bar)
                                 (workbench-cc-canvas--colour :secondary))
-    (workbench-cc-canvas--label surface face value x y width colour 'right)
+    (workbench-canvas-text-line surface face value x y width colour 'right)
     (workbench-canvas-round-rect surface x track-y width bar radius
                                  (workbench-cc-canvas--colour :line))
     (when (and count (> count 0) limit)
@@ -143,7 +135,7 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
                           (list prefix range quick) (list range quick) (list range short)))))
     (cl-loop for parts in options
              for text = (string-join (delq nil parts) "   •   ")
-             when (<= (workbench-cc-canvas--measure face text) width) return text
+             when (<= (workbench-canvas-measure face text) width) return text
              finally return text)))
 
 (defun workbench-cc-canvas--paint-top (surface layout model fonts)
@@ -182,14 +174,14 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
                                   (format "%s%s %s/%s" label suffix (or value "?") (or limit "?")))
                                 gauges "   "))
                (caption-width (- space (if range (round (* 94 unit)) 0)))
-               (stale-w (workbench-cc-canvas--measure small stale)))
-          (workbench-cc-canvas--label surface heading (or warning caption) x ym
+               (stale-w (workbench-canvas-measure small stale)))
+          (workbench-canvas-text-line surface heading (or warning caption) x ym
                                       caption-width (if warning caution main))
           (when range
-            (workbench-cc-canvas--label surface small range x ym space muted 'right))
-          (workbench-cc-canvas--label surface small text x (* 3 ym)
+            (workbench-canvas-text-line surface small range x ym space muted 'right))
+          (workbench-canvas-text-line surface small text x (* 3 ym)
                                       (- space stale-w (round (* 8 unit))) muted)
-          (workbench-cc-canvas--label surface small stale x (* 3 ym) space alert 'right))
+          (workbench-canvas-text-line surface small stale x (* 3 ym) space alert 'right))
       (let* ((right (- width (round (* 18 unit))))
              (stale-w (round (* 100 unit)))
              (stale-x (- right stale-w))
@@ -200,8 +192,8 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
              (available (- start-x x (round (* 20 unit))))
              (subtitle (workbench-cc-canvas--subtitle info range warning small available)))
         (workbench-cc-canvas--board-icon surface (round (* 18 unit)) (round (* 18 unit)) unit)
-        (workbench-cc-canvas--label surface title caption x (round (* 25 unit)) available main)
-        (workbench-cc-canvas--label surface small subtitle x (round (* 50 unit)) available
+        (workbench-canvas-text-line surface title caption x (round (* 25 unit)) available main)
+        (workbench-canvas-text-line surface small subtitle x (round (* 50 unit)) available
                                     (if warning caution muted))
         (cl-loop for (label count limit) in gauges for i from 0
                  do (workbench-cc-canvas--paint-gauge
@@ -209,8 +201,8 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
                      (round (* 126 unit)) unit (concat label " WIP") count limit))
         (workbench-canvas-fill-rect surface divider (round (* 20 unit)) (round unit) (round (* 34 unit))
                                     (workbench-cc-canvas--colour :line))
-        (workbench-cc-canvas--label surface body stale stale-x (round (* 26 unit)) stale-w alert 'centre)
-        (workbench-cc-canvas--label surface small
+        (workbench-canvas-text-line surface body stale stale-x (round (* 26 unit)) stale-w alert 'centre)
+        (workbench-canvas-text-line surface small
                                     (concat "Over " (workbench-cc-canvas--threshold model))
                                     stale-x (round (* 47 unit)) stale-w muted 'centre)))))
 
@@ -239,9 +231,9 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
          (indent (round (* 32 unit))))
     (workbench-canvas-round-rect surface x (- y (round (* 12 unit))) diameter diameter (round (* 12 unit))
                                  (workbench-canvas-mix background ink 0.15))
-    (workbench-cc-canvas--label surface face (workbench-cc-canvas--initials owner)
+    (workbench-canvas-text-line surface face (workbench-cc-canvas--initials owner)
                                 x y diameter ink 'centre)
-    (workbench-cc-canvas--label surface face (or owner "Unassigned") (+ x indent) y
+    (workbench-canvas-text-line surface face (or owner "Unassigned") (+ x indent) y
                                 (- width indent)
                                 (workbench-cc-canvas--colour (if owner :secondary :dim)))))
 
@@ -259,7 +251,7 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
                (pad (round (* (if (< w (* 190 unit)) 9 12) unit)))
                (left (+ x pad))
                (width (- w (* 2 pad)))
-               (badge-w (min (/ width 2) (+ (workbench-cc-canvas--measure small badge)
+               (badge-w (min (/ width 2) (+ (workbench-canvas-measure small badge)
                                              (if stale (round (* 14 unit)) 0))))
                (badge-x (- (+ left width) badge-w))
                (top (+ y (round (* 18 unit))))
@@ -270,16 +262,16 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
                                  (workbench-cc-canvas--colour (if focus :select :line))
                                  (round (* (if focus 2 1) unit))
                                  (workbench-cc-canvas--colour :column))
-    (workbench-cc-canvas--label surface small key left top (- width badge-w (round (* 8 unit)))
+    (workbench-canvas-text-line surface small key left top (- width badge-w (round (* 8 unit)))
                                 (workbench-cc-canvas--colour :key))
     (when stale
       (workbench-canvas-round-rect surface badge-x (- top (round (* 10 unit))) badge-w (round (* 20 unit))
                                    (round (* 6 unit)) (workbench-cc-canvas--colour :stale)))
-    (workbench-cc-canvas--label surface small badge badge-x top badge-w
+    (workbench-canvas-text-line surface small badge badge-x top badge-w
                                 (workbench-cc-canvas--colour (if stale :max :dim))
                                 (if stale 'centre 'right))
     (cl-loop for line in lines for i from 0
-             do (workbench-cc-canvas--label
+             do (workbench-canvas-text-line
                  surface body line left (+ y (round (* (+ 39 (* i 18)) unit))) width
                  (workbench-cc-canvas--colour :text)))
     (when (>= h (round (* 72 unit)))
@@ -320,16 +312,16 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
                (value (format "%s%s" (or (plist-get column :count) "?")
                               (if (plist-get column :limited) "+" "")))
                (pad (round (* 12 unit)))
-               (width (max (* 2 pad) (+ (workbench-cc-canvas--measure small value) pad)))
+               (width (max (* 2 pad) (+ (workbench-canvas-measure small value) pad)))
                (left (- (+ x w) width pad))
                (half (round (* 10 unit))))
     (workbench-cc-canvas--marker surface (plist-get column :queue) (+ x (round (* 14 unit))) cy unit)
-    (workbench-cc-canvas--label surface (nth 3 fonts) (plist-get column :name)
+    (workbench-canvas-text-line surface (nth 3 fonts) (plist-get column :name)
                                 (+ x (round (* 36 unit))) cy (- left x (round (* 42 unit)))
                                 (workbench-cc-canvas--colour :text))
     (workbench-canvas-round-rect surface left (- cy half) width (* 2 half) (round (* 7 unit))
                                  (workbench-cc-canvas--colour :line))
-    (workbench-cc-canvas--label surface small value left cy width
+    (workbench-canvas-text-line surface small value left cy width
                                 (workbench-cc-canvas--colour :secondary) 'centre)))
 
 (defun workbench-cc-canvas--paint-empty (surface lane column fonts unit)
@@ -340,13 +332,13 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
                (width (- w (round (* 24 unit))))
                (left (+ x (round (* 12 unit))))
                (muted (workbench-cc-canvas--colour :dim)))
-    (workbench-cc-canvas--label
+    (workbench-canvas-text-line
      surface (cadr fonts) (if reason "Couldn’t load tickets" "No tickets")
      left cy width (if reason (workbench-cc-canvas--colour :max) muted) 'centre)
     (when reason
-      (workbench-cc-canvas--label surface (car fonts) reason left (+ cy (round (* 21 unit)))
+      (workbench-canvas-text-line surface (car fonts) reason left (+ cy (round (* 21 unit)))
                                   width muted 'centre)
-      (workbench-cc-canvas--label surface (car fonts) "R to retry" left (+ cy (round (* 43 unit)))
+      (workbench-canvas-text-line surface (car fonts) "R to retry" left (+ cy (round (* 43 unit)))
                                   width (workbench-cc-canvas--colour :key) 'centre))))
 
 (defun workbench-cc-canvas--paint-range (surface lane column face unit)
@@ -356,7 +348,7 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
                (end (+ offset (length (plist-get lane :cards))))
                (total (plist-get column :count))
                (cy (+ y (/ h 2) (round (* 2 unit)))))
-    (workbench-cc-canvas--label surface face (format "%d–%d of %d" (1+ offset) end total)
+    (workbench-canvas-text-line surface face (format "%d–%d of %d" (1+ offset) end total)
                                 x cy w (workbench-cc-canvas--colour :secondary) 'centre)
     (dolist (back '(t nil))
       (let ((left (if back (+ x (round (* 10 unit))) (- (+ x w) (round (* 18 unit)))))
@@ -386,16 +378,16 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
     (when icon
       (workbench-cc-canvas--board-icon surface (- (/ w 2) (round (* 19 unit)))
                                        (- cy (round (* 65 unit))) unit))
-    (workbench-cc-canvas--label surface title heading x cy width
+    (workbench-canvas-text-line surface title heading x cy width
                                 (workbench-cc-canvas--colour :text) 'centre)
     (cl-incf cy (round (* 33 unit)))
     (dolist (line lines)
-      (workbench-cc-canvas--label surface body line x cy width
+      (workbench-canvas-text-line surface body line x cy width
                                   (workbench-cc-canvas--colour :secondary) 'centre)
       (cl-incf cy (round (* 20 unit))))
     (cl-incf cy (round (* 10 unit)))
     (dolist (line next)
-      (workbench-cc-canvas--label surface small line x cy width
+      (workbench-canvas-text-line surface small line x cy width
                                   (workbench-cc-canvas--colour :key) 'centre)
       (cl-incf cy (round (* 20 unit))))))
 
@@ -404,7 +396,7 @@ Fall back to the fixed palette for any colour the theme leaves unresolved."
 Supply PREVIOUS only for a selection change on the same surface and model.
 Repaint a scrolling lane, or just the two cards whose focus changed."
   (let* ((unit (plist-get layout :unit))
-         (fonts (workbench-cc-canvas--fonts (plist-get layout :k) (plist-get layout :zoom)))
+         (fonts (workbench-canvas-fonts (plist-get layout :k) (plist-get layout :zoom)))
          (same (and previous (equal unit (plist-get previous :unit))
                     (equal (plist-get layout :start) (plist-get previous :start))))
          (before (plist-get previous :selected)))
@@ -412,7 +404,7 @@ Repaint a scrolling lane, or just the two cards whose focus changed."
       (fillarray (workbench-canvas-surface-vec surface) (workbench-cc-canvas--colour :background))
       (cond
        ((plist-get layout :tiny)
-        (workbench-cc-canvas--label surface (car fonts) "Enlarge pane to see board"
+        (workbench-canvas-text-line surface (car fonts) "Enlarge pane to see board"
                                       0 (/ (plist-get layout :height) 2)
                                       (plist-get layout :width) (workbench-cc-canvas--colour :dim)
                                       'centre))

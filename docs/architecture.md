@@ -110,6 +110,8 @@ rules. An account alone cannot import a Task from an unrelated Feature.
 `delivery-input.el` translates keys, gestures and clicks into controller commands.
 `delivery-labels.el` formats evidence, capacity and unknown states for both views.
 `delivery-text-core.el` provides shared rows to the text, ticket, list and People views.
+`delivery-header.el` measures ticket text before allocating a Canvas image.
+It shares Feature progress drawing with `delivery-paint.el`.
 `command-centre-surface.el` shares board and overview display operations.
 See [delivery rules](delivery.md) for metric definitions.
 

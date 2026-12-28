@@ -682,9 +682,9 @@
 
 (ert-deftest cc-canvas/no-zlib-keeps-bitmap-fallback ()
   (cl-letf (((symbol-function 'zlib-available-p) (lambda () nil)))
-    (let* ((face (car (workbench-cc-canvas--fonts 2))))
+    (let* ((face (car (workbench-canvas-fonts 2))))
       (should (= (plist-get (car face) :depth) 1))
-      (should (= (workbench-cc-canvas--measure face "Hello") 60)))))
+      (should (= (workbench-canvas-measure face "Hello") 60)))))
 
 (ert-deftest cc-canvas/image-is-reused-for-the-same-size-and-shown-at-logical-size ()
   (let ((workbench-cc-canvas--image nil))

@@ -1,6 +1,10 @@
 ;;; workflows/delivery-paint.el --- Theme-aware workflow cards -*- lexical-binding: t; -*-
 
 (require 'cl-lib)
+(require 'workbench-canvas-ui
+         (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-header
+         (expand-file-name "delivery-header" (file-name-directory (macroexp-file-name))))
 (require 'subr-x)
 (require 'seq)
 (require 'workbench-delivery-facts
@@ -12,27 +16,11 @@
 (unless (featurep 'workbench-dashboard-design) (load! "dashboard-design"))
 (declare-function workbench-panel-emblem "dashboard-design")
 (defvar workbench-jira-status-wip)
-(declare-function workbench-cc-canvas-available-p "command-centre-surface")
-(declare-function workbench-cc-canvas--fonts "command-centre-canvas-paint")
-(declare-function workbench-cc-canvas--initials "command-centre-canvas-paint")
-(declare-function workbench-cc-canvas--avatar-ink "command-centre-canvas-paint")
-(declare-function workbench-canvas-refresh "../tools/canvas-ui")
-(declare-function workbench-cc-canvas--pixel-scale "command-centre-surface")
 (defvar workbench-delivery--plan-error)
 (declare-function workbench-delivery--ticket-stage "delivery-report")
 (declare-function workbench-delivery--type-alert "delivery-report")
 (declare-function workbench-delivery--empty-report "delivery-selection")
 (declare-function workbench-delivery--task-summary "delivery-tasks")
-(declare-function workbench-cc-canvas--measure "command-centre-canvas-paint")
-(declare-function workbench-canvas-mix "../tools/canvas-draw")
-(declare-function workbench-canvas-image "../tools/canvas-ui")
-(declare-function workbench-canvas-image-surface "../tools/canvas-ui")
-(declare-function workbench-canvas-palette "../tools/canvas-ui")
-(declare-function workbench-canvas-make-brush "../tools/canvas-ui" (&rest args) t)
-(declare-function workbench-canvas-box "../tools/canvas-ui")
-(declare-function workbench-canvas-label-at "../tools/canvas-ui")
-(declare-function workbench-canvas-brush-fonts "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-brush-scale "../tools/canvas-ui" (brush) t)
 (declare-function workbench-canvas-wrap "../tools/canvas-draw")
 (declare-function workbench-delivery--week-hint "delivery-selection")
 (declare-function workbench-delivery--branch "delivery-selection")
@@ -40,14 +28,6 @@
 (declare-function workbench-delivery--next-label "delivery-report")
 (declare-function workbench-delivery--next-preview "delivery-report")
 (declare-function workbench-delivery--progress "delivery-stories")
-
-;; Keep the board and report painters on the same logical-pixel brush.
-(defalias 'workbench-delivery--palette #'workbench-canvas-palette)
-(defalias 'workbench-delivery--make-brush #'workbench-canvas-make-brush)
-(defalias 'workbench-delivery--box #'workbench-canvas-box)
-(defalias 'workbench-delivery--label-at #'workbench-canvas-label-at)
-(defalias 'workbench-delivery--brush-fonts #'workbench-canvas-brush-fonts)
-(defalias 'workbench-delivery--brush-scale #'workbench-canvas-brush-scale)
 
 (defun workbench-delivery--paint-header (brush layout model width)
   "Draw MODEL header and summary on BRUSH with WIDTH and LAYOUT."
@@ -60,7 +40,7 @@
          (pad 18) (w (- width (* 2 pad)))
          (partial (or workbench-delivery--plan-error (plist-get model :partial)))
          (last (if workbench-delivery--plan-error "Plan unavailable" (plist-get model :freshness)))
-         (label #'workbench-delivery--label-at)
+         (label #'workbench-canvas-label-at)
          (uncertain (or workbench-delivery--plan-error (plist-get model :uncertain)))
          (wip (plist-get model :wip))
          (limit (or (plist-get model :team-limit) (plist-get model :capacity)))
@@ -79,9 +59,9 @@
          (slot (/ w (float (length counts)))))
     (when (zerop (workbench-panel-emblem brush pad 34 36 38))
       ;; The standard mark shows three lines of work meeting at the top.
-      (workbench-delivery--box brush pad 16 36 36 :focus 10)
+      (workbench-canvas-box brush pad 16 36 36 :focus 10)
       (dotimes (i 3)
-        (workbench-delivery--box brush (+ pad 8 (* 8 i)) 25 4 (nth i '(18 12 16))
+        (workbench-canvas-box brush (+ pad 8 (* 8 i)) 25 4 (nth i '(18 12 16))
                                  (nth i '(:accent :good :accent)) 2)))
     (funcall label brush (if narrow 3 2)
              (if (and narrow (> n 1))
@@ -122,21 +102,18 @@
                (if (or (> (or (plist-get model :feature-exceptions) 0) 0)
                        (plist-get model :type-violations)
                        (plist-get model :task-exceptions)) :warn :muted) 'right))
-    (workbench-delivery--box brush pad 65 w 59 :panel 11)
+    (workbench-canvas-box brush pad 65 w 59 :panel 11)
     (cl-loop for (long short value tone) in counts for i from 0
              for left = (+ pad (* i slot)) do
-             (when (> i 0) (workbench-delivery--box brush left 78 1 33 :line))
+             (when (> i 0) (workbench-canvas-box brush left 78 1 33 :line))
              (funcall label brush (if tiny 3 2) (format "%s" (or value "—"))
                       left 84 slot (or (and (or (null value) (equal value "—")) :warn) tone :fg) 'centre)
              (funcall label brush 0 (if (< slot 142) short long) left 109 slot :muted 'centre))))
 
 (defun workbench-delivery--paint-feature (brush feature x y width)
   "Draw separate Story counts for FEATURE at X Y with BRUSH in WIDTH."
-  (let* ((total (plist-get feature :total))
-         (complete (plist-get feature :complete))
-         (done (length (plist-get feature :done)))
-         (doing (length (plist-get feature :doing)))
-         (label #'workbench-delivery--label-at))
+  (let* ((complete (plist-get feature :complete))
+         (label #'workbench-canvas-label-at))
     (funcall label brush 1
              (cond ((plist-get feature :multiple)
                     (format "Features  %s" (string-join (plist-get feature :keys) ", ")))
@@ -144,13 +121,7 @@
                                     (or (plist-get feature :summary) "Feature unavailable")))
                    (t "F    Link a Feature"))
              x (+ y 83) width (cond ((plist-get feature :multiple) :warn) (feature :fg) (t :accent)))
-    (workbench-delivery--box brush x (+ y 101) width 4 :line 2)
-    (when (and complete (> total 0))
-      (let ((filled (* width (/ (float done) total))))
-        (when (> done 0) (workbench-delivery--box brush x (+ y 101) filled 4 :good 2))
-        (when (> doing 0)
-          (workbench-delivery--box brush (+ x filled) (+ y 101)
-                                    (* width (/ (float doing) total)) 4 :accent 2))))
+    (workbench-delivery--paint-progress brush feature x (+ y 101) width 4)
     (funcall label brush 0
              (if (plist-get feature :multiple)
                  (format "Exception: %d Features in this workflow" (length (plist-get feature :keys)))
@@ -167,9 +138,9 @@
                (issue (plist-get row :focus))
                (marker (or (workbench-delivery--type-alert row)
                            (workbench-delivery--marker issue)))
-               (reserve (+ 8 (/ (workbench-cc-canvas--measure
-                                 (car (workbench-delivery--brush-fonts brush)) marker)
-                                (workbench-delivery--brush-scale brush))))
+               (reserve (+ 8 (/ (workbench-canvas-measure
+                                 (car (workbench-canvas-brush-fonts brush)) marker)
+                                (workbench-canvas-brush-scale brush))))
                (wip (plist-get row :wip)) (limit (plist-get flow :limit))
                (choice (plist-get row :next))
                (next (plist-get row :candidates))
@@ -185,14 +156,14 @@
                             ((> wip limit) "In progress above the workflow limit")
                             (issue (workbench-delivery--value issue))
                             (t (or (plist-get flow :intent) "w    Set the workflow purpose"))))
-               (body (nth 1 (workbench-delivery--brush-fonts brush)))
+               (body (nth 1 (workbench-canvas-brush-fonts brush)))
                (lines (workbench-canvas-wrap (car body) (string-join (split-string value) " ")
-                                             (round (* width (workbench-delivery--brush-scale brush)))
+                                             (round (* width (workbench-canvas-brush-scale brush)))
                                              2 (cdr body))))
     (cl-labels ((label (font text y colour &optional right room)
-                  (workbench-delivery--label-at brush font text x (+ top y)
+                  (workbench-canvas-label-at brush font text x (+ top y)
                                                 (or room width) colour (and right 'right))))
-      (workbench-delivery--box brush left top w h (if selected :focus :card) 14
+      (workbench-canvas-box brush left top w h (if selected :focus :card) 14
                                 (if selected :accent :line) (if selected 2 1))
       (label 2 (plist-get flow :name) 26 :fg nil (- width 80))
       (label 1 (concat "WIP  " (workbench-delivery--row-wip row))
@@ -200,7 +171,7 @@
                       ((eq state 'done) :good) (t :muted)) t)
       (label 1 (workbench-delivery--people-label row) 51 :muted)
       (workbench-delivery--paint-feature brush feature x top width)
-      (workbench-delivery--box brush x (+ top 137) width 1 :line)
+      (workbench-canvas-box brush x (+ top 137) width 1 :line)
       (label 0 "YESTERDAY" 156 :muted)
       (when-let* (((plist-get row :yesterday-known))
                   (resolved (car (plist-get row :yesterday))))
@@ -221,7 +192,7 @@
                306 (if (or (workbench-delivery--stale-p issue)
                            (memq (plist-get issue :comment-state) '(nil unavailable partial)))
                        :warn :muted)))
-      (workbench-delivery--box brush x (+ top 325) width 1 :line)
+      (workbench-canvas-box brush x (+ top 325) width 1 :line)
       (label 0 (format "NEXT   ·   %s" (if known (length next) "—")) 345 :accent)
       (if-let* ((previous (plist-get row :previous-choice)))
           (label 0 (concat "Check choice   " previous) 345 :warn t)
@@ -248,7 +219,7 @@
   "Paint one cell on BRUSH at X Y using column N of COLUMNS.
 Scale the column to WIDTH and render TEXT with FONT and TONE."
   (pcase-let ((`(,start ,part ,_) (nth n columns)))
-    (workbench-delivery--label-at brush font text (+ x 14 (* (- width 20) start)) y
+    (workbench-canvas-label-at brush font text (+ x 14 (* (- width 20) start)) y
                                  (- (* (- width 20) part) 14) tone)))
 
 (defun workbench-delivery--paint-ticket (brush issue rect selected row)
@@ -293,9 +264,9 @@ cells. Under 870 units stack metadata and keep the title legible."
                (value (or (workbench-delivery--signal (plist-get issue :evidence) :value)
                           (and (not (eq state 'done))
                                (if (plist-get issue :unavailable) "Value unavailable" "Value not recorded")))))
-    (workbench-delivery--box brush x y w h (if selected :focus :card) 8
+    (workbench-canvas-box brush x y w h (if selected :focus :card) 8
                             (and selected :accent) (if selected 2 1))
-    (when (eq tone :bad) (workbench-delivery--box brush (+ x 5) (+ y 11) 3 (- h 22) :bad 1))
+    (when (eq tone :bad) (workbench-canvas-box brush (+ x 5) (+ y 11) 3 (- h 22) :bad 1))
     (cl-labels ((cell (n line font text ink)
                   (workbench-delivery--cell brush columns n x (+ y (if (= line 1) 18 39))
                                             w font text ink)))
@@ -349,7 +320,7 @@ In that case the whole workflow and its range label need redrawing."
   (let ((colour (if selected :accent :muted)))
     (dotimes (i 6)
       (dolist (direction '(-1 1))
-        (workbench-delivery--box brush (+ x (if open (* direction i) (- 3 i)))
+        (workbench-canvas-box brush (+ x (if open (* direction i) (- 3 i)))
                                   (+ y (if open (- 3 i) (* direction i))) 2 2 colour)))))
 
 (defun workbench-delivery--paint-report (brush row left top width table)
@@ -359,7 +330,7 @@ In that case the whole workflow and its range label need redrawing."
          (first (plist-get table :first)) (count (plist-get table :count))
          (total (plist-get table :total)) (index (plist-get table :position))
          (hint (workbench-delivery--week-hint row)))
-    (workbench-delivery--box brush x y w 1 :line)
+    (workbench-canvas-box brush x y w 1 :line)
     (cl-loop for spec in columns for i from 0 do
              (workbench-delivery--cell
               brush columns i x (+ y 17) w 0
@@ -406,16 +377,16 @@ Use BRUSH for all geometry. SELECTED and PEOPLE control focus and assignments."
                               (today (concat (plist-get today :key) "    " (plist-get today :summary)))
                               (t (workbench-delivery--row-label row)))))
     (cl-labels ((label (font text lx dy width colour &optional align)
-                  (workbench-delivery--label-at brush font text lx (+ top dy) width colour align))
+                  (workbench-canvas-label-at brush font text lx (+ top dy) width colour align))
                 (line (y title value font tone)
                   (label 0 title rx y (- mid rx 6) :muted)
                   (label font value mid y body tone))
                 (meta (y text tone) (label 0 text (- right side) y side tone 'right)))
-      (workbench-delivery--box brush left top w h (if (and selected (not inside)) :focus :panel) 13
+      (workbench-canvas-box brush left top w h (if (and selected (not inside)) :focus :panel) 13
                                  (if (and selected (not inside)) :accent :line)
                                  (if (and selected (not inside)) 2 1))
-      (workbench-delivery--box brush cut (+ top 17) 1 105 :line)
-      (when wide (workbench-delivery--box brush (- right side) (+ top 17) 1 105 :line))
+      (workbench-canvas-box brush cut (+ top 17) 1 105 :line)
+      (when wide (workbench-canvas-box brush (- right side) (+ top 17) 1 105 :line))
       (workbench-delivery--paint-fold brush (+ left 19) (+ top 24) (plist-get table :open) selected)
       (label (if wide 2 3) (plist-get flow :name) x 25 (- room 68) :fg)
       (label 0 (concat "WIP " (workbench-delivery--row-wip row)) x 25 room
@@ -472,7 +443,7 @@ Use BRUSH for all geometry. SELECTED and PEOPLE control focus and assignments."
       (cond (cards (workbench-delivery--paint-report brush row left top w table))
             ((plist-get table :open)
              (let ((y (plist-get table :heading)))
-               (workbench-delivery--box brush (+ left 12) (+ top y) (- w 24) 1 :line)
+               (workbench-canvas-box brush (+ left 12) (+ top y) (- w 24) 1 :line)
                (label 0 (workbench-delivery--empty-report row) x (+ y 15) (- right x) :muted)))))))
 
 (defun workbench-delivery--tree-entries (row)
@@ -497,8 +468,8 @@ FULL lifts the line limit. Work outside the Feature carries its own tag."
     (when entries
       (pcase-let* ((`(,lines ,columns ,more) (workbench-delivery--tree-shape row (+ w 34) full))
                    (slot (/ (- w (* 24 (1- columns))) columns))
-                   (label #'workbench-delivery--label-at))
-        (workbench-delivery--box brush x y w 1 :line)
+                   (label #'workbench-canvas-label-at))
+        (workbench-canvas-box brush x y w 1 :line)
         (cl-loop for entry in entries for i from 0
                  for col = (/ i lines) for line = (% i lines)
                  while (< col columns) do
@@ -530,12 +501,12 @@ FULL lifts the line limit. Work outside the Feature carries its own tag."
          (sources '((:outside :outside-count "Outside workflows")
                     (:due :due-count "Due in the next 7 days")
                     (:recent :recent-count "Done in the past 7 days")))
-         (label #'workbench-delivery--label-at))
+         (label #'workbench-canvas-label-at))
     (cl-loop for (key count title) in (seq-take sources n)
              for x from 18 by (+ slot 14)
              for items = (plist-get model key)
              for known = (numberp (plist-get model count)) do
-             (workbench-delivery--box brush x y slot h :panel 11)
+             (workbench-canvas-box brush x y slot h :panel 11)
              (funcall label brush 3 title (+ x 17) (+ y 22) (- slot 34) :fg)
              (funcall label brush 0 (cond ((not known) "Unavailable") ((eq key :outside) "t   Details") (t ""))
                       (+ x 17) (+ y 22) (- slot 34) (if known :muted :warn) 'right)
@@ -552,9 +523,9 @@ FULL lifts the line limit. Work outside the Feature carries its own tag."
   "Preview ROW's ticket list across W by H at Y on BRUSH."
   (let* ((feature (plist-get row :feature))
          (name (plist-get (plist-get row :flow) :name))
-         (label #'workbench-delivery--label-at)
+         (label #'workbench-canvas-label-at)
          (wide (>= w 720)))
-    (workbench-delivery--box brush 18 y (- w 36) h :panel 11)
+    (workbench-canvas-box brush 18 y (- w 36) h :panel 11)
     (funcall label brush 3 (format "%s    /    %s" name (or (plist-get feature :summary)
                                                               "Current work"))
              35 (+ y 22) (- w 200) :fg)
@@ -581,158 +552,11 @@ FULL lifts the line limit. Work outside the Feature carries its own tag."
       (when (= dy 51)
         (funcall label brush 1 (workbench-delivery--empty-report row) 35 (+ y dy) (- w 70) :muted)))))
 
-(defun workbench-delivery--status-colour (status colours)
-  "Return the palette colour in COLOURS that STATUS should wear."
-  (plist-get colours
-             (cond ((null status) :muted)
-                   ((string-match-p "\\`\\(?:Done\\|Closed\\|Resolved\\)\\'" status) :good)
-                   ((string-match-p "Block" status) :bad)
-                   ((or (equal status workbench-jira-status-wip) (string-match-p "Progress\\|Review" status))
-                    :accent)
-                   (t :muted))))
-
-(defun workbench-delivery--priority-colour (priority colours)
-  "Return the colour in COLOURS for PRIORITY, loudest for blockers."
-  (plist-get colours
-             (cond ((null priority) :muted)
-                   ((string-match-p "Highest\\|Critical\\|Blocker" priority) :bad)
-                   ((string-match-p "High\\|Major" priority) :warn)
-                   (t :muted))))
-
-(defun workbench-delivery--hero-ops (issue feature width fonts scale colours)
-  "Lay out the graphic header for ISSUE across WIDTH design units.
-FEATURE is the Feature record for a Feature's Stories, or nil. FONTS and SCALE
-size the text. Return (HEIGHT . OPS), each op a function of one brush."
-  (let* ((pad 18) (inner (- width (* 2 pad))) (ops nil)
-         (mix #'workbench-canvas-mix)
-         (bg (plist-get colours :panel)) (fg (plist-get colours :fg))
-         (measure (lambda (font text)
-                    (/ (float (workbench-cc-canvas--measure (nth font fonts) text)) scale)))
-         (status (plist-get issue :status))
-         (tone (workbench-delivery--status-colour status colours))
-         (y 30))
-    (cl-labels
-        ((op (fn) (push fn ops))
-         (pill (x cy text fill ink font)
-           (let ((w (+ 22 (funcall measure font text))))
-             (op (lambda (b)
-                   (workbench-delivery--box b x (- cy 12) w 24 fill 12)
-                   (workbench-delivery--label-at b font text (+ x 11) cy w ink)))
-             w)))
-      ;; Row A: type, key and status.
-      (let* ((ay y)                     ; the steps run later, so keep this row's own centre
-             (type (upcase (or (plist-get issue :type) "Issue")))
-             (w (pill pad ay type (funcall mix bg (plist-get colours :accent) 0.22) (plist-get colours :accent) 0))
-             (key (plist-get issue :key))
-             (status-text (upcase (or status "Status unknown")))
-             (sw (+ 26 (funcall measure 0 status-text))))
-        (op (lambda (b) (workbench-delivery--label-at b 1 key (+ pad w 12) ay 200 :muted)))
-        (op (lambda (b)
-              (workbench-delivery--box b (- width pad sw) (- ay 13) sw 26 (funcall mix bg tone 0.28) 13)
-              (workbench-delivery--label-at b 0 status-text (- width pad sw) ay sw (funcall mix tone fg 0.12)
-                                            'centre))))
-      ;; Row B: the title, up to two lines.
-      (let* ((title (string-join (split-string (or (plist-get issue :summary) (plist-get issue :key) "")) " "))
-             (lines (workbench-canvas-wrap (car (nth 2 fonts)) title (round (* inner scale)) 2 (cdr (nth 2 fonts)))))
-        (setq y (+ y 38))
-        (dolist (line lines)
-          (let ((cy y) (text line))
-            (op (lambda (b) (workbench-delivery--label-at b 2 text pad cy inner :fg))))
-          (cl-incf y 30))
-        (setq y (+ y 10)))
-      ;; Row C: owner, priority and dates as chips that wrap.
-      (let* ((owner (plist-get issue :assignee)) (x pad) (row-y y)
-             (chips nil))
-        (push (list :avatar owner) chips)
-        (when (plist-get issue :priority) (push (list :priority (plist-get issue :priority)) chips))
-        (when (plist-get issue :created)
-          (push (list :text (concat "Created " (workbench-delivery--age-label (plist-get issue :created)))
-                      :muted) chips))
-        (when (plist-get issue :updated)
-          (push (list :text (concat "Updated " (workbench-delivery--age-label (plist-get issue :updated)))
-                      (if (workbench-delivery--stale-p issue) :warn :muted)) chips))
-        (when-let* ((due (plist-get issue :due)))
-          (push (list :text (concat "Due " (substring due 0 (min 10 (length due)))) :warn) chips))
-        (when-let* ((resolved (plist-get issue :resolved)))
-          (push (list :text (concat "Resolved " (workbench-delivery--age-label resolved)) :good) chips))
-        (dolist (chip (nreverse chips))
-          (let* ((label (pcase (car chip)
-                          (:avatar (or (nth 1 chip) "Unassigned"))
-                          (:priority (nth 1 chip))
-                          (_ (nth 1 chip))))
-                 (lead (pcase (car chip) (:avatar 30) (:priority 16) (_ 0)))
-                 (w (+ 20 lead (funcall measure 1 label))))
-            (when (> (+ x w) (+ pad inner)) (setq x pad row-y (+ row-y 38)))
-            (let ((cx x) (cy (+ row-y 17)) (kind (car chip)) (text label) (c (nth 2 chip)) (who owner))
-              (op (lambda (b)
-                    (workbench-delivery--box b cx (- cy 15) w 30 :card 15)
-                    (pcase kind
-                      (:avatar
-                       (let ((ink (workbench-cc-canvas--avatar-ink who fg)))
-                         (workbench-delivery--box b (+ cx 3) (- cy 12) 24 24 (funcall mix bg ink 0.25) 12)
-                         (workbench-delivery--label-at b 0 (workbench-cc-canvas--initials who)
-                                                       (+ cx 3) cy 24 (if who ink :muted) 'centre)
-                         (workbench-delivery--label-at b 1 text (+ cx 36) cy (- w 40) :fg)))
-                      (:priority
-                       (workbench-delivery--box b (+ cx 12) (- cy 4) 8 8
-                                                (workbench-delivery--priority-colour text colours) 4)
-                       (workbench-delivery--label-at b 1 text (+ cx 28) cy (- w 30) :fg))
-                      (_ (workbench-delivery--label-at b 1 text (+ cx 10) cy (- w 12) c))))))
-            (cl-incf x (+ w 10))))
-        (setq y (+ row-y 42)))
-      ;; Row D: a Feature's Stories as one segmented bar.
-      (when (and feature (plist-get feature :complete) (> (or (plist-get feature :total) 0) 0))
-        (let* ((total (plist-get feature :total)) (done (length (plist-get feature :done)))
-               (doing (length (plist-get feature :doing)))
-               (discarded (length (plist-get feature :discarded)))
-               (left (max 0 (- total done doing discarded)))
-               (noun (if (plist-get feature :children) "children" "Stories"))
-               (by y))
-          (op (lambda (b)
-                (workbench-delivery--box b pad by inner 12 :line 6)
-                (let ((x pad))
-                  (dolist (seg (list (cons done :good) (cons doing :accent)))
-                    (when (> (car seg) 0)
-                      (let ((w (* inner (/ (float (car seg)) total))))
-                        (workbench-delivery--box b x by w 12 (cdr seg) 6)
-                        (cl-incf x w)))))))
-          (op (lambda (b)
-                (workbench-delivery--label-at
-                 b 1 (string-join
-                      (delq nil (list (format "%d %s" total noun)
-                                      (and (> done 0) (format "%d done" done))
-                                      (and (> doing 0) (format "%d in progress" doing))
-                                      (and (> left 0) (format "%d to do" left))
-                                      (and (> discarded 0) (format "%d discarded" discarded))))
-                      "     ")
-                 pad (+ by 30) inner :muted)))
-          (setq y (+ y 48))))
-      (cons (+ y 12) (nreverse ops)))))
-
-(defun workbench-delivery--hero-image (issue feature window)
-  "Return (IMAGE . HEIGHT) for the graphic header of ISSUE in WINDOW, or nil.
-FEATURE is the Feature record when ISSUE is a Feature with Stories."
-  (when (and window (workbench-cc-canvas-available-p))
-    (let* ((k (workbench-cc-canvas--pixel-scale (window-frame window)))
-           (width (max 320 (min 1100 (- (window-body-width window t) 40))))
-           (colours (workbench-delivery--palette))
-           (fonts (workbench-cc-canvas--fonts k 100))
-           (laid (workbench-delivery--hero-ops issue feature width fonts k colours))
-           (height (car laid)) (ops (cdr laid))
-           (image (workbench-canvas-image nil width height k))
-           (surface (workbench-canvas-image-surface image (plist-get colours :bg)))
-           (brush (workbench-delivery--make-brush :surface surface :colours colours
-                                                   :fonts fonts :scale k)))
-      (workbench-delivery--box brush 0 0 width height :panel 14)
-      (dolist (op ops) (funcall op brush))
-      (workbench-canvas-refresh image)
-      (cons image height))))
-
 (defun workbench-delivery--paint-empty (brush width)
   "Orient a first-time user on BRUSH in WIDTH without inventing team data."
   (let ((problem workbench-delivery--plan-error))
-    (workbench-delivery--box brush 18 140 (- width 36) 340 :panel 12)
-    (workbench-delivery--label-at
+    (workbench-canvas-box brush 18 140 (- width 36) 340 :panel 12)
+    (workbench-canvas-label-at
      brush 2 (if problem "Local plan unavailable" "Organise your workflows")
      42 187 (- width 84) (if problem :warn :fg))
     (cl-loop for text in (if problem
@@ -740,7 +564,7 @@ FEATURE is the Feature record when ISSUE is a Feature with Stories."
                            '("W    Create a workflow" "F     Link a Jira Feature"
                              "p     Add people and choose a lead" "n     Choose the next Story"
                              "b     Browse the Jira board"))
-             for y from 235 by 40 do (workbench-delivery--label-at brush 3 text 42 y (- width 84) :muted))))
+             for y from 235 by 40 do (workbench-canvas-label-at brush 3 text 42 y (- width 84) :muted))))
 
 (provide 'workbench-delivery-paint)
 ;;; delivery-paint.el ends here

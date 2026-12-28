@@ -887,30 +887,28 @@
 
 (ert-deftest delivery/the-graphic-header-paints-every-part-where-it-belongs ()
   (let* ((workbench-jira-status-wip "In Progress") (workbench-jira-stale-days 14)
-         (colours (workbench-delivery--palette)) (k 1) (width 900)
-         (fonts (workbench-cc-canvas--fonts k 100))
+         (colours (workbench-canvas-palette)) (k 1) (width 900)
+         (fonts (workbench-canvas-fonts k 100))
          (issue (list :key "WB-1" :type "Story" :status "Done" :priority "Highest"
                       :summary "A title" :assignee "Mina Jones"
                       :created "2026-12-01T10:00:00.000+0000" :updated "2026-12-22T10:00:00.000+0000"))
-         (plain (workbench-delivery--hero-ops issue nil width fonts k colours))
+         (plain (workbench-delivery--hero-layout issue nil width fonts k))
          (feature (list :complete t :total 10 :done (make-list 4 nil) :doing (make-list 2 nil)))
-         (rich (workbench-delivery--hero-ops issue feature width fonts k colours))
-         (long (workbench-delivery--hero-ops
+         (rich (workbench-delivery--hero-layout issue feature width fonts k))
+         (long (workbench-delivery--hero-layout
                 (plist-put (copy-sequence issue) :summary (mapconcat #'identity (make-list 40 "wordy") " "))
-                nil width fonts k colours)))
+                nil width fonts k)))
     ;; A Feature's bar adds a row, and a long title takes a second line.
-    (should (> (car rich) (car plain)))
-    (should (> (car long) (car plain)))
-    (let* ((h (car plain)) (surface (workbench-canvas-make-surface width h (plist-get colours :bg)))
-           (brush (workbench-delivery--make-brush :surface surface :colours colours :fonts fonts :scale k))
-           (vec (workbench-canvas-surface-vec surface)) (bg (plist-get colours :bg)))
-      (workbench-delivery--box brush 0 0 width h :panel 14)
-      (dolist (op (cdr plain)) (funcall op brush))
+    (should (> (plist-get rich :height) (plist-get plain :height)))
+    (should (> (plist-get long :height) (plist-get plain :height)))
+    (let* ((h (plist-get plain :height)) (surface (workbench-canvas-make-surface width h (plist-get colours :bg)))
+           (brush (workbench-canvas-make-brush :surface surface :colours colours :fonts fonts :scale k))
+           (vec (workbench-canvas-surface-vec surface)))
+      (workbench-delivery--paint-hero brush issue nil plain)
       ;; The status pill sits in the top row at the right. It once drew at the bottom.
       (should-not (cl-loop for x from (- width 110) to (- width 30) never
                            (cl-loop for y from 20 to 40 thereis (/= (aref vec (+ x (* y width))) (aref vec 5)))))
-      (should (< (car plain) 260))
-      (ignore bg))))
+      (should (< h 260)))))
 
 (ert-deftest delivery/a-feature-of-sub-tasks-still-shows-its-progress ()
   (let* ((workbench-jira-status-wip "In Progress")

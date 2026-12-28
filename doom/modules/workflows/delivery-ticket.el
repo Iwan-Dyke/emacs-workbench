@@ -17,7 +17,7 @@
 (defvar workbench-jira-status-wip)
 (defvar workbench-delivery-feature-types)
 (defvar-local workbench-delivery--sticky nil "Cons of the sticky header text and whether a graphic header exists.")
-(declare-function workbench-delivery--hero-image "delivery-paint")
+(declare-function workbench-delivery--hero-image "delivery-header")
 (declare-function workbench-delivery--feature "delivery-stories")
 (declare-function workbench-delivery--type-violation-p "delivery-report")
 (declare-function workbench-delivery--approved-ticket-types "delivery-report")
