@@ -204,11 +204,9 @@
                           (plist-get (cdr pair) :name)) 'default))
         (line (workbench-graph-text--peers page :left) 'font-lock-constant-face)
         (line (workbench-graph-text--peers page :right) 'success)
-        (line (if (and (eq (workbench-graph-filter graph) 'observed)
-                       (not (alist-get 'observed (workbench-graph-totals graph))))
-                  "No calls recorded yet. Press o to observe."
-                (format "A -> B means A uses B    a %s"
-                        (if (plist-get view :all) "focus links" "show all links"))) 'shadow))
+        (line (or (plist-get page :observe-hint)
+                  (format "A -> B means A uses B    a %s"
+                          (if (plist-get view :all) "focus links" "show all links"))) 'shadow))
       (line (workbench-graph-text--legend graph w) 'bold)
       (workbench-graph-text--keys page w))
     view))
@@ -242,6 +240,7 @@
               (format "%s   ·   %s" (workbench-graph-language-label graph) (plist-get page :summary)))
             'shadow)
       (when-let* ((status (plist-get page :status))) (line status 'warning))
+      (when-let* ((hint (plist-get page :observe-hint))) (line hint 'font-lock-keyword-face))
       (when target
         (line (if (plist-get target :line)
                   (format "%s   %s" (plist-get target :name) (workbench-graph-at target t))

@@ -26,9 +26,7 @@
                            'repo folder)
     (workbench-map--button 458 42 139 (format "Files   %d" (length (workbench-graph-files graph)))
                            'folder (not folder))
-    (workbench-map--label 630 30 (if (and (eq (workbench-graph-filter graph) 'observed)
-                                           (not (alist-get 'observed (workbench-graph-totals graph))))
-                                      "No recording yet  ·  o  Observe"
+    (workbench-map--label 630 30 (or (plist-get page :observe-hint)
                                     (format "%s    /    A → B  means A uses B" (workbench-graph-language-label graph)))
                           2 :body (- x 650))
     (workbench-map--label 630 57 (or (plist-get page :status)

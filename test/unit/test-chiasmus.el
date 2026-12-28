@@ -593,6 +593,11 @@
         (execute-kbd-macro (kbd "o x e e"))
         (should (string-search "No calls recorded yet" (buffer-string)))
         (should-not (workbench-graph-relations workbench-chiasmus--page))
+        (dolist (key '("l" "l" "i"))
+          (execute-kbd-macro (kbd key))
+          (should (string-search "No calls recorded yet" (buffer-string))))
+        (execute-kbd-macro (kbd "e"))
+        (should-not (string-search "No calls recorded yet" (buffer-string)))
         (should (= 1 (length calls)))))))
 
 (ert-deftest chiasmus/examples-cycle-in-place-in-both-directions ()

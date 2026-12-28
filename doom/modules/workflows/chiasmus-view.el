@@ -54,6 +54,10 @@
     (setq workbench-graph--size geometry)
     (unless graph (workbench-graph-reset-views))
     (when graph
+      (when (and (eq (workbench-graph-filter graph) 'observed)
+                 (not (alist-get 'observed (workbench-graph-totals graph))))
+        (push "No calls recorded yet. Press o to observe." page)
+        (push :observe-hint page))
       (push (format "%d saved files   ·   %d skipped   ·   %d ambiguous links"
                     (length (workbench-graph-files graph))
                     (workbench-graph-skipped graph) (workbench-graph-ambiguous graph)) page)
