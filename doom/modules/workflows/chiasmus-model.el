@@ -280,13 +280,26 @@ A fresh snapshot starts with just a :graph."
         (format "%s:%d" (if full path (file-name-nondirectory path)) line)
       path)))
 
+(defun workbench-graph-fit-label (name width measure)
+  "Fit NAME in WIDTH using MEASURE, preserving its end and line number."
+  (if (<= (funcall measure name) width) name
+    (let ((lo 0) (hi (length name)) (best ""))
+      (while (<= lo hi)
+        (let* ((n (/ (+ lo hi) 2))
+               (label (concat (substring name 0 (/ n 2)) "…"
+                              (substring name (- (length name) (ceiling n 2))))))
+          (if (<= (funcall measure label) width)
+              (setq best label lo (1+ n))
+            (setq hi (1- n)))))
+      best)))
+
 (defun workbench-graph-code-label (page)
   "Describe the visible saved range, distinguishing unknown end lines."
   (let ((total (plist-get page :total)) (start (plist-get page :row))
         (visible (length (plist-get page :lines))))
     (when total
       (concat (when (plist-get page :excerpt) "Excerpt · ")
-              (if (< visible total) (format "%d–%d / %d" (1+ start) (+ start visible) total)
+              (if (< visible total) (format "%d–%d of %d lines" (1+ start) (+ start visible) total)
                 (format "%d line%s" total (if (= total 1) "" "s")))
               (when (> (plist-get page :col) 0) (format " · col %d" (1+ (plist-get page :col))))))))
 

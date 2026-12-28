@@ -97,7 +97,7 @@
            (item (or (plist-get reader :item) (cadr hover) (plist-get page :choice)))
            (side (cond (reader (plist-get reader :side)) (hover (nth 2 hover))
                        (t (plist-get page :column))))
-           (size (workbench-graph-code-size window workbench-chiasmus--text reader))
+           (size (workbench-graph-code-size window workbench-chiasmus--text reader (plist-get page :level)))
            (slice (and item (workbench-graph-source-slice
                              (plist-get page :graph) workbench-chiasmus--scope workbench-chiasmus--started
                              item size (plist-get reader :row) (plist-get reader :col)))))
@@ -143,10 +143,11 @@
         (workbench-graph-page workbench-chiasmus--page focus level workbench-chiasmus--previous step section column))
   (workbench-chiasmus--redraw))
 
-(defun workbench-chiasmus--follow (level item &optional step)
-  "Remember the exact card and evidence to restore after following ITEM."
+(defun workbench-chiasmus--follow (level &optional item step)
+  "Remember the exact card before following ITEM or inspecting its impact."
   (let ((page workbench-chiasmus--page) (history workbench-chiasmus--link-origin))
-    (workbench-chiasmus--select level (workbench-graph-focus (plist-get page :graph) item) step)
+    (workbench-chiasmus--select level (if item (workbench-graph-focus (plist-get page :graph) item)
+                                      (plist-get page :focus)) step)
     (setq workbench-chiasmus--link-origin (cons page (seq-take history 23)))))
 
 (defun workbench-chiasmus--restore (graph old)
@@ -338,10 +339,10 @@ With SELECTION use the keyboard selection even during a pointer preview."
 (defun workbench-chiasmus--level (to)
   (let* ((page (workbench-chiasmus--require-page))
          (from (plist-get page :level)))
-    (when (eq to 'impact)
-      (if (eq from 'impact) (setq to workbench-chiasmus--previous)
-        (setq workbench-chiasmus--previous from)))
-    (workbench-chiasmus--select to (plist-get page :focus))))
+    (cond ((not (eq to 'impact)) (workbench-chiasmus--select to (plist-get page :focus)))
+          ((eq from 'impact) (workbench/chiasmus-up))
+          (t (setq workbench-chiasmus--previous from)
+             (workbench-chiasmus--follow 'impact)))))
 
 (defun workbench/chiasmus-up ()
   (interactive)
@@ -556,6 +557,11 @@ With SELECTION use the keyboard selection even during a pointer preview."
                    (and (eq (plist-get page :level) 'file) (cadr (plist-get page :focus))))))
     (unless (and item (not (eq 'folder (plist-get item :kind))))
       (user-error "Select a file or definition first"))
+    ;; A checkout can change bytes without advancing the modification time.
+    ;; Don't visit a location whose preview failed its digest check.
+    (let ((scope workbench-chiasmus--scope) (since workbench-chiasmus--started))
+      (with-temp-buffer
+        (workbench-graph-insert-source (plist-get page :graph) scope since (plist-get item :file))))
     (pcase-let ((`(,buffer . ,position)
                  (workbench-trace-source-location
                   workbench-chiasmus--scope (plist-get item :file)

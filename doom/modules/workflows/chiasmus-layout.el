@@ -41,16 +41,7 @@ file names, so siblings like library-tree and library-view stay distinct."
                  (workbench-graph-label item))))
     (while (and (> (funcall measure name) width) (string-match "/" name))
       (setq name (substring name (match-end 0))))
-    (if (<= (funcall measure name) width) name
-      (let ((lo 0) (hi (length name)) (best ""))
-        (while (<= lo hi)
-          (let* ((n (/ (+ lo hi) 2))
-                 (label (concat (substring name 0 (/ n 2)) "…"
-                                (substring name (- (length name) (ceiling n 2))))))
-            (if (<= (funcall measure label) width)
-                (setq best label lo (1+ n))
-              (setq hi (1- n)))))
-        best))))
+    (workbench-graph-fit-label name width measure)))
 
 (defun workbench-graph--flow-order (graph folder)
   "Put callers towards the left, libraries towards the right.

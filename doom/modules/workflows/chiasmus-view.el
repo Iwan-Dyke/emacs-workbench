@@ -45,10 +45,10 @@
     (setq workbench-graph--display nil workbench-graph--size nil)
     (set-buffer-modified-p nil)))
 
-(defun workbench-graph-code-size (window text expanded)
+(defun workbench-graph-code-size (window text expanded level)
   "Size of a saved code slice in rows and monospace columns."
   (if (and (not text) (workbench-graph-fit (workbench-graph--geometry window)))
-      (if expanded '(24 . 100) '(8 . 100))
+      (cond (expanded '(24 . 100)) ((eq level 'file) '(6 . 56)) (t '(8 . 100)))
     (cons (if expanded (max 1 (min 200 (- (window-body-height window) 6))) 12)
           (max 8 (- (window-body-width window) 11)))))
 

@@ -189,9 +189,14 @@ check("trace-view", forbid=("trace", "ai-context", "project-context"))
 check("trace-source", forbid=("trace", "chiasmus", "ai-context"))
 check("chiasmus-evidence", allow=())
 check("chiasmus-model", allow={workflow("chiasmus-evidence")})
-check("chiasmus-source", allow={workflow("chiasmus-model"), workflow("trace-source")})
-check("chiasmus-observe", forbid=("chiasmus", "chiasmus-view", "chiasmus-canvas", "chiasmus-map",
-                                  "chiasmus-text", "trace", "ai-context"))
+# Both readers use Trace's scoped file checks, which in turn require project
+# context. Restrict direct imports separately from transitive UI boundaries.
+for dest in sorted(nodes.get(workflow("chiasmus-source"), set()) -
+                   {workflow("chiasmus-model"), workflow("trace-source")}):
+    issues.append(f"Unexpected Chiasmus source dependency on {dest}")
+for module in ("chiasmus-source", "chiasmus-observe"):
+    check(module, forbid=("chiasmus", "chiasmus-view", "chiasmus-canvas", "chiasmus-map",
+                          "chiasmus-text", "trace", "ai-context"))
 # The terminal map and Canvas share layout, links and camera without depending
 # on the popup controller, project reader or each other's rendering tools.
 graph_core = {workflow("chiasmus-model"), workflow("chiasmus-evidence")}
