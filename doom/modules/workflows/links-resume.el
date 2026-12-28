@@ -120,6 +120,7 @@ When removing from the UI, require EXPECTED to still be the saved stop."
     (workbench-links--save-stop
      root (list :root root :file relative :line (line-number-at-pos nil t)
                 :saved (floor (float-time)) :next (substring-no-properties next)))
+    (workbench-links-update-visible #'workbench-links--resume)
     (message "Saved the next step locally. Edits remain in Emacs")))
 
 (defun workbench-links--live-files (root)
@@ -175,7 +176,7 @@ When removing from the UI, require EXPECTED to still be the saved stop."
                                     (length stops)))))
     (list :kind 'personal :eyebrow "PERSONAL   /   HOME" :title "Pick up where you left off"
           :caption (workbench-links--stamp)
-          :notice (if rows "SPC w m saves a next step from a project file."
+          :notice (if rows "SPC P m saves a next step from a project file."
                     "Set workbench-resume-projects to choose personal checkouts.")
           :stats (list (list (length rows) "Projects")
                        (list (cl-count-if (lambda (p) (plist-get p :saved)) rows) "Saved steps")

@@ -344,6 +344,38 @@
             (workbench-repos--accept-snapshot 1 nil 'scan nil)
             (should-not (string-search "Scan failed" (buffer-string)))))))))
 
+(ert-deftest links/hidden-changes-apply-once-and-only-in-the-owning-view ()
+  (save-window-excursion
+    (with-temp-buffer
+      (workbench-links-mode)
+      (let* ((count 0)
+             (owner 'other)
+             (rebuild (lambda () (cl-incf count) '(:rows nil))))
+        (setq workbench-links--frame (selected-frame)
+              workbench-links--workspace 'mine
+              workbench-links--rebuild rebuild)
+        (cl-letf (((symbol-function '+workspace-current) (lambda () owner))
+                  ((symbol-function 'workbench-links--render) #'ignore))
+          (workbench-links-update-visible rebuild)
+          (workbench-links-update-visible rebuild)
+          (should workbench-links--pending)
+          (switch-to-buffer (current-buffer))
+          (workbench-links--refresh-pending (selected-window))
+          (should (zerop count))
+          (setq owner 'mine)
+          (workbench-links--refresh-pending)
+          (workbench-links--refresh-pending (selected-window))
+          (should (= count 1))
+          (should-not workbench-links--pending)
+          (cl-letf (((symbol-function 'workbench-links--render)
+                     (lambda () (error "Temporary display error"))))
+            (workbench-links-update-visible rebuild))
+          (should (string-match-p "r retry" (workbench-links--strip)))
+          (workbench-links--refresh-pending)
+          (should (= count 2))
+          (workbench-links-refresh)
+          (should-not workbench-links--pending))))))
+
 (ert-deftest links/cannot-forget-a-concurrently-updated-stop ()
   (wb-links-in-project
     (let* ((first (list :root root :file "code.el" :line 1 :saved 1000 :next "First"))

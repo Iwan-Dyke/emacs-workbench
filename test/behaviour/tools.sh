@@ -148,7 +148,7 @@ test_local_links() {
            (load (expand-file-name "~/bin/web.el") nil t)
            (wb-web-journey))'
     if [[ "$PROFILE" == personal ]]; then
-        assert_true "SPC w m saves a stop, Home shows it, RET restores the line and D removes only the stop" \
+        assert_true "SPC P m saves a step, Resume shows updates, RET restores the line and D forgets only the step" \
             '(with-selected-frame (seq-find (lambda (frame)
                                              (and (display-graphic-p frame) (frame-visible-p frame)
                                                   (not (frame-parent frame))))

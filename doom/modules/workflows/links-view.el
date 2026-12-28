@@ -16,8 +16,10 @@
 (defvar workbench-panel-keys)
 (defvar workbench-links--positions)
 (defvar workbench-links--data)
+(defvar workbench-action-local-entries)
 (defvar-local workbench-links--origin nil)
 (defvar-local workbench-links--rebuild nil)
+(defvar-local workbench-links--pending nil)
 (defvar-local workbench-links--remove nil)
 (defvar-local workbench-links--frame nil)
 (defvar-local workbench-links--name nil)
@@ -43,19 +45,31 @@
   (interactive)
   (workbench-links--view)
   (setq workbench-links--data (workbench-links--model))
-  (workbench-links--render))
+  (workbench-links--render)
+  (setq workbench-links--pending nil))
+
+(defun workbench-links--refresh-pending (&optional window)
+  "Apply coalesced changes when WINDOW returns to its owning workspace."
+  (when (eq workbench-links--pending t)
+    (with-selected-window (or window (selected-window))
+      (when (and (eq workbench-links--pending t)
+                 (eq workbench-links--frame (selected-frame))
+                 (eq workbench-links--workspace (+workspace-current)))
+        (condition-case nil
+            (workbench-links-refresh)
+          ;; A display error must never make a successful save look lost.
+          (error (setq workbench-links--pending 'failed)))))))
 
 (defun workbench-links-update-visible (rebuild)
-  "Update visible views owned by REBUILD without selecting another workspace."
+  "Update REBUILD views now if visible, or once when next shown."
   (dolist (buffer (buffer-list))
     (when (eq (buffer-local-value 'workbench-links--rebuild buffer) rebuild)
-      (when-let* ((frame (buffer-local-value 'workbench-links--frame buffer))
-                  ((frame-live-p frame))
-                  (window (get-buffer-window buffer frame)))
-        (with-selected-window window
-          (when (and (derived-mode-p 'workbench-links-mode)
-                     (eq (+workspace-current) workbench-links--workspace))
-            (workbench-links-refresh)))))))
+      (with-current-buffer buffer
+        (setq workbench-links--pending t)
+        (when-let* ((frame workbench-links--frame)
+                    ((frame-live-p frame))
+                    (window (get-buffer-window buffer frame)))
+          (workbench-links--refresh-pending window))))))
 
 (defun workbench-links--move (delta)
   (workbench-links--view)
@@ -96,7 +110,7 @@
     (unless (and (not (buffer-modified-p))
                  (= (line-number-at-pos nil t) (plist-get row :line))
                  (equal (thing-at-point 'symbol t) symbol))
-      (user-error "Check the saved source location, then trace with SPC a t"))
+      (user-error "Check the saved source location, then trace with SPC c T"))
     (workbench/trace)))
 
 (defun workbench-links-forget ()
@@ -107,7 +121,7 @@
       (user-error "Choose a saved step"))
     (when (yes-or-no-p "Remove this saved next step? ")
       (funcall workbench-links--remove row)
-      (workbench-links-refresh))))
+      (workbench-links-update-visible workbench-links--rebuild))))
 
 (defun workbench-links-back ()
   "Restore the original editor or live PACE overview without resetting it."
@@ -129,7 +143,7 @@
             ("k" workbench-links-previous) ("<up>" workbench-links-previous)
             ("RET" workbench-links-visit) ("<return>" workbench-links-visit)
             ("r" workbench-links-refresh) ("t" workbench-links-trace)
-            ("D" workbench-links-forget) ("q" workbench-links-back)
+            ("D" workbench-links-forget) ("q" workbench-links-back) ("?" workbench/find-action)
             ("<down-mouse-1>" ignore) ("<mouse-1>" workbench-links-click))
           workbench-panel-keys))
 (workbench-view-bind-keys workbench-links-mode-map workbench-links--keys
@@ -137,11 +151,14 @@
 
 (defun workbench-links--strip ()
   (let ((w (window-body-width)))
-    (if (< w 74) (concat "  j/k move   RET open   q back" (when (> w 49) "   SPC ? actions"))
+    (cond
+     ((eq workbench-links--pending 'failed) "  Out of date    r retry    q back")
+     ((< w 74) (concat "  j/k move   RET open   q back" (when (> w 49) "   ? actions")))
+     (t
       (concat "  j/k move    RET open    "
               (if workbench-links--remove "D remove step" "t trace code")
-              "    r reread    q back" (when (> w 82) "    SPC ? actions")
-              (when (> w 112) "    C-c v text    +/- scale")))))
+              "    r reread    q back" (when (> w 82) "    ? actions")
+              (when (> w 112) "    C-c v text    +/- scale"))))))
 
 (define-derived-mode workbench-links-mode special-mode "Project links"
   (buffer-disable-undo)
@@ -150,6 +167,7 @@
               header-line-format '(:eval (workbench-links--strip)))
   (setq-local evil-normal-state-cursor '(nil))
   (add-hook 'post-command-hook #'workbench-links--highlight nil t)
+  (add-hook 'window-buffer-change-functions #'workbench-links--refresh-pending nil t)
   (workbench-canvas-watch #'workbench-links--render #'workbench-links--resize-p))
 
 (defun workbench-links--buffer (name)
@@ -181,6 +199,7 @@
 
 (add-hook 'delete-frame-functions #'workbench-links--release-frame)
 (add-hook 'persp-before-kill-functions #'workbench-links--release-workspace 80)
+(add-hook 'workbench-workspace-change-hook #'workbench-links--refresh-pending)
 
 (defun workbench-links-show (name data rebuild &optional remove-stop)
   "Display DATA in NAME with local callbacks REBUILD and REMOVE-STOP."
@@ -197,7 +216,12 @@
        (setq workbench-links--workspace (+workspace-current)
              workbench-links--frame (selected-frame) workbench-links--name name
              workbench-links--rebuild rebuild workbench-links--remove remove-stop
+             workbench-links--pending nil
              workbench-links--data data)
+       (setq-local workbench-action-local-entries
+                   (if remove-stop
+                       '(("D" workbench-links-forget "Remove this saved next step" "forget resume"))
+                     '(("t" workbench-links-trace "Trace the selected link"))))
        (workbench-links--render)))))
 
 (provide 'workbench-links-view)
