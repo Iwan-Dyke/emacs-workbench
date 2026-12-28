@@ -3,46 +3,34 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'workbench-slides-library-tree
+         (expand-file-name "slides-library-tree" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-thumbnails
+         (expand-file-name "slides-thumbnails" (file-name-directory (macroexp-file-name))))
+(require 'workbench-dashboard-canvas
+         (expand-file-name "dashboard-canvas" (file-name-directory (macroexp-file-name))))
 ;; The library header uses paths even before any slide has been drawn.
 (require 'workbench-canvas-path
          (expand-file-name "../tools/canvas-path" (file-name-directory (macroexp-file-name))))
 (defvar workbench/profile)
-(defvar workbench-slide-library--rows)
-(defvar workbench-slide-library--roots)
-(defvar workbench-slide-library--query)
-(defvar workbench-slide-library--folder)
 (defvar workbench-slide-library--scan)
-(defvar workbench-slide-library--sort)
 (defvar workbench-slide-library--status)
 (defvar workbench-slide-library--limited)
 (defvar workbench-slide-library--scan-root)
 (defvar workbench-slide-library--width)
 (defvar workbench-slide-library--help)
-(defvar workbench-slide-library--matches)
 (defvar workbench-slide-library--offset)
 (defvar workbench-slide-library--page-size)
-(defvar workbench-slide-library--expanded)
-(defvar workbench-slide-library--deck)
-(defvar workbench-slide-library--playing)
-(defvar workbench-slide-library--pages)
-(defvar workbench-slide-library--notice)
-(defvar workbench-slide-library--total)
-(defvar workbench-slide-thumbnails--size)
-(declare-function workbench-slide-thumbnails--layout "slides-thumbnails")
-(declare-function workbench-slide-thumbnails--cell "slides-thumbnails")
-(declare-function workbench-slide-thumbnails--schedule "slides-thumbnails")
-(declare-function workbench-slide-library--tree-p "slides-library-tree")
-(declare-function workbench-slide-library--selection "slides-library-tree")
-(declare-function workbench-slide-library--items "slides-library-tree")
-(declare-function workbench-slide-library--key "slides-library-tree")
-(declare-function workbench-slide-library--check-buffer "slides-library")
+(defvar-local workbench-slide-library--total 0 "Number of navigable rows, including folders and pages.")
+
 (declare-function workbench-slide-library-add "slides-library")
 (declare-function workbench-slide-library-search "slides-library")
 (declare-function workbench-slide-library-filter "slides-library")
-(declare-function workbench-panel-style-selection "dashboard-canvas")
-(declare-function workbench-panel-insert "dashboard-canvas")
-(declare-function workbench-panel-columns "dashboard-canvas")
-(declare-function workbench-panel-hit "dashboard-canvas")
+
+(defun workbench-slide-library--check-buffer ()
+  "Never replace an editor when a library command is invoked via M-x."
+  (unless (derived-mode-p 'workbench-slide-library-mode)
+    (user-error "Open the slide library with SPC w l first")))
 
 (defun workbench-slide-library--columns ()
   (max 12 (- (workbench-panel-columns (workbench-view-window (current-buffer)) 151) 3)))
@@ -290,6 +278,9 @@
 
 (defun workbench-slide-library--at-point ()
   (get-text-property (line-beginning-position) 'slide-library-row))
+
+(defun workbench-slide-library--selection ()
+  (workbench-slide-library--key (workbench-slide-library--at-point)))
 
 (defun workbench-slide-library--path ()
   (plist-get (workbench-slide-library--at-point) :path))

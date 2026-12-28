@@ -3,13 +3,13 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'workbench-slides-library-tree
+         (expand-file-name "slides-library-tree" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-library-view
+         (expand-file-name "slides-library-view" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-thumbnails
+         (expand-file-name "slides-thumbnails" (file-name-directory (macroexp-file-name))))
 (declare-function hl-line-unhighlight "hl-line")
-(defvar workbench-slide-library--deck)
-(defvar workbench-slide-library--pages)
-(defvar workbench-slide-library--playing)
-(defvar workbench-slide-library--notice)
-(defvar workbench-slide-library--expanded)
-(defvar workbench-slide-library--page-starts)
 (defvar workbench-slides--name)
 (defvar workbench-slides--deck)
 (defvar workbench-slides--index)
@@ -18,17 +18,6 @@
 (defvar workbench-slides--cache)
 (defvar-local workbench-slides--library nil "Library observing this viewer, if any.")
 (declare-function workbench/open-slide-library "slides-library")
-(declare-function workbench-slide-library--at-point "slides-library-view")
-(declare-function workbench-slide-library--render "slides-library-view")
-(declare-function workbench-slide-library--mark-playing "slides-library-view")
-(declare-function workbench-slide-thumbnails--reset "slides-thumbnails")
-(declare-function workbench-slide-library--selection "slides-library-tree")
-(declare-function workbench-slide-library--reveal "slides-library-tree")
-(declare-function workbench-slide-library--tree-p "slides-library-tree")
-(declare-function workbench-slide-library--visible "slides-library")
-(declare-function workbench-slide-library--fold-folder "slides-library-tree")
-(declare-function workbench-slide-library--forget-outline "slides-library-tree")
-(declare-function workbench-slide-library--ancestors "slides-library-tree")
 (declare-function workbench-slide-library-next "slides-library")
 (declare-function workbench-slides-mode "slides")
 (declare-function workbench-slides--go "slides")
@@ -41,6 +30,11 @@
 ;; Doom saves/restores writable window states when switching workspaces.
 ;; Only the boolean marker travels with the window, never a file path.
 (add-to-list 'window-persistent-parameters '(workbench-slide-preview . writable))
+
+(defun workbench-slide-library--forget-outline ()
+  (workbench-slide-thumbnails--reset)
+  (setq workbench-slide-library--deck nil workbench-slide-library--pages nil
+        workbench-slide-library--playing nil workbench-slide-library--notice nil))
 
 (defun workbench-slide-library--sync (&optional closing)
   "Publish the current viewer's visible outline, without moving focus.
@@ -191,6 +185,13 @@ On narrow displays BROWSE loads the outline without replacing the tree."
           (cond (pending (workbench-slides--render))
                 (resume (workbench-slides--go (or page workbench-slides--index)))
                 (t (workbench-slides--import file))))))))
+
+(defun workbench-slide-library--fold-folder (path)
+  "Toggle PATH without losing the state of nested branches."
+  (if (gethash path workbench-slide-library--expanded)
+      (remhash path workbench-slide-library--expanded)
+    (puthash path t workbench-slide-library--expanded))
+  (workbench-slide-library--render path))
 
 (defun workbench-slide-library-open ()
   "Toggle a folder or open a presentation at the selected page."

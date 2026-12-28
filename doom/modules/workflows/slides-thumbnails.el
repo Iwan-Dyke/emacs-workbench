@@ -4,16 +4,12 @@
 (require 'image)
 (require 'seq)
 (require 'subr-x)
-(declare-function workbench-view-text-only-p "../tools/display")
-(declare-function workbench-view-graphics-p "../tools/display")
-(declare-function workbench-view-check-graphics "../tools/display")
+(require 'workbench-canvas-ui
+         (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 (declare-function image-size "ext:image.c" (spec &optional pixels frame) t)
 (declare-function image-flush "ext:image.c" (spec &optional frame) t)
 (defvar workbench-slide-library--page-starts)
 (defvar workbench-slide-library--width)
-(declare-function workbench-slide-library--check-buffer "slides-library")
-(declare-function workbench-slide-library--pair "slides-library-preview")
-(declare-function workbench-slide-library--render "slides-library-view")
 (declare-function workbench-async-run "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
 
@@ -49,20 +45,6 @@
     (workbench-slide-thumbnails--flush (cdr entry)))
   (setq workbench-slide-thumbnails--cache nil workbench-slide-thumbnails--source source
         workbench-slide-thumbnails--size nil))
-
-(defun workbench-slide-library-toggle-thumbnails ()
-  "Switch this library between thumbnails and compact slide titles."
-  (interactive)
-  (workbench-view-check-graphics)
-  (let ((library (if (derived-mode-p 'workbench-slides-mode)
-                     (if-let* ((pair (workbench-slide-library--pair)))
-                         (window-buffer (car pair))
-                       (user-error "Expand a PowerPoint in the library first"))
-                   (current-buffer))))
-    (with-current-buffer library
-      (workbench-slide-library--check-buffer)
-      (setq-local workbench-slide-library-thumbnails (not workbench-slide-library-thumbnails))
-      (workbench-slide-library--render))))
 
 (defun workbench-slide-thumbnails--layout ()
   "Reserve a title and slide number even in the preview sidebar."
@@ -140,7 +122,7 @@
 (defun workbench-slide-thumbnails--fallback ()
   "Keep full titles and navigation after a renderer failure.  Reopen to retry."
   (workbench-slide-thumbnails--reset)
-  (workbench-slide-library--render))
+  (workbench-canvas-redraw))
 
 (defun workbench-slide-thumbnails--receive (job pages status)
   "Install PAGES from JOB only if this batch still owns the outline."

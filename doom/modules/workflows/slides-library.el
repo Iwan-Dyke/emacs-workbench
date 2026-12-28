@@ -6,13 +6,16 @@
 (require 'seq)
 (require 'subr-x)
 (require 'json)
-(unless (featurep 'workbench-profile-state) (load! "../tools/profile-state"))
-(declare-function workbench-state-file "../tools/profile-state")
-(declare-function workbench-state-read-bytes "../tools/profile-state")
-(declare-function workbench-state-write-bytes "../tools/profile-state")
-(declare-function workbench-state-call-with-lock "../tools/profile-state")
-(unless (featurep 'workbench-dashboard-canvas) (load! "dashboard-canvas"))
-(defvar workbench-panel-keys)
+(require 'workbench-profile-state
+         (expand-file-name "../tools/profile-state" (file-name-directory (macroexp-file-name))))
+(require 'workbench-dashboard-canvas
+         (expand-file-name "dashboard-canvas" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-library-tree
+         (expand-file-name "slides-library-tree" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-thumbnails
+         (expand-file-name "slides-thumbnails" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-library-view
+         (expand-file-name "slides-library-view" (file-name-directory (macroexp-file-name))))
 (defvar evil-normal-state-cursor)
 (declare-function workbench-slides--enter "slides")
 (declare-function workbench-slides--leave "slides")
@@ -20,11 +23,6 @@
 (declare-function workbench-slides--worker "slides-powerpoint")
 (declare-function workbench-slides--explain "slides-powerpoint")
 (declare-function workbench-async-cancel "../tools/async-eval")
-(declare-function workbench-slide-library--render "slides-library-view")
-(declare-function workbench-slide-library--columns "slides-library-view")
-(declare-function workbench-slide-library--at-point "slides-library-view")
-(declare-function workbench-panel--changed "dashboard-canvas")
-(declare-function workbench-canvas-watch "../tools/canvas-ui")
 
 (defcustom workbench-slide-library-roots nil
   "Extra local folders to search recursively for PowerPoint files.
@@ -32,44 +30,19 @@ The interactive folder list is separate and private to the active profile."
   :type '(repeat directory) :group 'workbench :risky t)
 
 (defvar workbench-slide-library--name "*Slide Library*")
-(defvar-local workbench-slide-library--roots nil)
 (defvar-local workbench-slide-library--scan-root nil
   "One configured root selected for a temporary rescan, or nil for all.")
 (defvar-local workbench-slide-library--limited nil)
-(defvar-local workbench-slide-library--rows nil)
-(defvar-local workbench-slide-library--query "")
-(defvar-local workbench-slide-library--folder nil)
-(defvar-local workbench-slide-library--sort 'modified)
 (defvar-local workbench-slide-library--scan nil)
 (defvar-local workbench-slide-library--status nil)
 (defvar-local workbench-slide-library--width nil)
 (defvar-local workbench-slide-library--help nil)
 (defconst workbench-slide-library--page-size 200)
 (defvar-local workbench-slide-library--offset 0)
-(defvar-local workbench-slide-library--matches 0)
-(defvar workbench-slide-library--deck)
-(defvar workbench-slide-library--expanded)
-(defvar workbench-slide-library--children)
-(defvar workbench-slide-library--total)
-(defvar workbench-slide-library--notice)
 (declare-function workbench-slide-library--fold-deck "slides-library-preview")
 (declare-function workbench-slide-library--close-preview "slides-library-preview")
-(declare-function workbench-slide-library--forget-outline "slides-library-tree")
-(declare-function workbench-slide-library--selection "slides-library-tree")
-(declare-function workbench-slide-library--reveal "slides-library-tree")
-(declare-function workbench-slide-thumbnails--schedule "slides-thumbnails")
-(declare-function workbench-slide-thumbnails--reset "slides-thumbnails")
-(declare-function workbench-slide-thumbnails--layout "slides-thumbnails")
-(defvar workbench-slide-thumbnails--size)
-(defvar workbench-slide-thumbnails--source)
-(defvar workbench-slide-library--page-starts)
-(load! "slides-thumbnails")
-(load! "slides-library-tree")
-
-(defun workbench-slide-library--check-buffer ()
-  "Never replace an editor when a library command is invoked via M-x."
-  (unless (derived-mode-p 'workbench-slide-library-mode)
-    (user-error "Open the slide library with SPC w l first")))
+(declare-function workbench-slide-library--forget-outline "slides-library-preview")
+(declare-function workbench-slide-library--pair "slides-library-preview")
 
 (defun workbench-slide-library--settings ()
   "Store only folder paths and keep work out of the personal profile."
@@ -147,17 +120,6 @@ The interactive folder list is separate and private to the active profile."
     (setq workbench-slide-library--scan nil)
     (workbench-async-cancel 'slides-scan)))
 
-(defun workbench-slide-library--order (rows)
-  "Sort ROWS on arrival or sort change, never on each search keystroke."
-  (sort rows :key
-        (lambda (row)
-          (let ((path (plist-get row :path)))
-            (list (pcase workbench-slide-library--sort
-                    ('modified (- (plist-get row :modified)))
-                    ('name (downcase (file-name-nondirectory path)))
-                    ('folder (downcase (file-name-directory path))))
-                  path)))))
-
 (defun workbench-slide-library--receive (token result)
   "Only a current scan can replace indexed names or report a failure."
   (when (eq token workbench-slide-library--scan)
@@ -167,9 +129,8 @@ The interactive folder list is separate and private to the active profile."
           (setq workbench-slide-library--status
                 (concat (if workbench-slide-library--rows "Showing previous results. " "")
                         (workbench-slides--explain (plist-get result :error))))
-        (setq workbench-slide-library--children nil
-              workbench-slide-library--limited (eq t (plist-get result :limited))
-              workbench-slide-library--rows (workbench-slide-library--order (append rows nil))
+        (workbench-slide-library--set-rows (append rows nil))
+        (setq workbench-slide-library--limited (eq t (plist-get result :limited))
               workbench-slide-library--status
               (when (> missing 0) (format "Partial results. Could not read %d locations." missing)))
         (when (and workbench-slide-library--deck
@@ -206,9 +167,8 @@ The interactive folder list is separate and private to the active profile."
     (unless (equal roots workbench-slide-library--roots)
       (workbench-slide-library--forget-outline)
       (clrhash workbench-slide-library--expanded)
-      (setq workbench-slide-library--rows nil workbench-slide-library--status nil
-            workbench-slide-library--limited nil
-            workbench-slide-library--children nil
+      (workbench-slide-library--set-rows nil)
+      (setq workbench-slide-library--status nil workbench-slide-library--limited nil
             workbench-slide-library--folder nil))
     (setq workbench-slide-library--roots roots
           workbench-slide-library--scan (and roots token))
@@ -220,29 +180,28 @@ The interactive folder list is separate and private to the active profile."
          (when (buffer-live-p owner)
            (with-current-buffer owner (workbench-slide-library--receive token result))))))))
 
-(defun workbench-slide-library--visible ()
-  "Match each plain word anywhere in the full path, across all pages."
-  (let ((case-fold-search t)
-        (rows workbench-slide-library--rows))
-    (when workbench-slide-library--folder
-      (setq rows (cl-loop for row in rows
-                          when (string-prefix-p workbench-slide-library--folder
-                                                (plist-get row :path)) collect row)))
-    (dolist (term (split-string workbench-slide-library--query nil t) rows)
-      (let ((literal (regexp-quote term)))
-        (setq rows (cl-loop for row in rows
-                            when (string-match-p literal (plist-get row :path)) collect row))))))
+(defun workbench-slide-library-toggle-list ()
+  "Switch between the folder tree and all files, revealing the selected file."
+  (interactive)
+  (let ((key (workbench-slide-library--selection)))
+    (setq workbench-slide-library--flat (workbench-slide-library--tree-p)
+          workbench-slide-library--query "" workbench-slide-library--folder nil)
+    (workbench-slide-library--reveal key)
+    (workbench-slide-library--render key)))
 
-(defun workbench-slide-library--folders ()
-  "Return the represented folders and their ancestors up to each root."
-  (let ((seen (make-hash-table :test 'equal)))
-    (dolist (row workbench-slide-library--rows)
-      (let ((dir (file-name-directory (plist-get row :path)))
-            (top (file-name-as-directory (plist-get row :root))))
-        (while (and dir (string-prefix-p top dir) (not (gethash dir seen)))
-          (puthash dir t seen)
-          (setq dir (unless (equal dir top) (file-name-directory (directory-file-name dir)))))))
-    (sort (hash-table-keys seen) #'string<)))
+(defun workbench-slide-library-toggle-thumbnails ()
+  "Switch this library between thumbnails and compact slide titles."
+  (interactive)
+  (workbench-view-check-graphics)
+  (let ((library (if (derived-mode-p 'workbench-slides-mode)
+                     (if-let* ((pair (workbench-slide-library--pair)))
+                         (window-buffer (car pair))
+                       (user-error "Expand a PowerPoint in the library first"))
+                   (current-buffer))))
+    (with-current-buffer library
+      (workbench-slide-library--check-buffer)
+      (setq-local workbench-slide-library-thumbnails (not workbench-slide-library-thumbnails))
+      (workbench-slide-library--render))))
 
 (defun workbench-slide-library-filter ()
   "Narrow to one branch of your existing folder tree."
@@ -256,10 +215,9 @@ The interactive folder list is separate and private to the active profile."
 
 (defun workbench-slide-library-sort ()
   (interactive)
-  (setq workbench-slide-library--children nil
-        workbench-slide-library--sort
-        (pcase workbench-slide-library--sort ('modified 'name) ('name 'folder) (_ 'modified))
-        workbench-slide-library--rows (workbench-slide-library--order workbench-slide-library--rows))
+  (setq workbench-slide-library--sort
+        (pcase workbench-slide-library--sort ('modified 'name) ('name 'folder) (_ 'modified)))
+  (workbench-slide-library--set-rows workbench-slide-library--rows)
   (workbench-slide-library--render))
 
 (defun workbench-slide-library-clear ()
@@ -272,7 +230,6 @@ The interactive folder list is separate and private to the active profile."
     (workbench-slide-library--reveal (workbench-slide-library--selection))
     (workbench-slide-library--render)))
 
-(load! "slides-library-view")
 (load! "slides-library-preview")
 
 (defun workbench-slide-library-search (&optional term)

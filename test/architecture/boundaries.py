@@ -49,8 +49,7 @@ controllers = [
     knot_controllers,
     {"command-centre", "command-centre-canvas",
      "delivery", "delivery-actions", "delivery-people", "delivery-session"},
-    {"slides", "slides-library", "slides-library-preview", "slides-library-tree",
-     "slides-library-view", "slides-powerpoint", "slides-thumbnails"},
+    {"slides", "slides-library", "slides-library-preview", "slides-powerpoint"},
 ]
 for group in groups.values():
     if not any(group <= {workflow(name) for name in allowed} for allowed in controllers):
@@ -94,6 +93,7 @@ exclusive = {
     "workbench-trace--scope", "workbench-trace-source--request",
     "workbench-chiasmus--scope", "workbench-chiasmus--page",
     "workbench-web--tabs", "workbench-slides--deck",
+    "workbench-slide-library--rows", "workbench-slide-library--children",
     "workbench-slides--opening", "workbench-repos--statuses", "workbench-repos--scan-time",
     "workbench-repos--stale-reason", "workbench-repos--refresh-generation",
     "workbench-repos--fetch-in-progress", "workbench--recent-projects",
@@ -136,7 +136,7 @@ def check(name, *, allow=None, forbid=()):
 check("home-canvas", allow=home_drawing)
 check("home-art", allow=canvas_tools | {workflow("dashboard-design")})
 check("dashboard-design", allow=canvas_tools)
-for module in ("knot-types", "knot-snapshot", "knot-config", "slides-content"):
+for module in ("knot-types", "knot-snapshot", "knot-config", "slides-content", "slides-library-tree"):
     check(module, allow=())
 check("knot-data", allow=("tools/async-eval.el", workflow("knot-config"),
                           workflow("knot-snapshot"), workflow("knot-types")))
@@ -148,6 +148,9 @@ for module in ("slides-source", "slides-markdown"):
 for module in ("slides-typeset", "slides-charts"):
     check(module, forbid=("slides", "slides-canvas", "slides-library"))
 check("slides-export", forbid=("slides", "slides-library", "slides-powerpoint", "knot-reader"))
+check("slides-thumbnails", forbid=("slides", "slides-library", "slides-library-view",
+                                  "slides-library-preview"))
+check("slides-library-view", forbid=("slides", "slides-library", "slides-library-preview"))
 for module in ("command-centre-text", "command-centre-team", "command-centre-svg"):
     check(module, forbid=("command-centre", "command-centre-canvas", "delivery", "delivery-session"))
 

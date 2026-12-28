@@ -2,16 +2,13 @@
 
 (require 'cl-lib)
 (require 'subr-x)
-(defvar workbench-slide-library--rows)
-(defvar workbench-slide-library--matches)
-(defvar workbench-slide-library--roots)
-(defvar workbench-slide-library--folder)
-(defvar workbench-slide-library--query)
-(declare-function workbench-slide-library--visible "slides-library")
-(declare-function workbench-slide-library--at-point "slides-library-view")
-(declare-function workbench-slide-library--render "slides-library-view")
-(declare-function workbench-slide-thumbnails--reset "slides-thumbnails")
 
+(defvar-local workbench-slide-library--roots nil)
+(defvar-local workbench-slide-library--rows nil)
+(defvar-local workbench-slide-library--query "")
+(defvar-local workbench-slide-library--folder nil)
+(defvar-local workbench-slide-library--sort 'modified)
+(defvar-local workbench-slide-library--matches 0)
 (defvar-local workbench-slide-library--children nil "Directory to ordered rows.  Nil names the top level.")
 (defvar-local workbench-slide-library--expanded nil "Set of open directory paths, including trailing slash.")
 (defvar-local workbench-slide-library--flat nil "Show all files even without a search.")
@@ -19,12 +16,22 @@
 (defvar-local workbench-slide-library--pages nil "Visible pages borrowed from the current viewer.")
 (defvar-local workbench-slide-library--playing nil "Zero-based page marked in the outline.")
 (defvar-local workbench-slide-library--notice nil "Pending or failed preview status.")
-(defvar-local workbench-slide-library--total 0 "Number of navigable rows, including folders and pages.")
 
-(defun workbench-slide-library--forget-outline ()
-  (workbench-slide-thumbnails--reset)
-  (setq workbench-slide-library--deck nil workbench-slide-library--pages nil
-        workbench-slide-library--playing nil workbench-slide-library--notice nil))
+(defun workbench-slide-library--order (rows)
+  "Sort ROWS on arrival or sort change, never on each search keystroke."
+  (sort rows :key
+        (lambda (row)
+          (let ((path (plist-get row :path)))
+            (list (pcase workbench-slide-library--sort
+                    ('modified (- (plist-get row :modified)))
+                    ('name (downcase (file-name-nondirectory path)))
+                    ('folder (downcase (file-name-directory path))))
+                  path)))))
+
+(defun workbench-slide-library--set-rows (rows)
+  "Replace the sorted catalogue and invalidate the folder index together."
+  (setq workbench-slide-library--rows (workbench-slide-library--order rows)
+        workbench-slide-library--children nil))
 
 (defun workbench-slide-library--tree-p ()
   "Search and folder filters temporarily expose direct file matches."
@@ -35,9 +42,6 @@
   "Use full paths and page numbers, even when titles repeat."
   (let ((path (plist-get row :path)))
     (if-let* ((page (plist-get row :page))) (cons path page) path)))
-
-(defun workbench-slide-library--selection ()
-  (workbench-slide-library--key (workbench-slide-library--at-point)))
 
 (defun workbench-slide-library--build-tree ()
   "Group already sorted metadata once per scan or sort.  Never stat a file.
@@ -100,6 +104,30 @@ roots visible when browsing multiple folders."
                              todo)))))
     (nreverse rows)))
 
+(defun workbench-slide-library--visible ()
+  "Match each plain word anywhere in the full path, across all pages."
+  (let ((case-fold-search t)
+        (rows workbench-slide-library--rows))
+    (when workbench-slide-library--folder
+      (setq rows (cl-loop for row in rows
+                          when (string-prefix-p workbench-slide-library--folder
+                                                (plist-get row :path)) collect row)))
+    (dolist (term (split-string workbench-slide-library--query nil t) rows)
+      (let ((literal (regexp-quote term)))
+        (setq rows (cl-loop for row in rows
+                            when (string-match-p literal (plist-get row :path)) collect row))))))
+
+(defun workbench-slide-library--folders ()
+  "Return the represented folders and their ancestors up to each root."
+  (let ((seen (make-hash-table :test 'equal)))
+    (dolist (row workbench-slide-library--rows)
+      (let ((dir (file-name-directory (plist-get row :path)))
+            (top (file-name-as-directory (plist-get row :root))))
+        (while (and dir (string-prefix-p top dir) (not (gethash dir seen)))
+          (puthash dir t seen)
+          (setq dir (unless (equal dir top) (file-name-directory (directory-file-name dir)))))))
+    (sort (hash-table-keys seen) #'string<)))
+
 (defun workbench-slide-library--items ()
   "Return all visible nodes.  Only one page of these will be formatted."
   (let* ((tree (workbench-slide-library--tree-p))
@@ -117,22 +145,6 @@ roots visible when browsing multiple folders."
                                        :depth (1+ (or (plist-get deck :depth) 0))
                                        :title (plist-get page :title)))
                 (nthcdr (1+ index) files))))))
-
-(defun workbench-slide-library--fold-folder (path)
-  "Toggle PATH without losing the state of nested branches."
-  (if (gethash path workbench-slide-library--expanded)
-      (remhash path workbench-slide-library--expanded)
-    (puthash path t workbench-slide-library--expanded))
-  (workbench-slide-library--render path))
-
-(defun workbench-slide-library-toggle-list ()
-  "Switch between the folder tree and all files, revealing the selected file."
-  (interactive)
-  (let ((key (workbench-slide-library--selection)))
-    (setq workbench-slide-library--flat (workbench-slide-library--tree-p)
-          workbench-slide-library--query "" workbench-slide-library--folder nil)
-    (workbench-slide-library--reveal key)
-    (workbench-slide-library--render key)))
 
 (provide 'workbench-slides-library-tree)
 ;;; slides-library-tree.el ends here
