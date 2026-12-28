@@ -280,9 +280,12 @@ name. Agent CLIs need separate installation and authentication.
 
 Press `SPC c g` for the [Chiasmus map](code-maps.md#explore-with-chiasmus)
 in a terminal or graphical frame. `Ctrl+Shift+G` also works graphically.
-Select a folder with `j k` and press `l` to explore files. Pan with `H J K L`,
-zoom with `+ -` and press `f` to pick a visible file. `Tab` isolates a
-dependency, `[` and `]` step through examples, `l` explains it and `h` returns.
+Move with `h j k l` or the arrows. Press `Enter` to go deeper and
+`Backspace` to return. Pan with `H J K L` and zoom with `+ -`. Hover over
+a function or select it with the keyboard to read its saved code. Use
+`p` to expand the preview and `s` to open the source in your editor.
+`Tab` isolates a dependency, `[` and `]` step through examples and `p`
+shows the two functions behind the link.
 Press `e` to filter the [evidence](code-maps.md#read-the-three-link-types)
 or `o` to observe a command or import a local run. Press `i` for possible
 change impact. `q` restores your editor and keeps the map ready to resume.

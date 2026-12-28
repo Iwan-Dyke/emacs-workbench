@@ -27,6 +27,10 @@ Graphical Emacs also accepts **`Ctrl+Shift+G`**. Use the Space sequence in
 a terminal, where the chord can arrive as `Ctrl+G`. Press `?` to search the
 available commands or `q` to restore your panes.
 
+Use **`h j k l` or the arrow keys** to move left, down, up and right.
+**Enter** goes one level deeper. **Backspace** takes you back.
+The usual route is **folders → files → definitions → function → code**.
+
 ![Chiasmus folder map with the Workbench workflows folder selected and its incoming and outgoing links](images/chiasmus-folders.png)
 
 **Read an arrow as “uses”.** If `A → B`, inspect B to see A under **Used by**.
@@ -42,6 +46,38 @@ From a tracked source file it selects your folder and scans that language
 family first. Press `M` to include all supported languages in the same
 project or package. Press `M` again to narrow the scope. `.` returns to
 your original saved definition or its file.
+
+### Read code on a card
+
+On the function map, the centre card is the focus. `h` selects a caller
+on the left. `l` selects a function it calls on the right. Move up or down
+the column with `k` or `j`. Move back towards the centre to reselect the
+focus. In the text view `j` and `k` follow the visible list. The numbered
+code below the cards follows your selection.
+
+On Canvas, pause over a function for a preview. The small marker and
+the code header identify the previewed card. The outlined card remains
+selected, and the graph stays still. Click to select a card or move away
+to see your selection again. The definition and impact lists also support
+previewing by pointer or keyboard.
+
+![The keyboard selection stays on preview_report while the export_csv card shows its two saved lines and the possible call site](images/chiasmus-preview.png)
+
+* Press `Enter` on a neighbour to centre the graph on it. `Backspace`
+  retraces the call chain. On the centre card `Enter` expands its code.
+* Press `p` or click **Expand** to read the displayed code in place.
+  Scroll with `j k`, up/down, the wheel or `Page Up` and `Page Down`.
+  Use `h l` or left/right to pan along long lines. `p` or `Backspace`
+  restores your exact selection. `s` opens the displayed source in your editor.
+* For example, use `/` to find `workbench-graph-display` in Workbench.
+  Press `p`, read down a page, then `Backspace` to return to its callers.
+
+The preview reads saved, in-scope bytes locally and checks them against
+the map. It never visits the file or runs its modes. Unsaved edits stay
+in the editor. If the file changed, save and press `r`. When a parser
+supplies no end line, **Excerpt** stops before the next mapped definition
+or after 40 lines, whichever comes first. The preview limits very long
+lines to 8 KiB. Use `s` for the original file.
 
 ### Read the three link types
 
@@ -60,7 +96,7 @@ An ordered pair counts once. Observed takes precedence over Static, then
 Possible. Inspect a link to see its supporting evidence. A single folder or
 file can have all three kinds of links to the same neighbour. Press `Tab`,
 use `j k` to choose a direction and type, then `[` and `]` to step through
-the actual pairs. Press `l` to see the code and `h` to return.
+the actual pairs. Press `p` to see the code and `Backspace` to return.
 
 #### Try all three on the same function
 
@@ -123,7 +159,7 @@ Even a chain of observed pairs might come from several different runs.
 
 ### Follow a dependency without a mouse
 
-1. Press `j` or `k` to select a folder, then `l` to enter the file map. All
+1. Select a folder with the arrow keys, then press `Enter` for the file map. All
    mapped files share one plane, grouped by folder. `0` fits the whole map.
 2. Press `+` to zoom. Use **uppercase** `H J K L` to pan left, down, up or
    right. Press `f` to pick a visible path in screen order. `/` searches
@@ -131,9 +167,9 @@ Even a chain of observed pairs might come from several different runs.
 3. Try `/` and choose `doom/modules/workflows/slides-library.el`. Press
    `Tab`, then `j` or `k` until **Uses** shows `slides-library-tree.el`.
    The map frames the pair and shows one actual caller and destination.
-4. Press `l` to see that example in the function view. `RET` opens the
-   selected source line. To stay in the map, use `h` to return to the
-   link and `RET` to follow it to the other file. `h` also takes you back
+4. Press `p` to see that example in the function view. `s` opens the
+   selected source line. To stay in the map, use `Backspace` to return to the
+   link and `RET` to follow it to the other file. `Backspace` also takes you back
    immediately after following a link. `Tab` leaves inspection.
 5. Press `i` for possible change impact. `Tab` cycles sections. Choose a
    candidate test with `j` or `k` and press `RET` to visit it.
@@ -144,16 +180,17 @@ Even a chain of observed pairs might come from several different runs.
 
 | Keys | Action |
 | --- | --- |
-| `j k` or ↓ ↑ | Next or previous node, link, definition or result |
-| `l h` or → ← | Drill in or go back. In link inspection, `l` shows the example |
-| `RET` | Enter a folder or file, follow a selected link, or open the selected source line |
+| `h j k l` or ← ↓ ↑ → | Move left, down, up or right within the current level |
+| `Enter` (`RET`), `Backspace` (`BS`) | Enter the selection or retrace a step. Enter opens source from expanded code or an impact result |
+| `p`, `s` | Expand or collapse the preview, open the displayed source |
+| `Page Up`, `Page Down` | Page through expanded code with one line of overlap |
 | `H J K L` | Pan left, down, up, right. Shift and an arrow also work where supported |
 | `+` or `=`, `-` | Zoom in, zoom out |
 | `0`, `c` | Fit the map, centre the selection at a readable zoom |
 | `f`, `/` | Choose on screen, search the entire loaded map |
 | `a` | Switch between all links and just those touching the selection |
 | `Tab` | Inspect one directed link or return to the map. In impact, cycle sections |
-| `[`, `]` | Inspect the previous or next example of this link |
+| `[`, `]` or `h`, `l` | Inspect the previous or next example of this link. `p` shows the pair and `Enter` follows the link |
 | `e` | Cycle All, Possible, Observed and Static |
 | `o r`, `o c` | Observe a Workbench redraw or one confirmed Emacs command |
 | `o f`, `o x`, `o q` | Import a trusted run, clear observations, cancel the prompt |
@@ -176,7 +213,7 @@ The file map and maps with more than 70 folders start with the selection's
 links highlighted and unrelated lines hidden. `a` reveals them. `Tab` then
 `j` or `k` reaches every resolved relationship even when only a few rows fit.
 Opposite directions have separate entries. The function view shows nearby
-callers and destinations. `l` follows a selected neighbour there.
+callers and destinations. `Enter` follows a selected neighbour there.
 
 For a folder or file, impact starts at its definitions and excludes internal
 callers. Candidate tests can be several steps away. Ambiguous references

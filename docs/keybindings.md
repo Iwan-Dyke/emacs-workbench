@@ -186,10 +186,11 @@ back. `?` opens local help or action search in Workbench views.
 | [Web](project-links.md#web-search) | `/`, `o`, `b`, `q` | Search, enter address, choose page, go back |
 | [Slides library](slides.md#slide-library) | `a`, `h l`, `TAB`, `T`, `/`, `RET`, `r` | Add folder, navigate, fold, toggle PowerPoint thumbnails, find deck, open, rescan |
 | [Presenter](slides.md) | `j k`, `/`, `f`, `r`, `q` | Move, jump, toggle controls, reload, return |
-| [Chiasmus](code-maps.md#keyboard-reference) | `SPC c g`, `j k`, `l h`, `RET` | Toggle map, select, drill in or back, enter or visit source |
+| [Chiasmus](code-maps.md#keyboard-reference) | `SPC c g`, `h j k l` or arrows, `RET`, `Backspace` | Toggle map, move left/down/up/right, enter a level, go back |
+| Chiasmus code | `p`, `j k`, `h l`, `PgUp PgDn`, `s` | Expand or collapse saved code, scroll lines, pan, turn pages, open source |
 | Chiasmus map | `H J K L`, `+ -`, `0`, `c` | Pan, zoom, fit the map, centre selection |
 | Chiasmus map | `f`, `/`, `m`, `.`, `M` | Pick a visible node, find anywhere, folder map, original location, switch language scope |
-| Chiasmus links | `a`, `Tab`, `j k`, `[ ]`, `l`, `RET` | Toggle all links, inspect, select link, step through examples, see code, follow |
+| Chiasmus links | `a`, `Tab`, `j k`, `[ ]`, `p`, `RET` | Toggle all links, inspect, select link, step through examples, see code, follow |
 | Chiasmus evidence | `e` | Cycle All → Possible → Observed → Static → All |
 | Chiasmus observations | `o r`, `o c`, `o f`, `o x` | Observe a Workbench redraw, run a confirmed Emacs command, import a trusted run, clear observations |
 | Chiasmus | `i`, `Tab`, `r`, `v`, `q` | Toggle impact, cycle sections, refresh, switch view, hide |

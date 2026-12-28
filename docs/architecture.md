@@ -178,17 +178,23 @@ last moment. See [setup and shortcuts](project-links.md).
 Trace and the Chiasmus popup share `trace-source.el` for checked paths,
 private subprocesses, cancellation and verified jumps. `tools/chiasmus/graph.mjs`
 resolves edges once per language family. The explorer adds bounded
-dispatch alternatives and saved source hashes. `chiasmus-evidence.el`
+dispatch alternatives, parser spans and saved source hashes. `chiasmus-evidence.el`
 indexes distinct definition pairs, grouping by file, folder and kind.
 `chiasmus-model.el` builds the shared navigation and impact pages.
 Only details and impact need the transitive caller walk. The result is
 reused while the target stays the same.
 
 `chiasmus.el` owns the popup per frame and workspace, selection, scan scope
-and bounded source preview. Refresh replaces the snapshot and resolves saved
+and the expanded reader position. `chiasmus-source.el` checks the saved
+bytes for previews, jumps and observations. Only the visible slice goes to
+the renderer. The graph and navigation history retain no source text.
+Refresh replaces the snapshot and resolves saved
 locations again. `chiasmus-layout.el` places every mapped node and routes
 links in logical coordinates. Each level keeps a layout and camera in
-`chiasmus-viewport.el`. Link inspection temporarily frames both endpoints.
+`chiasmus-viewport.el`. Both renderers navigate the same stable map coordinates.
+The viewport coalesces mouse movement on a card and cancels pending work
+on redraw or close. Hover never writes the selected graph node.
+Link inspection temporarily frames both endpoints.
 Canvas can combine overlapping background strokes in that layout while
 the model retains every directed relationship.
 
