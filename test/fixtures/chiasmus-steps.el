@@ -152,6 +152,36 @@
         (cl-assert (and (eq editor (current-buffer)) (not workbench-context--share))))))
   t)
 
+(defun wb-graph-check-python ()
+  "Run a synthetic command outside the reader, import it and refresh."
+  (let* ((default-directory (file-name-as-directory (getenv "WORKBENCH_TEST_ROOT")))
+         (report (expand-file-name "~/calls.json")))
+    (cl-assert (zerop (call-process (getenv "WORKBENCH_TEST_LAUNCHER") nil nil nil
+                                    "observe" "--output" report "test/fixtures/chiasmus/demo_report.py"))))
+  (execute-kbd-macro (kbd "SPC c g"))
+  (wb-graph-wait)
+  (when workbench-chiasmus--source-only
+    (execute-kbd-macro (kbd "M"))
+    (wb-graph-wait))
+  (execute-kbd-macro (vconcat (kbd "/") "preview_report" (kbd "RET")))
+  (let* ((target (plist-get workbench-chiasmus--page :target))
+         (before (plist-get workbench-chiasmus--page :graph)))
+    (cl-assert (equal (plist-get target :name) "preview_report"))
+    (cl-assert (not (alist-get 'observed (workbench-graph-totals before))))
+    (execute-kbd-macro (vconcat (kbd "o f") "~/calls.json" (kbd "RET")))
+    (cl-assert (eq target (plist-get workbench-chiasmus--page :target)))
+    (let ((links (workbench-graph-relations workbench-chiasmus--page)))
+      (cl-assert (= 3 (length links)))
+      (dolist (link links)
+        (cl-assert (equal (plist-get (cadr link) :name)
+                          (alist-get (nth 3 link) '((observed . "render_table")
+                                                    (possible . "export_csv") (static . "save_export")))))))
+    (execute-kbd-macro (kbd "r"))
+    (wb-graph-wait)
+    (cl-assert (not (alist-get 'observed (workbench-graph-totals (plist-get workbench-chiasmus--page :graph)))))
+    (execute-kbd-macro (kbd "q")))
+  t)
+
 (defun wb-graph-check-terminal ()
   "Open a local source, explore and visit a candidate test without a mouse."
   (let ((result (getenv "WORKBENCH_CHIASMUS_RESULT")))
@@ -179,7 +209,8 @@
           (execute-kbd-macro (kbd "RET"))
           (cl-assert (looking-at-p "(ert-deftest"))
           (wb-graph-check-evidence)
-          (write-region "PASS  Chiasmus keyboard navigation, resume and source jump in Doom -nw\n"
+          (wb-graph-check-python)
+          (write-region "PASS  Chiasmus keyboard navigation, resume, evidence, Python run and source jump in Doom -nw\n"
                         nil result nil 'quiet)
           (kill-emacs 0))
       ((error quit)

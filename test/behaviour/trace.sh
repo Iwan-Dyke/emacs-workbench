@@ -221,6 +221,11 @@ test_chiasmus() {
            (set-buffer (window-buffer))
            (wb-graph-check-evidence))'
 
+    assert_true "Chiasmus imports an explicit Python run and retires the evidence on refresh" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (set-buffer (window-buffer))
+           (wb-graph-check-python))'
+
     assert_true "Closing the workspace discards its graph without starting another service" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (+workspace-switch workbench-test-graph-origin)
