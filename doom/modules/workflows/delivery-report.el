@@ -13,7 +13,6 @@
 (defvar workbench-delivery-time-zone)
 (declare-function workbench-delivery--rows "delivery-data")
 (declare-function workbench-delivery--time "delivery-evidence")
-(declare-function workbench-delivery--pace "delivery-pace")
 (declare-function workbench-delivery--claim "delivery-ownership")
 
 (defcustom workbench-delivery-extra-ticket-types nil
@@ -52,29 +51,6 @@ Features always stay on the workflow heading."
              "Next · Chosen" "Next"))
         ((eq (plist-get issue :state) 'done) "Done")
         (t (or (plist-get issue :status) "Unknown"))))
-
-(defun workbench-delivery--report-issue (source data index)
-  "Join SOURCE to the current ticket in DATA using INDEX.
-Assignments, child references and resolutions may be outside the board.
-Use a returned reference only to fill gaps, never to suppress a newer
-status or invent a comment, an owner or a working-time start."
-  (let* ((key (plist-get source :key))
-         (issue (workbench-delivery--issue data key index)))
-    (dolist (field '(:type :parent :summary :resolved))
-      (unless (plist-get issue field)
-        (setf (plist-get issue field) (plist-get source field))))
-    (when (and (not (plist-get issue :assignee-known)) (not (plist-get issue :assignee)))
-      (setf (plist-get issue :assignee) (or (plist-get source :assignee)
-                                           (plist-get source :owner))))
-    (when (and (plist-get issue :unknown) (not (plist-get data :refresh-failed))
-               (plist-get source :status))
-      (dolist (field '(:status :category :created :updated :status-since :progress-since))
-        (setf (plist-get issue field) (plist-get source field)))
-      (setf (plist-get issue :unknown) nil))
-    (setf (plist-get issue :state) (workbench-delivery--issue-state issue)
-          (plist-get issue :pace) (workbench-delivery--pace issue)
-          (plist-get issue :type-violation) (workbench-delivery--type-violation-p issue))
-    issue))
 
 (defun workbench-delivery--report-order (ticket)
   "Sort TICKET by stage. Preserve Jira order within equal ranks.
@@ -184,7 +160,7 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
            (let* ((key (plist-get source :key))
                   (row (or (gethash key owners) (gethash key homes) home)))
              (when (and row (workbench-delivery--project-key-p key) (not (gethash key seen)))
-               (let* ((issue (workbench-delivery--report-issue source data index))
+               (let* ((issue (workbench-delivery--issue data key index source))
                       (state (plist-get issue :state))
                       (local (and (eq state 'next)
                                   (member key (plist-get (plist-get row :flow) :items)))))
@@ -196,7 +172,8 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
                              (eq state 'backlog)
                              (and workbench-jira-status-backlog
                                   (equal (plist-get issue :status) workbench-jira-status-backlog)))
-                   (setf (plist-get issue :local) (and local t)
+                   (setf (plist-get issue :type-violation) (workbench-delivery--type-violation-p issue)
+                         (plist-get issue :local) (and local t)
                          (plist-get issue :also-assigned) (not (gethash key owners)))
                    (push issue (plist-get row :tickets)))))))
          (references (source)

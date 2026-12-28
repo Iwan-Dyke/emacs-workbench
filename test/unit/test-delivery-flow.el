@@ -591,6 +591,27 @@
     (should (string-match-p "incomplete" (workbench-delivery--empty-report
                                          '(:state unknown :queue-known t))))))
 
+(ert-deftest delivery-flow/report-classifies-once-after-joining-the-reference ()
+  (let* ((workbench-jira-project "WB") (workbench-jira-status-wip "In Progress")
+         (workbench-jira-status-done "Done")
+         (row (list :feature-keys '("WB-10") :tickets nil))
+         (source '(:key "WB-11" :parent "WB-10" :type "Story" :status "Done" :owner "Earlier"))
+         (current '(:key "WB-11" :status "In Progress" :assignee-known t))
+         (data (list :families (list :rows (list source)) :wip (list current)))
+         (pace (symbol-function 'workbench-delivery--pace)) observations)
+    (cl-letf (((symbol-function 'workbench-delivery--pace)
+               (lambda (item &optional now)
+                 (push (list (plist-get item :state) (plist-get item :type)) observations)
+                 (funcall pace item now))))
+      (workbench-delivery--report-rows
+       (list row) data (workbench-delivery--index data)
+       (workbench-delivery--ownership (list row) data)))
+    (should (equal observations '((active "Story"))))
+    (let ((ticket (car (plist-get row :tickets))))
+      (should (equal (plist-get ticket :parent) "WB-10"))
+      (should-not (plist-get ticket :assignee))
+      (should-not (plist-get current :type)))))
+
 (ert-deftest delivery-flow/report-ranks-intervention-before-routine-work ()
   (let ((workbench-jira-stale-days 7))
     (should (workbench-delivery--todo-p '(:status "Selected for Development")))

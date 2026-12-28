@@ -64,7 +64,7 @@ Never run a clock on completed work or revive one on a failed refresh."
       (let* ((since (if task (plist-get issue :created)
                       (or (plist-get issue :status-since) (plist-get issue :progress-since))))
              (stamp (workbench-delivery--time since))
-             (created (workbench-delivery--time (plist-get issue :created)))
+             (created (if task stamp (workbench-delivery--time (plist-get issue :created))))
              (updated (workbench-delivery--time (plist-get issue :updated)))
              (days (and stamp (or (not created) (>= stamp created))
                         (or (not updated) (<= stamp updated))

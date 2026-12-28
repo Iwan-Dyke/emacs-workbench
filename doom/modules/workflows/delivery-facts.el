@@ -101,9 +101,27 @@ This does not establish that the observation is still current."
      ((equal (plist-get issue :category) "indeterminate") 'active)
      (t 'unknown))))
 
-(defun workbench-delivery--issue (data key &optional index)
+(defun workbench-delivery--add-reference (issue source data)
+  "Fill gaps in the private ISSUE copy from a Jira reference in DATA.
+A reference can supply missing metadata. It cannot override a returned
+status, a known unassigned owner or a failed refresh."
+  (dolist (field '(:type :parent :summary :resolved))
+    (unless (plist-get issue field)
+      (setf (plist-get issue field) (plist-get source field))))
+  (when (and (not (plist-get issue :assignee-known)) (not (plist-get issue :assignee)))
+    (setf (plist-get issue :assignee) (or (plist-get source :assignee)
+                                         (plist-get source :owner))))
+  (when (and (plist-get issue :unknown) (not (plist-get data :refresh-failed))
+             (plist-get source :status))
+    (dolist (field '(:status :category :created :updated :status-since :progress-since))
+      (setf (plist-get issue field) (plist-get source field)))
+    (setf (plist-get issue :unknown) nil))
+  issue)
+
+(defun workbench-delivery--issue (data key &optional index reference)
   "Join Jira KEY in DATA to its fields without creating an assignment.
-INDEX is an optional index of the most recent queue observations."
+INDEX holds the current queues. Merge an optional child, assignment or
+resolution REFERENCE before calculating status and working time once."
   (when key
     (let* ((entry (gethash key (or index (workbench-delivery--index data))))
            (row (cdr entry))
@@ -119,14 +137,16 @@ INDEX is an optional index of the most recent queue observations."
             (plist-get issue :status) (or (plist-get issue :status)
                                           (and queue (workbench-jira-queue-status queue)))
             (plist-get issue :summary) (or (plist-get issue :summary)
-                                           (plist-get row :summary) (plist-get detail :summary))
-            (plist-get issue :state) (workbench-delivery--issue-state issue))
+                                           (plist-get row :summary) (plist-get detail :summary)))
+      (when reference
+        (setq issue (workbench-delivery--add-reference issue reference data)))
       (when (or (plist-get data :refresh-failed) (plist-get detail :unavailable))
         (setf (plist-get issue :comment-state) 'unavailable
               (plist-get issue :comments) (plist-get detail :comments)
               (plist-get issue :latest) nil))
       (let ((e (plist-get issue :evidence)))
-        (setf (plist-get issue :pace) (workbench-delivery--pace issue)
+        (setf (plist-get issue :state) (workbench-delivery--issue-state issue)
+              (plist-get issue :pace) (workbench-delivery--pace issue)
               (plist-get issue :prepared)
               (and fresh (memq queue '(:next :todo)) (eq (plist-get issue :state) 'next)
                    (when-let* ((checked (plist-get data :checked)))
