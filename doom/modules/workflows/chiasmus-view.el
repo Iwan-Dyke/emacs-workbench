@@ -2,12 +2,17 @@
 
 (require 'workbench-chiasmus-model
          (expand-file-name "chiasmus-model" (file-name-directory (macroexp-file-name))))
+(require 'workbench-chiasmus-viewport
+         (expand-file-name "chiasmus-viewport" (file-name-directory (macroexp-file-name))))
 (require 'workbench-canvas-ui
          (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-paint
   (expand-file-name "chiasmus-canvas" (file-name-directory (macroexp-file-name))))
+(autoload 'workbench-graph-paint-map
+  (expand-file-name "chiasmus-map" (file-name-directory (macroexp-file-name))))
+(autoload 'workbench-graph-text-map
+  (expand-file-name "chiasmus-text" (file-name-directory (macroexp-file-name))))
 
-(defvar-local workbench-graph--display nil)
 (defvar-local workbench-graph--size nil)
 
 (defun workbench-graph--geometry (window)
@@ -19,22 +24,16 @@
 (defun workbench-graph-resized-p (window)
   (not (equal (workbench-graph--geometry window) workbench-graph--size)))
 
-(defun workbench-graph-fit (geometry)
+(defun workbench-graph-fit (geometry &optional map)
   "Fit a readable Canvas to GEOMETRY, bounding its backing pixel vector."
   (pcase-let ((`(,width ,height ,density ,font . ,_) geometry))
-    (let ((scale (min (/ (- width 4) 1534.0) (/ (- height 4) 892.0) 2.5)))
+    (let* ((limit (if map (min 1.0 (sqrt (/ 8600000.0 (max 1 (* width height))))) 1.0))
+           (w (floor (* limit (- width 4)))) (h (floor (* limit (- height 4))))
+           (scale (if map (min (/ w 1310.0) (/ h 790.0) (max 1.0 (* .052 font)) 2.5)
+                    (min (/ w 1534.0) (/ h 892.0) 2.5))))
       (when (and density (>= scale (max 0.72 (* 0.035 font))))
-        (let ((w (floor (* scale 1534))) (h (floor (* scale 892))))
-          (list w h scale (if (> (* w h density density) 8600000) 1 density)))))))
-
-(defun workbench-graph-hit (pos)
-  "Resolve an image or text POS using the layout actually displayed."
-  (if-let* ((xy (posn-object-x-y pos))
-            (scale (plist-get workbench-graph--display :scale)))
-      (let ((x (/ (car xy) scale)) (y (/ (cdr xy) scale)))
-        (cl-loop for (l top w h action) in (plist-get workbench-graph--display :hits)
-                 when (and (<= l x (+ l w)) (<= top y (+ top h))) return action))
-    (and (integerp (posn-point pos)) (get-text-property (posn-point pos) 'workbench-graph-item))))
+        (unless map (setq w (floor (* scale 1534)) h (floor (* scale 892))))
+        (list w h scale (if (> (* w h density density) 8600000) 1 density))))))
 
 (defun workbench-graph--text (page window)
   "Render the same navigation and verified source lines in a native buffer."
@@ -55,8 +54,8 @@
       (line (format "Chiasmus   /   %s   /   %s" (plist-get page :project)
                     (pcase level ('repo "Repository") ('impact "Change impact")
                       (_ (capitalize (symbol-name level))))) 'bold)
-      (line "h/l level   j/k select   i impact   RET open   q hide" 'help-key-binding)
-      (line "/ find   r refresh   v view   ·   Static links from saved files" 'shadow)
+      (line "j/k select   h/l level   RET source   i impact   m map   q hide" 'help-key-binding)
+      (line "/ find   . cursor   r refresh   v view   ? keys   ·   Static links" 'shadow)
       (line (format "%s   ·   %s" (workbench-graph-language-label graph) (plist-get page :summary)) 'shadow)
       (when-let* ((status (plist-get page :status))) (line status 'warning))
       (when target
@@ -101,13 +100,14 @@
   "Render PAGE in WINDOW. Respect forced TEXT and use NOTICE while loading."
   (let* ((inhibit-read-only t)
          (geometry (workbench-graph--geometry window))
-         (fit (and page (not text) (workbench-graph-fit geometry)))
+         (map (memq (plist-get page :level) '(repo folder)))
+         (fit (and page (not text) (workbench-graph-fit geometry map)))
          (graph (plist-get page :graph)))
     (setq workbench-graph--size geometry)
+    (unless graph (workbench-graph-reset-views))
     (when graph
       (push (format "%d saved files   ·   %d skipped   ·   %d ambiguous links"
-                    (- (hash-table-count (workbench-graph-paths graph))
-                       (length (workbench-graph-folders graph)))
+                    (length (workbench-graph-files graph))
                     (workbench-graph-skipped graph) (workbench-graph-ambiguous graph)) page)
       (push :summary page))
     (erase-buffer)
@@ -115,7 +115,8 @@
     (setq workbench-graph--display
           (when fit
             (condition-case nil
-                (workbench-graph-paint page fit (plist-get workbench-graph--display :image))
+                (funcall (if map #'workbench-graph-paint-map #'workbench-graph-paint)
+                         page fit (plist-get workbench-graph--display :image))
               (error nil))))
     (cond
      (notice (insert "\n  " (propertize "Chiasmus" 'face 'bold) "\n\n  " notice
@@ -125,6 +126,9 @@
         (when (> margin 2)
           (insert (propertize " " 'display (list 'space :width (list margin))))))
       (workbench-canvas-insert (plist-get workbench-graph--display :image) "Chiasmus code map"))
+     (map (setq workbench-graph--display
+                (workbench-graph-text-map
+                 (plist-put page :can-switch (workbench-graph-fit geometry t)) window)))
      (t (workbench-graph--text page window)))
     (goto-char (point-min))
     (set-window-start window (point-min))

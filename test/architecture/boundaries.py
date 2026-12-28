@@ -93,7 +93,8 @@ exclusive = {
     "workbench-agenda--saving",
     "workbench-cc--data", "workbench-cc--latest-refresh", "workbench-context--share",
     "workbench-trace--scope", "workbench-trace-source--request",
-    "workbench-chiasmus--scope", "workbench-chiasmus--page",
+    "workbench-chiasmus--scope", "workbench-chiasmus--page", "workbench-chiasmus--link-origin",
+    "workbench-graph--views", "workbench-graph--pinch",
     "workbench-web--tabs", "workbench-slides--deck",
     "workbench-slide-library--rows", "workbench-slide-library--children",
     "workbench-slide-library--query", "workbench-slide-library--folder",
@@ -186,8 +187,16 @@ for module in ("delivery-text-core", "delivery-lists", "delivery-people-view", "
 check("trace-view", forbid=("trace", "ai-context", "project-context"))
 check("trace-source", forbid=("trace", "chiasmus", "ai-context"))
 check("chiasmus-model", allow=())
-for module in ("chiasmus-view", "chiasmus-canvas"):
-    check(module, allow=canvas_tools | {workflow("chiasmus-model"), workflow("chiasmus-canvas")})
+# The terminal map and Canvas share layout, links and camera without depending
+# on the popup controller, project reader or each other's rendering tools.
+graph_core = {workflow("chiasmus-model")}
+for module in ("chiasmus-layout", "chiasmus-viewport", "chiasmus-text"):
+    check(module, allow=graph_core)
+    graph_core.add(workflow(module))
+check("chiasmus-canvas", allow=canvas_tools | {workflow("chiasmus-model")})
+graph_tools = canvas_tools | (graph_core - {workflow("chiasmus-text")}) | {workflow("chiasmus-canvas")}
+check("chiasmus-map", allow=graph_tools)
+check("chiasmus-view", allow=graph_tools | {workflow("chiasmus-map"), workflow("chiasmus-text")})
 check("project-context", forbid=("trace", "ai-context", "links-view"))
 check("repos-cache", forbid=("repos", "repos-render", "repos-queue", "links-resume"))
 check("repos-render", forbid=("repos", "repos-queue", "coding"))

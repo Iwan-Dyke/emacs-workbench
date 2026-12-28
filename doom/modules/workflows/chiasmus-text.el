@@ -1,0 +1,157 @@
+;;; chiasmus-text.el --- Keyboard-first code map for terminal frames -*- lexical-binding: t; -*-
+
+(require 'workbench-chiasmus-viewport
+         (expand-file-name "chiasmus-viewport" (file-name-directory (macroexp-file-name))))
+
+;; Paint just the visible cells. Wide characters occupy several columns, but
+;; are inserted once, and labels carry the original node for text selection.
+(defun workbench-graph-text--put (grid x y label face &optional item)
+  (when (and (<= 0 y) (< y (length grid)))
+    (let* ((row (aref grid y)) (start (max 0 x)) (end (min (+ x (string-width label)) (length row))))
+      (when (< start end)
+        (aset row start (propertize (truncate-string-to-width label (- end x) (- start x) ?\s)
+                                    'face face 'workbench-graph-item item))
+        (cl-loop for i from (1+ start) below end do (aset row i ""))))))
+
+(defun workbench-graph-text--line (grid x y u v face)
+  "Draw a clipped orthogonal segment in GRID."
+  (let* ((w (length (aref grid 0))) (h (length grid))
+         (mark (propertize (if (= y v) "-" "|") 'face face)))
+    (cl-loop for j from (max 0 (min y v)) to (min (1- h) (max y v))
+             for row = (aref grid j) do
+             (cl-loop for i from (max 0 (min x u)) to (min (1- w) (max x u))
+                      for old = (aref row i)
+                      do (aset row i (cond ((member old '(">" "<")) old)
+                                           ((and old (not (equal old mark)))
+                                            (propertize "+" 'face face))
+                                           (t mark)))))))
+
+(defun workbench-graph-text--draw (page width rows)
+  "Render the shared PAGE geometry with a 10 by 22 logical pixel character cell."
+  (pcase-let* ((layout (plist-get page :layout))
+               (boxes (workbench-graph-layout-boxes layout))
+               (target (plist-get page :target)) (link (plist-get page :relation))
+               (`[,cx ,cy ,z] (plist-get page :camera))
+               (grid (make-vector rows nil)))
+    (dotimes (i rows) (aset grid i (make-vector width nil)))
+    (cl-labels
+        ((col (x) (floor (+ (/ width 2.0) (* (- x cx) (/ z 10)))))
+         (row (y) (floor (+ (/ rows 2.0) (* (- y cy) (/ z 22)))))
+         (middle (box) (row (+ (cadr box) (/ (nth 3 box) 2.0))))
+         (edge (a b side)
+           (let* ((points (workbench-graph-route a b))
+                  (face (pcase side (:left 'font-lock-constant-face) (:right 'success) (_ 'shadow)))
+                  (x (col (caar points))) (y (middle a)))
+             ;; Snap the two horizontal ports to the single-row labels.
+             (cl-loop for p in (cdr points) for n downfrom (1- (length points))
+                      for u = (col (car p))
+                      for v = (cond ((= n (1- (length points))) y)
+                                    ((<= n 2) (middle b)) (t (row (cdr p)))) do
+                      (workbench-graph-text--line grid x y u v face)
+                      (when (= n 1)
+                        (workbench-graph-text--put grid (if (< x u) (1- u) u) v
+                                                   (if (< x u) ">" "<") face))
+                      (setq x u y v))))
+         (node (item box)
+           (let* ((x (col (car box))) (y (middle box))
+                  (size (- (col (+ (car box) (nth 2 box))) x))
+                  (on (eq item target))
+                  (side (if link (and (eq item (cadr link)) (car link))
+                          (cond ((assq item (plist-get page :left)) :left)
+                                ((assq item (plist-get page :right)) :right))))
+                  (face (cond (on '(bold highlight)) ((eq side :left) 'font-lock-constant-face)
+                              (side 'success) (t 'default))))
+             (when (and (<= 0 y) (< y rows) (< x width) (> (+ x (max 1 size)) 0))
+               (workbench-graph-text--put
+                grid x y
+                (if (< size 5) (if on "*" "o")
+                  (let ((name (truncate-string-to-width
+                               (workbench-graph-label item) (- size 2) nil ?\s "~")))
+                    (format (if on "{%s}" "[%s]") name))) face item)))))
+      (workbench-graph-each-edge page #'edge)
+      (when (>= (* z 78) 22)
+        (pcase-dolist (`(,folder ,x ,y ,w ,_) (workbench-graph-layout-groups layout))
+          (workbench-graph-text--put
+           grid (col x) (row (+ 25 y))
+           (truncate-string-to-width (plist-get folder :file) (floor (* w z) 10) nil nil "~")
+           'bold folder)))
+      (maphash #'node boxes)
+      (node target (gethash target boxes)))
+    (seq-doseq (row grid)
+      (insert (mapconcat (lambda (cell) (or cell " ")) row "") "\n"))))
+
+(defun workbench-graph-text--peers (page side)
+  (let ((peers (plist-get page side)))
+    (format "%-7s %3d   %s" (if (eq side :left) "Used by" "Uses") (length peers)
+            (if peers
+                (mapconcat (lambda (pair) (format "%s (%d)" (plist-get (car pair) :file) (cdr pair)))
+                           (seq-take peers 6) "   ")
+              "None resolved in scope"))))
+
+(defun workbench-graph-text--keys (page width)
+  "Keep whole shortcuts on the screen in small terminals."
+  (let ((link (plist-get page :relation)) (narrow (< width 62)))
+    (dolist (row (list
+                  (if link '("j/k Link" "RET Follow" "l Example" "Tab Back")
+                    (list "j/k Select" (if narrow "l In" "l/RET Enter") "h Back" "Tab Links"
+                          (unless narrow "i Impact") (unless narrow "/ Find")))
+                  '("HJKL Pan" "+/- Zoom" "0 Fit" "c Centre" "f Pick" "m Map" ". Cursor")
+                  (list "? Keys" "q Hide" (when (or narrow link) "/ Find") (when (or narrow link) "i Impact")
+                        "r Refresh" (plist-get page :scope-action) (when (plist-get page :can-switch) "v View"))))
+      (let ((used 0))
+        (dolist (hint row)
+          (when (and hint (<= (+ used (string-width hint)) width))
+            (unless (zerop used) (insert "  "))
+            (let ((split (string-search " " hint)))
+              (insert (propertize (substring hint 0 split) 'face 'help-key-binding)
+                      (substring hint split)))
+            (cl-incf used (+ 2 (string-width hint)))))
+        (insert "\n")))))
+
+(defun workbench-graph-text-map (page window)
+  "Insert the map, selection and keyboard controls. Return its viewport."
+  (let* ((w (max 1 (1- (window-body-width window))))
+         (h (max 1 (- (window-body-height window) 10)))
+         (view (workbench-graph-viewport page (list 0 0 (* 10 w) (* 22 h))))
+         (graph (plist-get page :graph)) (target (plist-get page :target))
+         (link (plist-get page :relation)) (pair (plist-get page :example))
+         (links (workbench-graph-relations page)) (status (plist-get page :status)))
+    (cl-labels
+        ((line (text face)
+           (insert (propertize (truncate-string-to-width text w nil nil "~") 'face face) "\n")))
+      (line (format "Chiasmus   %s %d/%d   %d%%   %s"
+                    (if (eq (plist-get page :level) 'repo) "Folders" "Files")
+                    (1+ (plist-get page :index)) (length (plist-get page :items))
+                    (round (* 100 (aref (plist-get view :camera) 2))) (plist-get page :project)) 'bold)
+      (line (format "%s  %d skipped  %d ambiguous%s"
+                    (or status (format "%d saved files" (length (workbench-graph-files graph))))
+                    (workbench-graph-skipped graph) (workbench-graph-ambiguous graph)
+                    (if (< w 63) "" (concat "  " (workbench-graph-language-label graph))))
+            (if status 'warning 'shadow))
+      (workbench-graph-text--draw (append view page) w h)
+      (let* ((path (plist-get target :file))
+             (label (if (> (+ (string-width path) 12) w)
+                        (concat "{...}" (truncate-string-to-width
+                                          path (string-width path) (max 0 (- (+ (string-width path) 5) w))))
+                      (concat "{Selected} " path))))
+        (line (format "%s   %s" label (workbench-graph-summary graph target)) 'bold))
+      (if link
+          (progn
+            (line (format "%d/%d  %s %s   (%d link%s)" (1+ (cl-position link links :test #'equal))
+                          (length links) (if (eq (car link) :left) "Used by" "Uses")
+                          (plist-get (cadr link) :file) (nth 2 link)
+                          (if (= (nth 2 link) 1) "" "s")) 'font-lock-constant-face)
+            (line (format "From  %s   %s" (workbench-graph-at (car pair) (>= w 70))
+                          (plist-get (car pair) :name)) 'default)
+            (line (format "To    %s   %s" (workbench-graph-at (cdr pair) (>= w 70))
+                          (plist-get (cdr pair) :name)) 'default))
+        (line (workbench-graph-text--peers page :left) 'font-lock-constant-face)
+        (line (workbench-graph-text--peers page :right) 'success)
+        (line (format "A -> B means A uses B    a %s%s"
+                      (if (plist-get view :all) "focus links" "show all links")
+                      (if (< w 65) "" "    (n) definition links")) 'shadow))
+      (workbench-graph-text--keys page w))
+    view))
+
+(provide 'workbench-chiasmus-text)
+;;; chiasmus-text.el ends here

@@ -1,0 +1,160 @@
+;;; chiasmus-layout.el --- Stable code map geometry, in logical pixels -*- lexical-binding: t; -*-
+
+(require 'workbench-chiasmus-model
+         (expand-file-name "chiasmus-model" (file-name-directory (macroexp-file-name))))
+
+;; A layout belongs to one immutable snapshot. A camera is cheap to replace.
+;; Boxes are (left top width height) in map coordinates. A group surrounds
+;; the files in one folder. No overlapping nodes, even for cycles or isolates.
+(cl-defstruct workbench-graph-layout width height boxes groups)
+
+(defun workbench-graph--flow-order (graph folder)
+  "Put callers towards the left, libraries towards the right.
+This is a placement hint, never a claim that there are no back edges."
+  (let ((in (length (gethash folder (workbench-graph-incoming graph))))
+        (out (length (gethash folder (workbench-graph-outgoing graph)))))
+    (/ (float (- in out)) (max 1 (+ in out)))))
+
+(defun workbench-graph-folder-layout (graph)
+  "Arrange all folders, including those with no cross-folder links."
+  (let ((boxes (make-hash-table :test 'eq)) connected isolated)
+    (dolist (folder (workbench-graph-folders graph))
+      (if (or (gethash folder (workbench-graph-incoming graph))
+              (gethash folder (workbench-graph-outgoing graph)))
+          (push folder connected)
+        (push folder isolated)))
+    (setq connected (sort (nreverse connected) :key
+                          (lambda (folder) (workbench-graph--flow-order graph folder))))
+    (let* ((n (length connected))
+           (columns (max 1 (ceiling (sqrt (* .86 (max n (length isolated)))))))
+           (rows (ceiling n columns))
+           (height (* rows 157))
+           (width (* columns 304)))
+      (dotimes (col columns)
+        (let ((size (+ (/ n columns) (if (< col (% n columns)) 1 0))))
+          (dotimes (row size)
+            (puthash (pop connected)
+                     ;; Align even short columns so long wires stay in the gutters.
+                     (list (+ 39 (* col 304)) (+ 38 (* row 157)) 226 81)
+                     boxes))))
+      (cl-loop for folder in (reverse isolated) for i from 0
+               do (puthash folder (list (+ 39 (* (% i columns) 304))
+                                        (+ height 22 (* 114 (/ i columns))) 226 81) boxes))
+      (make-workbench-graph-layout :boxes boxes :width width
+                                   :height (+ height (* 114 (ceiling (length isolated) columns)))))))
+
+(defun workbench-graph--region (graph folder)
+  "Return a folder's space in file cells, including a title row."
+  (let* ((n (length (workbench-graph-members graph folder)))
+         (cols (ceiling (sqrt (* .49 n)))))
+    (list folder cols (1+ (ceiling n cols)))))
+
+(defun workbench-graph--place (heights width height)
+  "Pack a rectangle at the lowest available skyline position in HEIGHTS."
+  (let (left top)
+    (dotimes (x (1+ (- (length heights) width)))
+      (let ((y (cl-loop for i from x below (+ x width) maximize (aref heights i))))
+        (when (or (null top) (< y top)) (setq top y left x))))
+    (dotimes (offset width) (aset heights (+ left offset) (+ top height)))
+    (cons left top)))
+
+(defun workbench-graph-file-layout (graph)
+  "Keep every file on one plane, in compact, labelled folder regions.
+Placing big groups first lets small folders fill the remaining gaps."
+  (let* ((boxes (make-hash-table :test 'eq))
+         (regions (sort (mapcar (lambda (f) (workbench-graph--region graph f))
+                                (workbench-graph-folders graph))
+                        :key (lambda (r) (- (* (cadr r) (caddr r))))))
+         (area (cl-loop for (_ w h) in regions sum (* w h)))
+         (columns (max (ceiling (sqrt (* .55 area))) (apply #'max (mapcar #'cadr regions))))
+         (heights (make-vector columns 0))
+         groups)
+    (pcase-dolist (`(,folder ,cols ,rows) regions)
+      (let* ((position (workbench-graph--place heights cols rows))
+             (left (* 260 (car position))) (top (* 78 (cdr position))))
+        (push (list folder (+ left 9) (+ top 9) (- (* 260 cols) 18) (- (* 78 rows) 18)) groups)
+        (cl-loop for file in (workbench-graph-members graph folder) for i from 0
+                 do (puthash file (list (+ left 28 (* 260 (% i cols)))
+                                        (+ top 78 (* 78 (/ i cols))) 204 44) boxes))))
+    (make-workbench-graph-layout :width (* 260 (min columns (cl-count-if #'cl-plusp heights)))
+                                 :height (* 78 (seq-max heights)) :boxes boxes
+                                 :groups (nreverse groups))))
+
+(defun workbench-graph-centre (layout node &optional zoom)
+  "Make a camera centred on NODE. The third coordinate is magnification."
+  (pcase-let ((`(,x ,y ,w ,h) (gethash node (workbench-graph-layout-boxes layout))))
+    (vector (+ x (/ w 2.0)) (+ y (/ h 2.0)) (or zoom 1.0))))
+
+(defun workbench-graph-frame-node (layout node width height zoom)
+  "Reveal NODE with the most useful surrounding space at the map edges."
+  (let ((camera (workbench-graph-centre layout node zoom)))
+    (cl-loop for i from 0 for extent in (list (workbench-graph-layout-width layout)
+                                              (workbench-graph-layout-height layout))
+             for size in (list width height)
+             for radius = (/ (min extent (/ size zoom)) 2.0)
+             do (aset camera i (max radius (min (aref camera i) (- extent radius)))))
+    camera))
+
+(defun workbench-graph-frame-link (layout from to width height camera)
+  "Fit FROM and TO together without moving an already visible pair."
+  (pcase-let* ((boxes (workbench-graph-layout-boxes layout))
+               (`(,x ,y ,w ,h) (gethash from boxes))
+               (`(,u ,v . ,_) (gethash to boxes))
+               (`[,cx ,cy ,z] camera)
+               (mx (/ (+ x u w) 2.0)) (my (/ (+ y v h) 2.0))
+               (dx (+ (abs (- x u)) w)) (dy (+ (abs (- y v)) h)))
+    (if (and (<= (* z (+ dx (* 2 (abs (- cx mx))))) width)
+             (<= (* z (+ dy (* 2 (abs (- cy my))))) height))
+        camera
+      (vector mx my (min z (/ (float width) (+ dx 78)) (/ (float height) (+ dy 76)))))))
+
+(defun workbench-graph-route (a b)
+  "Route A to B through the gaps between columns and rows.
+The final segment is horizontal. Opposite directions use different ports."
+  (pcase-let* ((`(,x ,y ,w ,h) a) (`(,u ,v ,_ ,_) b)
+               (pitch (if (= w 226) 304 260))
+               (right (if (= x u) (< y v) (< x u)))
+               (dir (if right 1 -1))
+               (port (* dir (if (= w 226) 9 6)))
+               (start (if right (+ x w) x))
+               (end (if (= x u) start (if right u (+ u w))))
+               (sy (+ y (/ h 2.0) port)) (ey (+ v (/ h 2.0) port))
+               (gap (/ (- pitch w) 2.0))
+               (lane (+ start (* dir gap) (if right -5 5))))
+    (append (list (cons start sy))
+            (if (<= (abs (- u x)) pitch)
+                (list (cons lane sy) (cons lane ey))
+              (let ((lane2 (- end (* dir gap) (if right 5 -5)))
+                    (row (+ (if (> v y) (+ y h 1) y) (* (if (> v y) 1 -1)
+                                                        (if (= w 226) 31 15))
+                            (* dir 4))))
+                (list (cons lane sy) (cons lane row) (cons lane2 row) (cons lane2 ey))))
+            (list (cons end ey)))))
+
+(defun workbench-graph-camera (layout width height camera)
+  "Fit LAYOUT when CAMERA is nil. Bound a manual view to the map."
+  (let* ((w (workbench-graph-layout-width layout)) (h (workbench-graph-layout-height layout))
+         (fit (min 1.35 (/ (float width) w) (/ (float height) h))))
+    (if (not camera) (vector (/ w 2.0) (/ h 2.0) fit)
+      (vector (min w (max 0 (aref camera 0)))
+              (min h (max 0 (aref camera 1)))
+              (max (min fit .25) (min 2.75 (aref camera 2)))))))
+
+(defun workbench-graph-pan (camera dx dy)
+  "Shift the camera by DX,DY display pixels, independently of zoom."
+  (let ((z (aref camera 2)))
+    (vector (+ (aref camera 0) (/ dx z)) (+ (aref camera 1) (/ dy z)) z)))
+
+(defun workbench-graph-zoom (layout camera width height factor x y)
+  "Zoom about pointer X,Y inside the map, accounting for both zoom limits."
+  (let* ((next (copy-sequence camera))
+         (old (aref camera 2)))
+    (aset next 2 (* old factor))
+    (setq next (workbench-graph-camera layout width height next))
+    (let ((delta (- (/ 1.0 old) (/ 1.0 (aref next 2)))))
+      (cl-incf (aref next 0) (* delta (- x (/ width 2.0))))
+      (cl-incf (aref next 1) (* delta (- y (/ height 2.0))))
+      (workbench-graph-camera layout width height next))))
+
+(provide 'workbench-chiasmus-layout)
+;;; chiasmus-layout.el ends here

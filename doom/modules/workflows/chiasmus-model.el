@@ -8,7 +8,7 @@
 ;; A snapshot owns the identity of its items. Locations are immutable plists.
 ;; Keep the links in separate eq tables, so cycles never make a location
 ;; recursive and two functions with the same name remain distinct.
-(cl-defstruct workbench-graph folders paths children incoming outgoing skipped ambiguous languages)
+(cl-defstruct workbench-graph folders files paths children incoming outgoing skipped ambiguous languages)
 
 (defun workbench-graph-folder (file)
   "Return the relative folder containing FILE. Root files share ./."
@@ -111,7 +111,9 @@
                   (gethash (workbench-graph-folder to) paths))))))
     (workbench-graph--rank incoming)
     (workbench-graph--rank outgoing)
-    (make-workbench-graph :folders (sort folders #'workbench-graph--earlier)
+    (setq folders (sort folders #'workbench-graph--earlier))
+    (make-workbench-graph :folders folders
+                          :files (cl-loop for folder in folders append (gethash folder children))
                           :paths paths :children children :incoming incoming :outgoing outgoing
                           :languages (plist-get data :languages)
                           :skipped (plist-get data :skipped) :ambiguous (plist-get data :ambiguous))))
@@ -121,6 +123,13 @@
 
 (defun workbench-graph-find (graph path)
   (gethash path (workbench-graph-paths graph)))
+
+(defun workbench-graph-label (item)
+  "Return ITEM's local name. Keep its full path as the identity."
+  (let ((name (plist-get item :name)))
+    (cond ((not (eq (plist-get item :kind) 'folder)) name)
+          ((equal name "./") "Root")
+          (t (file-name-nondirectory (directory-file-name name))))))
 
 (defun workbench-graph-language-label (graph)
   (let ((languages (workbench-graph-languages graph)))
@@ -173,6 +182,35 @@ Prefer its saved span when available. Never guess across files."
     ('file (workbench-graph-members graph item))
     (_ (list item))))
 
+(defun workbench-graph-relations (page)
+  "Return each directed relationship as (SIDE PEER COUNT), including both ways."
+  (cl-loop for side in '(:left :right) append
+           (cl-loop for (peer . count) in (plist-get page side) collect (list side peer count))))
+
+(defun workbench-graph-example (graph from to)
+  "Return one actual definition pair explaining FROM -> TO, in source order.
+Keep the identity of registrations and duplicate names. Never infer an edge
+from two paths or search outside the loaded snapshot."
+  (let ((folder (eq (plist-get to :kind) 'folder))
+        (path (plist-get to :file)))
+    (cl-loop for caller in (workbench-graph--definitions graph from)
+             thereis (cl-loop for (callee . _) in (gethash caller (workbench-graph-outgoing graph))
+                              for dest = (plist-get callee :file)
+                              when (equal path (if folder (workbench-graph-folder dest) dest))
+                              return (cons caller callee)))))
+
+(defun workbench-graph-inspect (page relation)
+  "Explain RELATION on PAGE without changing the map's selected item."
+  (let* ((a (plist-get page :target)) (b (cadr relation))
+         (left (eq (car relation) :left))
+         (pair (and relation (workbench-graph-example
+                              (plist-get page :graph) (if left b a) (if left a b)))))
+    (when (and relation (not pair)) (user-error "Link unavailable. Refresh with r"))
+    (let ((updated (copy-sequence page)))
+      (setf (plist-get updated :relation) relation
+            (plist-get updated :example) pair)
+      updated)))
+
 (defun workbench-graph-impact (graph item)
   "Walk incoming links once. Separate callers, registrations and candidate tests.
 For a folder or file, start at every definition and exclude internal links."
@@ -219,20 +257,23 @@ or a result in SECTION. A fresh snapshot starts with just a :graph."
                    (seq-remove (lambda (link) (eq 'test (plist-get (car link) :kind))) incoming)
                  incoming))
          (right (gethash target (workbench-graph-outgoing graph)))
-         (impact (when target
-                   (if (eq target (plist-get page :target)) (plist-get page :impact)
-                     (workbench-graph-impact graph target))))
+         ;; Do not walk the transitive closure while browsing the map.
+         (impact (and target
+                      (or (and (eq target (plist-get page :target)) (plist-get page :impact))
+                          (and (memq level '(file function impact))
+                               (workbench-graph-impact graph target)))))
          (group (when (eq level 'impact)
                   (let ((key (or section (plist-get page :section))))
                     (if (plist-get impact key) key :tests))))
          (items (pcase level
                   ('repo (workbench-graph-folders graph))
-                  ('folder (workbench-graph-members graph (car focus)))
+                  ('folder (workbench-graph-files graph))
                   ('file (workbench-graph-members graph (cadr focus)))
                   ('function (delete-dups (append (mapcar #'car left) (list target)
                                                   (mapcar #'car right))))
                   ('impact (plist-get impact group))))
-         (choice (or (and (memq step items) step) (and (memq target items) target) (car items))))
+         (choice (or (and (memq level '(function impact)) (memq step items) step)
+                     (and (memq target items) target) (car items))))
     (list :graph graph :focus focus :level level :target target :items items :choice choice
           :section group :section-title (alist-get group workbench-graph-sections)
           :index (or (cl-position choice items) 0) :impact impact

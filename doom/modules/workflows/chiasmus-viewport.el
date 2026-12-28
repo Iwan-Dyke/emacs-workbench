@@ -1,0 +1,195 @@
+;;; chiasmus-viewport.el --- Per-popup map cameras and gestures -*- lexical-binding: t; -*-
+
+(require 'workbench-chiasmus-layout
+         (expand-file-name "chiasmus-layout" (file-name-directory (macroexp-file-name))))
+
+(cl-defstruct workbench-graph-view layout camera all inspection target)
+(defvar-local workbench-graph--display nil "Hit regions and geometry of the current view.")
+(defvar-local workbench-graph--views nil "Views by level. A nil camera fits the entire layout.")
+(defvar-local workbench-graph--pinch nil)
+
+(defun workbench-graph-reset-views ()
+  (setq workbench-graph--views nil workbench-graph--pinch nil))
+
+(defun workbench-graph--visible-p (box camera w h)
+  (pcase-let ((`(,x ,y ,bw ,bh) box)
+              (`[,cx ,cy ,z] camera))
+    (and (<= (* z (+ (abs (- cx (+ x (/ bw 2)))) (/ bw 2))) (/ w 2))
+         (<= (* z (+ (abs (- cy (+ y (/ bh 2)))) (/ bh 2))) (/ h 2)))))
+
+(defun workbench-graph-reveal (level)
+  "Ask LEVEL to reveal even the same node after an explicit search."
+  (when-let* ((state (alist-get level workbench-graph--views)))
+    (setf (workbench-graph-view-target state) nil)))
+
+(defun workbench-graph-visible-items (view)
+  "List the visible nodes of VIEW in reading order, including clipped labels."
+  (pcase-let* ((layout (or (plist-get view :layout) (user-error "Use m for the map")))
+               (`[,cx ,cy ,z] (plist-get view :camera))
+               (`(,_ ,_ ,w ,h) (plist-get view :area))
+               (dx (/ w 2.0 z)) (dy (/ h 2.0 z)) (visible nil))
+    (maphash
+     (lambda (item box)
+       (pcase-let ((`(,x ,y ,width ,height) box))
+         (when (and (< x (+ cx dx)) (> (+ x width) (- cx dx))
+                    (< y (+ cy dy)) (> (+ y height) (- cy dy)))
+           (push (cons (+ (* y (workbench-graph-layout-width layout)) x) item) visible))))
+     (workbench-graph-layout-boxes layout))
+    (mapcar #'cdr (sort visible :key #'car))))
+
+(defun workbench-graph-viewport (page area)
+  "Project the same map into a Canvas or terminal AREA in logical pixels."
+  (let* ((level (plist-get page :level)) (files (eq level 'folder))
+         (graph (plist-get page :graph)) (target (plist-get page :target))
+         (state (alist-get level workbench-graph--views)))
+    (unless state
+      (let ((plan (if files (workbench-graph-file-layout graph)
+                    (workbench-graph-folder-layout graph))))
+        (setq state (make-workbench-graph-view
+                     :layout plan
+                     :camera (and files (workbench-graph-frame-node plan target (nth 2 area) (nth 3 area) 1.0))
+                     :all (and (not files) (<= (length (plist-get page :items)) 70))))
+        (setf (alist-get level workbench-graph--views) state)))
+    (let* ((layout (workbench-graph-view-layout state))
+           (link (plist-get page :relation))
+           (inspection (workbench-graph-view-inspection state))
+           (w (nth 2 area)) (h (nth 3 area))
+           (camera (workbench-graph-camera layout w h (workbench-graph-view-camera state))))
+      ;; Follow a new keyboard selection. Returning from a detail preserves
+      ;; the previous view, even if the user panned away from the selection.
+      (when (and (workbench-graph-view-camera state)
+                 (not (eq target (workbench-graph-view-target state)))
+                 (not (workbench-graph--visible-p (gethash target (workbench-graph-layout-boxes layout))
+                                                  camera w h)))
+        (setq camera (workbench-graph-frame-node layout target w h (aref camera 2)))
+        (setf (workbench-graph-view-camera state) camera))
+      (setf (workbench-graph-view-target state) target)
+      ;; Inspecting a link is temporary. TAB back restores even a custom pan.
+      (unless (eq link (car inspection)) (setf (workbench-graph-view-inspection state) nil))
+      (list :level level :layout layout :area area :all (workbench-graph-view-all state)
+            :relation link
+            :camera (cond ((not link) camera)
+                          ((eq link (car inspection)) (workbench-graph-camera layout w h (cdr inspection)))
+                          (t (workbench-graph-frame-link
+                              layout (plist-get page :target) (cadr link) w h camera)))))))
+
+(defun workbench-graph-each-edge (page draw)
+  "Call DRAW with source box, destination box and direction relative to selection.
+Paint background context first. Inspecting one link isolates just that link."
+  (let* ((boxes (workbench-graph-layout-boxes (plist-get page :layout)))
+         (target (plist-get page :target)) (link (plist-get page :relation))
+         (out (workbench-graph-outgoing (plist-get page :graph))))
+    (when (and (not link) (plist-get page :all))
+      (maphash
+       (lambda (item box)
+         (unless (eq item target)
+           (dolist (edge (gethash item out))
+             (unless (eq target (car edge))
+               (funcall draw box (gethash (car edge) boxes) nil)))))
+       boxes))
+    (pcase-dolist (`(,side ,other ,_) (if link (list link) (workbench-graph-relations page)))
+      (let ((a (gethash target boxes)) (b (gethash other boxes)))
+        (if (eq side :left) (funcall draw b a side) (funcall draw a b side))))))
+
+(defun workbench-graph--pointer (pos)
+  (when-let* ((scale (plist-get workbench-graph--display :scale)) (xy (posn-object-x-y pos)))
+    (cons (/ (car xy) scale) (/ (cdr xy) scale))))
+
+(defun workbench-graph--point-in (point box)
+  "Return POINT relative to BOX, or nil outside it."
+  (when (and point box)
+    (pcase-let ((`(,x ,y ,w ,h) box) (`(,a . ,b) point))
+      (when (and (<= x a (+ x w)) (<= y b (+ y h))) (cons (- a x) (- b y))))))
+
+(defun workbench-graph-hit (pos)
+  "Resolve an image or text POS using the layout actually displayed."
+  (if-let* ((xy (workbench-graph--pointer pos)))
+      (cl-loop for (l top w h action) in (plist-get workbench-graph--display :hits)
+               when (and (<= l (car xy) (+ l w)) (<= top (cdr xy) (+ top h))) return action)
+    (and (integerp (posn-point pos)) (get-text-property (posn-point pos) 'workbench-graph-item))))
+
+(defun workbench-graph-adjust (action target &optional pos)
+  "Change the visible camera only. ACTION may also be a wheel or pinch event."
+  (let* ((view workbench-graph--display)
+         (layout (or (plist-get view :layout) (user-error "Use m for the map")))
+         (camera (plist-get view :camera))
+         (area (plist-get view :area)) (w (nth 2 area)) (h (nth 3 area))
+         (pointer (and pos (workbench-graph--pointer pos)))
+         (xy (workbench-graph--point-in pointer area))
+         (state (alist-get (plist-get view :level) workbench-graph--views))
+         (next
+          (pcase action
+            ('fit nil)
+            ('links
+             (setf (workbench-graph-view-all state) (not (workbench-graph-view-all state)))
+             (workbench-graph-view-camera state))
+            ('centre (workbench-graph-centre layout target (max 1.0 (aref camera 2))))
+            ('mini
+             (let* ((mini (plist-get view :mini)) (point (workbench-graph--point-in pointer mini)))
+               (when point
+                 (vector (* (/ (float (car point)) (nth 2 mini)) (workbench-graph-layout-width layout))
+                         (* (/ (float (cdr point)) (nth 3 mini)) (workbench-graph-layout-height layout))
+                         (max 1.0 (aref camera 2))))))
+            ((pred vectorp) action)
+            ((pred numberp)
+             (workbench-graph-zoom layout camera w h action
+                                   (or (car xy) (/ w 2.0)) (or (cdr xy) (/ h 2.0))))
+            (_ (workbench-graph-pan camera (* w .22 (pcase action ('west -1) ('east 1) (_ 0)))
+                                    (* h .22 (pcase action ('north -1) ('south 1) (_ 0))))))))
+    (when next (setq next (workbench-graph-camera layout w h next)))
+    (if-let* ((link (plist-get view :relation)))
+        (setf (workbench-graph-view-inspection state) (cons link next))
+      (setf (workbench-graph-view-camera state) next))))
+
+(defun workbench-graph-wheel (event)
+  "Zoom at the pointer. Return non-nil when the map handled EVENT."
+  (let* ((pos (event-start event))
+         (z (plist-get workbench-graph--display :camera)))
+    (when (and z (workbench-graph--point-in (workbench-graph--pointer pos)
+                                            (plist-get workbench-graph--display :area)))
+      (workbench-graph-adjust
+       (pcase (event-basic-type event)
+         ('pinch
+          (when (or (not workbench-graph--pinch)
+                    (and (zerop (nth 2 event)) (zerop (nth 3 event)) (zerop (nth 5 event))))
+            (setq workbench-graph--pinch (aref z 2)))
+          (/ (* workbench-graph--pinch (nth 4 event)) (aref z 2)))
+         ((or 'mouse-4 'wheel-up) 1.2)
+         (_ (/ 1.0 1.2))) nil pos)
+      t)))
+
+(defun workbench-graph-drag (event redraw)
+  "Pan from a snapshot until release. Return nil for a click.
+Ignore interrupted drags if the window, map or owning buffer was replaced."
+  (let* ((pos (event-start event)) (start (posn-x-y pos))
+         (owner (current-buffer)) (window (posn-window pos))
+         (view workbench-graph--display) (scale (plist-get view :scale))
+         (camera (plist-get view :camera)) (layout (plist-get view :layout))
+         (pan (and camera (workbench-graph--point-in (workbench-graph--pointer pos)
+                                                      (plist-get view :area))))
+         (last 0) moved next)
+    (track-mouse
+      (while
+          (progn
+            (setq next (read-event))
+            (when (and pan (eq owner (current-buffer)) (window-live-p window)
+                       (eq owner (window-buffer window))
+                       (eq layout (plist-get workbench-graph--display :layout))
+                       (memq (event-basic-type next) '(mouse-movement mouse-1))
+                       (eq window (posn-window (event-end next))))
+              (let* ((end (posn-x-y (event-end next)))
+                     (dx (- (car start) (car end))) (dy (- (cdr start) (cdr end))))
+                (when (or moved (> (+ (abs dx) (abs dy)) 4))
+                  (setq moved t)
+                  (when (or (not (mouse-movement-p next)) (> (- (float-time) last) .035))
+                    (workbench-graph-adjust (workbench-graph-pan camera (/ dx scale) (/ dy scale)) nil)
+                    (funcall redraw)
+                    (redisplay)
+                    (setq last (float-time))))))
+            (mouse-movement-p next))))
+    (cond ((not (eq (event-basic-type next) 'mouse-1)) (push next unread-command-events) t)
+          ((not (eq window (posn-window (event-end next)))) t)
+          (t moved))))
+
+(provide 'workbench-chiasmus-viewport)
+;;; chiasmus-viewport.el ends here
