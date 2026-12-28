@@ -76,6 +76,21 @@
         (workbench-graph-each-edge (append same next) #'ignore
           (lambda (paths _kind) (should (car paths))))))))
 
+(ert-deftest chiasmus-file/importing-and-clearing-runtime-only-calls-updates-the-endpoints ()
+  (let* ((page (workbench-test-local-file)) (base (plist-get page :graph))
+         (workbench-graph--views nil) (area '(0 84 1200 480))
+         (nodes (workbench-graph-nodes base)) (extra (aref nodes 6))
+         (observed (workbench-graph-observed base (list (cons (aref nodes 3) extra)) 'local))
+         (cleared (workbench-graph-observed observed nil nil)))
+    (cl-loop for graph in (list base observed (workbench-graph-project observed 'static) cleared)
+             for role in '(single end end single)
+             for count in '(1 2 2 0)
+             for next = (workbench-graph-page (list :graph graph) (plist-get page :focus) 'file nil nil)
+             for view = (workbench-graph-viewport next area)
+             for layout = (plist-get view :layout) do
+             (should (eq role (gethash extra (workbench-graph-layout-roles layout))))
+             (should (= count (alist-get 'observed (plist-get next :local-totals) 0))))))
+
 (ert-deftest chiasmus-file/no-links-keeps-rows-separate-and-new-files-invalidate-the-layout ()
   (let* ((page (workbench-test-local-file)) (graph (plist-get page :graph))
          (workbench-graph--views nil) (area '(0 84 1250 460))
@@ -118,6 +133,21 @@
     (should (workbench-graph-on-chain-p chain (aref nodes 1) (aref nodes 3)))
     (should-not (workbench-graph-on-chain-p chain (aref nodes 0) (aref nodes 3)))
     (dolist (id '(2 4 5 6 8 9)) (should-not (workbench-graph-on-chain-p chain (aref nodes id))))))
+
+(ert-deftest chiasmus-file/endpoint-jumps-respect-direction-identity-and-filters ()
+  (let* ((page (workbench-test-local-file)) (graph (plist-get page :graph))
+         (nodes (workbench-graph-nodes graph))
+         (layout (workbench-graph-definition-layout graph (plist-get page :items))))
+    (should (equal (workbench-graph-file-endpoints page layout 'start) (list (aref nodes 7))))
+    (should (equal (workbench-graph-file-endpoints page layout 'end) (list (aref nodes 3))))
+    (let ((filtered (workbench-graph-page (list :graph (workbench-graph-project graph 'possible))
+                                          (plist-get page :focus) 'file nil nil)))
+      (should-not (workbench-graph-file-endpoints filtered layout 'start))
+      (should-not (workbench-graph-file-endpoints filtered layout 'end)))
+    (dolist (id '(4 5 6))
+      (let ((other (workbench-graph-page page (workbench-graph-focus graph (aref nodes id)) 'file nil nil)))
+        (should-not (workbench-graph-file-endpoints other layout 'start))
+        (should-not (workbench-graph-file-endpoints other layout 'end))))))
 
 (ert-deftest chiasmus-file/manual-zoom-survives-selecting-neighbours-even-on-a-flow ()
   (let* ((file (workbench-test-local-file)) (area '(0 84 1400 570))

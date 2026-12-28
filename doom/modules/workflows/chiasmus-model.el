@@ -193,8 +193,9 @@ For a folder or file, start at every definition and exclude internal links."
     (seq-filter (lambda (edge) (equal file (plist-get (car edge) :file))) links)))
 
 (defun workbench-graph--local-totals (graph items)
-  "Count each visible, directed local definition pair once."
-  (let ((out (workbench-graph-outgoing graph)) totals)
+  "Count all local definition pairs once, even when one type is selected."
+  (let* ((graph (or (workbench-graph-unfiltered graph) graph))
+         (out (workbench-graph-outgoing graph)) totals)
     (dolist (node items totals)
       (dolist (link (workbench-graph-local-links node (gethash node out)))
         (cl-incf (alist-get (caar (workbench-graph-between graph node (car link))) totals 0))))))
@@ -207,7 +208,8 @@ A fresh snapshot starts with just a :graph."
   (let* ((graph (plist-get page :graph))
          (base (if (eq level 'impact) previous level))
          (target (pcase base ('repo (car focus)) ('folder (cadr focus)) (_ (nth 2 focus))))
-         (listing (and (equal (plist-get page :listing) (plist-get (cadr focus) :file))
+         (listing (and (eq level 'file)
+                       (equal (plist-get page :listing) (plist-get (cadr focus) :file))
                        (plist-get page :listing)))
          (local (and target (eq level 'file) (not listing)))
          ;; Tests inside the file have their own cards on the local map.
@@ -245,7 +247,7 @@ A fresh snapshot starts with just a :graph."
           :outside (and local (cons (- (length left) (length callers))
                                     (- (length right) (length calls))))
           :local-totals (when local
-                          (if (and (eq graph (plist-get page :graph)) (eq items (plist-get page :items))
+                          (if (and (eq items (plist-get page :items))
                                    (workbench-graph-file-map-p page))
                               (plist-get page :local-totals)
                             (workbench-graph--local-totals graph items))))))

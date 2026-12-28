@@ -5,7 +5,7 @@
 (require 'workbench-chiasmus-file
          (expand-file-name "chiasmus-file" (file-name-directory (macroexp-file-name))))
 
-(cl-defstruct workbench-graph-view layout camera all inspection target cards)
+(cl-defstruct workbench-graph-view layout camera all inspection target cards facts)
 (defvar-local workbench-graph--display nil "Hit regions and geometry of the current view.")
 (defvar-local workbench-graph--views nil "Views by level. A nil camera fits the entire layout.")
 (defvar-local workbench-graph--pinch nil)
@@ -98,6 +98,23 @@ Never transfer a delayed event to a different view, window or frame."
          :camera (or camera (when (< (aref (workbench-graph-camera plan w h nil) 2) .82)
                               (workbench-graph-frame-node plan card w h 1.0))))))))
 
+(defun workbench-graph--file-view (page area old)
+  "Keep one geography across filters, rebuilding only for new evidence or files."
+  (let* ((graph (plist-get page :graph)) (cards (plist-get page :items))
+         (facts (workbench-graph-facts graph))
+         (same (and old (eq cards (workbench-graph-view-cards old)))))
+    (if (and same (eq facts (workbench-graph-view-facts old))) old
+      (let ((plan (workbench-graph-definition-layout graph cards))
+            (w (nth 2 area)) (h (nth 3 area)))
+        (make-workbench-graph-view
+         :cards cards :facts facts :layout plan
+         :all (if same (workbench-graph-view-all old)
+                (and (<= (length cards) 60)
+                     (<= (cl-loop for (_ . n) in (plist-get page :local-totals) sum n) 45)))
+         :camera (if same (workbench-graph-view-camera old)
+                   (when (< (aref (workbench-graph-camera plan w h nil) 2) .78)
+                     (workbench-graph-frame-node plan (plist-get page :target) w h 1.0))))))))
+
 (defun workbench-graph-viewport (page area)
   "Project the same map into a Canvas or terminal AREA in logical pixels."
   (let* ((level (plist-get page :level)) (files (eq level 'folder))
@@ -108,15 +125,9 @@ Never transfer a delayed event to a different view, window or frame."
     (when flow
       (setq state (workbench-graph--flow-view page area state))
       (setf (alist-get level workbench-graph--views) state))
-    (when (and local (not (and state (eq (plist-get page :items) (workbench-graph-view-cards state)))))
-      (let* ((cards (plist-get page :items))
-             (plan (workbench-graph-definition-layout graph cards))
-             (w (nth 2 area)) (h (nth 3 area)))
-        (setq state (make-workbench-graph-view
-                     :cards cards :layout plan :all (<= (length cards) 60)
-                     :camera (when (< (aref (workbench-graph-camera plan w h nil) 2) .78)
-                               (workbench-graph-frame-node plan target w h 1.0))))
-        (setf (alist-get level workbench-graph--views) state)))
+    (when local
+      (setq state (workbench-graph--file-view page area state))
+      (setf (alist-get level workbench-graph--views) state))
     (unless state
       (let ((plan (if files (workbench-graph-file-layout graph)
                     (workbench-graph-folder-layout graph))))

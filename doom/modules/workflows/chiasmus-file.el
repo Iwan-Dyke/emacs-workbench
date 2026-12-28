@@ -112,6 +112,16 @@ Use the unfiltered snapshot so changing evidence keeps the same geography."
     (cons (workbench-graph--reachable target (workbench-graph-incoming graph) boxes)
           (workbench-graph--reachable target (workbench-graph-outgoing graph) boxes))))
 
+(defun workbench-graph-file-endpoints (page layout role)
+  "Find the starts or ends connected to the selection, in source order.
+Membership follows the visible edges. Filtering never creates a new end."
+  (let* ((graph (plist-get page :graph))
+         (links (if (eq role 'start) (workbench-graph-incoming graph) (workbench-graph-outgoing graph)))
+         (seen (workbench-graph--reachable (plist-get page :target) links (workbench-graph-layout-boxes layout)))
+         (roles (workbench-graph-layout-roles layout)))
+    (seq-filter (lambda (item) (and (gethash item seen) (eq role (gethash item roles))))
+                (plist-get page :items))))
+
 (defun workbench-graph-on-chain-p (chain item &optional peer)
   "Does ITEM or the entire directed ITEM to PEER link belong to CHAIN?
 An upstream caller's shortcut to a downstream leaf bypasses the selection."

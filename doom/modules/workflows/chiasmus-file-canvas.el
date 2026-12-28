@@ -2,6 +2,8 @@
 
 (require 'workbench-chiasmus-map
          (expand-file-name "chiasmus-map" (file-name-directory (macroexp-file-name))))
+(require 'workbench-chiasmus-flow
+         (expand-file-name "chiasmus-flow" (file-name-directory (macroexp-file-name))))
 
 (defun workbench-file-map--header (page width)
   (let* ((file (cadr (plist-get page :focus)))
@@ -21,6 +23,11 @@
     (workbench-map--size-controls page width)
     (workbench-map--rule 0 83 width)))
 
+(defun workbench-file-map--name (item x y w font ink)
+  "Drop a long namespace before shortening the distinctive end of a name."
+  (let ((name (workbench-flow-name item (- w 2) (lambda (s) (workbench-map--width font s)))))
+    (workbench-map--label x y name font ink w)))
+
 (defun workbench-file-map--card (page item x y w h _zoom)
   "Mark each card's role in the file separately from its declared kind."
   (let* ((role (gethash item (workbench-graph-layout-roles (plist-get page :layout))))
@@ -39,7 +46,10 @@
     (workbench-map--box x y w h (cond (selected :on) (muted :graph) (t :card)) 8 border (if selected 2 1))
     (cond
      ((and (> w 155) (>= h 51))
-      (let* ((top (- cy 14)) (line (format "L%d" (plist-get item :line)))
+      (let* ((lines (and (>= h 69)
+                         (workbench-flow-split-name (plist-get item :name) (- w 26)
+                                                    (lambda (s) (workbench-map--width font s)))))
+             (top (- cy (if lines 21 14))) (line (format "L%d" (plist-get item :line)))
              (kind (pcase (plist-get item :kind)
                      ('entry "Entry") ('key "Key") ('hook "Hook") ('test "Test")))
              (label (workbench-graph-role-label role))
@@ -49,9 +59,13 @@
                                                (concat label "  ·  " kind) label)
                               0 accent (- space 12))
         (workbench-map--label (+ x w -88) top line 7 :dim 76 'right)
-        (workbench-map--location (+ x 12) (+ cy 12) (plist-get item :name) font ink (- w 24))))
+        (if lines
+            (progn
+              (workbench-map--label (+ x 12) cy (car lines) font ink (- w 24))
+              (workbench-map--label (+ x 12) (+ cy 19) (cdr lines) font ink (- w 24)))
+          (workbench-file-map--name item (+ x 12) (+ cy 12) (- w 24) font ink))))
      ((and (> w 62) (> h 20))
-      (workbench-map--location (+ x 8) cy (plist-get item :name) 9 ink (- w 16)))
+      (workbench-file-map--name item (+ x 8) cy (- w 16) 9 ink))
      (t (workbench-map--box (+ x 2) (- cy 1) (max 1 (- w 4)) 2 (if selected ink accent))))
     (workbench-map--card-hit page item nil x y w h)))
 
@@ -59,20 +73,31 @@
   "Show a local neighbour's name, direction and evidence. Tab visits every link."
   (let* ((incoming (eq side :left)) (ink (if incoming :purple :green))
          (links (plist-get page side)) (n (length links)))
-    (workbench-map--label x top (format "%s   %d" (if incoming "Called by" "Calls") n) 9 ink 199)
+    (workbench-map--label x top (format "%s   %d" (if incoming "Called by" "Calls") n) 9 ink 132)
+    (when (> n 3)
+      (workbench-map--label (+ x 133) top "Tab all" 11 :low 65 'right)
+      (workbench-map--hit (+ x 133) (- top 13) 65 26 'inspect))
     (unless links (workbench-map--label x (+ top 32) "None mapped" 11 :dim 198))
     (cl-loop for (item . count) in links for i from 0 below 3 for y = (+ top 32 (* i 29))
-             for kind = (workbench-graph-step-kind page item side) do
+             for kind = (workbench-graph-step-kind page item side)
+             for line = (format "L%d" (plist-get item :line))
+             for room = (- 167 (workbench-map--width 7 line)) do
              (workbench-map--stroke-span x y 17 0 ink kind)
-             (workbench-map--location (+ x 24) y (plist-get item :name) 11 :body 174)
+             (workbench-file-map--name item (+ x 24) y room 11 :body)
+             (workbench-map--label (+ x 128) y line 7 :dim 70 'right)
              (workbench-map--hit x (- y 14) 200 28 (list side item count kind)))))
 
 (defun workbench-file-map--detail (page x y)
   (let* ((link (plist-get page :relation)) (outside (plist-get page :outside))
          (layout (plist-get page :layout)))
     (workbench-map--box x y 462 228 :panel 10 :edge)
-    (workbench-map--label (+ x 19) (+ y 28) "In this file" 2 :ink 130)
-    (workbench-map--label (+ x 150) (+ y 28) (workbench-graph-layout-summary layout) 9 :low 290 'right)
+    (if link
+        (let ((links (workbench-graph-relations page)))
+          (workbench-map--label (+ x 19) (+ y 28)
+                                (format "Link %d of %d" (1+ (cl-position link links :test #'equal))
+                                        (length links)) 2 :ink 188))
+      (workbench-map--label (+ x 19) (+ y 28) "In this file" 2 :ink 147))
+    (workbench-map--label (+ x 189) (+ y 28) (workbench-graph-layout-summary layout) 9 :low 252 'right)
     (workbench-map--rule (+ x 1) (+ y 51) 460)
     (if link
         (let ((pair (plist-get page :example)))
@@ -103,8 +128,13 @@
                                    ("RET" "Open source")))
                         (link '(("j/k" "Link") ("RET" "Follow") ("Tab" "Back") ("p" "Pair")))
                         (t '(("hjkl" "Move") ("RET" "Function") ("BS" "Back") ("Tab" "Links")
-                             ("p" "Code") ("s" "Source") ("i" "Impact") ("HJKL" "Pan")))))
-      (setq x (apply #'workbench-map--hint x y item)))
+                             ("^" "Start" start) ("$" "End" end)
+                             ("p" "Code") ("s" "Source") ("HJKL" "Pan")))))
+      (let ((next (workbench-map--hint x y (car item) (cadr item))))
+        (when (nth 2 item) (workbench-map--hit x (- y 17) (- next x 10) 34 (nth 2 item)))
+        (setq x next)))
+    (when (and (> width 1440) (not reading) (not link))
+      (setq x (workbench-map--hint x y "i" "Impact")))
     (workbench-map--hint x y "?" "Keys")
     (workbench-map--button (- width 99) y 80 "q   Hide" 'hide)))
 

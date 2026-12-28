@@ -162,7 +162,7 @@
                   (if link '("j/k Link" "RET Follow" "p Code" "Tab Back" "h/l Pair")
                     (list "hjkl Move" "RET Enter" "BS Back" "Tab Links"
                           (unless narrow "i Impact") (unless narrow "/ Find")))
-                  '("HJKL Pan" "+/- Zoom" "0 Fit" "c Centre" "f Pick" "m Map" ". Cursor")
+                  '("HJKL Pan" "+/- Zoom" "0 Fit" "d File flow" "c Centre" "f Pick" "m Map" ". Cursor")
                   (list "? Keys" "q Hide" "o Observe" (when (or narrow link) "/ Find") (when (or narrow link) "i Impact")
                         "r Refresh" (plist-get page :scope-action) (when (plist-get page :can-switch) "v View"))))
       (let ((used 0))
@@ -263,8 +263,11 @@
                   (wide "hjkl move  RET in  x flow  d list  p code  Tab links  BS back  q hide")
                   (t "hjkl move RET in x flow d list p code q hide")) 'help-key-binding)
       (line (workbench-graph-text--legend graph w page) 'shadow)
-      (line (concat "? keys  +/- zoom  0 fit  f find  " (if (plist-get view :all) "a focus" "a all")
-                    (when wide "  HJKL pan  c centre  s source")) 'help-key-binding)
+      (line (if wide
+                (concat "? keys  +/- zoom  0 fit  ^ start  $ end  f find  " (if (plist-get view :all) "a focus" "a all")
+                        "  HJKL pan  c centre" (when (> w 86) "  s source"))
+              "? keys +/- zoom 0 fit ^ start $ end f find")
+            'help-key-binding)
       (when status (line status 'warning))
       (workbench-graph-text--draw (append view page) w rows)
       (line (format "› %s  %s  L%d   %d in / %d out"
@@ -286,8 +289,9 @@
       (when wide
         (line (format "Other files   %d incoming   %d outgoing    x expand across files" (car outside) (cdr outside))
               'shadow 'flow))
-      (line (format "%d ambiguous   %d candidate tests   %d skipped%s" (workbench-graph-ambiguous graph)
-                    (length (plist-get (plist-get page :impact) :tests)) (workbench-graph-skipped graph)
+      (line (format "%d candidate tests   Repo  %d ambiguous   %d skipped%s"
+                    (length (plist-get (plist-get page :impact) :tests)) (workbench-graph-ambiguous graph)
+                    (workbench-graph-skipped graph)
                     (if (workbench-graph-filter graph) "   Roles use all links" "")) 'shadow)
       (when (> room rows)
         (workbench-graph-text--code page (- room rows) #'line 'preview)))
