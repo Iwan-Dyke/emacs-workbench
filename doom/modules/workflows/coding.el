@@ -3,7 +3,6 @@
 (require 'subr-x)
 (declare-function workbench-call-with-window-recovery "../tools/display")
 (declare-function workbench--treemacs-window "../system/interface")
-(declare-function workbench--directory-name "../tools/files")
 (declare-function workbench-files-selected-directory "../tools/files")
 (declare-function workbench--treemacs-display "../tools/files")
 (declare-function workbench/open-project-dashboard "project-dashboard")

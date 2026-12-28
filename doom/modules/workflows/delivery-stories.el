@@ -12,7 +12,6 @@
 (defvar workbench-jira-status-done)
 (defvar workbench-delivery-queue-order)
 (declare-function workbench-jira-valid-key-p "../tools/jira")
-(declare-function workbench-delivery--time "delivery-evidence")
 
 (defcustom workbench-delivery-feature-types '("Feature")
   "Jira issue types used as workflow projects. Add Epic if appropriate."

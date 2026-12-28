@@ -13,7 +13,6 @@
 (declare-function workbench-view-restore-starts "../tools/display")
 (declare-function workbench-async-eval "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
-(declare-function workbench-panel-toggle "dashboard-canvas")
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
 (declare-function workbench-panel--changed "dashboard-canvas")
 (declare-function cursor-intangible-mode "cursor-sensor")

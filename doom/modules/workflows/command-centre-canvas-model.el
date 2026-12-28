@@ -16,11 +16,6 @@
 (defvar workbench-jira-team-members)
 (defvar workbench-jira-team-wip-limit)
 (defvar workbench-jira-wip-limit)
-(defvar workbench-jira-status-backlog)
-(defvar workbench-jira-status-next)
-(defvar workbench-jira-status-wip)
-(defvar workbench-jira-status-review)
-(defvar workbench-jira-status-done)
 
 ;;; ── Board model (pure) ─────────────────────────────────────────────────────
 

@@ -36,7 +36,6 @@
 (declare-function workbench-slide-library--selection "slides-library-tree")
 (declare-function workbench-slide-library--items "slides-library-tree")
 (declare-function workbench-slide-library--key "slides-library-tree")
-(declare-function workbench-slide-library--visible "slides-library")
 (declare-function workbench-slide-library--check-buffer "slides-library")
 (declare-function workbench-slide-library-add "slides-library")
 (declare-function workbench-slide-library-search "slides-library")

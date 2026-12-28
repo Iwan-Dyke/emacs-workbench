@@ -21,7 +21,6 @@
 (declare-function workbench-jira-cache-tickets "../tools/jira")
 (declare-function workbench-jira-error-p "../tools/jira")
 (declare-function workbench-jira-days-since-update "../tools/jira")
-(declare-function workbench-jira-cache-fresh-p "../tools/jira")
 (declare-function workbench-jira-start-timer "../tools/jira")
 (declare-function workbench-jira-stop-timer "../tools/jira")
 (declare-function workbench-view-release "../tools/display")

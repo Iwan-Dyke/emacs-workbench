@@ -14,7 +14,6 @@
 (declare-function workbench-web--profile "../tools/web")
 (declare-function workbench/web-go "../tools/web")
 (declare-function workbench/web-open-url "../tools/web")
-(declare-function workbench/web-search "../tools/web")
 (declare-function workbench/open-web "web-workspace")
 (declare-function workbench-web-leave "web-workspace")
 (declare-function workbench-web-close "web-workspace")

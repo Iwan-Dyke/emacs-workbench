@@ -25,7 +25,6 @@
 (defvar workbench-jira-team-wip-limit)
 
 (defvar workbench-cc--buffer-name)
-(defvar workbench-cc--data)
 
 (declare-function workbench-cc--greeting "command-centre")
 (declare-function workbench-jira-stale-p "../tools/jira")
