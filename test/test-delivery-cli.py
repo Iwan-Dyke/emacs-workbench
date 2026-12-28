@@ -92,8 +92,8 @@ class DeliveryClient(unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                subprocess.run(["emacs", "-Q", "--batch", "-L", "test", "-l", "test-helper",
-                                "-l", "test/unit/test-delivery.el", "-l", str(FIXTURES / "delivery-client.el")],
+                subprocess.run(["emacs", "-Q", "--batch", "-L", "test", "-l", "delivery-test-helper",
+                                "-l", str(FIXTURES / "delivery-client.el")],
                                env=env, cwd=ROOT, stdin=subprocess.DEVNULL, timeout=60, check=True)
             finally:
                 server.shutdown()
