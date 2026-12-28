@@ -4,5 +4,5 @@
 ;; PACE = Planning, Allocation, Commitments and Evidence.
 (setq +workspaces-main "Home"
       workbench/default-ai-tool "kiro"
-      workbench/default-theme 'workbench-wayne-tech
+      workbench/default-theme 'workbench-matrix
       workbench/command-centre-view 'delivery)

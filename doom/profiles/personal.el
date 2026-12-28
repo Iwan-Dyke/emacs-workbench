@@ -2,4 +2,4 @@
 
 (setq +workspaces-main "Home"
       workbench/default-ai-tool "codex"
-      workbench/default-theme 'workbench-wayne-tech)
+      workbench/default-theme 'workbench-matrix)

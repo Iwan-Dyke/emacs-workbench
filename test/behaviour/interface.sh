@@ -442,14 +442,9 @@ test_window_navigation() {
 test_theme() {
     info "── Theme ──"
 
-    assert_not_nil "a theme is loaded" \
-        '(car custom-enabled-themes)'
-
-    if [[ "$PROFILE" == "work" ]]; then
-        assert_equal "work profile uses wayne-tech theme" \
-            '(car custom-enabled-themes)' \
-            "workbench-wayne-tech"
-    fi
+    assert_equal "$PROFILE starts with Matrix / Graphical" \
+        '(car custom-enabled-themes)' \
+        "workbench-matrix"
 
     # Check the faces Doom actually resolves, including theme inheritance.
     assert_true "all themes keep secondary text and selected rows legible" \

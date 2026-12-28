@@ -67,7 +67,7 @@ each running profile. Moving windows afterwards needs no restart.
 ## Themes
 
 Press **`SPC e t`**, type part of the theme name and press Enter. Both profiles
-start with **Wayne Tech** unless you [set a different default](#remember-a-theme).
+start with **Matrix / Graphical** unless you [set a different default](#remember-a-theme).
 If you forget the shortcut, search for `theme` with `SPC ?`. The action finder
 also recognises `Batman`, `Batcomputer`, `Arkham`, `Empire`, `Doctor Who` and `Matrix`.
 
@@ -133,7 +133,7 @@ Personal in TARDIS OS, put this in your untracked `doom/profiles/local.el`.
 
 You can substitute `workbench-matrix` for Matrix / Graphical or
 `workbench-matrix-terminal` for Matrix / Terminal. Remove the override to
-restore Wayne Tech on the next daemon start.
+restore Matrix / Graphical on the next daemon start.
 
 ## Local settings
 

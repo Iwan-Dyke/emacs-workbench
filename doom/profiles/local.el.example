@@ -5,9 +5,9 @@
 
 (setq user-full-name "Your Name")
 
-;; SPC w t switches the running profile. To change its startup theme,
-;; choose workbench-wayne-tech (default), workbench-imperial, workbench-tardis,
-;; workbench-matrix (graphical) or workbench-matrix-terminal (text).
+;; SPC e t changes the theme for this session. Both profiles start in
+;; workbench-matrix (graphical). Other themes include workbench-wayne-tech,
+;; workbench-imperial, workbench-tardis and workbench-matrix-terminal (text).
 ;; (setq workbench/default-theme 'workbench-matrix-terminal)
 
 ;; Monitor-aware sizing is on for graphical frames. Usually leave this alone.

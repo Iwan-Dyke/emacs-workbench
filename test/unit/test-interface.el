@@ -63,6 +63,21 @@
 
 ;;; ── Theme switching ────────────────────────────────────────────────────────
 
+(defvar +workspaces-main)
+
+(ert-deftest interface/both-profiles-start-with-graphical-matrix ()
+  (dolist (profile '("personal" "work"))
+    (let ((workbench/profile profile) +workspaces-main workbench/default-ai-tool
+          workbench/command-centre-view workbench/default-theme loaded)
+      (workbench--load-profile-file (concat profile ".el"))
+      (cl-letf (((symbol-function 'workbench--load-theme)
+                 (lambda (theme) (setq loaded theme))))
+        (workbench--apply-default-theme)
+        (should (eq loaded 'workbench-matrix))
+        (setq workbench/default-theme 'local-favourite)
+        (workbench--apply-default-theme)
+        (should (eq loaded 'local-favourite))))))
+
 (ert-deftest interface/themes-list-defined ()
   "workbench/themes contains available themes."
   (should (listp workbench/themes))

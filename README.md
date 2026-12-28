@@ -73,14 +73,14 @@ Both start with **[Home](docs/home.md)**. Click a tile or press its letter
 to open a tool. In any workspace press **`SPC w`** and the same letter
 to open or resume it. `SPC w h` brings you back to Home.
 
-![Home with the personal tools available and only one open tab](docs/images/home.png)
+![Personal Home in the default Matrix graphical theme](docs/images/matrix-graphical.png)
 
 - **Personal** (`startup`) offers Resume for saved next steps and defaults to Codex.
 - **Work** (`startup-work`) offers PACE for team delivery and defaults to Kiro.
 
 Run `workbench terminal` for Personal or `workbench terminal work` for Work
-inside a terminal. In a desktop window, press `SPC e t` to choose
-[Wayne Tech, Imperial, TARDIS OS or either Matrix theme](docs/profiles.md#themes).
+inside a terminal. Both profiles start in **Matrix / Graphical**. Press
+`SPC e t` to [switch themes](docs/profiles.md#themes) in the current profile.
 
 AI tools and Jira need [separate setup](docs/setup.md#optional-tools).
 Their tiles start no services. You can [choose extra startup tabs](docs/setup.md#choose-what-opens).
