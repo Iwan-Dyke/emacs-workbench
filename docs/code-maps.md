@@ -3,7 +3,7 @@
 Start with the feature someone uses. For example, **can my agent still
 read the selected code after I move into its terminal?**
 
-## Try Trace in Workbench
+## Set up the local reader
 
 Run these commands in the Workbench checkout. Trace requires Node.js 22+
 on the daemon's PATH, npm, Python 3, make and a C/C++ compiler. npm may
@@ -19,6 +19,54 @@ It skips dependency install scripts, omits optional packages and rebuilds
 the Emacs Lisp grammar. No model credentials or agent settings are needed.
 If an older Workbench daemon is running, save your work and run
 `workbench restart personal` or `workbench restart work` once.
+
+## Explore with Chiasmus
+
+Press **`Ctrl+Shift+G`** (G for graph) in a project. In terminal Emacs use
+**`SPC a g`** because some terminals send `Ctrl+G` for both chords.
+The graph opens over the current layout. It runs locally on demand,
+without saving files, starting an agent or enabling sharing.
+
+* From a project dashboard, a selected checkout in Repos or a Dired
+  directory, start at the repository map. Each folder groups files
+  directly inside it. `./` contains files at the chosen root.
+* From a tracked code buffer, start at the symbol or saved definition
+  when it can be located, otherwise at its file. This scan covers that
+  language family under the project or package. Use the dashboard for
+  all supported languages.
+* Try [terminals.el](../doom/modules/tools/terminals.el) on
+  `workbench--popup-terminal-buffer-name`. Follow a caller with `k`,
+  preview the saved lines, then press `i` to see tests that reach the
+  target. `RET` on a test opens it in the restored layout.
+
+| Key | Action |
+| --- | --- |
+| `h` / `l` | Move up or down a level. At a function, `l` follows the highlighted neighbour or shows impact for the centre node |
+| `j` / `k` | Select a folder, file, definition, step or result. Arrow keys also work |
+| `/` | Find a mapped file or definition by name or path |
+| `RET` | Enter a folder or file from the map. On a definition, step or test, open the saved location |
+| `i` / `Tab` | Toggle impact for the focused folder, file or function. Cycle candidate tests, direct callers, indirect callers and hooks or keys |
+| `g` | Refresh from saved files. Use after changing branches or saving edits |
+| `v` or `C-c v` | Switch between Canvas and text. Small windows, Matrix Terminal and builds without Canvas use text automatically |
+| `q` / `Ctrl+Shift+G` | Restore the layout. Reopen from the same location to resume the map. Hiding cancels an unfinished scan |
+
+Arrows go from caller to destination. Counts on folder and file arrows
+measure **distinct linked definitions**, including registration edges.
+The table counts neighbouring folders or files. The diagram shows up to
+three neighbours per side. At function level, `j` and `k` bring further
+neighbours into view. Test callers appear under impact.
+
+For a folder or file, impact starts at its definitions and excludes internal
+callers. Candidate tests can be several steps away. Ambiguous references
+are left unconnected. Missing links are inconclusive, especially for runtime
+dispatch and calls across languages. An empty result gives no assurance of
+test coverage. Check the source and run the relevant tests.
+
+Each frame and workspace owns its map. Hiding releases the image and
+source preview. Closing the workspace discards the map. Nothing is
+written to a project index.
+
+## Try Trace in Workbench
 
 1. Visit [editor-context.el](../doom/modules/tools/editor-context.el).
    Put point on `workbench-context--selection` or select just the name.
@@ -90,7 +138,13 @@ An absent or ambiguous target returns an error. A unique Go short
 name is accepted. For ambiguous symbols qualify the name where supported
 or provide a smaller set of files.
 
-* **File selection.** Emacs supplies `--source`, limiting discovery to
+For the popup's compact JSON, run `workbench trace --explore` or
+`workbench trace --explore --source=doom/modules/tools/terminals.el`.
+The response contains file paths, definition locations and links, without
+source excerpts. Node indices apply to this snapshot only. If the result
+would exceed 2 MB, choose a smaller package.
+
+* **File selection.** From an editor, Emacs supplies `--source`, limiting discovery to
   Git-tracked files of that language family under the workspace folder.
   JavaScript and TypeScript share a family. Without `--source` the CLI
   considers supported languages separately. It never infers a call

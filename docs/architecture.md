@@ -122,6 +122,16 @@ workspaces and after visiting. `trace-view.el` delegates navigation to
 `trace.el` so path, buffer and window ownership can be rechecked at the
 last moment. See [setup and shortcuts](project-links.md).
 
+### Local code maps
+
+Trace and the Chiasmus popup share `trace-source.el` for checked paths,
+private subprocesses, cancellation and verified jumps. `tools/chiasmus/graph.mjs`
+resolves edges once per language family. `chiasmus-model.el` indexes those
+edges and walks incoming links. `chiasmus.el` owns the per-frame workspace
+popup, selection and bounded saved-source preview. The native and Canvas
+views receive the same page. Neither renderer can start a query or visit
+a file. See [graph navigation](code-maps.md#explore-with-chiasmus).
+
 ## Reproduce the boundary checks
 
 ```sh

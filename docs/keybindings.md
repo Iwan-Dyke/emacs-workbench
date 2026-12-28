@@ -27,6 +27,7 @@ Inside a prompt, finish or cancel it first.
 | I want to… | Keys |
 | --- | --- |
 | Toggle the terminal | `C-t` or `SPC t p` |
+| Toggle the local code graph | `Ctrl+Shift+G` or `SPC a g` |
 | Toggle my assistant beside code | `SPC a p` uses the profile default. `SPC a a` opens its workspace |
 | Choose Codex, Kiro or Claude | `SPC a x`, `SPC a k`, `SPC a c`. The same letters work after `SPC t` |
 | Open or save a file | `SPC f f` or `C-x C-f` to open. `SPC f s` or `C-x C-s` to save |
@@ -78,6 +79,7 @@ or `h j k l`, then Enter. `x` asks before ending a session. `q` goes back.
 | `SPC a v` | Preview [agent context](ai-context.md). `Tab` switches to JSON and `q` returns |
 | `SPC a s` | Share this project, or stop sharing from any workspace |
 | `SPC a r` | Copy a [change impact prompt](code-maps.md) without sending code |
+| `C-S-g`, `SPC a g` | Toggle [Chiasmus](code-maps.md#explore-with-chiasmus) in the current workspace. Use the leader shortcut in a terminal |
 | `SPC a t` | Open [Trace](code-maps.md) on the selected symbol or the symbol at point. Sharing stays unchanged |
 | `SPC t c`, `SPC t k`, `SPC t x` | Toggle Claude, Kiro or Codex in a project |
 | `SPC q f`, `SPC q q` | Close the frame or quit Emacs |
@@ -91,6 +93,8 @@ terminal input and agent escape keys.
 
 | View | Keys | Action |
 | --- | --- | --- |
+| Chiasmus | `h l`, `j k`, `/`, `RET` | Change level, select, find, enter a group or open source |
+| Chiasmus | `i`, `Tab`, `g`, `v`, `q` | Toggle impact, cycle evidence, refresh, switch view, hide |
 | [Team delivery](delivery.md#keyboard-reference) | `j k`, `RET` or `l`, `h` or `q` | Follow visible rows, enter the inline ticket list, go up |
 | Delivery report | `Tab`, `Shift-Tab`, `Page Up` and `Page Down` | Toggle one workflow, toggle all, scroll the report |
 | Delivery report | `H` | Show or fold earlier completions in this workflow’s last seven days |

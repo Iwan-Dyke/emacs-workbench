@@ -270,7 +270,12 @@ agents reuses the right pane. The terminal and agent toggles leave unrelated
 notes with the same buffer name alone. Rename a conflicting buffer to free the
 name. Agent CLIs need separate installation and authentication.
 
-To check what a change could break, open [Trace](code-maps.md) with
+Press `Ctrl+Shift+G` or `SPC a g` for a [Chiasmus map](code-maps.md#explore-with-chiasmus)
+of the current project. Use `h` and `l` to move between repository,
+folder, file and function. Press `i` for possible change impact. Like the
+popup terminal, `q` or the toggle restores the editor and keeps your place.
+
+For a smaller panel beside your code, open [Trace](code-maps.md) with
 `SPC a t` on a function. Use `f` to name an entry point and `Tab` to
 move from the flow to callers, triggers and tests. Press `o` to compare
 several locations without leaving the list. `SPC g g` opens Magit and

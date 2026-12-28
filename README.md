@@ -22,7 +22,9 @@ your place and a next step, such as “Test departures after midnight”.
 
 **Review a change.** Inspect a diff in Magit, run tests in a
 [terminal](docs/workflows.md#terminals-and-ai) and restore the editor
-layout. Optional [Trace](docs/code-maps.md) finds callers and suggests tests to run.
+layout. With the optional [Chiasmus graph](docs/code-maps.md#explore-with-chiasmus),
+press `Ctrl+Shift+G` to move from a repository to a function, follow its
+callers and find tests worth running.
 
 **Work with an AI assistant.** Run Codex, Claude or Kiro beside your code.
 [Preview the editor context](docs/ai-context.md) before allowing an
