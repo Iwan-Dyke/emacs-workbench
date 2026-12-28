@@ -246,7 +246,7 @@
                                   (list :key "WB-2" :status "In Progress" :account-id "acc-1")
                                   (list :key "WB-4" :status "To Do" :account-id "acc-1")
                                   (list :key "WB-3" :status "To Do" :parent "WB-99" :account-id "acc-2"))))
-           (people (workbench-delivery--assigned-people members feature data))
+           (people (workbench-delivery--assigned-people members feature (workbench-delivery--assignments data)))
            (row (list :assigned people)))
       ;; Two people share a display name. Only the account ID separates them.
       (should (equal '("WB-2" "WB-1" "WB-4") (mapcar (lambda (s) (plist-get s :key))
@@ -265,8 +265,9 @@
       (should (string-match-p "WB-2, WB-1  \\+1" (workbench-delivery--assigned-summary row)))
       (should (string-match-p "Ivo  link a Jira account" (workbench-delivery--assigned-summary row)))
       ;; A failed read says so, and never reports nobody.
-      (let ((failed (workbench-delivery--assigned-people
-                     members feature (plist-put (copy-sequence data) :assigned '(:error "x")))))
+      (let* ((bad (plist-put (copy-sequence data) :assigned '(:error "x")))
+             (failed (workbench-delivery--assigned-people
+                      members feature (workbench-delivery--assignments bad))))
         (should (equal "Assigned Stories unavailable"
                        (workbench-delivery--assigned-summary (list :assigned failed))))))))
 
@@ -574,7 +575,7 @@
                    ;; Someone outside this workflow with the same display name never counts.
                    '("WB-4" "acc-9" "2026-12-22T11:00:00.000+0000"))))
            (data (list :assigned nil :checked checked :history (list :rows rows :fetched checked)))
-           (people (workbench-delivery--assigned-people members nil data))
+           (people (workbench-delivery--assigned-people members nil (workbench-delivery--assignments data)))
            (row (list :assigned people
                       :delivered (workbench-delivery--delivery-state members data))))
       (should (= 4 (length rows)))
@@ -595,7 +596,7 @@
                           :history (list :rows (seq-filter (lambda (r) (equal "acc-2" (plist-get r :account-id)))
                                                            rows)
                                          :fetched checked)))
-             (qrow (list :assigned (workbench-delivery--assigned-people members nil quiet)
+             (qrow (list :assigned (workbench-delivery--assigned-people members nil (workbench-delivery--assignments quiet))
                          :delivered (workbench-delivery--delivery-state members quiet))))
         (should (equal "WB-3 resolved 3 working days ago"
                        (workbench-delivery--delivery-summary qrow))))
@@ -675,6 +676,11 @@
                                               :account-id "six"))
                           "C")))
         (should-not (member "WB-10" (plist-get row :feature-keys))))
+      (should-not (plist-get
+                   (funcall feature-of
+                            (funcall held '(:key "WB-invalid" :type "Feature" :status "In Progress"
+                                             :account-id "six")) "C")
+                   :feature-keys))
       ;; A Story is never taken for a Feature. Nobody holding one means no Feature.
       (let ((row (funcall feature-of
                           (funcall held (list :key "WB-5" :type "Story" :status "In Progress"
@@ -682,6 +688,44 @@
                           "C")))
         (should-not (plist-get row :feature-keys))
         (should-not (plist-get row :feature))))))
+
+(ert-deftest delivery/distinct-preserves-first-record-and-source-order ()
+  (let* ((first '(:key "WB-1" :summary "First"))
+         (second '(:key "WB-2"))
+         (rows (list first second '(:key "WB-1" :summary "Later"))))
+    (should (equal (list first second) (workbench-delivery--distinct rows)))
+    (should (= (length rows) 3))))
+
+(ert-deftest delivery/one-assignment-pass-per-workflow-and-history-index-per-snapshot ()
+  (test-delivery--work
+    (let* ((plan (workbench-delivery--change (workbench-test-delivery-plan) 'feature "B" nil))
+           (start (copy-tree plan))
+           (held (symbol-function 'workbench-delivery--held-features))
+           (latest (symbol-function 'workbench-delivery--latest-resolutions))
+           (scans 0) (indexes 0)
+           (data (test-delivery--snapshot
+                  :assigned '((:key "WB-11" :type "Feature" :status "In Progress" :account-id "one"))
+                  :next '((:key "WB-4" :parent "WB-11" :status "Next")
+                          (:key "WB-105" :status "Next")
+                          (:key "WB-5" :status "Next") (:key "WB-5" :status "Next" :summary "Later"))))
+           (original (copy-tree data)))
+      (cl-letf (((symbol-function 'workbench-delivery--held-features)
+                 (lambda (&rest args) (cl-incf scans) (apply held args)))
+                ((symbol-function 'workbench-delivery--latest-resolutions)
+                 (lambda (snapshot) (cl-incf indexes) (funcall latest snapshot))))
+        (cl-flet ((choices ()
+                    (let* ((rows (plist-get (workbench-delivery--model plan data) :rows))
+                           (row (workbench-delivery--by-id rows "B")))
+                      (workbench-delivery--keys (plist-get row :candidates)))))
+          (should (equal '("WB-5") (choices)))
+          (should (= scans 3))
+          (should (= indexes 1))
+          (should (equal data original))
+          (should (equal plan start))
+          ;; No retained claim when the next read no longer assigns the Feature.
+          (setq data (plist-put data :assigned nil))
+          (should (equal '("WB-4" "WB-5") (choices)))
+          (should (= indexes 2)))))))
 
 (ert-deftest delivery/page-navigation-never-touches-the-resolution-history ()
   ;; The return stack and the delivery history once shared a name, so going back wiped it.

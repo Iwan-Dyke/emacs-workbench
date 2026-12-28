@@ -157,9 +157,11 @@ INDEX is an optional index of the most recent queue observations."
                         zone)))
 
 (defun workbench-delivery--distinct (rows)
-  "Count a returned key at most once, retaining the order of ROWS."
-  (cl-delete-duplicates (copy-sequence rows) :test #'equal
-                        :key (lambda (row) (plist-get row :key)) :from-end t))
+  "Keep the first occurrence of each Jira key in ROWS, in source order."
+  (let ((seen (make-hash-table :test 'equal)))
+    (cl-loop for row in rows for key = (plist-get row :key)
+             unless (gethash key seen)
+             do (puthash key t seen) and collect row)))
 
 (provide 'workbench-delivery-facts)
 ;;; delivery-facts.el ends here
