@@ -93,6 +93,27 @@
       (should (string-search "No matches" (buffer-string)))
       (should-error (workbench-slide-library-open) :type 'user-error))))
 
+(ert-deftest slide-library/folders-reuse-the-tree-and-replace-its-counts-on-rescan ()
+  (workbench-test-with-library
+    (workbench-test-index (workbench-test-deck "Root.pptx")
+                          (workbench-test-deck "A/First.pptx")
+                          (workbench-test-deck "A/B/New.pptx" 3)
+                          (workbench-test-deck "A/B/Old.pptx" 2))
+    (let ((children workbench-slide-library--children))
+      (should (= 3 (plist-get (car (gethash nil children)) :count)))
+      (should (= 2 (plist-get (car (gethash "/library/A/" children)) :count)))
+      (should (equal '("/library/A/B/New.pptx" "/library/A/B/Old.pptx")
+                     (mapcar #'workbench-slide-library--key (gethash "/library/A/B/" children))))
+      (cl-letf (((symbol-function 'file-name-directory)
+                 (lambda (_) (ert-fail "Revisited a file already in the index"))))
+        (should (equal '("/library/" "/library/A/" "/library/A/B/")
+                       (workbench-slide-library--folders))))
+      (workbench-test-index (workbench-test-deck "C/Only.pptx"))
+      (should-not (eq children workbench-slide-library--children))
+      (should (equal '("/library/" "/library/C/") (workbench-slide-library--folders)))
+      (workbench-test-index)
+      (should-not (workbench-slide-library--folders)))))
+
 (ert-deftest slide-library/tree-is-lazy-and-restores-nested-folds-and-search-results ()
   (workbench-test-with-library
     (cl-letf (((symbol-function 'workbench-slides--worker)

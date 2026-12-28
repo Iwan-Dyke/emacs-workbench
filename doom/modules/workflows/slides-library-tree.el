@@ -43,27 +43,37 @@
   (let ((path (plist-get row :path)))
     (if-let* ((page (plist-get row :page))) (cons path page) path)))
 
+(defun workbench-slide-library--index-directory (dir rows children folders)
+  "Add one directory's ROWS to CHILDREN and count them in all parent FOLDERS."
+  (let* ((root (file-name-as-directory (plist-get (car rows) :root)))
+         (depth (+ (if (cdr workbench-slide-library--roots) 1 0)
+                   (cl-count ?/ dir :start (length root))))
+         (count (length rows)))
+    (dolist (row (nreverse rows))
+      (push (cons :depth (cons depth row)) (gethash (and (> depth 0) dir) children)))
+    (while (> depth 0)
+      (let ((current dir))
+        (cl-decf depth)
+        (setq dir (and (> depth 0) (file-name-directory (directory-file-name current))))
+        (if-let* ((item (gethash current folders)))
+            (cl-incf (plist-get item :count) count)
+          (let ((item (list :kind 'folder :path current :depth depth :count count)))
+            (puthash current item folders)
+            (push item (gethash dir children))))))))
+
 (defun workbench-slide-library--build-tree ()
   "Group already sorted metadata once per scan or sort.  Never stat a file.
 A single collection starts at its contents.  Keep distinct collection
 roots visible when browsing multiple folders."
-  (let ((children (make-hash-table :test 'equal))
-        (folders (make-hash-table :test 'equal))
-        (multiple (cdr workbench-slide-library--roots)))
+  (let ((by-directory (make-hash-table :test 'equal))
+        (children (make-hash-table :test 'equal))
+        (folders (make-hash-table :test 'equal)))
+    ;; Walk the parents of a directory once, however many decks it contains.
     (dolist (row workbench-slide-library--rows)
-      (let* ((root (file-name-as-directory (plist-get row :root)))
-             (dir (file-name-directory (plist-get row :path)))
-             (depth (+ (if multiple 1 0) (cl-count ?/ dir :start (length root)))))
-        (push (append (list :depth depth) row) (gethash (and (> depth 0) dir) children))
-        (while (> depth 0)
-          (let ((current dir))
-            (cl-decf depth)
-            (setq dir (and (> depth 0) (file-name-directory (directory-file-name current))))
-            (unless (gethash current folders)
-              (let ((item (list :kind 'folder :path current :depth depth :count 0)))
-                (puthash current item folders)
-                (push item (gethash dir children))))
-            (cl-incf (plist-get (gethash current folders) :count))))))
+      (push row (gethash (file-name-directory (plist-get row :path)) by-directory)))
+    (maphash (lambda (dir rows)
+               (workbench-slide-library--index-directory dir rows children folders))
+             by-directory)
     (maphash
      (lambda (dir rows)
        ;; Folders come first, alphabetically.  Preserve the chosen file order.
@@ -119,14 +129,12 @@ roots visible when browsing multiple folders."
 
 (defun workbench-slide-library--folders ()
   "Return the represented folders and their ancestors up to each root."
-  (let ((seen (make-hash-table :test 'equal)))
-    (dolist (row workbench-slide-library--rows)
-      (let ((dir (file-name-directory (plist-get row :path)))
-            (top (file-name-as-directory (plist-get row :root))))
-        (while (and dir (string-prefix-p top dir) (not (gethash dir seen)))
-          (puthash dir t seen)
-          (setq dir (unless (equal dir top) (file-name-directory (directory-file-name dir)))))))
-    (sort (hash-table-keys seen) #'string<)))
+  (unless workbench-slide-library--children (workbench-slide-library--build-tree))
+  (let ((paths (delq nil (hash-table-keys workbench-slide-library--children))))
+    ;; A single root is implicit in the tree. Use the scanner's resolved path.
+    (when (and workbench-slide-library--rows (not (cdr workbench-slide-library--roots)))
+      (push (file-name-as-directory (plist-get (car workbench-slide-library--rows) :root)) paths))
+    (sort paths #'string<)))
 
 (defun workbench-slide-library--items ()
   "Return all visible nodes.  Only one page of these will be formatted."
