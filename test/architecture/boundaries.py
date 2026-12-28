@@ -44,8 +44,9 @@ issues = []
 
 # Permit shrinking or dissolving the established controller groups, but do
 # not allow new direct cycles or absorbing independent modules into a group.
+knot_controllers = {"knot-" + part for part in "context graph library mouse physics questions reader tabs ui".split()}
 controllers = [
-    {"knot-" + part for part in "context graph library mouse physics questions reader tabs ui".split()},
+    knot_controllers,
     {"command-centre", "command-centre-canvas", "command-centre-team", "command-centre-text",
      "delivery", "delivery-actions", "delivery-people", "delivery-session"},
     {"slides", "slides-library", "slides-library-preview", "slides-library-tree",
@@ -139,8 +140,9 @@ for module in ("knot-types", "knot-snapshot", "knot-config", "slides-content"):
     check(module, allow=())
 check("knot-data", allow=("tools/async-eval.el", workflow("knot-config"),
                           workflow("knot-snapshot"), workflow("knot-types")))
-for module in ("knot-geometry", "knot-labels", "knot-canvas", "knot-live"):
-    check(module, forbid=("knot-ui", "knot-workspace", "knot-graph", "knot-physics", "knot-reader"))
+for module in ("knot-geometry", "knot-labels", "knot-canvas", "knot-live",
+               "knot-widgets", "knot-panels"):
+    check(module, forbid=(*knot_controllers, "knot-workspace"))
 for module in ("slides-source", "slides-markdown"):
     check(module, allow=(workflow("slides-content"), workflow("slides-markdown")))
 for module in ("slides-typeset", "slides-charts"):

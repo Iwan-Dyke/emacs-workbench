@@ -55,6 +55,10 @@
   (when-let* ((key (or id (workbench-knot--edge s))))
     (workbench-knot--get s "edges" key)))
 
+(defun workbench-knot--pins (s)
+  (when-let* ((item (or (workbench-knot--relation s) (workbench-knot--node s))))
+    (gethash "pins" item)))
+
 (defun workbench-knot--request (s payload started callback)
   (pcase-let ((`(,_ ,root ,python) (workbench-knot--config s)))
     (workbench-knot--pipe

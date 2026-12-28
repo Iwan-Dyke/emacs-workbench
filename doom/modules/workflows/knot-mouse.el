@@ -2,10 +2,13 @@
 
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-widgets
+         (expand-file-name "knot-widgets" (file-name-directory (macroexp-file-name))))
 (autoload 'mwheel-scroll "mwheel" nil t)
 
 (declare-function workbench-knot--active-p "knot-data")
 (declare-function workbench-knot--node "knot-data")
+(declare-function workbench-knot--pins "knot-data")
 (declare-function workbench-knot--relation "knot-data")
 (declare-function workbench-knot--centre "knot-geometry")
 (declare-function workbench-knot--layer-p "knot-geometry")
@@ -22,14 +25,11 @@
 (declare-function workbench-knot--freeze "knot-physics")
 (declare-function workbench-knot-physics "knot-physics")
 (declare-function workbench-knot--read "knot-reader")
-(declare-function workbench-knot--link "knot-tabs")
-(declare-function workbench-knot--one-line "knot-tabs")
 (declare-function workbench-knot--show "knot-tabs")
 (declare-function workbench-knot--bind "knot-ui")
 (declare-function workbench-knot--inspect-edge "knot-ui")
 (declare-function workbench-knot--label "knot-labels")
 (declare-function workbench-knot--layout "knot-ui")
-(declare-function workbench-knot--pins "knot-ui")
 (declare-function workbench-knot--redraw "knot-ui")
 (declare-function workbench-knot--render "knot-ui")
 (declare-function workbench-knot--turn-page "knot-ui")

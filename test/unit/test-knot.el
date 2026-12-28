@@ -7,6 +7,23 @@
                 "workflows/knot-workspace"))
   (workbench-test-load-module (concat "modules/" file)))
 
+(ert-deftest knot/link-and-row-dispatch-the-current-payload ()
+  (with-temp-buffer
+    (let ((first '(show "note-a")) (second '(graph row "note-b")) actions)
+      (workbench-knot--link "A" first 'bold "Open A")
+      (insert "\n")
+      (let ((start (point)))
+        (insert (propertize "Title" 'face 'italic) "\n  Note")
+        (workbench-knot--row-button start second "Open B"))
+      (cl-letf (((symbol-function 'workbench-knot--act) (lambda (action) (push action actions))))
+        (dolist (pos (list (point-min) (1- (point-max))))
+          (let ((button (button-at pos)))
+            (should (eq 'workbench-knot-link (button-type button)))
+            (should (eq t (button-get button 'follow-link)))
+            (should (eq #'push-button (lookup-key (button-get button 'keymap) [double-mouse-1])))
+            (push-button pos)))
+        (should (equal actions (list second first)))))))
+
 (defun workbench-test-knot--compiled (name form)
   "Exercise FORM after compiling NAME without any workspace definitions."
   (workbench-test-fresh-emacs
@@ -666,7 +683,7 @@
 (ert-deftest knot/panel-pages-clamp-and-reset-for-a-new-scope ()
   (with-temp-buffer
     (let* ((s (workbench-test-knot)) (rows (number-sequence 1 38)))
-      (setf (alist-get 'edges workbench-knot--list-pages) (cons "a" 24))
+      (workbench-knot--remember-list-page s 'edges 24)
       (should (equal (number-sequence 25 38) (workbench-knot--list-page s 'edges rows 24 t)))
       (should (equal '(1 2) (workbench-knot--list-page s 'edges '(1 2) 24 t)))
       (setf (workbench-knot--selected s) "b")
@@ -1054,7 +1071,7 @@
                   (workbench-knot--reader s) 'reader)
             (puthash "data" (workbench-knot--model (workbench-test-knot)) reply)
             (cl-letf (((symbol-function 'workbench-knot--library-text)
-                       (lambda (_) (insert "Incomplete") (error "synthetic display failure"))))
+                       (lambda (_s _folders) (insert "Incomplete") (error "synthetic display failure"))))
               (workbench-knot--finish s 0 'reader reply))
             (should (equal (workbench-knot--signature s) "snapshot-2"))
             (should (equal (buffer-string) "Prior text"))
@@ -1067,7 +1084,7 @@
             (setf (workbench-knot--reader s) 'retry)
             (puthash "data" (workbench-knot--model (workbench-test-knot)) reply)
             (cl-letf (((symbol-function 'workbench-knot--library-text)
-                       (lambda (_) (insert "Complete"))))
+                       (lambda (_s _folders) (insert "Complete"))))
               (workbench-knot--finish s 0 'retry reply))
             (should (equal (buffer-string) "Complete"))
             (should-not (workbench-knot--stale s))

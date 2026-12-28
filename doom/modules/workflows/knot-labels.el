@@ -16,6 +16,14 @@
 (defun workbench-knot--verb (edge)
   (workbench-knot--readable (gethash "label" edge)))
 
+(defun workbench-knot--source-caption (s source rev)
+  (let* ((note (gethash "note" source)) (head (and note (workbench-knot--node s note))))
+    (string-join
+     (delq nil (list (gethash "title" source)
+                     (when head (if (equal rev (gethash "revision" head))
+                                    "Current revision" "Earlier revision"))
+                     (gethash "author" source))) "  ·  ")))
+
 (defun workbench-knot--verification (source)
   (string-join
    (list (workbench-knot--readable (or (gethash "verification" source) "Verification unknown"))

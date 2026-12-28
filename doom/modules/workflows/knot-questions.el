@@ -2,6 +2,10 @@
 
 (require 'workbench-knot-types
          (expand-file-name "knot-types" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-labels
+         (expand-file-name "knot-labels" (file-name-directory (macroexp-file-name))))
+(require 'workbench-knot-widgets
+         (expand-file-name "knot-widgets" (file-name-directory (macroexp-file-name))))
 (declare-function workbench-knot--question-node "knot-config")
 
 (declare-function workbench-knot--short-revision "knot-context")
@@ -12,22 +16,10 @@
 (declare-function workbench-knot--relation "knot-data")
 (declare-function workbench-knot--input "knot-library")
 (declare-function workbench-knot--arrange "knot-tabs")
-(declare-function workbench-knot--chip "knot-tabs")
 (declare-function workbench-knot--desk-for "knot-tabs")
-(declare-function workbench-knot--link "knot-tabs")
-(declare-function workbench-knot--one-line "knot-tabs")
-(declare-function workbench-knot--page-title "knot-tabs")
-(declare-function workbench-knot--pager "knot-tabs")
 (declare-function workbench-knot--repage "knot-tabs")
-(declare-function workbench-knot--right-gap "knot-tabs")
-(declare-function workbench-knot--row-button "knot-tabs")
-(declare-function workbench-knot--rule "knot-tabs")
-(declare-function workbench-knot--side-link "knot-tabs")
-(declare-function workbench-knot--heading "knot-ui")
 (declare-function workbench-knot--panel-version "knot-ui")
 (declare-function workbench-knot--render "knot-ui")
-(declare-function workbench-knot--title "knot-labels")
-(declare-function workbench-knot--verification "knot-labels")
 (declare-function workbench-knot--view "knot-ui")
 
 (defvar workbench-knot--directory)
@@ -289,14 +281,6 @@
     (workbench-knot--render s window)
     (with-current-buffer (window-buffer window)
       (setq workbench-knot--panel-key (workbench-knot--panel-version s)))))
-
-(defun workbench-knot--source-caption (s source rev)
-  (let* ((note (gethash "note" source)) (head (and note (workbench-knot--node s note))))
-    (string-join
-     (delq nil (list (gethash "title" source)
-                     (when head (if (equal rev (gethash "revision" head))
-                                    "Current revision" "Earlier revision"))
-                     (gethash "author" source))) "  ·  ")))
 
 (defun workbench-knot--answer-pin (s pin expanded)
   (let* ((rev (gethash "revision" pin)) (source (workbench-knot--get s "sources" rev))
