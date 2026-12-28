@@ -26,6 +26,17 @@
 (defvar vterm-keymap-exceptions nil)
 (defvar workbench-ai-terminal-hook nil)
 
+(ert-deftest keybindings/preview-help-loads-in-either-order-without-sharing ()
+  (dolist (order '(("system/keybindings" "workflows/ai-context-preview")
+                   ("workflows/ai-context-preview" "system/keybindings")))
+    (workbench-test-fresh-emacs
+     `(progn
+        (load (expand-file-name "test/unit/test-keybindings.el" workbench-test-root) nil t)
+        (dolist (file ',order) (workbench-test-load-module (concat "modules/" file)))
+        (should (eq #'workbench/find-action (lookup-key workbench-ai-preview-mode-map "?")))
+        (should (eq #'workbench/quit-ai-preview (lookup-key workbench-ai-preview-mode-map "q")))
+        (should-not (boundp 'workbench-context--share))))))
+
 (ert-deftest keybindings/view-map-supports-late-evil-and-local-overrides ()
   (workbench-test-fresh-emacs
    '(let ((map (make-sparse-keymap)) (normal (make-sparse-keymap)) initial)

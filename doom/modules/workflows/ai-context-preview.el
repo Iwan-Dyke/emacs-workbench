@@ -93,8 +93,7 @@
 
 (workbench-view-bind-keys
  workbench-ai-preview-mode-map
- '(("q" workbench/quit-ai-preview) (("TAB" [tab]) workbench/toggle-ai-preview-json)
-   ("?" workbench/find-action))
+ '(("q" workbench/quit-ai-preview) (("TAB" [tab]) workbench/toggle-ai-preview-json))
  'workbench-ai-preview-mode)
 
 (defun workbench-context--show-preview (view)
@@ -108,3 +107,6 @@
       (workbench-context--render-preview))
     (pop-to-buffer buffer
                    '((display-buffer-in-side-window) (side . bottom) (window-height . 0.4)))))
+
+(provide 'workbench-ai-context-preview)
+;;; ai-context-preview.el ends here

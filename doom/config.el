@@ -18,6 +18,8 @@
 ;; Do NOT reorder without checking these constraints.
 
 (load! "modules/system/core")
+(load! "modules/system/workspace-registry")
+(workbench--load-profile-settings)
 (load! "modules/system/interface")
 (load! "modules/system/visual")
 (load! "modules/tools/shell")

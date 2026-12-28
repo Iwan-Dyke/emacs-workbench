@@ -24,6 +24,15 @@ Package declarations are also checked when the dependency is installed."
 (ert-deftest core/profile/daemon-beats-stale-environment ()
   (should (equal "work" (workbench--detect-profile "workbench-work" "personal"))))
 
+(ert-deftest core/profile/overrides-see-the-registry-in-precedence-order ()
+  (let ((workbench/profile "work") seen)
+    (cl-letf (((symbol-function 'workbench--load-profile-file)
+               (lambda (file)
+                 (should (workbench-workspace-available-p 'pace))
+                 (push file seen))))
+      (workbench--load-profile-settings))
+    (should (equal (nreverse seen) '("work.el" "local.el" "secrets.el")))))
+
 (ert-deftest core/test-helper/required-features-fail-loudly ()
   (should-error (require 'workbench-missing-dependency-for-test) :type 'file-missing)
   (should-not (require 'workbench-missing-dependency-for-test nil t)))

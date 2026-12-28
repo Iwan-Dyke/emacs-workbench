@@ -47,8 +47,7 @@
 (defvar +dashboard-menu-sections)
 (defvar doom-leader-map)
 (defvar workbench--workspace-destinations)
-(defvar workbench-workspace-actions nil
-  "Current registry bindings, also offered by Find an action.")
+(defvar workbench-workspace-actions)
 (declare-function workbench-workspace-available-p "workspace-registry")
 (declare-function workbench-visit-workspace "../workflows/home")
 
@@ -61,6 +60,12 @@
                '("Find an action" :icon "?" :action workbench/find-action :key "SPC ?")))
 
 (map! :desc "Find an action" "C-x ?" #'workbench/find-action)
+
+;; Keep the opt-in check in Find an action independent of the preview it opens.
+(defvar workbench-ai-preview-mode-map)
+(declare-function workbench-view-bind-keys "../tools/display")
+(with-eval-after-load 'workbench-ai-context-preview
+  (workbench-view-bind-keys workbench-ai-preview-mode-map '(("?" workbench/find-action))))
 (map! :desc "Home" "C-x H" #'workbench/open-home)
 (map! :desc "Close this pane" "C-x 0" #'workbench/close-pane)
 (map! :leader

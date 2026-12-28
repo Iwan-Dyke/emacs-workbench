@@ -2,6 +2,9 @@
 
 ;; Entries have the form (KEY COMMAND TITLE [WORDS ALIAS...]).
 ;; The finder verifies each route before it offers or dispatches it.
+(defvar workbench-workspace-actions nil
+  "Live shortcut entries published to the finder and hints by the key installer.")
+
 (defconst workbench-actions--groups
   '(("Projects and files"
      ("SPC P O" workbench/open-project-workspace-dwim "Open project without panes"

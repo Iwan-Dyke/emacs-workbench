@@ -74,10 +74,11 @@ The canvas view falls back to `team-lead' without graphical canvas support.")
   "Root directory containing git repositories.
 Used by terminals (fallback root), repos workspace, and command centre.")
 
-(load! "workspace-registry")
-(workbench--load-profile-file (concat workbench/profile ".el"))
-(workbench--load-profile-file "local.el")
-(workbench--load-profile-file "secrets.el")
+(defun workbench--load-profile-settings ()
+  "Apply the active profile and local overrides after workspace registration."
+  (workbench--load-profile-file (concat workbench/profile ".el"))
+  (workbench--load-profile-file "local.el")
+  (workbench--load-profile-file "secrets.el"))
 
 (defvar-local workbench--workspace-buffer-role nil
   "Role of a Workbench-owned buffer that should follow a workspace rename.")
