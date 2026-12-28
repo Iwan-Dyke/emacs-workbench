@@ -90,7 +90,9 @@ home_drawing = canvas_tools | {workflow("dashboard-canvas"), workflow("dashboard
 exclusive = {
     "workbench-async--processes", "workbench-jira--cache", "workbench-jira--cache-time",
     "workbench-cc--data", "workbench-cc--latest-refresh", "workbench-context--share",
-    "workbench-trace--scope", "workbench-web--tabs", "workbench-slides--deck",
+    "workbench-trace--scope", "workbench-trace-source--request",
+    "workbench-chiasmus--scope", "workbench-chiasmus--page",
+    "workbench-web--tabs", "workbench-slides--deck",
     "workbench-slides--opening", "workbench-repos--statuses", "workbench-repos--scan-time",
     "workbench-repos--stale-reason", "workbench-repos--refresh-generation",
     "workbench-repos--fetch-in-progress", "workbench--recent-projects",
@@ -153,6 +155,10 @@ for module in ("delivery-data", "delivery-facts", "delivery-model", "delivery-ow
 check("delivery-stories", forbid=("delivery-data", "delivery", "delivery-model"))
 check("delivery-ticket", forbid=("delivery-session", "delivery", "command-centre"))
 check("trace-view", forbid=("trace", "ai-context", "project-context"))
+check("trace-source", forbid=("trace", "chiasmus", "ai-context"))
+check("chiasmus-model", allow=())
+for module in ("chiasmus-view", "chiasmus-canvas"):
+    check(module, allow=canvas_tools | {workflow("chiasmus-model"), workflow("chiasmus-canvas")})
 check("project-context", forbid=("trace", "ai-context", "links-view"))
 check("repos-cache", forbid=("repos", "repos-render", "repos-queue", "links-resume"))
 check("repos-render", forbid=("repos", "repos-queue", "coding"))
