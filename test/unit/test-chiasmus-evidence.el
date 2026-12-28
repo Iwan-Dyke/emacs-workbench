@@ -16,6 +16,26 @@
       (should (equal (aref (aref grid 2) 1) vertical))
       (should (equal (workbench-graph-text--mark kind) (concat horizontal horizontal))))))
 
+(ert-deftest chiasmus-evidence/steep-curves-keep-their-width-and-double-rail-in-both-directions ()
+  ;; Adjacent columns leave 78 logical pixels to fan out by one row.
+  ;; Sample the actual raster near the vertical tangent at the midpoint.
+  (let* ((surface (workbench-canvas-make-surface 92 148))
+         (pixels (workbench-canvas-surface-vec surface))
+         (workbench-map--brush
+          (workbench-canvas-make-brush :surface surface :scale 1
+                                       :colours '(:active #xffffffff :graph #xff000000))))
+    (dolist (kind '(static observed))
+      (dolist (y '(8 140))
+        (fillarray pixels #xff000000)
+        (workbench-map--wire 5 y 83 (- 148 y) #xffffffff kind)
+        (let ((ink (cl-loop for x from 0 below 92
+                            when (> (logand 255 (aref pixels (+ x (* 74 92)))) 127) collect x)))
+          (if (eq kind 'static)
+              (should (>= (length ink) 2))
+            (should (>= (length ink) 4))
+            (should-not (memq 39 ink))
+            (should (< (car ink) 39 (car (last ink))))))))))
+
 (ert-deftest chiasmus-evidence/canvas-patterns-survive-a-single-ink-colour ()
   ;; Sample the centres of real horizontal and vertical map strokes. The
   ;; observed stroke leaves two solid rails on either side of the centre.

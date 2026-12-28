@@ -191,7 +191,10 @@
                      (v (+ dy (* z (+ (cadr b) (/ (nth 3 b) 2.0))))))
                 (if (and local (= (- (car b) (car a)) 304) (>= z .55)
                          (< x width) (> u 0) (<= y0 y (+ y0 height)) (<= y0 v (+ y0 height)))
-                    (workbench-map--wire x y u v ink kind)
+                    ;; Give upper and lower branches their own ports so a
+                    ;; straight connection cannot obscure either arrowhead.
+                    (let ((port (* (min 16 (* .25 z (nth 3 a))) (cl-signum (- v y)))))
+                      (workbench-map--wire x (+ y port) u (- v port) ink kind))
                   (workbench-map--pipe a b dx dy z ink kind width (+ y0 height)))))
        (unless local (lambda (paths kind) (workbench-map--context paths dx dy z width (+ y0 height) kind)))))
     (maphash

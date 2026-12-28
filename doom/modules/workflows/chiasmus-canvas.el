@@ -152,16 +152,22 @@
 
 (defun workbench-map--wire (x y x2 y2 col &optional kind)
   (let* ((span (- x2 x 10)) (end (- x2 10))
-         (bend (* span 0.47)) (mx (/ (+ x x2) 2)) (my (/ (+ y y2) 2)))
+         (bend (* span 0.47)) (mx (/ (+ x end) 2.0)) (my (/ (+ y y2) 2.0))
+         ;; A vertical offset alone vanishes on steep branches. Shift the
+         ;; two halves sideways by tan(angle / 2) times their radius so the
+         ;; width measured across the tangent at the join stays constant.
+         (dx (- span (* 2 bend))) (dy (- y2 y))
+         (tilt (/ dy (max 1.0 (+ dx (sqrt (+ (* dx dx) (* dy dy))))))))
     (cl-labels
         ((curve (r ink)
-           (workbench-canvas-path workbench-map--brush ink
-             (vector (vector x (- y r))
-                     (vector (+ x bend) (- y r) (- mx 5) (- my r))
-                     (vector (- end bend) (- y2 r) end (- y2 r))
-                     (vector end (+ y2 r))
-                     (vector (- end bend) (+ y2 r) (- mx 5) (+ my r))
-                     (vector (+ x bend) (+ y r) x (+ y r)))))
+           (let ((offset (* r tilt)) (a (+ x bend)) (b (- end bend)))
+             (workbench-canvas-path workbench-map--brush ink
+               (vector (vector x (- y r))
+                       (vector (+ a offset) (- y r) (+ mx offset) (- my r))
+                       (vector (+ b offset) (- y2 r) end (- y2 r))
+                       (vector end (+ y2 r))
+                       (vector (- b offset) (+ y2 r) (- mx offset) (+ my r))
+                       (vector (- a offset) (+ y r) x (+ y r))))))
          (altitude (p) (+ y (* p p (- 3 (* 2 p)) (- y2 y)))))
       (pcase kind
         ('possible
