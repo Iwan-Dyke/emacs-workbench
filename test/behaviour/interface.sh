@@ -337,6 +337,9 @@ test_window_navigation() {
 
     assert_not_nil "vterm-keymap-exceptions includes C-t" \
         '(member "C-t" vterm-keymap-exceptions)'
+    assert_true "C-S-g stays in Emacs for the Chiasmus graph" \
+        '(and (member "C-S-g" vterm-keymap-exceptions)
+              (eq (lookup-key vterm-mode-map (kbd "C-S-g")) (quote workbench/toggle-chiasmus)))'
 }
 
 test_theme() {

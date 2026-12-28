@@ -38,6 +38,7 @@
 (declare-function org-agenda-switch-to "org-agenda")
 (declare-function org-agenda-todo "org-agenda")
 (declare-function workbench/toggle-popup-terminal "../tools/terminals")
+(declare-function workbench/toggle-chiasmus "../workflows/chiasmus")
 (declare-function workbench/window-left "interface")
 (declare-function workbench/window-right "interface")
 
@@ -230,6 +231,7 @@ session.  SPC h b b lists bindings regardless of this setting."
        :desc "Toggle Claude pane" "c" #'workbench/toggle-project-claude
        :desc "Start/stop project sharing" "s" #'workbench/toggle-ai-context
        :desc "Preview AI context" "v" #'workbench/preview-ai-context
+       :desc "Toggle Chiasmus graph" "g" #'workbench/toggle-chiasmus
        :desc "Trace flow and impact" "t" #'workbench/trace
        :desc "Copy code review prompt" "r" #'workbench/copy-ai-review-prompt)
 
@@ -310,6 +312,9 @@ Keep C-t available for the terminal even in Org and Markdown."
   (define-key evil-visual-state-map (kbd "C-t") nil)
   (define-key evil-motion-state-map (kbd "C-t") nil))
 
+;; Graphical frames distinguish this from C-g. TTY users have SPC a g.
+(define-key global-map (kbd "C-S-g") #'workbench/toggle-chiasmus)
+
 ;; Fallback for before general loads
 (map! :nvm "C-t" #'workbench/toggle-popup-terminal)
 
@@ -369,13 +374,14 @@ Keep C-t available for the terminal even in Org and Markdown."
 
 (after! vterm
   (setq vterm-keymap-exceptions
-        (delete-dups (append '("C-t" "C-h" "C-j" "C-k" "C-l") vterm-keymap-exceptions)))
+        (delete-dups (append '("C-t" "C-S-g" "C-h" "C-j" "C-k" "C-l") vterm-keymap-exceptions)))
   (map! :map vterm-mode-map
         "C-c C-c" #'vterm-send-C-c
         "C-h" #'workbench/window-left
         "C-j" #'evil-window-down
         "C-k" #'evil-window-up
         "C-l" #'workbench/window-right
+        "C-S-g" #'workbench/toggle-chiasmus
         "C-t" #'workbench/toggle-popup-terminal)
 
   ;; Paste into vterm — evil-paste-after fails because vterm buffers are

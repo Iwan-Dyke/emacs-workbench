@@ -211,31 +211,6 @@ shared Jira cache to be set to nil and jira.org to show 'No tickets loaded'."
                        (plist-get (car (plist-get result :tickets)) :key)))))))
 
 ;;; ════════════════════════════════════════════════════════════════════════════
-;;; Bug 14: C-h and C-l not in vterm-keymap-exceptions (keybindings.el)
-;;;
-;;; vterm intercepts keys before Emacs keymaps. Keys not in
-;;; vterm-keymap-exceptions are sent to the terminal process. C-h and C-l
-;;; were NOT in exceptions, so the vterm-mode-map bindings for window
-;;; navigation were dead code — vterm swallowed them.
-;;;
-;;; Fix: Add "C-h" and "C-l" to vterm-keymap-exceptions.
-;;; ════════════════════════════════════════════════════════════════════════════
-
-(ert-deftest workflow-bug/14-vterm-exceptions-include-window-nav-keys ()
-  "C-h and C-l must be in vterm-keymap-exceptions for window nav to work.
-Without them, vterm swallows the keys and the vterm-mode-map bindings are dead."
-  (let* ((keybindings-file (expand-file-name "modules/system/keybindings.el"
-                                             doom-user-dir))
-         (content (with-temp-buffer
-                    (insert-file-contents keybindings-file)
-                    (buffer-string))))
-    ;; Verify C-h and C-l are in the exceptions list
-    (should (string-match-p "\"C-h\"" content))
-    (should (string-match-p "\"C-l\"" content))
-    ;; Verify they're in the same append form as the other exceptions
-    (should (string-match-p "append '(\"C-t\" \"C-h\" \"C-j\" \"C-k\" \"C-l\")" content))))
-
-;;; ════════════════════════════════════════════════════════════════════════════
 ;;; Bug 15: SPC t t (new terminal workspace) from AI workspace starts in /
 ;;;
 ;;; Same as bug 12 but for `workbench/open-terminal-workspace` instead of the

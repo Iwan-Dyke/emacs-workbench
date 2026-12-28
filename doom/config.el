@@ -39,6 +39,8 @@
 (load! "modules/workflows/coding")
 (load! "modules/workflows/ai-context")
 (load! "modules/workflows/trace")
+(autoload 'workbench/toggle-chiasmus (expand-file-name "modules/workflows/chiasmus" doom-user-dir)
+  "Toggle the local Chiasmus code graph." t)
 (load! "modules/workflows/dashboard-canvas")
 (load! "modules/workflows/web-workspace")
 (setq workbench-web-display-function #'workbench-web-display-in-workspace)

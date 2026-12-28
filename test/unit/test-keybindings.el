@@ -26,6 +26,16 @@
 (defvar vterm-keymap-exceptions nil)
 (defvar workbench-ai-terminal-hook nil)
 
+(ert-deftest workflow-bug/14-vterm-exceptions-include-window-nav-keys ()
+  "Keep navigation and popup keys in Emacs while preserving user exceptions."
+  (let ((vterm-keymap-exceptions '("C-c" "C-h"))
+        (cancel (lookup-key global-map (kbd "C-g"))))
+    (workbench-test-load-module "modules/system/keybindings.el")
+    (dolist (key '("C-c" "C-t" "C-h" "C-j" "C-k" "C-l" "C-S-g"))
+      (should (= 1 (cl-count key vterm-keymap-exceptions :test #'equal))))
+    (should (eq (lookup-key global-map (kbd "C-S-g")) #'workbench/toggle-chiasmus))
+    (should (eq (lookup-key global-map (kbd "C-g")) cancel))))
+
 ;;; ── vterm initial evil state ────────────────────────────────────────────────
 
 (ert-deftest keybindings/vterm-starts-in-insert-state ()
