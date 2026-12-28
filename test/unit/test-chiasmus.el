@@ -164,6 +164,24 @@
     (should (eq 'function (plist-get workbench-chiasmus--page :level)))
     (should (= 1 (length calls)))))
 
+(ert-deftest chiasmus/impact-is-walked-once-per-target-and-refreshed-map ()
+  (workbench-test-with-graph
+    (let ((walk (symbol-function 'workbench-graph-impact)) (visits 0))
+      (cl-letf (((symbol-function 'workbench-graph-impact)
+                 (lambda (graph item) (cl-incf visits) (funcall walk graph item))))
+        (workbench/toggle-chiasmus)
+        (workbench/chiasmus-next 1)
+        (workbench/chiasmus-impact)
+        (workbench/chiasmus-next 1)
+        (should (= 1 (plist-get workbench-chiasmus--page :index)))
+        (workbench/chiasmus-section)
+        (should (eq :direct (plist-get workbench-chiasmus--page :section)))
+        (should (= visits 1))
+        (workbench/chiasmus-refresh)
+        (should (= visits 2))
+        (workbench/chiasmus-down)
+        (should (= visits 3))))))
+
 (ert-deftest chiasmus/choose-repository-without-editor-and-find-an-empty-file ()
   (workbench-test-with-graph
     (let ((major-mode 'workbench-repos-mode) (buffer-file-name nil))

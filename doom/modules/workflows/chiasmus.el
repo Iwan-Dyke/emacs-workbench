@@ -120,14 +120,13 @@
                      page))))))))
 
 (defun workbench-chiasmus--select (level focus &optional step section)
-  (let ((graph (plist-get workbench-chiasmus--page :graph)))
-    (when (and (memq level '(function impact)) (not (nth 2 focus))
-               (or (eq level 'function) (memq workbench-chiasmus--previous '(file function))))
-      (user-error "No definitions mapped in this file"))
-    (setq workbench-chiasmus--page
-          (workbench-graph-page graph focus level workbench-chiasmus--previous step
-                                (or section (plist-get workbench-chiasmus--page :section))))
-    (workbench-chiasmus--redraw)))
+  (when (and (memq level '(function impact)) (not (nth 2 focus))
+             (or (eq level 'function) (memq workbench-chiasmus--previous '(file function))))
+    (user-error "No definitions mapped in this file"))
+  (setq workbench-chiasmus--page
+        (workbench-graph-page workbench-chiasmus--page focus level workbench-chiasmus--previous
+                              step section))
+  (workbench-chiasmus--redraw))
 
 (defun workbench-chiasmus--restore (graph old)
   "Rebind the selection to GRAPH by saved location, never by a stale node ID."

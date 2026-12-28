@@ -207,29 +207,36 @@ For a folder or file, start at every definition and exclude internal links."
   '((:tests . "Candidate tests") (:direct . "Direct callers")
     (:indirect . "Indirect callers") (:events . "Hooks and keys")))
 
-(defun workbench-graph-page (graph focus level previous step &optional section)
-  "Project GRAPH onto one LEVEL for both presentations.
-FOCUS is the folder, file and definition trail. PREVIOUS identifies the
-scope of an impact query. STEP picks a neighbour or a candidate test."
-  (let* ((base (if (eq level 'impact) previous level))
+(defun workbench-graph-page (page focus level previous step &optional section)
+  "Project PAGE's graph onto LEVEL with a new FOCUS trail.
+PREVIOUS identifies the scope of an impact query. STEP picks a neighbour
+or a result in SECTION. A fresh snapshot starts with just a :graph."
+  (let* ((graph (plist-get page :graph))
+         (base (if (eq level 'impact) previous level))
          (target (pcase base ('repo (car focus)) ('folder (cadr focus)) (_ (nth 2 focus))))
-         (left (gethash target (workbench-graph-incoming graph)))
+         (incoming (gethash target (workbench-graph-incoming graph)))
+         (left (if (memq level '(file function))
+                   (seq-remove (lambda (link) (eq 'test (plist-get (car link) :kind))) incoming)
+                 incoming))
          (right (gethash target (workbench-graph-outgoing graph)))
-         (impact (and target (workbench-graph-impact graph target)))
-         (group (and (eq level 'impact) (if (plist-get impact section) section :tests)))
-         (callers (seq-remove (lambda (link) (eq 'test (plist-get (car link) :kind))) left))
+         (impact (when target
+                   (if (eq target (plist-get page :target)) (plist-get page :impact)
+                     (workbench-graph-impact graph target))))
+         (group (when (eq level 'impact)
+                  (let ((key (or section (plist-get page :section))))
+                    (if (plist-get impact key) key :tests))))
          (items (pcase level
                   ('repo (workbench-graph-folders graph))
                   ('folder (workbench-graph-members graph (car focus)))
                   ('file (workbench-graph-members graph (cadr focus)))
-                  ('function (delete-dups (append (mapcar #'car callers) (list target)
+                  ('function (delete-dups (append (mapcar #'car left) (list target)
                                                   (mapcar #'car right))))
                   ('impact (plist-get impact group))))
          (choice (or (and (memq step items) step) (and (memq target items) target) (car items))))
     (list :graph graph :focus focus :level level :target target :items items :choice choice
           :section group :section-title (alist-get group workbench-graph-sections)
           :index (or (cl-position choice items) 0) :impact impact
-          :left (if (memq level '(file function)) callers left) :right right)))
+          :left left :right right)))
 
 (defun workbench-graph-rows (page limit)
   "Show up to LIMIT rows centred on PAGE's selection."
