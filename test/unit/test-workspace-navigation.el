@@ -35,3 +35,30 @@
     (cl-letf (((symbol-function '+workspace-switch) (lambda (&rest _) (error "Cancelled"))))
       (should-error (workbench-workspace-enter "slides"))
       (should (eq before (frame-parameter nil 'workbench-workspace-returns))))))
+
+(ert-deftest navigation/next-key-follows-the-selected-workspace-in-the-same-command ()
+  (save-window-excursion
+    (let ((before (frame-parameter nil 'workbench-workspace-returns))
+          (editor (current-buffer))
+          (view (generate-new-buffer " *resumed*"))
+          (current "editor"))
+      (switch-to-buffer editor)
+      (unwind-protect
+          (cl-letf (((symbol-function '+workspace-current-name) (lambda () current))
+                    ((symbol-function '+workspace-exists-p) (lambda (_) t))
+                    ((symbol-function '+workspace-switch)
+                     (lambda (name &optional _)
+                       ;; Persp restores the selected window inside save-current-buffer.
+                       (save-current-buffer
+                         (setq current name)
+                         (switch-to-buffer (if (equal name "editor") editor view))))))
+            (with-current-buffer view
+              (use-local-map (make-sparse-keymap))
+              (local-set-key "D" #'beginning-of-buffer))
+            (workbench-workspace-enter "resume")
+            (should (eq view (current-buffer)))
+            (should (eq (key-binding "D") #'beginning-of-buffer))
+            (workbench-workspace-return "resume")
+            (should (eq editor (current-buffer))))
+        (set-frame-parameter nil 'workbench-workspace-returns before)
+        (kill-buffer view)))))

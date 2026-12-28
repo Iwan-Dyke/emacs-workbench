@@ -8,6 +8,14 @@
   "Command installed by the session to return to this profile's home.")
 (declare-function workbench-workspace-name "../system/workspace-registry")
 
+(defun workbench-workspace--switch (name &optional create)
+  "Switch to NAME and route subsequent commands to the restored pane.
+Persp can restore the window inside `save-current-buffer'.  Follow it
+only for an action in that window, leaving background callers alone."
+  (let ((follow (eq (current-buffer) (window-buffer))))
+    (prog1 (+workspace-switch name create)
+      (when follow (set-buffer (window-buffer))))))
+
 (defun workbench-workspace-enter (destination)
   "Switch to DESTINATION and remember the caller on this frame.
 Return t when switching. Re-entering a workspace never records itself."
@@ -15,7 +23,7 @@ Return t when switching. Re-entering a workspace never records itself."
          (current (+workspace-current-name))
          (origin (or workbench--startup-origin current)))
     (unless (equal current destination)
-      (+workspace-switch destination t)
+      (workbench-workspace--switch destination t)
       (let ((routes (frame-parameter frame 'workbench-workspace-returns)))
         (set-frame-parameter
          frame 'workbench-workspace-returns
@@ -27,9 +35,9 @@ Return t when switching. Re-entering a workspace never records itself."
   "Return from DESTINATION to its last live caller on the selected frame."
   (let ((origin (cdr (assoc destination (frame-parameter nil 'workbench-workspace-returns)))))
     (cond ((and origin (not (equal origin destination)) (+workspace-exists-p origin))
-           (+workspace-switch origin))
+           (workbench-workspace--switch origin))
           (workbench-workspace-home-function (funcall workbench-workspace-home-function))
-          (t (+workspace-switch +workspaces-main t)))))
+          (t (workbench-workspace--switch +workspaces-main t)))))
 
 (defun workbench-workspace-leave-view (id)
   "Leave ID without burying its dashboard in an otherwise empty tab.
