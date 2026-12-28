@@ -258,7 +258,8 @@ Filtering is temporary.  Keep the full tree only for its own snapshot."
         (let* ((from (gethash (plist-get prior :from) matches root))
                (to (gethash (plist-get prior :to) matches root))
                (rebuilt (workbench-flow--build (list :graph graph :level 'flow :root root :return origin
-                                                     :from from :to to :unfiltered (and same prior))
+                                                     :from from :to to :outline (plist-get prior :outline)
+                                                     :unfiltered (and same prior))
                                                branches root))
                (next (workbench-flow-select rebuilt (gethash (plist-get prior :column) matches root))))
           (if (and (plist-get prior :solo) (cdr (plist-get next :route)))

@@ -235,8 +235,9 @@
   (workbench-chiasmus--require-owner)
   (unless workbench-chiasmus--anchor
     (user-error "This map already covers all supported languages in this directory"))
-  (setq workbench-chiasmus--source-only (not workbench-chiasmus--source-only)
-        workbench-chiasmus--page nil)
+  (setq workbench-chiasmus--source-only (not workbench-chiasmus--source-only))
+  (unless (eq (plist-get workbench-chiasmus--page :level) 'flow)
+    (setq workbench-chiasmus--page nil))
   (workbench/chiasmus-refresh))
 
 (defun workbench-chiasmus--require-page ()
@@ -450,18 +451,26 @@ With SELECTION use the keyboard selection even during a pointer preview."
 (defun workbench/chiasmus-map ()
   "Return to the full folder map, retaining the current path."
   (interactive)
-  (workbench-chiasmus--level 'repo))
+  (if (eq (plist-get (workbench-chiasmus--require-page) :level) 'flow)
+      (workbench-chiasmus--follow 'repo)
+    (workbench-chiasmus--level 'repo)))
+
+(defun workbench-chiasmus--visit (page level item)
+  "Visit ITEM, leaving a pinned flow available on Backspace."
+  (if (eq (plist-get page :level) 'flow)
+      (workbench-chiasmus--follow level item)
+    (workbench-chiasmus--select level (workbench-graph-focus (plist-get page :graph) item))))
 
 (defun workbench/chiasmus-here ()
   "Go straight to the original editor location in this snapshot."
   (interactive)
-  (let* ((graph (plist-get (workbench-chiasmus--require-page) :graph))
+  (let* ((page (workbench-chiasmus--require-page))
+         (graph (plist-get page :graph))
          (anchor workbench-chiasmus--anchor)
          (item (and anchor (workbench-graph-locate graph (plist-get anchor :file)
                                                   (plist-get anchor :name) (plist-get anchor :line)))))
     (unless item (user-error "Open from source or use / to find a definition"))
-    (workbench-chiasmus--select (if (plist-get item :line) 'function 'file)
-                                (workbench-graph-focus graph item))))
+    (workbench-chiasmus--visit page (if (plist-get item :line) 'function 'file) item)))
 
 (defun workbench/chiasmus-section ()
   "Inspect a dependency on the map, or cycle through change impact."
@@ -512,9 +521,7 @@ With SELECTION use the keyboard selection even during a pointer preview."
     (when (and item (eq page (workbench-chiasmus--require-page)))
       (let ((level (pcase (plist-get item :kind) ('folder 'repo) ('file 'folder) (_ 'function))))
         (workbench-graph-reveal level)
-        (if (eq (plist-get page :level) 'flow)
-            (workbench-chiasmus--follow level item)
-          (workbench-chiasmus--select level (workbench-graph-focus graph item)))))))
+        (workbench-chiasmus--visit page level item)))))
 
 (defun workbench/chiasmus-toggle-text ()
   (interactive)
@@ -641,9 +648,6 @@ With SELECTION use the keyboard selection even during a pointer preview."
                   (lambda ()
                     (unless (eq page (workbench-chiasmus--require-page))
                       (user-error "Selection changed. Choose a location again"))))))
-      (when (eq (plist-get page :level) 'flow)
-        (setq workbench-chiasmus--page
-              (plist-put page :jump (cons (plist-get item :file) (plist-get item :line)))))
       (workbench/chiasmus-hide)
       (when (or (window-dedicated-p) (derived-mode-p 'vterm-mode))
         (select-window (workbench-popup-primary-window)))
@@ -816,11 +820,9 @@ With SELECTION use the keyboard selection even during a pointer preview."
                         (and old (not anchor) workbench-chiasmus--source-only))
                     (setq workbench-chiasmus--page nil workbench-chiasmus--source-only (and file t))
                     (workbench/chiasmus-refresh))
-                   ((or (equal old anchor)
-                        (and file (equal (plist-get workbench-chiasmus--page :jump)
-                                         (cons file (plist-get anchor :line)))))
-                    (when (plist-get workbench-chiasmus--page :jump)
-                      (setf (plist-get workbench-chiasmus--page :jump) nil))
+                   ;; Scrolling or editing a mapped file does not abandon
+                   ;; a pinned route.  Dot visits the new editor location.
+                   ((or (equal old anchor) (eq (plist-get workbench-chiasmus--page :level) 'flow))
                     (workbench-chiasmus--redraw))
                    (t (workbench-chiasmus--restore graph nil))))))))))
 
