@@ -177,13 +177,24 @@ last moment. See [setup and shortcuts](project-links.md).
 
 Trace and the Chiasmus popup share `trace-source.el` for checked paths,
 private subprocesses, cancellation and verified jumps. `tools/chiasmus/graph.mjs`
-resolves edges once per language family. `chiasmus-model.el` indexes those
-edges and walks incoming links. A page reuses the impact result while
-the target is unchanged. Refresh starts a new page with a fresh graph
-and restores locations by path and definition. `chiasmus.el` owns the per-frame workspace
-popup, selection and bounded saved-source preview. The native and Canvas
-views receive the same page. Neither renderer can start a query or visit
-a file. See [graph navigation](code-maps.md#explore-with-chiasmus).
+resolves edges once per language family. `chiasmus-model.el` groups those
+edges by file and folder. Link inspection uses a real definition pair.
+Only details and impact need the transitive caller walk. The result is
+reused while the target stays the same.
+
+`chiasmus.el` owns the popup per frame and workspace, selection, scan scope
+and bounded source preview. Refresh replaces the snapshot and resolves saved
+locations again. `chiasmus-layout.el` places every mapped node and routes
+links in logical coordinates. Each level keeps a layout and camera in
+`chiasmus-viewport.el`. Link inspection temporarily frames both endpoints.
+Canvas can combine overlapping background strokes in that layout while
+the model retains every directed relationship.
+
+`chiasmus-view.el` dispatches the same page to `chiasmus-map.el` for the
+Canvas overview or `chiasmus-text.el` for terminal cells. `chiasmus-canvas.el`
+paints shared controls and the existing definition, function and impact
+views. The renderers cannot start a query or visit a file. See
+[graph navigation](code-maps.md#explore-with-chiasmus).
 
 ## Reproduce the boundary checks
 

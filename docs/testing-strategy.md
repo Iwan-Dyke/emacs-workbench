@@ -145,6 +145,24 @@ trace a test. Without the dependency, the same shortcut must open setup guidance
 close cleanly. The two-client suite checks independent views in one workspace.
 No graphical test installs Node dependencies or changes a user's agent settings.
 
+The popup tests exercise pan, fit, zoom, link inspection, a concrete
+caller and target, file navigation, the original source shortcut and
+resuming in the same split layout. The graphical walk also checks wheel,
+drag and click events on the rendered image. With Chiasmus installed,
+a synced Doom and util-linux `script`, run the keyboard walk in a real
+terminal without a display.
+
+```bash
+just test-behaviour personal chiasmus-text
+just test-behaviour work chiasmus-text
+```
+
+Both use a disposable profile and local Git clone. The terminal walk also
+switches from a single language family to a project scan before visiting
+a candidate test. Batch tests in `test/unit/test-chiasmus.el` cover narrow
+views, isolated files, cycles, opposite links, zoom geometry, visible choices,
+scope checks and invalidation after refresh.
+
 ## Doom behaviour tests
 
 ```bash

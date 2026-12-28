@@ -278,10 +278,12 @@ agents reuses the right pane. The terminal and agent toggles leave unrelated
 notes with the same buffer name alone. Rename a conflicting buffer to free the
 name. Agent CLIs need separate installation and authentication.
 
-Press `Ctrl+Shift+G` or `SPC c g` for a [Chiasmus map](code-maps.md#explore-with-chiasmus)
-of the current project. Use `h` and `l` to move between repository,
-folder, file and function. Press `i` for possible change impact. Like the
-popup terminal, `q` or the toggle restores the editor and keeps your place.
+Press `SPC c g` for the [Chiasmus map](code-maps.md#explore-with-chiasmus)
+in a terminal or graphical frame. `Ctrl+Shift+G` also works graphically.
+Select a folder with `j k` and press `l` to explore files. Pan with `H J K L`,
+zoom with `+ -` and press `f` to pick a visible file. `Tab` isolates a
+dependency, `l` explains it and `h` returns. Press `i` for possible change
+impact. `q` restores your editor and keeps the map ready to resume.
 
 For a smaller panel beside your code, open [Trace](code-maps.md) with
 `SPC c T` on a function. Use `f` to name an entry point and `Tab` to

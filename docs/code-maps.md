@@ -22,40 +22,79 @@ If an older Workbench daemon is running, save your work and run
 
 ## Explore with Chiasmus
 
-Press **`Ctrl+Shift+G`** (G for graph) in a project. In terminal Emacs use
-**`SPC c g`** because some terminals send `Ctrl+G` for both chords.
-The graph opens over the current layout. It runs locally on demand,
-without saving files, starting an agent or enabling sharing.
+Press **`SPC c g`** in normal state to open the map over your editor.
+Graphical Emacs also accepts **`Ctrl+Shift+G`**. Use the Space sequence in
+a terminal, where the chord can arrive as `Ctrl+G`. Press `?` to search the
+available commands or `q` to restore your panes.
 
-* From a project dashboard, a selected checkout in Repos or a Dired
-  directory, start at the repository map. Each folder groups files
-  directly inside it. The first selection has the most incoming links
-  from other folders. `./` contains files at the chosen root.
-* From a tracked code buffer, start at the symbol or saved definition
-  when it can be located, otherwise at its file. This scan covers that
-  language family under the project or package. Use the dashboard for
-  all supported languages.
-* Try [terminals.el](../doom/modules/tools/terminals.el) on
-  `workbench--popup-terminal-buffer-name`. Follow a caller with `k`,
-  preview the saved lines, then press `i` to see tests that reach the
-  target. `RET` on a test opens it in the restored layout.
+![Chiasmus folder map with the Workbench workflows folder selected and its incoming and outgoing links](images/chiasmus-folders.png)
 
-| Key | Action |
+**Read an arrow as “uses”.** If `A → B`, inspect B to see A under **Used by**.
+Inspect A to see B under **Uses**. The heading counts neighbouring folders or
+files. Each row counts distinct directed definition pairs, including recognised
+key and hook registrations. Calling the same function ten times from one
+definition contributes one link. A folder groups the files directly inside it.
+Root holds the files at `./`. Isolated items remain on the map.
+
+From Repos, a project dashboard or Dired, Chiasmus scans supported languages
+under the chosen root and starts on the folder with the most incoming links.
+From a tracked source file it selects your folder and scans that language
+family first. Press `M` to include all supported languages in the same
+project or package. Press `M` again to narrow the scope. `.` returns to
+your original saved definition or its file.
+
+### Follow a dependency without a mouse
+
+1. Press `j` or `k` to select a folder, then `l` to enter the file map. All
+   mapped files share one plane, grouped by folder. `0` fits the whole map.
+2. Press `+` to zoom. Use **uppercase** `H J K L` to pan left, down, up or
+   right. Press `f` to pick a visible path in screen order. `/` searches
+   every mapped folder, file and definition, including those off screen.
+3. Try `/` and choose `doom/modules/workflows/slides-library.el`. Press
+   `Tab`, then `j` or `k` until **Uses** shows `slides-library-tree.el`.
+   The map frames the pair and shows one actual caller and destination.
+4. Press `l` to see that example in the function view. `RET` opens the
+   selected source line. To stay in the map, use `h` to return to the
+   link and `RET` to follow it to the other file. `h` also takes you back
+   immediately after following a link. `Tab` leaves inspection.
+5. Press `i` for possible change impact. `Tab` cycles sections. Choose a
+   candidate test with `j` or `k` and press `RET` to visit it.
+
+![One dependency from the slide library to its tree, with both definitions and their line numbers](images/chiasmus-files.png)
+
+### Keyboard reference
+
+| Keys | Action |
 | --- | --- |
-| `h` / `l` | Move up or down a level. At a function, `l` follows the highlighted neighbour or shows impact for the centre node |
-| `j` / `k` | Select a folder, file, definition, step or result. Arrow keys also work |
-| `/` | Find a mapped file or definition by name or path |
-| `RET` | Enter a folder or file from the map. On a definition, step or test, open the saved location |
-| `i` / `Tab` | Toggle impact for the focused folder, file or function. Cycle candidate tests, direct callers, indirect callers and hooks or keys |
-| `r` or `g` | Refresh from saved files. Use after changing branches or saving edits |
-| `v` or `C-c v` | Switch between Canvas and text. Small windows, Matrix Terminal and builds without Canvas use text automatically |
-| `q` / `Ctrl+Shift+G` | Restore the layout. Reopen from the same location to resume the map. Hiding cancels an unfinished scan |
+| `j k` or ↓ ↑ | Next or previous node, link, definition or result |
+| `l h` or → ← | Drill in or go back. In link inspection, `l` shows the example |
+| `RET` | Enter a folder or file, follow a selected link, or open the selected source line |
+| `H J K L` | Pan left, down, up, right. Shift and an arrow also work where supported |
+| `+` or `=`, `-` | Zoom in, zoom out |
+| `0`, `c` | Fit the map, centre the selection at a readable zoom |
+| `f`, `/` | Choose on screen, search the entire loaded map |
+| `a` | Switch between all links and just those touching the selection |
+| `Tab` | Inspect one directed link or return to the map. In impact, cycle sections |
+| `m`, `.` | Return to the folder map, jump to the original source context |
+| `M` | From source, rescan with all languages or just the original language family |
+| `i` | Toggle impact for the selected folder, file or definition |
+| `r` or `g` | Refresh from disk after saving or switching branches |
+| `v` or `C-c v` | Switch between Canvas and native text when graphics are available |
+| `?`, `q` | Find an action, hide the map and restore the editor |
 
-Arrows go from caller to destination. Counts on folder and file arrows
-measure **distinct linked definitions**, including registration edges.
-The table counts neighbouring folders or files. The diagram shows up to
-three neighbours per side. At function level, `j` and `k` bring further
-neighbours into view. Test callers appear under impact.
+![Terminal Doom Emacs showing one link from Workbench workflows to tools, with the source locations below the map](images/chiasmus-terminal.png)
+
+In a terminal, a narrow pane or Matrix Terminal, braces mark the selected
+item and the lines below the map identify its neighbours. At distant zoom,
+small marks stand in for labels. Use `c` to read a selected item. On Canvas
+you can also drag the map, scroll to zoom at the pointer, click a node to
+select it or click the miniature map to move there.
+
+The file map and maps with more than 70 folders start with the selection's
+links highlighted and unrelated lines hidden. `a` reveals them. `Tab` then
+`j` or `k` reaches every resolved relationship even when only a few rows fit.
+Opposite directions have separate entries. The function view shows nearby
+callers and destinations. `l` follows a selected neighbour there.
 
 For a folder or file, impact starts at its definitions and excludes internal
 callers. Candidate tests can be several steps away. Ambiguous references
@@ -63,9 +102,11 @@ are left unconnected. Missing links are inconclusive, especially for runtime
 dispatch and calls across languages. An empty result gives no assurance of
 test coverage. Check the source and run the relevant tests.
 
-Each frame and workspace owns its map. Hiding releases the image and
-source preview. Closing the workspace discards the map. Nothing is
-written to a project index.
+Each frame and workspace owns its map. Navigation uses the loaded snapshot.
+Hiding cancels unfinished work and releases the image and source preview.
+Reopen from the same location to resume the selection and zoom. Closing
+the workspace discards the map. The scan runs locally without saving edits,
+launching an agent, enabling sharing or writing a project index.
 
 ## Try Trace in Workbench
 
@@ -145,7 +186,7 @@ The response contains file paths, definition locations and links, without
 source excerpts. Node indices apply to this snapshot only. If the result
 would exceed 2 MB, choose a smaller package.
 
-* **File selection.** From an editor, Emacs supplies `--source`, limiting discovery to
+* **File selection.** By default from an editor, Emacs supplies `--source`, limiting discovery to
   Git-tracked files of that language family under the workspace folder.
   JavaScript and TypeScript share a family. Without `--source` the CLI
   considers supported languages separately. It never infers a call

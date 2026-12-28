@@ -186,7 +186,10 @@ back. `?` opens local help or action search in Workbench views.
 | [Web](project-links.md#web-search) | `/`, `o`, `b`, `q` | Search, enter address, choose page, go back |
 | [Slides library](slides.md#slide-library) | `a`, `h l`, `TAB`, `T`, `/`, `RET`, `r` | Add folder, navigate, fold, toggle PowerPoint thumbnails, find deck, open, rescan |
 | [Presenter](slides.md) | `j k`, `/`, `f`, `r`, `q` | Move, jump, toggle controls, reload, return |
-| Chiasmus | `h l`, `j k`, `/`, `RET` | Change level, select, find, enter a group or open source |
+| [Chiasmus](code-maps.md#keyboard-reference) | `SPC c g`, `j k`, `l h`, `RET` | Toggle map, select, drill in or back, enter or visit source |
+| Chiasmus map | `H J K L`, `+ -`, `0`, `c` | Pan, zoom, fit the map, centre selection |
+| Chiasmus map | `f`, `/`, `m`, `.`, `M` | Pick a visible node, find anywhere, folder map, original location, switch language scope |
+| Chiasmus links | `a`, `Tab`, `j k`, `l`, `RET` | Toggle all links, inspect, select link, see example, follow |
 | Chiasmus | `i`, `Tab`, `r`, `v`, `q` | Toggle impact, cycle evidence, refresh, switch view, hide |
 | [Team delivery](delivery.md#keyboard-reference) | `j k`, `RET` or `l`, `h` or `q` | Follow visible rows, enter the inline ticket list, go up |
 | Delivery report | `Tab`, `Shift-Tab`, `Page Up` and `Page Down` | Toggle one workflow, toggle all, scroll the report |
