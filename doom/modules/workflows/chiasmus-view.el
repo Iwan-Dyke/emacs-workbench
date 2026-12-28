@@ -12,6 +12,8 @@
   (expand-file-name "chiasmus-map" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-text-map
   (expand-file-name "chiasmus-text" (file-name-directory (macroexp-file-name))))
+(autoload 'workbench-graph-text-details
+  (expand-file-name "chiasmus-text" (file-name-directory (macroexp-file-name))))
 
 (defvar-local workbench-graph--size nil)
 
@@ -34,60 +36,6 @@
       (when (and density (>= scale (max 0.72 (* 0.035 font))))
         (unless map (setq w (floor (* scale 1534)) h (floor (* scale 892))))
         (list w h scale (if (> (* w h density density) 8600000) 1 density))))))
-
-(defun workbench-graph--text (page window)
-  "Render the same navigation and verified source lines in a native buffer."
-  (let* ((graph (plist-get page :graph))
-         (level (plist-get page :level)) (target (plist-get page :target))
-         (impact (plist-get page :impact)) (choice (plist-get page :choice))
-         (rows (workbench-graph-rows page (max 3 (- (window-body-height window) 23))))
-         (width (max 20 (- (window-body-width window) 5))))
-    (cl-labels
-        ((line (label face &optional item)
-           (insert "  " (propertize (truncate-string-to-width label width nil nil "…")
-                                    'face face 'workbench-graph-item item) "\n"))
-         (links (title items)
-           (line (format "%s  ·  %d" title (length items)) 'bold)
-           (dolist (item (seq-take items 3))
-             (line (format "  %s   %s" (plist-get item :name) (workbench-graph-at item))
-                   'default item))))
-      (line (format "Chiasmus   /   %s   /   %s" (plist-get page :project)
-                    (pcase level ('repo "Repository") ('impact "Change impact")
-                      (_ (capitalize (symbol-name level))))) 'bold)
-      (line "j/k select   h/l level   RET source   i impact   m map   q hide" 'help-key-binding)
-      (line "/ find   . cursor   r refresh   v view   ? keys   ·   Static links" 'shadow)
-      (line (format "%s   ·   %s" (workbench-graph-language-label graph) (plist-get page :summary)) 'shadow)
-      (when-let* ((status (plist-get page :status))) (line status 'warning))
-      (when target
-        (line (if (plist-get target :line)
-                  (format "%s   %s" (plist-get target :name) (workbench-graph-at target t))
-                (workbench-graph-at target t))
-              'font-lock-function-name-face))
-      (line (format "%s   %d / %d"
-                    (pcase level ('repo "Folders") ('folder "Files") ('file "Definitions")
-                      ('function "Incoming · target · outgoing")
-                      ('impact (concat (plist-get page :section-title) "   Tab section")))
-                    (if choice (1+ (plist-get page :index)) 0) (length (plist-get page :items))) 'bold)
-      (unless rows (line "No matching locations in this scope" 'shadow))
-      (dolist (item rows)
-        (let ((selected (eq item choice)))
-          (line (format "%s %s   %s" (if selected "›" " ") (plist-get item :name)
-                        (workbench-graph-summary graph item))
-                (if selected 'highlight 'default) item)))
-      (when (memq level '(file function impact))
-        (when choice
-          (line (workbench-graph-at choice t) 'font-lock-function-name-face 'open)
-          (if-let* ((lines (plist-get page :lines)))
-              (cl-loop for s in (seq-take lines 5) for i from (plist-get choice :line)
-                       do (line (format "%4d   %s" i s) 'default 'open))
-            (line "Source unavailable or changed. Refresh with g" 'warning))))
-      (if (eq level 'impact)
-          (links "Direct callers" (plist-get impact :direct))
-        (links "Incoming" (mapcar #'car (plist-get page :left)))
-        (links "Outgoing" (mapcar #'car (plist-get page :right))))
-      (line (format "%d indirect callers   ·   %d events   ·   %d candidate tests"
-                    (length (plist-get impact :indirect)) (length (plist-get impact :events))
-                    (length (plist-get impact :tests))) 'shadow))))
 
 (defun workbench-graph-clear ()
   "Release any backing image, hit map and source preview."
@@ -129,7 +77,7 @@
      (map (setq workbench-graph--display
                 (workbench-graph-text-map
                  (plist-put page :can-switch (workbench-graph-fit geometry t)) window)))
-     (t (workbench-graph--text page window)))
+     (t (workbench-graph-text-details page window)))
     (goto-char (point-min))
     (set-window-start window (point-min))
     (set-window-hscroll window 0)

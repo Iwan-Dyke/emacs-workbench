@@ -155,5 +155,79 @@
       (workbench-graph-text--keys page w))
     view))
 
+(defun workbench-graph-text-details (page window)
+  "Keep the selected definition, source and impact counts in WINDOW."
+  (let* ((graph (plist-get page :graph)) (level (plist-get page :level))
+         (target (plist-get page :target)) (choice (plist-get page :choice))
+         (impact (plist-get page :impact))
+         (groups (if (eq level 'impact)
+                     (list (cons "Direct callers" (plist-get impact :direct)))
+                   (list (cons "Incoming" (mapcar #'car (plist-get page :left)))
+                         (cons "Outgoing" (mapcar #'car (plist-get page :right))))))
+         (width (max 1 (- (window-body-width window) 3))) (narrow (< width 68)))
+    (cl-labels
+        ((line (label face &optional item)
+           (insert "  " (propertize (truncate-string-to-width label width nil nil "…")
+                                    'face face 'workbench-graph-item item) "\n"))
+         (count-label (group) (format "%s  %d" (car group) (length (cdr group)))))
+      (line (format "Chiasmus   /   %s   /   %s"
+                    (pcase level ('impact "Change impact") ('file "Definitions") (_ "Function"))
+                    (plist-get page :project)) 'bold)
+      (line (if narrow "j/k pick  h/l level  RET open  q hide"
+              "j/k select   h/l level   RET source   i impact   m map   q hide") 'help-key-binding)
+      (line (if narrow "? keys  / find  i impact  m map  r refresh"
+              "/ find   . cursor   r refresh   v view   ? keys   ·   Static links") 'shadow)
+      (line (if narrow
+                (format "%d files  %d skipped  %d ambiguous" (length (workbench-graph-files graph))
+                        (workbench-graph-skipped graph) (workbench-graph-ambiguous graph))
+              (format "%s   ·   %s" (workbench-graph-language-label graph) (plist-get page :summary)))
+            'shadow)
+      (when-let* ((status (plist-get page :status))) (line status 'warning))
+      (when target
+        (line (if (plist-get target :line)
+                  (format "%s   %s" (plist-get target :name) (workbench-graph-at target t))
+                (workbench-graph-at target t))
+              'font-lock-function-name-face))
+      (line (format "%s   %d / %d"
+                    (pcase level ('file "Definitions") ('function "Incoming · target · outgoing")
+                      ('impact (concat (plist-get page :section-title) "   Tab section")))
+                    (if choice (1+ (plist-get page :index)) 0) (length (plist-get page :items))) 'bold)
+      ;; Reserve the footer before filling the list. Drop duplicate neighbour
+      ;; previews first. All results stay reachable with j/k and Tab.
+      (let* ((room (- (window-body-height window) (line-number-at-pos) 1))
+             (links-height (cl-loop for group in groups sum (1+ (min 3 (length (cdr group))))))
+             ;; Prefer three choices, one file location and five source lines.
+             (compact (< room (+ 9 links-height)))
+             (body (- room (if compact 1 links-height)))
+             (row-limit (max 1 (min (- body 2) (max 3 (- body 6)))))
+             (rows (workbench-graph-rows page row-limit))
+             (preview (max 0 (min 5 (- body (length rows) 1)))))
+        (unless rows (line "No matching locations in this scope" 'shadow))
+        (dolist (item rows)
+          (let ((selected (eq item choice)))
+            (line (format "%s %s   %s" (if selected "›" " ") (plist-get item :name)
+                          (workbench-graph-summary graph item))
+                  (if selected 'highlight 'default) item)))
+        (when choice
+          (let* ((path (workbench-graph-at choice t)) (path-width (string-width path)))
+            (line (if (<= path-width width) path
+                    (concat "…" (truncate-string-to-width path path-width (1+ (- path-width width)))))
+                  'font-lock-function-name-face 'open))
+          (if-let* ((lines (plist-get page :lines)))
+              (cl-loop for s in (seq-take lines preview) for i from (plist-get choice :line)
+                       do (line (format "%4d   %s" i s) 'default 'open))
+            (line "Source unavailable or changed. Refresh with r" 'warning)))
+        (if compact
+            (line (mapconcat #'count-label groups "    ") 'bold)
+          (dolist (group groups)
+            (line (count-label group) 'bold)
+            (dolist (item (seq-take (cdr group) 3))
+              (line (format "  %s   %s" (plist-get item :name) (workbench-graph-at item))
+                    'default item)))))
+      (line (format (if narrow "%d indirect  %d events  %d candidate tests"
+                      "%d indirect callers   ·   %d events   ·   %d candidate tests")
+                    (length (plist-get impact :indirect)) (length (plist-get impact :events))
+                    (length (plist-get impact :tests))) 'shadow))))
+
 (provide 'workbench-chiasmus-text)
 ;;; chiasmus-text.el ends here

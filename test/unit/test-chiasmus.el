@@ -471,6 +471,24 @@
         (should (eq layout (plist-get workbench-graph--display :layout)))
         (should (= (length calls) 1))))))
 
+(ert-deftest chiasmus/terminal-details-fit-with-keys-source-and-impact-counts ()
+  (workbench-test-with-graph
+    (save-excursion (goto-char (point-max)) (insert ";; unsaved\n"))
+    (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) 48))
+              ((symbol-function 'window-body-height) (lambda (&rest _) 15)))
+      (workbench/toggle-chiasmus)
+      (dolist (keys '("." "h" "l" "i" "j" "TAB"))
+        (execute-kbd-macro (kbd keys))
+        (let ((text (buffer-string)))
+          (should (< (count-lines (point-min) (point-max)) 15))
+          (should (cl-every (lambda (s) (< (string-width s) 48)) (split-string text "\n")))
+          (dolist (hint '("q hide" "? keys" "Unsaved edits excluded" "2 ambiguous" "2 candidate tests"))
+            (should (string-search hint text)))
+          (should (string-search "› " text))
+          (when (equal keys ".") (should (string-search "(defun draw ()" text)))
+          (when (equal keys "j") (should (string-search "(ert-deftest open" text)))
+          (when (equal keys "TAB") (should (string-search "Direct callers" text))))))))
+
 (ert-deftest chiasmus/refresh-rebinds-inspection-and-drops-obsolete-layouts ()
   (workbench-test-with-graph
     (workbench/toggle-chiasmus)
