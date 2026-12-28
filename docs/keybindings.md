@@ -41,7 +41,7 @@ Inside a prompt, finish or cancel it first.
 In Insert mode, `C-x F` completes a file path, `C-x S` completes a
 snippet and `C-x T` indents a line or demotes a heading in Org or Markdown.
 These keep Open, Save and the terminal consistent while you type.
-In Org normal mode, `] h` and `[ h` visit sibling headings. In Agenda
+In Org normal mode, `] h` and `[ h` visit sibling headings. In Org Agenda
 `g j` and `g k` move between items.
 
 ## Workspaces, projects and tools
@@ -140,12 +140,16 @@ terminal input and agent escape keys.
 | `SPC n k` | Open [KNOT](knot.md#keyboard-reference) for a configured profile |
 | `C-c C-p` or `SPC w v` in a KNOT reader | [Preview a saved note](slides.md#saved-knot-notes), `q` to return |
 | KNOT only · `C-c 1 / 2 / 3` | Library, Graph or Questions. The tab names are clickable |
-| `SPC n a`, `SPC n w` | Open Today or the current ISO weeknote |
+| `SPC n a`, `SPC n w` | Open Agenda or the current ISO weeknote |
 | `SPC n f`, `SPC n i`, `SPC n b` | Find a node, insert a link or toggle backlinks |
 | `SPC n c` | Capture a note, decision or meeting |
 | `SPC n d`, `SPC n j` | Discover design decisions or open `jira.org` |
 
-In Agenda, `j` and `k` move, `RET` visits the item, `o` opens a link, `r`
+In [Work Agenda](agenda.md), `j` and `k` move, `h` and `l` change lists and
+`i` opens evidence. `1`, `2` and `3` set Focus, Next and Later. Use `a` to
+accept, `d` to dismiss, `x` to complete, `u` to reopen and `o` for Org Today.
+
+In Org Agenda, `j` and `k` move, `RET` visits the item, `o` opens a link, `r`
 redraws and `q` quits. Save personal changes in authored notes. See
 [generated files and recovery](knowledge.md#generated-files-and-recovery)
 before editing an exported heading.

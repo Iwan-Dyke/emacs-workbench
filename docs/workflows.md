@@ -7,8 +7,9 @@ then `Shift-h` gets you back. Open the same tile to pick up where you
 left off. `SPC TAB TAB` lists open sessions and `SPC TAB .` switches by
 name. `SPC w s` retries the [optional startup list](profiles.md#startup-order).
 
-For a team check-in, press `p` on work Home to open PACE. `d` on Home
-opens Today. `SPC w n` opens this week’s note. To begin coding, press `r`
+For a team check-in, press `p` on work Home to open PACE. Press `d` for
+[Work Agenda](agenda.md) with a work KNOT grant or Org Today without one.
+`SPC w n` opens this week’s note. To begin coding, press `r`
 on Home or `SPC w g` for Repos. Pick a checkout and press `o` for the
 coding layout or `RET` for just the project. From an editor `SPC w d`
 brings back the project dashboard, keeping the other panes and agent.

@@ -90,6 +90,17 @@ packaged engine. `knot-reader.el` ties a
 fileless reader's undo history to the accepted save. `knot-slides.el`
 is the explicit saved-revision adapter.
 
+### Work Agenda
+
+The existing Agenda registration keeps Org Today available. With a local
+work grant it loads `agenda.el`, which owns selection, pending operations
+and the last verified list. `agenda-data.el` sends a private request to
+the KNOT bridge. `tools/knot_agenda.py` resolves marked notes from a fresh
+KNOT snapshot and limits writes to one revision-checked checklist.
+`agenda-model.el` supplies the list and decision rules. `agenda-canvas.el`
+and `agenda-text.el` receive data and a command callback. Neither renderer
+can start a reader. See [ADR 0088](../design_decisions/0088-ground-work-agenda-in-knot.md).
+
 ### Slides
 
 The Org and Markdown readers share `slides-content.el`. They can run

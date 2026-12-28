@@ -11,7 +11,8 @@ use your own tree, keep `jira.org` and `.org-roam.db` out of version control.
 | Task | Command |
 | --- | --- |
 | Open the optional [KNOT workspace](knot.md) | `SPC n k` |
-| Open Today | `SPC n a` |
+| Open [Work Agenda](agenda.md) with a work KNOT grant, or Org Today otherwise | `SPC n a` |
+| Open Org Today directly | `o` in Work Agenda or `M-x workbench-org/open-today` |
 | Choose another agenda view | `M-x org-agenda`, then `s` for stale tickets, `w` for weeknotes or `i` for inbox |
 | Open this week’s note | `SPC n w` creates `weeknotes/` as needed and uses the ISO week year |
 | Capture | `SPC n c`, then `n` for a note, `d` for a decision or `m` for a meeting |
@@ -21,6 +22,8 @@ use your own tree, keep `jira.org` and `.org-roam.db` out of version control.
 | Index project decisions | `SPC n d` |
 
 ## Jira refresh
+
+Opening Work Agenda alone starts no Jira collection. Use `o` to visit Today.
 
 Workbench includes Jira in Today and offers the stale view only when
 this profile has both a Jira user and a project. After the export changes,

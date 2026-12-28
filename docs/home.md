@@ -25,7 +25,7 @@ The tiles show what is available. The tabs show what you have opened.
 | `n` | [KNOT](knot.md) | Validate this profile's grant and open its library, graph or questions |
 | `w` | [Web](project-links.md#web-search) | Open the local start page. Choose an address or search to connect |
 | `s` | [Slides](slides.md) | Open the library. Choose a deck to read |
-| `d` | [Agenda](knowledge.md) | Open Today. Configured Jira updates can run while Today is open |
+| `d` | [Agenda](agenda.md) | See notebook actions with an authorised work KNOT grant. Otherwise open [Org Today](knowledge.md) |
 | `t` | [Weeknote](knowledge.md) | Visit the current ISO week's Org file |
 
 `SPC a p` toggles the assistant pane inside your project. It has a

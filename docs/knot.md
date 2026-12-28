@@ -86,7 +86,9 @@ the separate profile option below.
    for an authorised root. Startup remains personal only. The entry gives
    this local Emacs process access to the **full** Library and ordinary
    note writes. Do not share a daemon with someone who lacks that access.
-   The bridge ignores ambient dataset selection.
+   The bridge ignores ambient dataset selection. A work grant also enables
+   [Work Agenda](agenda.md) on the existing Agenda tile. Only reviewed,
+   tagged notebook actions appear there.
 
 3. Save work in the affected daemon, then use `workbench restart personal`
    and `workbench personal`. A new daemon reads the edited configuration.
@@ -427,9 +429,16 @@ just test-knot
 just test-behaviour personal knot-mouse
 just test-behaviour personal knot
 just test-behaviour work knot
+just test-behaviour work knot-mouse
+just test-behaviour work knot-text
 just test-behaviour personal knot-text
 just test-behaviour personal knot-bench
 ```
+
+The work suites also open Agenda with synthetic notebook pages, change
+priorities, accept and dismiss suggestions, tick and reopen actions, and
+confirm persistence after closing the workspace. The pointer suite uses
+real clicks on the disposable display.
 
 In the KNOT checkout run `uv run --locked just check`. Use Workbench's
 documented separate SDK environment for its optional `just test-mcp`.

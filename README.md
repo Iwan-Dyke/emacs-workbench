@@ -35,6 +35,11 @@ by workflow. See who’s working together, what finished yesterday and
 what’s next. Open a Feature’s [linked code, decisions and tests](docs/project-links.md#work-feature-links).
 Moving people in the local plan leaves Jira assignments unchanged.
 
+**Follow through on notebook commitments.** In the work profile,
+[Work Agenda](docs/agenda.md) brings reviewed actions from local KNOT
+into Emacs. Check a suggestion against its source, set a priority or
+tick it off. The original notebook page stays intact.
+
 **Connect research and decisions.** Read documentation in
 [Web](docs/project-links.md#web-search), capture notes in [Org](docs/knowledge.md)
 and index design decisions across repositories. With [KNOT](docs/knot.md),
