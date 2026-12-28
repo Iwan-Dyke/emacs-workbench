@@ -23,18 +23,35 @@
       (user-error "Recording does not match saved code. Refresh with r"))
     name))
 
-(defun workbench-graph-observe--source (symbol)
-  "Only consider already loaded, named Lisp functions. Never resolve autoloads."
-  (let ((fn (symbol-function symbol)))
-    (when (and (not (symbolp fn)) (not (autoloadp fn)) (functionp fn)
-               (not (subrp fn)) (not (macrop fn)))
-      (when-let* ((path (symbol-file symbol 'defun))
-                  ((file-name-absolute-p path)) ((not (file-remote-p path))))
-        (let ((file (file-truename path)))
-          (cond ((string-suffix-p ".el" file) file)
-                ((and (string-suffix-p ".elc" file)
-                      (not (file-newer-than-file-p (substring file 0 -1) file)))
-                 (substring file 0 -1))))))))
+(defun workbench-graph-observe--source (path)
+  "Return the canonical saved source for a local Lisp load-history PATH."
+  (when (and (stringp path) (file-name-absolute-p path) (not (file-remote-p path)))
+    (let ((file (file-truename path)))
+      (cond ((string-suffix-p ".el" file) file)
+            ((and (string-suffix-p ".elc" file)
+                  (not (file-newer-than-file-p (substring file 0 -1) file)))
+             (substring file 0 -1))))))
+
+(defun workbench-graph-observe--loaded (wanted)
+  "Resolve WANTED in one pass of `load-history', newest definition first.
+Only explicit defun entries can supply a source. A later redefinition in a
+different checkout must shadow any older match. Never load an autoload."
+  (let ((result (make-hash-table :test 'eq)))
+    (dolist (record load-history)
+      (let (source)
+        (dolist (entry (cdr record))
+          (cond
+           ((eq (car-safe entry) 'defun)
+            (let* ((symbol (cdr entry)) (node (gethash symbol wanted)))
+              (when node
+                (remhash symbol wanted)
+                (unless (eq node 'ambiguous)
+                  (unless source
+                    (setq source (or (workbench-graph-observe--source (car record)) 'unknown)))
+                  (puthash symbol (cons source node) result)))))
+           ((eq (car-safe entry) 'define-symbol-props)
+            (dolist (symbol (alist-get 'defun (cdr entry))) (remhash symbol wanted)))))))
+    result))
 
 (defun workbench-graph-observe-targets (graph scope since)
   "Return the exact loaded Elisp definitions from this scoped snapshot.
@@ -47,18 +64,18 @@ A different checkout, duplicate, alias, macro or unloaded file is ineligible."
                   ((string-suffix-p ".el" (plist-get node :file)))
                   (name (plist-get node :name))
                   ((not (string-prefix-p "workbench-graph-observe-" name)))
-                  (symbol (intern-soft name)) ((fboundp symbol)))
+                  (symbol (intern-soft name)) (fn (symbol-function symbol))
+                  ((not (symbolp fn))) ((not (autoloadp fn))) ((functionp fn))
+                  ((not (subrp fn))) ((not (macrop fn))))
         (puthash symbol (if (gethash symbol unique) 'ambiguous node) unique)))
     (maphash
-     (lambda (symbol node)
-       (when-let* (((not (eq node 'ambiguous)))
-                   (path (plist-get node :file))
-                   (loaded (workbench-graph-observe--source symbol))
-                   ((equal loaded (expand-file-name path root))))
+     (lambda (symbol pair)
+       (when-let* ((node (cdr pair)) (path (plist-get node :file))
+                   ((equal (car pair) (expand-file-name path root))))
          (unless (gethash path verified)
            (workbench-graph-observe-verify graph scope since path)
            (puthash path t verified))
-         (puthash symbol node live))) unique)
+         (puthash symbol node live))) (workbench-graph-observe--loaded unique))
     (when (zerop (hash-table-count live))
       (user-error "No matching loaded Elisp in this map. Use o f for a saved run"))
     live))

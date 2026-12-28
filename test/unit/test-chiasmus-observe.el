@@ -71,6 +71,24 @@
           (should (workbench-graph-fact-static (cadar (workbench-graph-between again a save)))))
         (should-not workbench-graph-observe--active)))))
 
+(ert-deftest chiasmus-observe/matching-ignores-other-checkouts-duplicates-aliases-and-autoloads ()
+  (workbench-test-with-observation
+    (maphash (lambda (symbol node)
+               (should (equal (symbol-file symbol 'defun) (expand-file-name (plist-get node :file) root))))
+             live)
+    (let* ((load-history (cons '("/different/checkout/report.el" (defun . wb-demo/report)) load-history))
+           (other (workbench-graph-observe-targets graph scope since)))
+      (should (= 5 (hash-table-count other)))
+      (should-not (gethash 'wb-demo/report other)))
+    (cl-letf (((symbol-function 'wb-demo/csv) 'wb-demo/table)
+              ((symbol-function 'wb-demo/save) '(autoload "must-not-load" nil nil nil)))
+      (let* ((nodes (workbench-graph-nodes graph))
+             (duplicate (copy-workbench-graph graph)))
+        (setf (workbench-graph-nodes duplicate) (vconcat nodes (vector (aref nodes 2))))
+        (should (equal (sort (hash-table-keys (workbench-graph-observe-targets duplicate scope since))
+                             :key #'symbol-name)
+                       '(wb-demo/extra wb-demo/forward wb-demo/report)))))))
+
 (ert-deftest chiasmus-observe/quit-error-and-nesting-restore-original-functions-and-existing-advice ()
   (workbench-test-with-observation
     (let ((previous (symbol-function 'wb-demo/report)) (n 0)
