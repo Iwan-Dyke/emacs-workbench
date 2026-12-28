@@ -313,8 +313,9 @@
 
 (defun workbench-map--flow (page)
   (let ((target (plist-get page :target)))
-    (workbench-map--label 356 120 (plist-get target :name) 5 :ink 800)
-    (workbench-map--label 1160 121 "Hover to preview   ·   Click to select" 1 :low 332 'right)
+    (workbench-map--label 356 120 (plist-get target :name) 5 :ink 766)
+    (workbench-map--label 1132 121 "Hover to preview" 1 :low 163 'right)
+    (workbench-map--button 1314 121 177 "x   Expand flow" 'flow t)
     (workbench-map--location 357 162 (workbench-graph-at target t) 1 :low 625)
     (cl-loop for kind in '(static possible observed) for x from 1008 by 164
              for ink = (if (eq kind 'observed) :active :body) do

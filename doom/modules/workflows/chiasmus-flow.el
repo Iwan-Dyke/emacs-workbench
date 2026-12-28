@@ -55,6 +55,7 @@
     (unless (memq left (plist-get page :items)) (setq left root))
     (unless (memq right (plist-get page :items)) (setq right root))
     (setf (plist-get next :choice) item (plist-get next :target) item
+          (plist-get next :index) (cl-position card (plist-get page :items))
           (plist-get next :focus) (workbench-graph-focus (plist-get page :graph) item)
           (plist-get next :column) card
           (plist-get next :from) left (plist-get next :to) right

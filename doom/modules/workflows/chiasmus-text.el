@@ -2,6 +2,8 @@
 
 (require 'workbench-chiasmus-viewport
          (expand-file-name "chiasmus-viewport" (file-name-directory (macroexp-file-name))))
+(require 'workbench-chiasmus-flow
+         (expand-file-name "chiasmus-flow" (file-name-directory (macroexp-file-name))))
 
 ;; Paint just the visible cells. Wide characters occupy several columns, but
 ;; are inserted once, and labels carry the original node for text selection.
@@ -239,8 +241,66 @@
 
 (defun workbench-graph-text-details (page window)
   "Show the expanded reader or the selected card and its context."
-  (if (plist-get page :reading) (workbench-graph-text--reader page window)
-    (workbench-graph-text--index page window)))
+  (cond ((plist-get page :reading) (workbench-graph-text--reader page window))
+        ((eq (plist-get page :level) 'flow) (workbench-graph-text--flow page window))
+        (t (workbench-graph-text--index page window))))
+
+(defun workbench-graph-text--flow-row (page card width)
+  "Fit one occurrence of CARD including its evidence and file into WIDTH."
+  (let* ((item (plist-get card :item)) (depth (plist-get card :depth))
+         (kind (workbench-graph-step-kind page item card)) (narrow (< width 65))
+         (count (workbench-flow-count page card))
+         (flag (cond ((plist-get card :cycle) "loop") ((zerop count) "")
+                     (t (format "%s%d" (if (workbench-flow-children page card) "-" "+") count))))
+         (prefix (format "%s %-3s %s %-4s %s"
+                         (if (eq card (plist-get page :column)) "›" " ")
+                         (cond ((< depth 0) "In") ((> depth 0) "Out") (t ""))
+                         (cond (kind (workbench-graph-text--evidence kind))
+                               (t "   Start   "))
+                         flag (make-string (* 2 (min (if narrow 2 8) (abs depth))) ?\s)))
+         (path (workbench-graph-at item))
+         (path-width (min (string-width path) (max 0 (- width (string-width prefix) 10)) (/ width 3)))
+         (space (max 0 (- width (string-width prefix) path-width 2)))
+         (name (workbench-graph-fit-label (plist-get item :name) space #'string-width)))
+    (concat prefix name (make-string (+ 2 (- space (string-width name))) ?\s)
+            (workbench-graph-fit-label path path-width #'string-width))))
+
+(defun workbench-graph-text--flow (page window)
+  "Keep the starting point, selected path and source visible even in a short TTY."
+  (let* ((width (max 1 (- (window-body-width window) 3)))
+         (height (window-body-height window))
+         (narrow (< width 72)) (choice (plist-get page :choice))
+         (root (plist-get (plist-get page :root) :item))
+         (route (plist-get page :route))
+         (filter (workbench-graph-filter-label (plist-get page :graph))))
+    (cl-labels
+        ((line (s face &optional action)
+           (insert "  " (propertize (truncate-string-to-width s width nil nil "…")
+                                    'face face 'workbench-graph-item action) "\n"))
+         (fit (s) (workbench-graph-fit-label s width #'string-width)))
+      (line (fit (format "Start   %s   %s" (plist-get root :name) (workbench-graph-at root t))) 'bold 'start)
+      (line (if narrow "RET fold/open  ^ start  f path  p code  x end"
+              "hjkl move   RET fold/open   ^ start   f path   p code   s source   x cards")
+            'help-key-binding)
+      (line (format "Flow   e %s   %d / %d%s" filter (1+ (plist-get page :index))
+                    (length (plist-get page :items))
+                    (if narrow "    In / Out" "     In upstream   Out downstream   + folded   - open")) 'shadow)
+      (when-let* ((status (or (plist-get page :status) (plist-get page :observe-hint))))
+        (line status 'warning))
+      (when (> (length route) 1)
+        (line (fit (concat "Path   " (mapconcat (lambda (c) (plist-get (plist-get c :item) :name))
+                                                route " -> "))) 'font-lock-function-name-face))
+      (let* ((room (max 1 (- height (line-number-at-pos) 1)))
+             (rows (workbench-graph-rows page (max 1 (- room (min 9 (max 3 (/ room 3))))))))
+        (dolist (card rows)
+          (let ((selected (eq card (plist-get page :column))))
+            (line (workbench-graph-text--flow-row page card width)
+                  (cond (selected 'highlight) ((memq card route) 'bold)
+                        ((plist-get card :cycle) 'warning) (t 'default))
+                  (list :card (plist-get card :item) card))))
+        (line (fit (concat (plist-get choice :name) "   " (workbench-graph-at choice t)))
+              'font-lock-function-name-face 'preview)
+        (workbench-graph-text--code page (- room (length rows) 1) #'line 'preview)))))
 
 (defun workbench-graph-text--index (page window)
   "Keep the selected definition, source and impact counts in WINDOW."
@@ -262,8 +322,10 @@
                            ('file (if narrow "File" "Definitions")) (_ "Function"))
                     (workbench-graph-filter-label graph)
                     (if narrow "" (concat "   " (plist-get page :project)))) 'bold)
-      (line (if narrow "hjkl move  RET in  BS back  p code  q hide"
-              "hjkl move   RET enter   BS back   p code   s source   q hide") 'help-key-binding)
+      (line (cond ((and narrow (eq level 'function)) "hjkl move RET in BS back x flow p code q hide")
+                  (narrow "hjkl move  RET in  BS back  p code  q hide")
+                  ((eq level 'function) "hjkl move   RET enter   BS back   x flow   p code   s source   q hide")
+                  (t "hjkl move   RET enter   BS back   p code   s source   q hide")) 'help-key-binding)
       (line (concat "? keys   -- Static  .. Possible  == Observed"
                     (cond (narrow "") ((< width 93) "   / find   r refresh")
                           (t "    / find   . cursor   r refresh   v view"))) 'shadow)

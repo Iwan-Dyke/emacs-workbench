@@ -57,7 +57,7 @@
   (let* ((inhibit-read-only t)
          (geometry (workbench-graph--geometry window))
          (map (memq (plist-get page :level) '(repo folder)))
-         (fit (and page (not text) (workbench-graph-fit geometry map)))
+         (fit (and page (not text) (not (plist-get page :root)) (workbench-graph-fit geometry map)))
          (graph (plist-get page :graph)))
     (setq workbench-graph--size geometry)
     (unless graph (workbench-graph-reset-views))
