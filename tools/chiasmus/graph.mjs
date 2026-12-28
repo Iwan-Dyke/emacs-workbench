@@ -5,6 +5,7 @@ const testFile = /(^|\/)(test_[^/]+\.py|[^/]+_test\.(go|py|rs)|[^/]+\.(test|spec
 const isTest = def => def.name.startsWith("test/") || testFile.test(def.file);
 const isHook = def => def.name.startsWith("hook/");
 const isBinding = def => def.name.startsWith("key/");
+const fixture = d => /(^|\/)tests?\/.*\.el$/.test(d.file);
 const ordinary = def => !isTest(def) && !isHook(def) && !isBinding(def);
 const entry = def => def.command || def.name === "main" || def.name.endsWith(".main");
 const location = ({ name, file, line, callback }) =>
@@ -35,6 +36,9 @@ function index(defines, calls) {
     if (callerFile && a && a.file !== callerFile) continue;
     if (a === null || b === null) uncertain.push({ a, b });
     if (!a || !b || a === b) continue;
+    // An external package can have its only definition in the ERT harness.
+    // Production calls must never resolve to a batch-only stand-in.
+    if (fixture(b) && !fixture(a) && !isTest(a)) continue;
     add(incoming, b, a);
     add(outgoing, a, b);
   }
@@ -67,7 +71,6 @@ function suggestedStart(target, previous, incoming) {
 function withoutStubs(graph) {
   // ERT suites define stand-ins for missing features in batch Emacs. When
   // the implementation is present, never jump into one of these stubs.
-  const fixture = d => /(^|\/)tests?\/.*\.el$/.test(d.file);
   const implemented = new Set(graph.defines.filter(d => !fixture(d)).map(d => d.name));
   const defines = graph.defines.filter(d => !fixture(d) || !implemented.has(d.name));
   return { defines, calls: graph.calls };
@@ -103,7 +106,8 @@ export function explore(graphs, scope) {
       }
     }
   }
-  return { kind: "explore", nodes, edges, ambiguous };
+  const languages = [...new Set(graphs.flatMap(g => g.files.map(f => f.language)))];
+  return { kind: "explore", languages, nodes, edges, ambiguous };
 }
 
 export function describe(graphs, symbol, from) {

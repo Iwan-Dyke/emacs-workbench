@@ -169,9 +169,10 @@ test("the explorer uses the same saved edges, registrations and language boundar
   track(cwd);
   const result = trace(cwd,"--explore");
   assert.equal(result.status,0,result.stderr);
-  const {version,kind,scope,nodes,edges} = JSON.parse(result.stdout);
+  const {version,kind,scope,nodes,edges,languages} = JSON.parse(result.stdout);
   assert.equal(version,1);
   assert.equal(kind,"explore");
+  assert.deepEqual(languages.sort(), ["elisp","python"]);
   assert.ok(scope.includes("other.py"));
   assert.ok(!result.stdout.includes("never-run"));
   const paths = edges.map(([a,b]) => [scope[nodes[a][0]],nodes[a][2],nodes[b][2]]);
@@ -330,12 +331,15 @@ test("Doom leader bindings supply distinct evidence without inventing synchronou
 
 test("ERT stubs neither hide real definitions nor introduce callers", async () => {
   const graph = await extractGraph([
-    { path:"a.el", content:"(defun a () (b)) (defun b () t) (defun c () t)" },
+    { path:"a.el", content:"(defun a () (b)) (defun b () (external)) (defun c () t)" },
+    { path:"test/helper.el", content:"(defun external () t)\n(ert-deftest helper () (external))" },
     { path:"test/unit/test-a.el", content:"(unless (fboundp 'a) (defun a () (c)))" }
   ]);
   assert.equal(describe([graph],"a").target.file,"a.el");
   assert.deepEqual(describe([graph],"c").callers,[]);
   assert.deepEqual(describe([graph],"b").callers.map(d => d.name),["a"]);
+  assert.deepEqual(describe([graph],"b").callees,[]);
+  assert.deepEqual(describe([graph],"external").relatedTests.map(d => d.name),["test/helper"]);
 });
 
 test("ambiguous bridges cannot connect otherwise unrelated symbols", async () => {
