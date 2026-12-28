@@ -5,7 +5,7 @@
 (require 'workbench-chiasmus-file
          (expand-file-name "chiasmus-file" (file-name-directory (macroexp-file-name))))
 
-(cl-defstruct workbench-graph-view layout camera all inspection target cards facts)
+(cl-defstruct workbench-graph-view layout camera all inspection target cards facts area)
 (defvar-local workbench-graph--display nil "Hit regions and geometry of the current view.")
 (defvar-local workbench-graph--views nil "Views by level. A nil camera fits the entire layout.")
 (defvar-local workbench-graph--pinch nil)
@@ -140,17 +140,20 @@ MINIMUM is the smallest initial scale for legible file labels."
     (let* ((layout (workbench-graph-view-layout state))
            (link (plist-get page :relation))
            (inspection (workbench-graph-view-inspection state))
+           (previous (workbench-graph-view-area state))
+           (box (gethash target (workbench-graph-layout-boxes layout)))
            (w (nth 2 area)) (h (nth 3 area))
            (camera (workbench-graph-camera layout w h (workbench-graph-view-camera state))))
-      ;; Follow a new keyboard selection. Returning from a detail preserves
-      ;; the previous view, even if the user panned away from the selection.
-      (when (and (not (eq target (workbench-graph-view-target state)))
-                 (workbench-graph-view-camera state)
-                 (not (workbench-graph--visible-p (gethash target (workbench-graph-layout-boxes layout))
-                                                  camera w h)))
+      ;; Follow keyboard selection and keep it visible through a resize.
+      ;; Respect deliberate pans away from the selection.
+      (when (and (workbench-graph-view-camera state)
+                 (or (not (eq target (workbench-graph-view-target state)))
+                     (and previous (not (equal area previous))
+                          (workbench-graph--visible-p box camera (nth 2 previous) (nth 3 previous))))
+                 (not (workbench-graph--visible-p box camera w h)))
         (setq camera (workbench-graph-frame-node layout target w h (aref camera 2)))
         (setf (workbench-graph-view-camera state) camera))
-      (setf (workbench-graph-view-target state) target)
+      (setf (workbench-graph-view-target state) target (workbench-graph-view-area state) area)
       ;; Inspecting a link is temporary. TAB back restores even a custom pan.
       (unless (equal link (car inspection)) (setf (workbench-graph-view-inspection state) nil))
       (list :level level :layout layout :area area :all (workbench-graph-view-all state)

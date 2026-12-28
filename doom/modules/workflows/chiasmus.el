@@ -711,6 +711,8 @@ With SELECTION use the keyboard selection even during a pointer preview."
   "Resize this popup's entire interface, independently of diagram zoom."
   (interactive (list (pcase (event-basic-type last-command-event) (?- -10) (?0 0) (_ 10))))
   (let ((page (workbench-chiasmus--require-page)))
+    (when (and workbench-chiasmus--text (not (zerop step)))
+      (user-error "Text uses the editor or terminal font. Use + and - to zoom a map"))
     (workbench-graph-resize-ui (selected-window) (or (memq (plist-get page :level) '(repo folder flow))
                                                      (workbench-graph-file-map-p page)) step)
     (workbench-chiasmus--redraw)))

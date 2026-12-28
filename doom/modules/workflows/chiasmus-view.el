@@ -51,19 +51,27 @@ Keep the pixel budget and hit coordinates independent of the UI size."
       (when (and density (>= cap (max .70 (* .031 font))))
         (list w h scale (if (> (* w h density density) 8600000) 1 density))))))
 
+(defun workbench-graph--shown-percent (geometry map fit)
+  "Return the actual interface percentage after fitting to this window."
+  (let* ((workbench-graph--ui-percent 100)
+         (auto (nth 2 (workbench-graph-fit geometry map))))
+    (round (* 100 (/ (nth 2 fit) auto)))))
+
 (defun workbench-graph-resize-ui (window map step)
   "Change UI size by STEP in WINDOW, or restore automatic sizing at zero.
 Do not accumulate invisible steps beyond the fit limit."
-  (let* ((geometry (workbench-graph--geometry window))
-         (before (nth 2 (workbench-graph-fit geometry map)))
-         (next (if (zerop step) 100 (max 70 (min 150 (+ workbench-graph--ui-percent step)))))
-         (after (let ((workbench-graph--ui-percent next))
-                  (nth 2 (workbench-graph-fit geometry map)))))
-    (cond ((zerop step) (setq workbench-graph--ui-percent 100))
-          ((not before) (user-error "Text uses the editor or terminal font"))
-          ((and (= before after) (>= (abs (- next 100)) (abs (- workbench-graph--ui-percent 100))))
-           (message "At the size limit for this window. z 0 restores automatic size"))
-          (t (setq workbench-graph--ui-percent next)))))
+  (if (zerop step) (setq workbench-graph--ui-percent 100)
+    (let* ((geometry (workbench-graph--geometry window))
+           (fit (or (workbench-graph-fit geometry map)
+                    (user-error "Text uses the editor or terminal font")))
+           ;; A size requested on a larger monitor may be well above the current cap.
+           (shown (workbench-graph--shown-percent geometry map fit))
+           (next (max 70 (min 150 (+ (* 10 (round shown 10)) step))))
+           (after (let ((workbench-graph--ui-percent next))
+                    (nth 2 (workbench-graph-fit geometry map)))))
+      (if (= (nth 2 fit) after)
+          (message "At the size limit for this window. z 0 restores automatic size")
+        (setq workbench-graph--ui-percent next)))))
 
 (defun workbench-graph-clear ()
   "Release any backing image, hit map and source preview."
@@ -95,9 +103,8 @@ Do not accumulate invisible steps beyond the fit limit."
     (when flow (setq page (workbench-flow-visible page)))
     (when graph
       (when fit
-        (let ((auto (let ((workbench-graph--ui-percent 100))
-                      (nth 2 (workbench-graph-fit geometry (or map flow local))))))
-          (setq page (append (list :ui-percent (round (* 100 (/ (nth 2 fit) auto)))) page))))
+        (setq page (append (list :ui-percent (workbench-graph--shown-percent geometry (or map flow local) fit))
+                           page)))
       (when (and (eq (workbench-graph-filter graph) 'observed)
                  (not (alist-get 'observed (workbench-graph-totals graph))))
         (push "No calls recorded yet. Press o to observe." page)
