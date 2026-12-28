@@ -213,8 +213,10 @@
      ("q" workbench/chiasmus-hide "Return from Chiasmus to the editor")
      ("RET" workbench/chiasmus-enter "Enter the selected card or follow a link" "drill in level")
      ("DEL" workbench/chiasmus-up "Back one level" "backspace parent" "<backspace>")
-     ("p" workbench/chiasmus-down "Inspect the code behind a link" "example file definition evidence")
-     ("s" workbench/chiasmus-open "Go to the selected source" "jump editor"))
+     ("p" workbench/chiasmus-preview "Expand or collapse code, or inspect a link" "preview example definition")
+     ("<prior>" workbench/chiasmus-page "Previous page of expanded code" "page up")
+     ("<next>" workbench/chiasmus-page "Next page of expanded code" "page down")
+     ("s" workbench/chiasmus-source "Open the previewed source" "jump editor"))
     (workbench-slide-library-mode
      ("/" workbench-slide-library-search "Find a presentation" "search slides deck PowerPoint Org Slidev")
      ("j" workbench-slide-library-next "Next slide library row")

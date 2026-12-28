@@ -94,6 +94,7 @@ exclusive = {
     "workbench-cc--data", "workbench-cc--latest-refresh", "workbench-context--share",
     "workbench-trace--scope", "workbench-trace-source--request",
     "workbench-chiasmus--scope", "workbench-chiasmus--page", "workbench-chiasmus--link-origin",
+    "workbench-chiasmus--reader", "workbench-graph--dwell",
     "workbench-graph--views", "workbench-graph--pinch",
     "workbench-web--tabs", "workbench-slides--deck",
     "workbench-slide-library--rows", "workbench-slide-library--children",
@@ -188,6 +189,7 @@ check("trace-view", forbid=("trace", "ai-context", "project-context"))
 check("trace-source", forbid=("trace", "chiasmus", "ai-context"))
 check("chiasmus-evidence", allow=())
 check("chiasmus-model", allow={workflow("chiasmus-evidence")})
+check("chiasmus-source", allow={workflow("chiasmus-model"), workflow("trace-source")})
 check("chiasmus-observe", forbid=("chiasmus", "chiasmus-view", "chiasmus-canvas", "chiasmus-map",
                                   "chiasmus-text", "trace", "ai-context"))
 # The terminal map and Canvas share layout, links and camera without depending

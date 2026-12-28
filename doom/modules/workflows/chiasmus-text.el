@@ -211,7 +211,38 @@
       (workbench-graph-text--keys page w))
     view))
 
+(defun workbench-graph-text--code (page limit line action)
+  "Write up to LIMIT numbered lines using LINE, with ACTION on click."
+  (if-let* ((lines (plist-get page :lines)))
+      (let ((start (plist-get (or (plist-get page :preview) (plist-get page :choice)) :line)))
+        (cl-loop for s in (seq-take lines limit) for i from (or (plist-get page :first) start)
+                 do (funcall line (format "%5d  %s" i s)
+                             (if (= i start) 'font-lock-function-name-face 'default) action)))
+    (funcall line "Source unavailable or changed. Refresh with r" 'warning)))
+
+(defun workbench-graph-text--reader (page window)
+  "Use the whole terminal for the definition, preserving the underlying list."
+  (let* ((width (max 1 (- (window-body-width window) 3)))
+         (item (plist-get page :preview))
+         (fact (workbench-graph-step-fact page item (plist-get page :preview-side))))
+    (cl-labels ((line (label face &optional action)
+                  (insert "  " (propertize (truncate-string-to-width label width nil nil "…")
+                                           'face face 'workbench-graph-item action) "\n")))
+      (line (concat "Code   " (plist-get item :name)) 'bold)
+      (line (workbench-graph-at item t) 'font-lock-function-name-face 'source)
+      (line (string-join (delq nil (list (workbench-graph-code-label page)
+                                         (and fact (workbench-graph-fact-label fact))
+                                         (plist-get page :status))) "   ") 'shadow)
+      (line (if (< width 69) "j/k scroll  h/l pan  BS back  s open  q hide"
+              "j/k scroll   h/l pan   PgUp/PgDn   BS back   s source   q hide") 'help-key-binding)
+      (workbench-graph-text--code page (length (plist-get page :lines)) #'line 'source))))
+
 (defun workbench-graph-text-details (page window)
+  "Show the expanded reader or the selected card and its context."
+  (if (plist-get page :reading) (workbench-graph-text--reader page window)
+    (workbench-graph-text--index page window)))
+
+(defun workbench-graph-text--index (page window)
   "Keep the selected definition, source and impact counts in WINDOW."
   (let* ((graph (plist-get page :graph)) (level (plist-get page :level))
          (target (plist-get page :target)) (choice (plist-get page :choice))
@@ -231,8 +262,8 @@
                            ('file (if narrow "File" "Definitions")) (_ "Function"))
                     (workbench-graph-filter-label graph)
                     (if narrow "" (concat "   " (plist-get page :project)))) 'bold)
-      (line (if narrow "hjkl move  RET in  BS back  s source  q hide"
-              "hjkl move   RET enter   BS back   s source   i impact   q hide") 'help-key-binding)
+      (line (if narrow "hjkl move  RET in  BS back  p code  q hide"
+              "hjkl move   RET enter   BS back   p code   s source   q hide") 'help-key-binding)
       (line (concat "? keys   -- Static  .. Possible  == Observed"
                     (cond (narrow "") ((< width 93) "   / find   r refresh")
                           (t "    / find   . cursor   r refresh   v view"))) 'shadow)
@@ -261,9 +292,10 @@
              (compact (or (eq level 'function) (< room (+ 9 links-height))))
              (body (- room (if compact 1 links-height)))
              (preferred (if (eq level 'function) 4 3))
-             (row-limit (max 1 (min (- body 2) (max preferred (- body 6)))))
+             (reserved (min 13 (max 6 (/ body 2))))
+             (row-limit (max 1 (min (- body 2) (max preferred (- body reserved)))))
              (rows (workbench-graph-rows page row-limit))
-             (preview (max 0 (min 5 (- body (length rows) 1)))))
+             (preview (max 0 (min 12 (- body (length rows) 1)))))
         (unless rows (line "No matching locations in this scope" 'shadow))
         (dolist (item rows)
           (let ((selected (eq item choice)) (kind (workbench-graph-step-kind page item)))
@@ -275,17 +307,15 @@
         (when choice
           (let* ((path (workbench-graph-at choice t)) (path-width (string-width path))
                  (fact (workbench-graph-step-fact page choice))
-                 (prefix (cond ((not fact) "Saved source   ")
+                 (prefix (cond ((plist-get page :excerpt) "Excerpt   ")
+                               ((not fact) "Saved source   ")
                                ((eq level 'impact) "First hop   ")
                                (narrow "") (t (concat (workbench-graph-fact-label fact) "   "))))
                  (space (- width (length prefix))))
             (line (concat prefix (if (<= path-width space) path
                                    (concat "…" (truncate-string-to-width path path-width (1+ (- path-width space))))))
-                  'font-lock-function-name-face 'open))
-          (if-let* ((lines (plist-get page :lines)))
-              (cl-loop for s in (seq-take lines preview) for i from (plist-get choice :line)
-                       do (line (format "%4d   %s" i s) 'default 'open))
-            (line "Source unavailable or changed. Refresh with r" 'warning)))
+                  'font-lock-function-name-face 'preview))
+          (workbench-graph-text--code page preview #'line 'preview))
         (if compact
             (line (mapconcat #'count-label groups "    ") 'bold)
           (dolist (group groups)

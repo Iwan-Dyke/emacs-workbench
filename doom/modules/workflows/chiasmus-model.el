@@ -177,6 +177,11 @@ For a folder or file, start at every definition and exclude internal links."
   '((:tests . "Candidate tests") (:direct . "Direct callers")
     (:indirect . "Indirect callers") (:events . "Hooks and keys")))
 
+(defun workbench-graph-callers (graph target)
+  "Callers shown for TARGET in the flow. Tests appear under impact."
+  (seq-remove (lambda (link) (eq 'test (plist-get (car link) :kind)))
+              (gethash target (workbench-graph-incoming graph))))
+
 (defun workbench-graph-page (page focus level previous step &optional section column)
   "Project PAGE's graph onto LEVEL with a new FOCUS trail.
 PREVIOUS identifies the scope of an impact query. STEP picks a neighbour
@@ -185,10 +190,9 @@ A fresh snapshot starts with just a :graph."
   (let* ((graph (plist-get page :graph))
          (base (if (eq level 'impact) previous level))
          (target (pcase base ('repo (car focus)) ('folder (cadr focus)) (_ (nth 2 focus))))
-         (incoming (gethash target (workbench-graph-incoming graph)))
          (left (if (memq level '(file function))
-                   (seq-remove (lambda (link) (eq 'test (plist-get (car link) :kind))) incoming)
-                 incoming))
+                   (workbench-graph-callers graph target)
+                 (gethash target (workbench-graph-incoming graph))))
          (right (gethash target (workbench-graph-outgoing graph)))
          ;; Do not walk the transitive closure while browsing the map.
          (impact (and target
@@ -275,6 +279,16 @@ A fresh snapshot starts with just a :graph."
     (if-let* ((line (plist-get item :line)))
         (format "%s:%d" (if full path (file-name-nondirectory path)) line)
       path)))
+
+(defun workbench-graph-code-label (page)
+  "Describe the visible saved range, distinguishing unknown end lines."
+  (let ((total (plist-get page :total)) (start (plist-get page :row))
+        (visible (length (plist-get page :lines))))
+    (when total
+      (concat (when (plist-get page :excerpt) "Excerpt · ")
+              (if (< visible total) (format "%d–%d / %d" (1+ start) (+ start visible) total)
+                (format "%d line%s" total (if (= total 1) "" "s")))
+              (when (> (plist-get page :col) 0) (format " · col %d" (1+ (plist-get page :col))))))))
 
 (defun workbench-graph-summary (graph item)
   (let ((n (length (workbench-graph-members graph item))))

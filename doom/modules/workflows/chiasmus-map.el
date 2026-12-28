@@ -5,11 +5,6 @@
 (require 'workbench-chiasmus-viewport
          (expand-file-name "chiasmus-viewport" (file-name-directory (macroexp-file-name))))
 
-(defun workbench-map--button (x y width text action &optional on)
-  (workbench-map--box x (- y 17) width 34 (if on :on :card) 7 (if on :active :edge))
-  (workbench-map--label x y text 9 (if on :active :body) width 'centre)
-  (workbench-map--hit x (- y 18) width 36 action))
-
 (defun workbench-map--name (item x y width font colour)
   "Keep distinctive labels on both large and compact map nodes."
   (let ((name (workbench-graph-node-name item width (lambda (s) (workbench-map--width font s)))))

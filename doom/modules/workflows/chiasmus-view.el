@@ -39,10 +39,18 @@
 
 (defun workbench-graph-clear ()
   "Release any backing image, hit map and source preview."
+  (workbench-graph-track-cards nil)
   (let ((inhibit-read-only t))
     (erase-buffer)
     (setq workbench-graph--display nil workbench-graph--size nil)
     (set-buffer-modified-p nil)))
+
+(defun workbench-graph-code-size (window text expanded)
+  "Size of a saved code slice in rows and monospace columns."
+  (if (and (not text) (workbench-graph-fit (workbench-graph--geometry window)))
+      (if expanded '(24 . 100) '(8 . 100))
+    (cons (if expanded (max 1 (min 200 (- (window-body-height window) 6))) 12)
+          (max 8 (- (window-body-width window) 11)))))
 
 (defun workbench-graph-display (window text notice page)
   "Render PAGE in WINDOW. Respect forced TEXT and use NOTICE while loading."
@@ -82,6 +90,8 @@
                 (workbench-graph-text-map
                  (plist-put page :can-switch (workbench-graph-fit geometry t)) window)))
      (t (workbench-graph-text-details page window)))
+    (workbench-graph-track-cards
+     (and (not map) (not (plist-get page :reading)) (plist-get workbench-graph--display :image)))
     (goto-char (point-min))
     (set-window-start window (point-min))
     (set-window-hscroll window 0)

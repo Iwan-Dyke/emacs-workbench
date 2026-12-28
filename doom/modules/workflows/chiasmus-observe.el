@@ -4,24 +4,15 @@
          (expand-file-name "chiasmus-model" (file-name-directory (macroexp-file-name))))
 (require 'workbench-trace-source
          (expand-file-name "trace-source" (file-name-directory (macroexp-file-name))))
+(require 'workbench-chiasmus-source
+         (expand-file-name "chiasmus-source" (file-name-directory (macroexp-file-name))))
 (declare-function +workspace-current "ext:workspaces")
 
 (defvar workbench-graph-observe--active nil "Dynamically bound during one synchronous observation.")
 
 (defun workbench-graph-observe-verify (graph scope since path)
   "Verify PATH against the current profile and the exact text parsed for GRAPH."
-  (let* ((expected (plist-get (workbench-graph-find graph path) :hash))
-         (name (and expected (workbench-trace-source-file scope path since))))
-    (unless (and name
-                 (with-temp-buffer
-                   (set-buffer-multibyte nil)
-                   (insert-file-contents-literally name nil 0 2000001)
-                   ;; The adapter's UTF-8 decoder strips one leading BOM.
-                   (goto-char (point-min))
-                   (when (looking-at-p "\357\273\277") (forward-char 3))
-                   (equal expected (secure-hash 'sha256 (current-buffer) (point) (point-max)))))
-      (user-error "Recording does not match saved code. Refresh with r"))
-    name))
+  (with-temp-buffer (workbench-graph-insert-source graph scope since path t)))
 
 (defun workbench-graph-observe--source (path)
   "Return the canonical saved source for a local Lisp load-history PATH."

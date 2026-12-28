@@ -7,6 +7,8 @@
          (expand-file-name "trace-source" (file-name-directory (macroexp-file-name))))
 (require 'workbench-chiasmus-model
          (expand-file-name "chiasmus-model" (file-name-directory (macroexp-file-name))))
+(require 'workbench-chiasmus-source
+         (expand-file-name "chiasmus-source" (file-name-directory (macroexp-file-name))))
 (require 'workbench-chiasmus-observe
          (expand-file-name "chiasmus-observe" (file-name-directory (macroexp-file-name))))
 (require 'workbench-chiasmus-view
@@ -37,6 +39,7 @@
 (defvar-local workbench-chiasmus--link-origin nil "Recent pages before following links in this snapshot.")
 (defvar-local workbench-chiasmus--notice nil)
 (defvar-local workbench-chiasmus--text nil)
+(defvar-local workbench-chiasmus--reader nil "Expanded code position, never the source text.")
 
 (defun workbench-chiasmus--context ()
   "Resolve the requested checkout or saved source, without starting services."
@@ -85,25 +88,26 @@
             (setq saved t)))))
     (cond (saved "Saved changes · r refresh") (dirty "Unsaved edits excluded"))))
 
-(defun workbench-chiasmus--preview (item)
-  "Read a few saved lines of ITEM without visiting the file or running modes."
-  (condition-case nil
-      (let* ((line (or (plist-get item :line) 1))
-             (end (or (plist-get item :end) 0))
-             (file (workbench-trace-source-file
-                    workbench-chiasmus--scope (plist-get item :file) workbench-chiasmus--started)))
-        (with-temp-buffer
-          (set-buffer-multibyte nil)
-          (insert-file-contents-literally file nil 0 2000000)
-          (workbench-trace--line line)
-          (cl-loop for n from line below (+ line 9) until (or (eobp) (and (> end 0) (> n end)))
-                   collect (let* ((stop (min (line-end-position) (+ (point) 600)))
-                                  (s (decode-coding-string (buffer-substring (point) stop) 'utf-8)))
-                             (replace-regexp-in-string "[[:cntrl:]]" " " s))
-                   do (forward-line 1))))
-    (error nil)))
+(defun workbench-chiasmus--preview (window page hover)
+  "Build a temporary preview without moving PAGE's keyboard selection."
+  (unless (eq page (plist-get workbench-chiasmus--reader :page))
+    (setq workbench-chiasmus--reader nil))
+  (when (memq (plist-get page :level) '(file function impact))
+    (let* ((reader workbench-chiasmus--reader)
+           (item (or (plist-get reader :item) (cadr hover) (plist-get page :choice)))
+           (side (cond (reader (plist-get reader :side)) (hover (nth 2 hover))
+                       (t (plist-get page :column))))
+           (size (workbench-graph-code-size window workbench-chiasmus--text reader))
+           (slice (and item (workbench-graph-source-slice
+                             (plist-get page :graph) workbench-chiasmus--scope workbench-chiasmus--started
+                             item size (plist-get reader :row) (plist-get reader :col)))))
+      (when reader
+        (setf (plist-get reader :row) (or (plist-get slice :row) 0)
+              (plist-get reader :col) (or (plist-get slice :col) 0)
+              (plist-get reader :rows) (car size)))
+      (append (list :preview item :preview-side side :hover hover :reading (and reader t)) slice))))
 
-(defun workbench-chiasmus--redraw ()
+(defun workbench-chiasmus--redraw (&optional hover)
   "Paint only a live owner's window. Never start a graph job here."
   (when-let* ((scope workbench-chiasmus--scope)
               (frame (workbench-context--scope-frame scope))
@@ -115,9 +119,8 @@
           (setq workbench-chiasmus--page nil workbench-chiasmus--link-origin nil
                 workbench-chiasmus--notice "Project exclusions changed. Refresh with r"))
         (let* ((page workbench-chiasmus--page)
-               (graph (plist-get page :graph))
-               (preview (and (memq (plist-get page :level) '(file function impact))
-                             (plist-get page :choice))))
+               (graph (plist-get page :graph)))
+          (unless page (setq workbench-chiasmus--reader nil))
           (workbench-graph-display
            window workbench-chiasmus--text workbench-chiasmus--notice
            (when page
@@ -125,8 +128,8 @@
                            :status (workbench-chiasmus--status graph)
                            :scope-action (and workbench-chiasmus--anchor
                                               (if workbench-chiasmus--source-only
-                                                  "M   Map all languages" "M   Source language only"))
-                           :lines (and preview (workbench-chiasmus--preview preview)))
+                                                  "M   Map all languages" "M   Source language only")))
+                     (workbench-chiasmus--preview window page hover)
                      page))))))))
 
 (defun workbench-chiasmus--select (level focus &optional step section column)
@@ -276,6 +279,36 @@
 (defun workbench/chiasmus-next (count) (interactive "p") (workbench-chiasmus--move count))
 (defun workbench/chiasmus-previous (count) (interactive "p") (workbench-chiasmus--move (- count)))
 
+(defun workbench/chiasmus-preview (&optional selection)
+  "Expand the displayed definition in place, or return to its card.
+With SELECTION use the keyboard selection even during a pointer preview."
+  (interactive)
+  (let* ((page (workbench-chiasmus--require-page))
+         (hover (unless selection (plist-get workbench-graph--display :hover)))
+         (item (or (cadr hover) (plist-get page :choice))))
+    (cond
+     ((plist-get page :relation) (workbench/chiasmus-down))
+     ((not (plist-get item :line)) (user-error "Select a definition or inspect a link with Tab"))
+     (t
+      (setq workbench-chiasmus--reader
+            (unless workbench-chiasmus--reader
+              (list :page page :item item :side (if hover (nth 2 hover) (plist-get page :column))
+                    :row 0 :col 0 :rows 1)))
+      (workbench-chiasmus--redraw)))))
+
+(defun workbench-chiasmus--scroll (rows &optional columns)
+  (let ((reader workbench-chiasmus--reader))
+    (cl-incf (plist-get reader :row) rows)
+    (cl-incf (plist-get reader :col) (or columns 0))
+    (workbench-chiasmus--redraw)))
+
+(defun workbench/chiasmus-page (direction)
+  "Scroll one page of code, retaining one line of context."
+  (interactive (list (if (eq last-command-event 'prior) -1 1)))
+  (workbench-chiasmus--require-page)
+  (unless workbench-chiasmus--reader (user-error "Expand code with p first"))
+  (workbench-chiasmus--scroll (* direction (max 1 (1- (plist-get workbench-chiasmus--reader :rows))))))
+
 (defun workbench/chiasmus-direction (direction)
   "Move in DIRECTION within the current level.  Arrows and hjkl are equivalent."
   (interactive
@@ -287,6 +320,9 @@
          (vertical (memq direction '(up down)))
          (step (if (memq direction '(up left)) -1 1)))
     (cond
+     (workbench-chiasmus--reader
+      (if vertical (workbench-chiasmus--scroll step)
+        (workbench-chiasmus--scroll 0 (* 8 step))))
      ((plist-get page :relation)
       (if vertical (workbench-chiasmus--move step) (workbench/chiasmus-example step)))
      ((memq level '(repo folder))
@@ -310,6 +346,7 @@
 (defun workbench/chiasmus-up ()
   (interactive)
   (cond
+   (workbench-chiasmus--reader (workbench/chiasmus-preview))
    ((plist-get (workbench-chiasmus--require-page) :relation) (workbench-chiasmus--inspect nil))
    (workbench-chiasmus--link-origin
     (setq workbench-chiasmus--page (pop workbench-chiasmus--link-origin))
@@ -337,11 +374,12 @@
   (interactive)
   (let* ((page (workbench-chiasmus--require-page))
          (level (plist-get page :level)))
-    (if (or (plist-get page :relation) (eq level 'impact)
-            (and (eq level 'file) (not (plist-get page :choice)))
-            (and (eq level 'function) (not (plist-get page :column))))
-        (workbench/chiasmus-open)
-      (workbench/chiasmus-down))))
+    (cond (workbench-chiasmus--reader (workbench/chiasmus-source))
+          ((or (plist-get page :relation) (eq level 'impact)
+               (and (eq level 'file) (not (plist-get page :choice))))
+           (workbench/chiasmus-open))
+          ((and (eq level 'function) (not (plist-get page :column))) (workbench/chiasmus-preview t))
+          (t (workbench/chiasmus-down)))))
 
 (defun workbench/chiasmus-map ()
   "Return to the full folder map, retaining the current path."
@@ -413,6 +451,7 @@
 
 (defun workbench-chiasmus--cleanup ()
   (workbench-trace-source-cancel)
+  (workbench-graph-track-cards nil)
   (workbench-view--cancel-resize)
   (when (eq (gethash workbench-chiasmus--key workbench-chiasmus--buffers) (current-buffer))
     (remhash workbench-chiasmus--key workbench-chiasmus--buffers)
@@ -437,6 +476,7 @@
   (interactive)
   (workbench-chiasmus--require-owner)
   (let ((origin workbench-chiasmus--origin))
+    (setq workbench-chiasmus--reader nil)
     (workbench-trace-source-cancel)
     (workbench-view--cancel-resize)
     (workbench-graph-clear)
@@ -500,27 +540,35 @@
   "Enter the selected group or return to the editor at a verified source line."
   (interactive)
   (let* ((page (workbench-chiasmus--require-page))
-         (level (plist-get page :level))
-         (item (or (plist-get page :choice)
-                   (and (eq level 'file) (cadr (plist-get page :focus))))))
+         (level (plist-get page :level)))
     (cond ((plist-get page :relation)
            (workbench-chiasmus--follow level (cadr (plist-get page :relation))))
           ((memq level '(repo folder)) (workbench/chiasmus-down))
-          ((not item) (user-error "No location selected"))
-          (t
-           (pcase-let ((`(,buffer . ,position)
-                        (workbench-trace-source-location
-                         workbench-chiasmus--scope (plist-get item :file)
-                         (or (plist-get item :line) 1) workbench-chiasmus--started
-                         (lambda ()
-                           (unless (eq page (workbench-chiasmus--require-page))
-                             (user-error "Selection changed. Choose a location again"))))))
-             (workbench/chiasmus-hide)
-             (when (or (window-dedicated-p) (derived-mode-p 'vterm-mode))
-               (select-window (workbench-popup-primary-window)))
-             (xref-push-marker-stack)
-             (switch-to-buffer buffer)
-             (goto-char position))))))
+          (t (workbench/chiasmus-source t)))))
+
+(defun workbench/chiasmus-source (&optional selection)
+  "Open the previewed source, or the keyboard SELECTION, in the editor."
+  (interactive)
+  (let* ((page (workbench-chiasmus--require-page))
+         (item (or (plist-get workbench-chiasmus--reader :item)
+                   (unless selection (cadr (plist-get workbench-graph--display :hover)))
+                   (plist-get page :choice)
+                   (and (eq (plist-get page :level) 'file) (cadr (plist-get page :focus))))))
+    (unless (and item (not (eq 'folder (plist-get item :kind))))
+      (user-error "Select a file or definition first"))
+    (pcase-let ((`(,buffer . ,position)
+                 (workbench-trace-source-location
+                  workbench-chiasmus--scope (plist-get item :file)
+                  (or (plist-get item :line) 1) workbench-chiasmus--started
+                  (lambda ()
+                    (unless (eq page (workbench-chiasmus--require-page))
+                      (user-error "Selection changed. Choose a location again"))))))
+      (workbench/chiasmus-hide)
+      (when (or (window-dedicated-p) (derived-mode-p 'vterm-mode))
+        (select-window (workbench-popup-primary-window)))
+      (xref-push-marker-stack)
+      (switch-to-buffer buffer)
+      (goto-char position))))
 
 (defun workbench/chiasmus-camera (action &optional pos)
   "Pan, centre, fit or zoom the current map without changing the selection."
@@ -545,7 +593,17 @@
   (workbench-chiasmus--require-page)
   (if (workbench-graph-wheel event) (workbench-chiasmus--redraw)
     (unless (eq (event-basic-type event) 'pinch)
-      (workbench-chiasmus--move (if (memq (event-basic-type event) '(mouse-4 wheel-up)) -1 1)))))
+      (let ((step (if (memq (event-basic-type event) '(mouse-4 wheel-up)) -1 1)))
+        (if workbench-chiasmus--reader (workbench-chiasmus--scroll (* step 3))
+          (workbench-chiasmus--move step))))))
+
+(defun workbench/chiasmus-hover (event)
+  "Preview a function under the pointer without selecting or following it."
+  (interactive "e")
+  (when (and (plist-get workbench-graph--display :image) (not workbench-chiasmus--reader)
+             (memq (plist-get workbench-chiasmus--page :level) '(file function impact))
+             (workbench-chiasmus--owner-p))
+    (workbench-graph-hover (event-start event) #'workbench-chiasmus--redraw)))
 
 (defun workbench/chiasmus-press (event)
   "Keep a drag distinct from a click, even when starting over a node."
@@ -567,6 +625,12 @@
         (cond ((null hit) nil)
               ((eq hit 'hide) (workbench/chiasmus-hide))
               ((eq hit 'open) (workbench/chiasmus-open))
+              ((eq hit 'preview) (workbench/chiasmus-preview))
+              ((eq hit 'source) (workbench/chiasmus-source))
+              ((eq (car-safe hit) :card)
+               (if (eq level 'file)
+                   (workbench-chiasmus--select 'file (workbench-graph-focus (plist-get page :graph) (cadr hit)))
+                 (workbench-chiasmus--select level (plist-get page :focus) (cadr hit) nil (nth 2 hit))))
               ((eq hit 'inspect) (workbench/chiasmus-section))
               ((eq hit 'example) (workbench/chiasmus-down))
               ((eq hit 'links) (workbench/chiasmus-links))
@@ -601,7 +665,8 @@
  workbench-chiasmus-mode-map
  '((("h" "j" "k" "l" "<left>" "<down>" "<up>" "<right>") workbench/chiasmus-direction)
    ("RET" workbench/chiasmus-enter) (("DEL" "<backspace>") workbench/chiasmus-up)
-   ("p" workbench/chiasmus-down) ("s" workbench/chiasmus-open) ("i" workbench/chiasmus-impact)
+   ("p" workbench/chiasmus-preview) ("s" workbench/chiasmus-source) ("i" workbench/chiasmus-impact)
+   (("<prior>" "<next>") workbench/chiasmus-page)
    ("m" workbench/chiasmus-map) ("M" workbench/chiasmus-languages) ("." workbench/chiasmus-here)
    ("a" workbench/chiasmus-links)
    ("e" workbench/chiasmus-evidence) ("o" workbench/chiasmus-observe)
@@ -612,6 +677,7 @@
    (("/" "f") workbench/chiasmus-find) (("r" "g") workbench/chiasmus-refresh)
    ("?" workbench/find-action)
    (("v" "C-c v") workbench/chiasmus-toggle-text)
+   ("<mouse-movement>" workbench/chiasmus-hover)
    (("<wheel-up>" "<wheel-down>" "<mouse-4>" "<mouse-5>" "<pinch>") workbench/chiasmus-wheel)
    (("<down-mouse-1>" "<double-down-mouse-1>") workbench/chiasmus-press)
    ("<mouse-1>" workbench/chiasmus-click) ("q" workbench/chiasmus-hide))

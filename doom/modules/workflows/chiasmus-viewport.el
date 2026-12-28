@@ -7,6 +7,44 @@
 (defvar-local workbench-graph--display nil "Hit regions and geometry of the current view.")
 (defvar-local workbench-graph--views nil "Views by level. A nil camera fits the entire layout.")
 (defvar-local workbench-graph--pinch nil)
+(defvar-local workbench-graph--dwell nil "Pending (card . timer) for this popup only.")
+
+(defun workbench-graph-cancel-dwell ()
+  (when workbench-graph--dwell
+    (cancel-timer (cdr workbench-graph--dwell))
+    (setq workbench-graph--dwell nil)))
+
+(defun workbench-graph-track-cards (enabled)
+  "Discard pending pointer work when the display changes."
+  (workbench-graph-cancel-dwell)
+  (if enabled (setq-local track-mouse t) (kill-local-variable 'track-mouse)))
+
+(defun workbench-graph-hover (pos paint)
+  "Call PAINT once when the pointer rests on a new card at POS.
+The code panel keeps its current content while the pointer is over it.
+Never transfer a delayed event to a different view, window or frame."
+  (let* ((view workbench-graph--display)
+         (buffer (current-buffer)) (window (selected-window))
+         (hit (when (and (eq window (posn-window pos)) (posn-image pos))
+                (workbench-graph-hit pos)))
+         (shown (plist-get view :hover))
+         (card (cond ((eq hit 'preview) shown)
+                     ((eq (car-safe hit) :card) hit))))
+    (unless (and workbench-graph--dwell (equal card (car workbench-graph--dwell)))
+      (workbench-graph-cancel-dwell)
+      (unless (equal card shown)
+        (setq workbench-graph--dwell
+              (cons card
+                    (run-at-time
+                     0.11 nil
+                     (lambda ()
+                       (when (buffer-live-p buffer)
+                         (with-current-buffer buffer
+                           (setq workbench-graph--dwell nil)
+                           (when (and (eq view workbench-graph--display)
+                                      (eq window (selected-window))
+                                      (eq buffer (window-buffer window)))
+                             (funcall paint card))))))))))))
 
 (defun workbench-graph-reset-views ()
   (setq workbench-graph--views nil workbench-graph--pinch nil))
