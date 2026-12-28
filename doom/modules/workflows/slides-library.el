@@ -20,13 +20,7 @@
          (expand-file-name "slides-library-view" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-library-preview
          (expand-file-name "slides-library-preview" (file-name-directory (macroexp-file-name))))
-(defvar workbench-slide-library--notice)
 (defvar evil-normal-state-cursor)
-(declare-function workbench-slides--enter "slides")
-(declare-function workbench-slides--leave "slides")
-(declare-function workbench-slides--dismiss-import "slides")
-(declare-function workbench-slides--worker "slides-powerpoint")
-(declare-function workbench-slides--explain "slides-powerpoint")
 (declare-function workbench-async-cancel "../tools/async-eval")
 
 (defcustom workbench-slide-library-roots nil
@@ -345,6 +339,18 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
 (defun workbench-slide-library-next () (interactive) (workbench-slide-library--move 1))
 (defun workbench-slide-library-previous () (interactive) (workbench-slide-library--move -1))
 
+(defun workbench-slide-library-right ()
+  "Expand, move to the first child or show the current slide."
+  (interactive)
+  (let* ((row (workbench-slide-library--at-point)) (path (plist-get row :path)))
+    (if (or (gethash path workbench-slide-library--expanded)
+            (and (not (plist-get row :kind)) (equal path workbench-slide-library--deck)
+                 workbench-slide-library--pages))
+        (workbench-slide-library-next)
+      (if (and workbench-slide-library--notice (equal path workbench-slide-library--deck))
+          (workbench-slide-library--visit row t)
+        (workbench-slide-library-toggle)))))
+
 (defun workbench-slide-library-info ()
   "Show path and file details without logging them."
   (interactive)
@@ -362,35 +368,7 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
   (setq workbench-slide-library--help (not workbench-slide-library--help))
   (workbench-slide-library--render))
 
-(defun workbench-slide-library-quit ()
-  (interactive)
-  (cond (workbench-slide-library--help (workbench-slide-library-help))
-        (workbench-slide-library--notice (workbench-slide-library--fold-deck))
-        ((workbench-slide-library--close-preview))
-        (t (workbench-slides--leave))))
-
-(defconst workbench-slide-library--keys
-  (append workbench-panel-keys
-          '(("j" workbench-slide-library-next) ("<down>" workbench-slide-library-next)
-            ("k" workbench-slide-library-previous) ("<up>" workbench-slide-library-previous)
-            ("]" workbench-slide-library-next-page) ("[" workbench-slide-library-previous-page)
-            ("h" workbench-slide-library-left) ("<left>" workbench-slide-library-left)
-            ("l" workbench-slide-library-right) ("<right>" workbench-slide-library-right)
-            ("TAB" workbench-slide-library-toggle) ("<tab>" workbench-slide-library-toggle)
-            ("t" workbench-slide-library-toggle-list) ("T" workbench-slide-library-toggle-thumbnails)
-            ("<down-mouse-1>" ignore)
-            ("RET" workbench-slide-library-open) ("<mouse-1>" workbench-slide-library-click)
-            ("o" workbench-slides-open-file) ("/" workbench-slide-library-search)
-            ("f" workbench-slide-library-filter) ("s" workbench-slide-library-sort)
-            ("R" workbench-slide-library-scan-folder)
-            ("c" workbench-slide-library-clear) ("a" workbench-slide-library-add)
-            ("D" workbench-slide-library-forget) ("i" workbench-slide-library-info)
-            ("r" workbench-slide-library-refresh) ("?" workbench-slide-library-help)
-            ("q" workbench-slide-library-quit))))
-
 (defvar workbench-slide-library-mode-map (make-sparse-keymap))
-(workbench-view-bind-keys workbench-slide-library-mode-map workbench-slide-library--keys
-                          'workbench-slide-library-mode)
 
 (defvar evil-snipe-disabled-modes)
 (with-eval-after-load 'evil-snipe
@@ -435,27 +413,6 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
   (add-hook 'change-major-mode-hook #'workbench-slide-thumbnails--reset nil t)
   (add-hook 'kill-buffer-hook #'workbench-slide-library--stop nil t)
   (add-hook 'change-major-mode-hook #'workbench-slide-library--stop nil t))
-
-(defun workbench/open-slide-library ()
-  "Browse local presentations in the dedicated Slides workspace."
-  (interactive)
-  (let* ((returning (derived-mode-p 'workbench-slides-mode))
-         (origin (and returning (frame-parameter nil 'workbench-slides-from-library)))
-         (buffer (workbench-view-buffer workbench-slide-library--name 'workbench-slide-library-mode)))
-    (workbench-slides--enter)
-    (when (derived-mode-p 'workbench-slides-mode)
-      (workbench-slides--dismiss-import))
-    (workbench-slide-library--close-preview)
-    (set-frame-parameter nil 'workbench-slides-from-library nil)
-    (switch-to-buffer buffer)
-    (unless (derived-mode-p 'workbench-slide-library-mode)
-      (workbench-slide-library-mode))
-    ;; Visiting the workspace during startup should not restart its scan.
-    (if (and (or returning workbench-slide-library--scan)
-             workbench-slide-library--width
-             (equal workbench-slide-library--roots (workbench-slide-library--scan-roots)))
-        (workbench-slide-library--render (and (not (eq origin t)) origin))
-      (workbench-slide-library-refresh))))
 
 (provide 'workbench-slides-library)
 ;;; slides-library.el ends here

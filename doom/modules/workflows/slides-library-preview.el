@@ -9,36 +9,14 @@
          (expand-file-name "slides-library-view" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-thumbnails
          (expand-file-name "slides-thumbnails" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-viewer
+         (expand-file-name "slides-viewer" (file-name-directory (macroexp-file-name))))
 (declare-function hl-line-unhighlight "hl-line")
-(defvar workbench-slides--name)
-(defvar workbench-slides--deck)
-(defvar workbench-slides--index)
-(defvar workbench-slides--opening-file)
-(defvar workbench-slides--failure)
-(defvar workbench-slides--cache)
-(defvar workbench-slides--controls)
-(defvar workbench-slides--panel)
-
 (defvar-local workbench-slide-library--deck nil "Path of the one unfolded presentation.")
 (defvar-local workbench-slide-library--pages nil "Visible pages borrowed from the current viewer.")
 (defvar-local workbench-slide-library--playing nil "Zero-based page marked in the outline.")
 (defvar-local workbench-slide-library--notice nil "Pending or failed preview status.")
 (defvar-local workbench-slides--library nil "Library observing this viewer, if any.")
-(declare-function workbench/open-slide-library "slides-library")
-(declare-function workbench-slide-library-next "slides-library")
-(declare-function workbench-slides-mode "slides")
-(declare-function workbench-slides--go "slides")
-(declare-function workbench-slides--install "slides")
-(declare-function workbench-slides--read-saved "slides")
-(declare-function workbench-slides-reload "slides")
-(declare-function workbench-slides--powerpoint-p "slides-powerpoint")
-(declare-function workbench-slides--dismiss-import "slides")
-(declare-function workbench-slides--render "slides")
-(declare-function workbench-slides--resume-p "slides-powerpoint")
-(declare-function workbench-slides--retry-changed-p "slides-powerpoint")
-(declare-function workbench-slides--import "slides-powerpoint")
-(declare-function workbench-view-buffer "../tools/display")
-
 ;; Doom saves/restores writable window states when switching workspaces.
 ;; Only the boolean marker travels with the window, never a file path.
 (add-to-list 'window-persistent-parameters '(workbench-slide-preview . writable))
@@ -85,22 +63,9 @@ Never show the last good deck underneath a pending or failed file."
               (workbench-slide-library--render)))))))))
 
 (defun workbench-slide-library--detach ()
+  (remove-hook 'workbench-slides--after-render-hook #'workbench-slide-library--sync t)
   (workbench-slide-library--sync t)
   (setq workbench-slides--library nil))
-
-(defun workbench-slide-library--pair ()
-  "Return the live (LIBRARY . PREVIEW) split we created on this frame.
-Ignore windows repurposed by the user, even if a marker survived."
-  (let* ((here (selected-window))
-         (right (if (window-parameter here 'workbench-slide-preview)
-                    here (window-next-sibling here)))
-         (left (and right (window-prev-sibling right))))
-    (when (and (window-live-p left) (window-live-p right)
-               (window-parameter right 'workbench-slide-preview)
-               (eq (window-buffer right) (get-buffer workbench-slides--name))
-               (with-current-buffer (window-buffer right) (derived-mode-p 'workbench-slides-mode))
-               (with-current-buffer (window-buffer left) (derived-mode-p 'workbench-slide-library-mode)))
-      (cons left right))))
 
 (defun workbench-slide-library--close-preview ()
   "Return to the existing tree, leaving unrelated windows alone."
@@ -131,21 +96,6 @@ Ignore windows repurposed by the user, even if a marker survived."
                            (or (workbench-slide-library--selection) t))
       (delete-window (cdr pair))
       (switch-to-buffer viewer))))
-
-(defun workbench-slide-library-focus ()
-  "Focus the current slide in the tree without closing a preview."
-  (interactive)
-  (if-let* ((pair (workbench-slide-library--pair))) (select-window (car pair))
-    (workbench/open-slide-library))
-  (when workbench-slide-library--playing
-    (if-let* ((pos (gethash workbench-slide-library--playing workbench-slide-library--page-starts)))
-        (goto-char pos)
-      ;; A jump can cross a page boundary.  Respect an unrelated search.
-      (when (or (workbench-slide-library--tree-p)
-                (seq-some (lambda (row) (equal (plist-get row :path) workbench-slide-library--deck))
-                          (workbench-slide-library--visible)))
-        (workbench-slide-library--reveal workbench-slide-library--deck)
-        (workbench-slide-library--render (cons workbench-slide-library--deck workbench-slide-library--playing))))))
 
 (defun workbench-slide-library--preview-window (viewer)
   "Reuse our preview, or split only if both panes will be usable."
@@ -239,6 +189,7 @@ On narrow displays BROWSE loads the outline without replacing the tree."
         (with-current-buffer viewer
           (unless (derived-mode-p 'workbench-slides-mode) (workbench-slides-mode))
           (setq workbench-slides--library owner)
+          (add-hook 'workbench-slides--after-render-hook #'workbench-slide-library--sync nil t)
           (add-hook 'kill-buffer-hook #'workbench-slide-library--detach nil t)
           (add-hook 'change-major-mode-hook #'workbench-slide-library--detach nil t)
           (cond (pending (workbench-slides--render))
@@ -270,18 +221,6 @@ On narrow displays BROWSE loads the outline without replacing the tree."
     (cond ((or (null row) (plist-get row :kind)) (workbench-slide-library-open))
           ((equal path workbench-slide-library--deck) (workbench-slide-library--fold-deck))
           (t (workbench-slide-library--visit row t)))))
-
-(defun workbench-slide-library-right ()
-  "Expand, move to the first child or show the current slide."
-  (interactive)
-  (let* ((row (workbench-slide-library--at-point)) (path (plist-get row :path)))
-    (if (or (gethash path workbench-slide-library--expanded)
-            (and (not (plist-get row :kind)) (equal path workbench-slide-library--deck)
-                 workbench-slide-library--pages))
-        (workbench-slide-library-next)
-      (if (and workbench-slide-library--notice (equal path workbench-slide-library--deck))
-          (workbench-slide-library--visit row t)
-        (workbench-slide-library-toggle)))))
 
 (defun workbench-slide-library-left ()
   "Fold an open node or go to the parent, including across page breaks."

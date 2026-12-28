@@ -49,7 +49,6 @@ controllers = [
     knot_controllers,
     {"command-centre", "command-centre-canvas",
      "delivery", "delivery-actions", "delivery-people", "delivery-session"},
-    {"slides", "slides-library", "slides-library-preview", "slides-powerpoint"},
 ]
 for group in groups.values():
     if not any(group <= {workflow(name) for name in allowed} for allowed in controllers):
@@ -107,7 +106,8 @@ exclusive = {
     "workbench-slide-library--offset", "workbench-slide-library--total",
     "workbench-slide-library--deck", "workbench-slide-library--pages",
     "workbench-slide-library--playing", "workbench-slide-library--notice",
-    "workbench-slides--opening", "workbench-repos--statuses", "workbench-repos--scan-time",
+    "workbench-slides--opening", "workbench-slides--cache", "workbench-slides--rendering",
+    "workbench-slides--failure", "workbench-repos--statuses", "workbench-repos--scan-time",
     "workbench-repos--stale-reason", "workbench-repos--refresh-generation",
     "workbench-repos--fetch-in-progress", "workbench--recent-projects",
     "workbench--agent-workspace-buffer", "workbench--ai-launch-timer",
@@ -165,7 +165,10 @@ for module in ("slides-source", "slides-markdown"):
     check(module, allow=(workflow("slides-content"), workflow("slides-markdown")))
 for module in ("slides-typeset", "slides-charts"):
     check(module, forbid=("slides", "slides-canvas", "slides-library"))
-check("slides-export", forbid=("slides", "slides-library", "slides-powerpoint", "knot-reader"))
+check("slides-export", forbid=("slides", "slides-viewer", "slides-library", "slides-powerpoint", "knot-reader"))
+check("slides-powerpoint", forbid=("slides", "slides-viewer", "slides-library", "slides-library-preview"))
+check("slides-viewer", forbid=("slides", "slides-library", "slides-library-preview"))
+check("slides-library-preview", forbid=("slides", "slides-library"))
 check("slides-thumbnails", forbid=("slides", "slides-library", "slides-library-view",
                                   "slides-library-preview"))
 check("slides-library-view", forbid=("slides", "slides-library", "slides-library-preview"))

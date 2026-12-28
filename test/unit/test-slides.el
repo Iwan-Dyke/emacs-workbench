@@ -30,6 +30,28 @@
       (should-not (featurep 'workbench-slides))
       (should-not (featurep 'workbench-canvas-draw)))))
 
+(ert-deftest slides/text-viewer-needs-no-library-and-notifies-only-its-buffer ()
+  (workbench-test-fresh-emacs
+   '(progn
+      (workbench-test-load-module "modules/workflows/slides-viewer")
+      (let ((deck '(:slides [(:title "First") (:title "Second")]))
+            (seen nil))
+        (with-temp-buffer
+          (workbench-slides-mode)
+          (add-hook 'workbench-slides--after-render-hook
+                    (lambda () (push workbench-slides--index seen)) nil t)
+          (workbench-slides--install deck)
+          (workbench-slides--render)
+          (workbench-slides-next)
+          (should (string-search "Second" (buffer-string)))
+          (with-temp-buffer
+            (workbench-slides-mode)
+            (workbench-slides--install deck)
+            (workbench-slides--render)))
+        (should (equal seen '(1 0))))
+      (should-not (featurep 'workbench-slides-library))
+      (should-not (featurep 'workbench-slides-canvas)))))
+
 (ert-deftest slides/library-needs-paths-but-stage-waits-for-first-paint ()
   (workbench-test-fresh-emacs
    '(progn
