@@ -43,7 +43,8 @@ function extract(root, file) {
     if (caller && callee) calls.push({ caller, callee, callerFile: file });
   };
   const define = (name, node, params, body = []) => {
-    const def = { file, name, kind: "function", line: node.startPosition.row + 1 };
+    const def = { file, name, kind: "function", line: node.startPosition.row + 1,
+                  endLine: node.endPosition.row + 1 };
     if (body.some(n => n.type === "special_form" && n.child(1)?.text === "interactive"))
       def.command = true;
     if (params?.type === "list") def.signature = params.text;

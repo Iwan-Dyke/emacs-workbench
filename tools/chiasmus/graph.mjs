@@ -73,6 +73,39 @@ function withoutStubs(graph) {
   return { defines, calls: graph.calls };
 }
 
+// The popup navigates one immutable snapshot. Export only locations and
+// resolved links, never source, signatures or the project's raw parse tree.
+// Node IDs refer to this response alone. Reuse Trace's resolution and keep
+// each event registration's own source line, even on a shared hook.
+export function explore(graphs, scope) {
+  const files = new Map(scope.map((path, i) => [path, i]));
+  const nodes = [], edges = [];
+  let ambiguous = 0;
+  for (const { defines, calls } of graphs.map(withoutStubs)) {
+    const { outgoing, uncertain } = index(defines, calls);
+    ambiguous += uncertain.length;
+    const ids = new Map();
+    function record(def) {
+      const file = files.get(def.file);
+      if (file === undefined || !Number.isSafeInteger(def.line) || def.line < 1 ||
+          !def.name || /[\p{Cc}\p{Cf}]/u.test(def.name))
+        throw new Error("Chiasmus returned an invalid definition location.");
+      const kind = isTest(def) ? "test" : isBinding(def) ? "key" : isHook(def) ? "hook" :
+        entry(def) ? "entry" : "definition";
+      ids.set(def, nodes.length);
+      nodes.push([file, def.line, def.name, kind, def.endLine ?? 0]);
+    }
+    for (const def of defines) if (!isBinding(def) && !isHook(def)) record(def);
+    for (const { registration } of calls) if (registration) record(registration);
+    for (const [caller, targets] of outgoing) {
+      for (const target of targets) {
+        if (ids.has(caller) && ids.has(target)) edges.push([ids.get(caller), ids.get(target)]);
+      }
+    }
+  }
+  return { kind: "explore", nodes, edges, ambiguous };
+}
+
 export function describe(graphs, symbol, from) {
   // Resolve the requested name across the entire scope, then follow
   // evidence only within the target's language family.

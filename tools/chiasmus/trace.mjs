@@ -4,10 +4,11 @@ import { parseArgs } from "node:util";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe } from "./graph.mjs";
+import { describe, explore } from "./graph.mjs";
 import { readSources } from "./sources.mjs";
 
-const usage = "Usage: workbench trace [--from ENTRY] [--source FILE] TARGET [FILE ...]";
+const usage = "Usage: workbench trace [--from ENTRY] [--source FILE] TARGET [FILE ...]\n" +
+              "       workbench trace --explore [--source FILE]";
 
 // Chiasmus resolves Go package names by walking the filesystem all the way
 // to /. In this one-shot CLI, give it just the approved module directives
@@ -33,13 +34,14 @@ async function scopedGraph(inputs, modules) {
 
 async function main() {
   const { values, positionals } = parseArgs({
-    options: { from: { type: "string" }, source: { type: "string" },
+    options: { from: { type: "string" }, source: { type: "string" }, explore: { type: "boolean" },
                "exclude-stdin": { type: "boolean" }, help: { type: "boolean" } },
     allowPositionals: true
   });
   if (values.help) return console.log(usage);
   const [symbol, ...files] = positionals;
-  if (!symbol || [symbol, values.from].some(s => s !== undefined &&
+  if (values.explore ? positionals.length || values.from !== undefined :
+      !symbol || [symbol, values.from].some(s => s !== undefined &&
       (!s || s.length > 200 || /[\s\p{Cc}\p{Cf}]/u.test(s)))) throw new Error(usage);
   // Emacs applies its own additional path regexp in its native syntax.
   const excluded = values["exclude-stdin"] ? readFileSync(0, "utf8").split("\0") : [];
@@ -52,11 +54,15 @@ async function main() {
     for (const file of inputs) if (!mapped.has(file.path)) missing.push(file.path);
   }
   if (missing.length) throw new Error("Files missing from graph: " + missing.join(", "));
-  const result = describe(graphs, symbol, values.from);
-  console.log(JSON.stringify({
-    version: 1, scope: [...mapped], modules: [...modules.keys()], skipped, ...result,
+  const scope = [...mapped];
+  const result = values.explore ? explore(graphs, scope) : describe(graphs, symbol, values.from);
+  const output = JSON.stringify({
+    version: 1, scope, modules: [...modules.keys()], skipped, ...result,
     caution: "Static candidates on disk. Check unsaved changes, callbacks, other languages and process boundaries. Missing links do not imply safety."
-  }, null, 2));
+  }, null, values.explore ? 0 : 2);
+  if (values.explore && Buffer.byteLength(output) >= 2_000_000)
+    throw new Error("Graph too large. Run from a smaller package directory.");
+  console.log(output);
 }
 
 main().catch(err => {

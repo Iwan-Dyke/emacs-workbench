@@ -161,6 +161,52 @@ function track(cwd) {
   git("add", "--all");
 }
 
+test("the explorer uses the same saved edges, registrations and language boundaries as Trace", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"more.el"), "(add-hook 'delete-frame-functions #'choose)\n" +
+    "(map! :leader \"x\" #'preview)\n(defun invoked () (interactive) (preview) (preview))\n");
+  writeFileSync(join(cwd,"other.py"), "def excerpt():\n  return snapshot()\n");
+  track(cwd);
+  const result = trace(cwd,"--explore");
+  assert.equal(result.status,0,result.stderr);
+  const {version,kind,scope,nodes,edges} = JSON.parse(result.stdout);
+  assert.equal(version,1);
+  assert.equal(kind,"explore");
+  assert.ok(scope.includes("other.py"));
+  assert.ok(!result.stdout.includes("never-run"));
+  const paths = edges.map(([a,b]) => [scope[nodes[a][0]],nodes[a][2],nodes[b][2]]);
+  assert.deepEqual(paths.filter(([f]) => f === "other.py"),[]);
+  assert.deepEqual(paths.filter(([,n]) => n === "invoked"),[["more.el","invoked","preview"]]);
+  for (const expected of [
+    ["command.el","hook/delete-frame-functions","revoke"],
+    ["more.el","hook/delete-frame-functions","choose"],
+    ["more.el","key/SPC x","preview"],
+    ["command.el","test/reads-view","preview"],
+    ["view.el","snapshot","excerpt"]
+  ]) assert.ok(paths.some(row => row.every((v,i) => v === expected[i])), expected.join(" -> "));
+  assert.deepEqual(nodes.find(n => n[2] === "invoked").slice(1), [3,"invoked","entry",3]);
+  assert.equal(trace(cwd,"--explore","preview").status,1);
+  assert.equal(trace(cwd,"--explore","--from=preview").status,1);
+});
+
+test("the explorer honours exclusions, keeps isolated files and omits ambiguous edges", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd,"duplicate.el"),"(defun excerpt () nil)\n");
+  writeFileSync(join(cwd,"omit.el"),"(defun broken ()");
+  writeFileSync(join(cwd,"empty.el"),";; no definitions\n");
+  writeFileSync(join(cwd,"other.py"),"x = 1\n");
+  track(cwd);
+  const result = spawnSync(launcher, ["trace","--explore","--source=command.el","--exclude-stdin"],
+    {cwd,encoding:"utf8",input:"omit.el",timeout:10000});
+  assert.equal(result.status,0,result.stderr);
+  const out = JSON.parse(result.stdout);
+  assert.deepEqual(out.scope.sort(),["command.el","duplicate.el","empty.el","view.el"]);
+  assert.ok(out.ambiguous > 0);
+  assert.equal(out.skipped,1);
+  assert.equal(out.nodes.filter(n => n[2] === "excerpt").length,2);
+  assert.ok(!out.edges.some(([,b]) => out.nodes[b][2] === "excerpt"));
+});
+
 test("a Go package cannot inherit the parent checkout's module", t => {
   const cwd = scratch(t), child = join(cwd, "child");
   mkdirSync(child);
