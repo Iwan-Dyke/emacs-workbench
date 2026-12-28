@@ -8,7 +8,6 @@
 (declare-function workbench-knot--active-p "knot-data")
 (declare-function workbench-knot--get "knot-data")
 (declare-function workbench-knot--node "knot-data")
-(declare-function workbench-knot--act "knot-tabs")
 (declare-function workbench-knot--arrange "knot-tabs")
 (declare-function workbench-knot--desk-for "knot-tabs")
 (declare-function workbench-knot--repage "knot-tabs")
@@ -331,9 +330,17 @@
   (let ((history-add-new-input nil))
     (string-trim (read-string prompt old t))))
 
+(defun workbench-knot--catalogue-window (s)
+  "Ensure the current frame shows S's catalogue before editing its filters."
+  (let ((buffer (workbench-knot--view s 'catalogue)))
+    (or (get-buffer-window buffer)
+        (progn (workbench-knot--arrange s 'library)
+               (get-buffer-window buffer))
+        (user-error "Reopen the KNOT Library"))))
+
 (defun workbench-knot--filter-library (s desk)
-  "Preview in the catalogue, keeping minibuffer text out of history."
-  (let* ((window (get-buffer-window (workbench-knot--view s 'catalogue)))
+  "Preview privately, then return a still-valid click for the caller to handle."
+  (let* ((window (workbench-knot--catalogue-window s))
          (buffer (window-buffer window)) (pos (window-point window)) (start (window-start window))
          (old (workbench-knot--desk-search desk)) (page (workbench-knot--desk-page desk))
          (last old) timer result click)
@@ -356,7 +363,7 @@
                  (lambda (action)
                    ;; Finish the minibuffer before following a pointer target.
                    ;; This also permits opening a second prompt, e.g. New note.
-                   (setq click (cons (get-buffer-window (current-buffer)) action))
+                   (setq click (list (get-buffer-window (current-buffer)) (current-buffer) action))
                    (select-window (active-minibuffer-window))
                    (exit-minibuffer))))
             (setq result (minibuffer-with-setup-hook
@@ -371,9 +378,15 @@
               (workbench-knot--render s window)
               (setq workbench-knot--panel-key (workbench-knot--panel-version s))
               (goto-char (min pos (point-max))) (set-window-start window start t)))))
-      (when (and click (window-live-p (car click)) (workbench-knot--active-p s))
-        (select-window (car click))
-        (workbench-knot--act (cdr click))))))
+      (when-let* ((target (car click))
+                  ((window-live-p window))
+                  ((window-live-p target))
+                  ((eq (window-frame target) (window-frame window)))
+                  ((eq (window-buffer target) (cadr click)))
+                  ((eq (buffer-local-value 'workbench-knot--owner (cadr click)) s))
+                  ((workbench-knot--active-p s)))
+        (select-window target)
+        (nth 2 click)))))
 
 (defun workbench-knot--browse (s desk args)
   (pcase args
@@ -388,16 +401,13 @@
      (when-let* ((window (get-buffer-window (workbench-knot--view s 'shelf))))
        (workbench-knot--render s window)))
     (_
-     (unless (get-buffer-window (workbench-knot--view s 'catalogue))
-       (workbench-knot--arrange s 'library))
-     (if (equal args '(search))
-         (workbench-knot--filter-library s desk)
-       (unless (eq (car args) 'page) (setf (workbench-knot--desk-page desk) 0))
-       (pcase args
-         (`(facet ,facet) (setf (workbench-knot--desk-facet desk) facet
-                                (workbench-knot--desk-search desk) ""))
-         ('(clear) (setf (workbench-knot--desk-search desk) ""))
-         (`(sort ,order) (setf (workbench-knot--desk-sort desk) order))
-         (`(page ,delta) (setf (workbench-knot--desk-page desk)
-                               (max 0 (+ delta (workbench-knot--desk-page desk))))))
-       (workbench-knot--repage s t)))))
+     (workbench-knot--catalogue-window s)
+     (unless (eq (car args) 'page) (setf (workbench-knot--desk-page desk) 0))
+     (pcase args
+       (`(facet ,facet) (setf (workbench-knot--desk-facet desk) facet
+                              (workbench-knot--desk-search desk) ""))
+       ('(clear) (setf (workbench-knot--desk-search desk) ""))
+       (`(sort ,order) (setf (workbench-knot--desk-sort desk) order))
+       (`(page ,delta) (setf (workbench-knot--desk-page desk)
+                             (max 0 (+ delta (workbench-knot--desk-page desk))))))
+     (workbench-knot--repage s t))))

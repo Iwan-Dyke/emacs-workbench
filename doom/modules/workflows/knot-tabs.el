@@ -14,6 +14,7 @@
 (declare-function workbench-knot--layer-p "knot-geometry")
 (declare-function workbench-knot--select "knot-graph")
 (declare-function workbench-knot--browse "knot-library")
+(declare-function workbench-knot--filter-library "knot-library")
 (declare-function workbench-knot--graph-action "knot-mouse")
 (declare-function workbench-knot--animate "knot-physics")
 (declare-function workbench-knot--freeze "knot-physics")
@@ -185,6 +186,10 @@
   (let ((s workbench-knot--owner))
     (unless (workbench-knot--active-p s) (user-error "Reopen KNOT for this profile"))
     (let ((desk (workbench-knot--desk-for s)))
+      ;; A click can start another search. Always unwind the previous prompt
+      ;; and its timer before dispatching the next action.
+      (while (equal action '(browse search))
+        (setq action (workbench-knot--filter-library s desk)))
       (pcase action
         (`(tab ,key) (workbench-knot--arrange s key))
         ('return (workbench-knot-return))
