@@ -147,6 +147,7 @@ for module in ("slides-source", "slides-markdown"):
     check(module, allow=(workflow("slides-content"), workflow("slides-markdown")))
 for module in ("slides-typeset", "slides-charts"):
     check(module, forbid=("slides", "slides-canvas", "slides-library"))
+check("slides-export", forbid=("slides", "slides-library", "slides-powerpoint", "knot-reader"))
 
 # Models own domain policy. They cannot depend on a view, a selection, or a
 # controller even through a transitive helper. Family reads use an injected page loader.

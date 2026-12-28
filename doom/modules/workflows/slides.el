@@ -10,6 +10,8 @@
 ;; Browsing files and viewing image decks do not require the stage renderer.
 (autoload 'workbench-slides--paint
   (expand-file-name "slides-canvas" (file-name-directory load-file-name)))
+(autoload 'workbench-slides--export-deck
+  (expand-file-name "slides-export" (file-name-directory load-file-name)))
 (load! "slides-source")
 (load! "slides-powerpoint")
 (load! "slides-library")
@@ -31,17 +33,12 @@
 (defvar workbench-slides--rendering)
 (declare-function workbench-slides--paint "slides-canvas")
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
-(declare-function workbench-canvas-make-surface "../tools/canvas-draw")
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 (declare-function workbench-canvas-image "../tools/canvas-ui")
 (declare-function workbench-canvas-common-scale "../tools/canvas-ui")
 (declare-function workbench-canvas-available-p "../tools/canvas-ui")
 (declare-function workbench-slides--read "slides-source")
 (declare-function workbench-slides--markdown-p "slides-source")
-(declare-function workbench-canvas-write-png "../tools/canvas-png")
-(defconst workbench-slides--encoder
-  (expand-file-name "../tools/canvas-png" (file-name-directory load-file-name)))
-
 (declare-function org-fold-show-context "org-fold")
 (declare-function workbench-canvas-insert "../tools/canvas-ui")
 (unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
@@ -400,42 +397,23 @@ slides already loaded in the viewer, never source buffers or speaker notes."
                            (if ultra "slides-4k" "slides-hd"))
            ultra)))
   (workbench-slides--ready)
-  (when (plist-get workbench-slides--deck :powerpoint)
-    (user-error "Use PowerPoint to export the original presentation"))
-  (when workbench-slides--preview-check
-    (unless (yes-or-no-p (format "Write public slides from %s as local PNGs? "
-                                 workbench-slides--preview-label))
+  (let ((viewer (current-buffer))
+        (deck workbench-slides--deck)
+        (check workbench-slides--preview-check))
+    (when (plist-get deck :powerpoint)
+      (user-error "Use PowerPoint to export the original presentation"))
+    (when (and check (not (yes-or-no-p (format "Write public slides from %s as local PNGs? "
+                                               workbench-slides--preview-label))))
       (user-error "Export cancelled"))
-    (funcall workbench-slides--preview-check))
-  (let* ((target (directory-file-name (expand-file-name directory)))
-         (parent (file-name-directory target))
-         (deck workbench-slides--deck)
-         (pages (plist-get deck :slides))
-         (width (if ultra 3840 1920)) (height (if ultra 2160 1080)))
-    (when (or (file-remote-p target) (file-exists-p target) (file-symlink-p target)
-              (not (file-directory-p parent)))
-      (user-error "Choose a new local folder inside an existing directory"))
-    (when (seq-some (lambda (s) (plist-get s :image)) pages)
-      (user-error "PNG export is for native Canvas decks. Keep the original image files"))
-    (unless (featurep 'workbench-canvas-png) (load workbench-slides--encoder nil t))
-    ;; Keep the viewer's surface intact, reuse one export surface, and
-    ;; publish the directory only when every page has rendered successfully.
-    (let ((surface (workbench-canvas-make-surface width height))
-          (stage (make-temp-file (expand-file-name ".slides-" parent) t)))
-      (unwind-protect
-          (progn
-            (dotimes (i (length pages))
-              (message "Rendering slide %d of %d" (1+ i) (length pages))
-              (unless (workbench-slides--paint surface deck i)
-                (user-error "Slide %d needs text fallback. Simplify it before exporting" (1+ i)))
-              (workbench-canvas-write-png surface (expand-file-name (format "%03d.png" (1+ i)) stage)))
-            ;; Writing multiple PNGs can yield to the source's refresh worker.
-            (when workbench-slides--preview-check (funcall workbench-slides--preview-check))
-            (rename-file stage target)
-            (setq stage nil)
-            (message "Exported %d slides at %d × %d" (length pages) width height)
-            target)
-        (when stage (delete-directory stage t))))))
+    (workbench-slides--export-deck
+     deck directory ultra
+     (lambda ()
+       ;; Encoding yields to Emacs. A closed preview loses its buffer-local guard.
+       (unless (and (buffer-live-p viewer)
+                    (eq deck (buffer-local-value 'workbench-slides--deck viewer))
+                    (eq check (buffer-local-value 'workbench-slides--preview-check viewer)))
+         (user-error "The presentation changed or closed during export"))
+       (when check (with-current-buffer viewer (funcall check)))))))
 
 (defun workbench-slides--hint (key action)
   "Style the shortcut separately from the action in the control strip."

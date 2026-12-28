@@ -3,7 +3,7 @@
 (require 'test-helper)
 (workbench-test-load-module "modules/workflows/slides")
 ;; This suite also tests private layout helpers directly.
-(workbench-test-load-module "modules/workflows/slides-canvas")
+(workbench-test-load-module "modules/workflows/slides-export")
 
 (ert-deftest slides/readers-parse-both-decks-without-loading-the-stage ()
   (workbench-test-fresh-emacs
@@ -22,6 +22,8 @@
       (workbench-test-load-module "modules/workflows/slides")
       (should (fboundp 'workbench-canvas-disc))
       (should-not (featurep 'workbench-slides-canvas))
+      (should-not (featurep 'workbench-slides-export))
+      (should-not (featurep 'workbench-canvas-png))
       (should-not (featurep 'workbench-slides-art))
       (should (workbench-slides--paint
                (workbench-canvas-make-surface 640 360)
@@ -313,7 +315,6 @@
 
 (ert-deftest slides/export-encodes-real-rgb-without-overwriting-files ()
   (skip-unless (and (executable-find "python3") (fboundp 'zlib-available-p) (zlib-available-p)))
-  (unless (featurep 'workbench-canvas-png) (load workbench-slides--encoder nil t))
   (workbench-test-with-temp-dir dir
     (let* ((file (expand-file-name "export.png" dir))
            (pixels [#xff1234aa #xff010203 #xffcdef00 #xffff5588])
@@ -339,7 +340,6 @@
                          '(0 18 52 170 1 2 3 0 205 239 0 255 85 136))))))))
 
 (ert-deftest slides/export-reuses-one-private-surface-and-publishes-only-complete-decks ()
-  (unless (featurep 'workbench-canvas-png) (load workbench-slides--encoder nil t))
   (workbench-test-with-temp-dir dir
     (with-temp-buffer
       (workbench-slides-mode)

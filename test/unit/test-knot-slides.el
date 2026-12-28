@@ -120,20 +120,31 @@
           (should (buffer-modified-p))
           (should-not workbench-knot--owner))))))
 
-(ert-deftest knot-slides/recheck-before-publishing-after-a-refresh-during-png-export ()
+(defun workbench-test-knot--interrupt-export (interrupt)
+  "Run INTERRUPT in the preview after encoding a page, before publication."
+  (workbench-test-load-module "modules/workflows/slides-export")
   (workbench-test-with-note "org" "* One\nPublic"
     (workbench-test-with-temp-dir dir
-      (let ((target (expand-file-name "deck" dir)))
-        (require 'workbench-canvas-png workbench-slides--encoder)
+      (let ((target (expand-file-name "deck" dir)) encoded)
         (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                   ((symbol-function 'workbench-slides--paint) (lambda (&rest _) t))
                   ((symbol-function 'workbench-canvas-make-surface) (lambda (&rest _) 'surface))
                   ((symbol-function 'workbench-canvas-write-png)
                    (lambda (_surface file)
                      (with-temp-file file (insert "sample"))
-                     (setf (workbench-knot--stale s) "Failed refresh"))))
+                     (setq encoded t)
+                     (funcall interrupt s))))
           (workbench-knot-preview-slides)
-          (should-error (workbench-slides-export target) :type 'user-error)
-          (should-not (file-exists-p target))
-          (should-not (directory-files dir nil "^\\.slides-"))
-          (workbench-slides-quit))))))
+          (let ((preview (current-buffer)))
+            (should-error (workbench-slides-export target) :type 'user-error)
+            (should encoded)
+            (should-not (directory-files dir nil directory-files-no-dot-files-regexp))
+            (should (buffer-live-p reader))
+            (when (buffer-live-p preview) (kill-buffer preview))))))))
+
+(ert-deftest knot-slides/recheck-before-publishing-after-a-refresh-during-png-export ()
+  (workbench-test-knot--interrupt-export
+   (lambda (s) (setf (workbench-knot--stale s) "Failed refresh"))))
+
+(ert-deftest knot-slides/closing-the-preview-during-encoding-cancels-publication ()
+  (workbench-test-knot--interrupt-export (lambda (_) (kill-buffer (current-buffer)))))
