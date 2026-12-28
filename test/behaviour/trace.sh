@@ -226,6 +226,11 @@ test_chiasmus() {
            (set-buffer (window-buffer))
            (wb-graph-check-python))'
 
+    assert_true "Chiasmus expands a five-file call path, reads a middle card and restores the pinned start" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (set-buffer (window-buffer))
+           (wb-graph-check-flow))'
+
     assert_true "Closing the workspace discards its graph without starting another service" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (+workspace-switch workbench-test-graph-origin)
