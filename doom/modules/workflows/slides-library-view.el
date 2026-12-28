@@ -29,7 +29,7 @@
 (defvar workbench-slide-library--page-size)
 (defvar nerd-icons-font-family)
 (defvar workbench-slide-library--icons nil)
-(declare-function find-font "font.c" (font-spec &optional frame) t)
+(declare-function find-font "ext:font.c" (font-spec &optional frame) t)
 (defvar-local workbench-slide-library--width nil)
 (defvar-local workbench-slide-library--offset 0)
 (defvar-local workbench-slide-library--total 0 "Number of navigable rows, including folders and pages.")
