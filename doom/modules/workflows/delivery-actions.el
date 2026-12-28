@@ -2,36 +2,21 @@
 
 (require 'cl-lib)
 (require 'seq)
+(require 'workbench-command-centre-session
+         (expand-file-name "command-centre-session" (file-name-directory (macroexp-file-name))))
 (require 'subr-x)
 
 (require 'workbench-delivery-selection
          (expand-file-name "delivery-selection" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-people
+         (expand-file-name "delivery-people" (file-name-directory (macroexp-file-name))))
+(require 'workbench-command-centre-refresh
+         (expand-file-name "command-centre-refresh" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-facts
          (expand-file-name "delivery-facts" (file-name-directory (macroexp-file-name))))
-(defvar workbench-cc--buffer-name)
-(declare-function workbench-delivery--install "delivery-session")
-(declare-function workbench-delivery--load "delivery-store")
-(declare-function workbench-delivery--store "delivery-store")
-(defvar workbench-cc--data)
-(defvar workbench-delivery--plan)
-(defvar workbench-delivery--model)
 (defvar workbench-jira-refresh-interval)
 (defvar workbench-delivery-story-types)
 (defvar workbench-delivery-feature-types)
-(declare-function workbench-delivery--choose-person "delivery-people")
-(declare-function workbench-delivery--register "delivery-people")
-(declare-function workbench-delivery-search-people "delivery-people")
-(declare-function workbench-delivery--save "delivery-session")
-(declare-function workbench-delivery--capacity "delivery-model")
-(declare-function workbench-delivery--task-count "delivery-tasks")
-(declare-function workbench-delivery--index "delivery-data")
-(declare-function workbench-delivery--rows "delivery-data")
-(declare-function workbench-delivery--goto "delivery")
-(declare-function workbench-delivery-overview "delivery")
-(declare-function workbench-delivery--open-detail "delivery")
-(declare-function workbench-delivery-render "delivery")
-(declare-function workbench-cc-refresh "command-centre")
-(declare-function workbench-cc--open-ticket "command-centre")
 
 (defun workbench-delivery--issue-options (&optional planning)
   "Offer loaded tickets once by key. Limit PLANNING to the working queues."

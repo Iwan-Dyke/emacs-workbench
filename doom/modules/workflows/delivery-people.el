@@ -2,22 +2,15 @@
 
 (require 'cl-lib)
 (require 'seq)
+(require 'workbench-command-centre-session
+         (expand-file-name "command-centre-session" (file-name-directory (macroexp-file-name))))
 (require 'subr-x)
+(require 'workbench-delivery
+         (expand-file-name "delivery" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-selection
          (expand-file-name "delivery-selection" (file-name-directory (macroexp-file-name))))
-(defvar workbench-cc--data)
-(defvar workbench-delivery--plan)
 (defvar workbench-delivery--people-page-size)
 (defvar workbench-jira-refresh-interval)
-(declare-function workbench-delivery--save "delivery-session")
-(declare-function workbench-delivery--api-people "delivery-api")
-(declare-function workbench-delivery--goto "delivery")
-(declare-function workbench-delivery-render "delivery")
-(declare-function workbench-cc--owner-p "command-centre")
-
-(defvar workbench-delivery--people-request)
-(defvar workbench-delivery--directory)
-(declare-function workbench-delivery--cancel-people "delivery-session")
 
 (defun workbench-delivery--person-name (person)
   "Return the local display label for PERSON."

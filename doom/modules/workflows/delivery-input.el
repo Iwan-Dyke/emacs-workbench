@@ -6,34 +6,18 @@
 (require 'seq)
 (require 'workbench-display
          (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery
+         (expand-file-name "delivery" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-actions
+         (expand-file-name "delivery-actions" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-people
+         (expand-file-name "delivery-people" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-selection
          (expand-file-name "delivery-selection" (file-name-directory (macroexp-file-name))))
 (autoload 'mwheel-scroll "mwheel" nil t)
 (defvar workbench-cc-mode-map)
 (declare-function workbench-cc-canvas--inside-p "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--step-zoom "command-centre-canvas-model")
-(declare-function workbench-cc-canvas--show-zoom "command-centre-surface")
-(declare-function workbench-cc-canvas--pinch "command-centre-surface")
-(declare-function workbench-delivery--repaint-ticket "delivery-canvas")
-(declare-function workbench-delivery--highlight "delivery-text")
-(declare-function workbench-delivery--move "delivery")
-(declare-function workbench-delivery--toggle-row "delivery")
-(declare-function workbench-delivery--goto "delivery")
-(declare-function workbench-delivery-inspect "delivery")
-(declare-function workbench-delivery-signals "delivery")
-(declare-function workbench-delivery-render "delivery")
-(declare-function workbench-delivery--up-level "delivery")
-(declare-function workbench-delivery-expand "delivery")
-(declare-function workbench-delivery-back "delivery")
-(declare-function workbench-delivery--open-detail "delivery")
-(declare-function workbench-delivery-workflow "delivery")
-(declare-function workbench-delivery-people "delivery-people")
-(declare-function workbench-delivery-move "delivery-people")
-(declare-function workbench-delivery--confirm-allocation "delivery-people")
-(declare-function workbench-delivery--people-page "delivery-people")
-(declare-function workbench-delivery-create "delivery-actions")
-(declare-function workbench-delivery--request-detail "delivery")
-(declare-function workbench-cc-refresh "command-centre")
 
 (defun workbench-delivery-assignments ()
   "Toggle the selected workflow's Jira assignment tree."

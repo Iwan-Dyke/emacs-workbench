@@ -5,6 +5,8 @@
 ;; The text team view remains available without graphical Canvas support.
 
 (require 'cl-lib)
+(require 'workbench-command-centre-session
+         (expand-file-name "command-centre-session" (file-name-directory (macroexp-file-name))))
 (require 'seq)
 
 (declare-function workbench-cc-canvas--card-at "command-centre-canvas-model")
@@ -24,22 +26,16 @@
 (declare-function workbench-view-window "../tools/display")
 (declare-function workbench-view-font-zoom "../tools/display")
 (declare-function workbench-view-buffer "../tools/display")
-(declare-function workbench-cc--open-ticket "command-centre")
 (declare-function workbench-cc--infra-pip "command-centre-text")
 (declare-function workbench-cc--service-label "command-centre-text")
 (declare-function workbench-canvas-image-surface "../tools/canvas-ui")
 (declare-function workbench-cc-canvas--paint "command-centre-canvas-paint")
-(declare-function workbench-delivery-inspect "delivery")
-(declare-function workbench-cc--inspect-ticket-at-point "command-centre")
-(declare-function workbench-delivery-read-board-ticket "delivery-session")
 
 (defvar workbench-cc-canvas-zoom)
 (defvar workbench-cc-canvas--image)
 (defvar evil-normal-state-cursor)
-(defvar workbench-cc--buffer-name)
 (defvar workbench-cc--last-viewport)
 (defvar workbench-jira-stale-days)
-(defvar workbench/profile)
 
 (defcustom workbench-cc-canvas-echo-selection t
   "Show the newly selected Jira card as native text in the echo area.
@@ -401,15 +397,6 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
                                    (workbench-cc-canvas--threshold model))
                             'face 'shadow) "\n"))
 
-(defun workbench-cc-canvas-info ()
-  "Read the selected ticket in Emacs. Keep the board as the return point."
-  (interactive)
-  (let* ((state workbench-cc-canvas--state)
-         (key (plist-get state :selected)))
-    (cond ((not key) (workbench-cc-canvas-help))
-          ((plist-get (plist-get state :model) :embedded) (workbench-delivery-inspect))
-          (t (workbench-delivery-read-board-ticket key)))))
-
 (defun workbench-cc-canvas-help ()
   "Show card summary, status messages and controls in a native window."
   (interactive)
@@ -478,62 +465,6 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
     (workbench-cc-canvas--page (if (memq (event-basic-type event) '(wheel-up mouse-4))
                                    -1 1)
                                lane 1)))
-
-(defun workbench-cc-canvas-click (event)
-  "Open a card, page a queue or adjust the board size at EVENT."
-  (interactive "e")
-  (let* ((posn (event-start event))
-         (window (posn-window posn)))
-    (when (window-live-p window) (select-window window))
-    (let* ((point (posn-point posn))
-           (step (and (integerp point) (get-text-property point 'workbench-cc-zoom-step)))
-           (layout (plist-get workbench-cc-canvas--state :layout))
-           (xy (workbench-cc-canvas--pointer event)))
-      (cond
-       (step (workbench-cc-canvas--zoom step))
-       ((null xy) (mouse-set-point event))
-       (t
-        (let* ((x (car xy)) (y (cdr xy))
-               (key (workbench-cc-canvas--card-at layout x y))
-               (lane (seq-find (lambda (col)
-                                 (workbench-cc-canvas--inside-p (plist-get col :more) x y))
-                               (plist-get layout :columns))))
-          (cond
-           (key (workbench-cc-canvas-select key)
-                (if (plist-get (plist-get workbench-cc-canvas--state :model) :embedded)
-                    (workbench-delivery-inspect)
-                  (workbench-cc--open-ticket key)))
-           (lane
-            (let* ((rect (plist-get lane :more))
-                   (left (< x (+ (car rect) (/ (nth 2 rect) 2))))
-                   (back (and (> (plist-get lane :offset) 0)
-                              (or left (= (plist-get lane :offset) (plist-get lane :hidden))))))
-              (workbench-cc-canvas--page (if back -1 1) lane))))))))))
-
-(defun workbench-cc-canvas--binding (command)
-  "Let other views handle the key unless COMMAND applies to a visible board."
-  (cond ((workbench-cc-canvas-active-p) command)
-        ((and (eq command #'workbench-cc-canvas-info) (equal workbench/profile "work"))
-         #'workbench-cc--inspect-ticket-at-point)))
-
-(defun workbench-cc-canvas-bind-keys (map)
-  "Install board-only commands on MAP. Leave native keys alone in text views."
-  (workbench-view-bind-keys
-   map
-   (cl-loop for (keys command) in
-            '((("/" "C-s") workbench-cc-canvas-find)
-              (("-" "s--" "C--" "C-x C--") workbench-cc-canvas-zoom-out)
-              (("+" "=" "s-+" "s-=" "C-+" "C-=" "C-x C-+" "C-x C-=") workbench-cc-canvas-zoom-in)
-              (("0" "s-0" "C-0" "C-x C-0") workbench-cc-canvas-fit)
-              ([pinch] workbench-cc-canvas-pinch)
-              (("s" [remap evil-snipe-s]) workbench-cc-canvas-stale)
-              (("i" "I") workbench-cc-canvas-info)
-              ("?" workbench-cc-canvas-help)
-              ([prior] workbench-cc-canvas-page-up)
-              ([next] workbench-cc-canvas-page-down)
-              (([wheel-up] [wheel-down] [mouse-4] [mouse-5]) workbench-cc-canvas-wheel)
-              ([mouse-1] workbench-cc-canvas-click))
-            collect (list keys (list 'menu-item "" command :filter #'workbench-cc-canvas--binding)))))
 
 (provide 'workbench-command-centre-canvas)
 ;;; workflows/command-centre-canvas.el ends here

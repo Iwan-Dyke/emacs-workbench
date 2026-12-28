@@ -2,49 +2,27 @@
 
 (require 'cl-lib)
 (require 'seq)
+(require 'workbench-command-centre-session
+         (expand-file-name "command-centre-session" (file-name-directory (macroexp-file-name))))
 (require 'subr-x)
-(defvar workbench-delivery--detail-error)
-(defvar workbench-delivery--page)
-(defvar workbench-delivery--pending)
-(defvar workbench-delivery--ticket)
-(declare-function workbench-delivery--read-issue "delivery-data")
-(declare-function workbench-delivery--work-profile-p "delivery-api")
-(declare-function workbench-delivery--ink "delivery-text-core")
-(declare-function workbench-delivery--muted "delivery-text-core")
-(declare-function workbench-delivery--ticket-body "delivery-ticket")
-
-(defvar workbench-cc--data)
-(defvar workbench-cc--buffer-name)
-(defvar workbench-cc--latest-refresh)
-(declare-function workbench-cc--publish-issue "command-centre")
-(defvar workbench-delivery-fields)
-(defvar workbench-delivery-headings)
-(defvar workbench-delivery-feature-types)
-(defvar workbench-delivery-story-types)
-(defvar workbench-delivery-todo-statuses)
-(defvar workbench-delivery-queue-order)
-(defvar workbench-delivery-ready-depth)
-(declare-function workbench-cc--owner-p "command-centre")
+(require 'workbench-delivery-selection
+         (expand-file-name "delivery-selection" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-store
+         (expand-file-name "delivery-store" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-evidence
+         (expand-file-name "delivery-evidence" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-api
+         (expand-file-name "delivery-api" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-data
+         (expand-file-name "delivery-data" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-model
+         (expand-file-name "delivery-model" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-stories
+         (expand-file-name "delivery-stories" (file-name-directory (macroexp-file-name))))
 (declare-function workbench-jira--config-form "../tools/jira")
 (declare-function workbench-async-eval "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
-(declare-function workbench-delivery--api-comments "delivery-api")
-(declare-function workbench-delivery--api-history "delivery-api")
-(declare-function workbench-delivery--history-rows "delivery-model")
 (defvar workbench/profile)
-(declare-function workbench-delivery--comment-page "delivery-evidence")
-(declare-function workbench-delivery--scope "delivery-plan")
-(declare-function workbench-delivery--change "delivery-plan")
-(declare-function workbench-delivery--flows "delivery-plan")
-(declare-function workbench-delivery--load "delivery-store")
-(declare-function workbench-delivery--store "delivery-store")
-(declare-function workbench-delivery--collect "delivery-data")
-(declare-function workbench-delivery--index "delivery-data")
-(declare-function workbench-delivery--signature "delivery-data")
-(declare-function workbench-delivery--merge "delivery-data")
-(declare-function workbench-delivery--known "delivery-data")
-(declare-function workbench-delivery--preserve-evidence "delivery-data")
-(declare-function workbench-delivery--model "delivery-model")
 
 (defvar-local workbench-delivery--directory nil "One private page of project suggestions.")
 (defvar-local workbench-delivery--people-request nil)
@@ -294,42 +272,6 @@ Call NOTIFY only after committing a reply for the same owner, scope and request.
                                                 (gethash "nextPageToken" reply)))
                            (list :error 'unavailable :accounts accounts :scope scope))))
                  (funcall notify)))))))))))
-
-(defun workbench-delivery-read-board-ticket (key &optional more)
-  "Read KEY from the standalone Canvas board, optionally extending MORE.
-This older view does not own a delivery plan or its evidence cache."
-  (unless (workbench-delivery--work-profile-p) (user-error "Jira details require the work profile"))
-  (let ((owner (get-buffer workbench-cc--buffer-name)) (help-window-select t)
-        (request (list key)) buffer)
-    (with-help-window "*Jira ticket*"
-      (with-current-buffer standard-output
-        (setq buffer (current-buffer))
-        (setq-local word-wrap t truncate-lines nil truncate-partial-width-windows nil
-                    line-prefix "  " wrap-prefix "  " workbench-delivery--pending request)
-        (add-hook 'kill-buffer-hook #'workbench-delivery--cancel-detail nil t)
-        (add-hook 'quit-window-hook #'workbench-delivery--cancel-detail nil t)
-        (insert "\n" key "    Reading ticket…\n")))
-    (workbench-delivery--fetch-ticket
-     key
-     (lambda (issue waiting)
-       (when (and (buffer-live-p buffer) (workbench-cc--owner-p owner))
-         (with-current-buffer buffer
-           (when (and (eq request workbench-delivery--pending)
-                      (workbench-delivery--work-profile-p))
-             (let ((inhibit-read-only t)
-                   (ok (equal key (plist-get issue :key)))
-                   (saved (point)))
-               (unless waiting (setq workbench-delivery--pending nil))
-               (erase-buffer)
-               (insert "\n" (workbench-delivery--ink key 'font-lock-keyword-face)
-                       (workbench-delivery--muted "    ·    q back to board\n\n")
-                       (workbench-delivery--ink (or (plist-get issue :summary) "Ticket unavailable")
-                                                'workbench-delivery-title) "\n")
-               (when ok (workbench-delivery--ticket-body issue nil #'workbench-delivery-read-board-ticket))
-               (goto-char (min saved (point-max)))
-               (set-buffer-modified-p nil)
-               ok)))))
-     more)))
 
 (provide 'workbench-delivery-session)
 ;;; delivery-session.el ends here

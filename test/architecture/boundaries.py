@@ -47,7 +47,6 @@ issues = []
 knot_controllers = {"knot-" + part for part in "context graph library mouse physics questions reader tabs ui".split()}
 controllers = [
     knot_controllers,
-    {"command-centre", "command-centre-canvas", "delivery", "delivery-session"},
 ]
 for group in groups.values():
     if not any(group <= {workflow(name) for name in allowed} for allowed in controllers):
@@ -89,7 +88,8 @@ exclusive = {
     "workbench-async--processes", "workbench-jira--cache", "workbench-jira--cache-time",
     "workbench-agenda--snapshot", "workbench-agenda--grant", "workbench-agenda--job",
     "workbench-agenda--saving",
-    "workbench-cc--data", "workbench-cc--latest-refresh", "workbench-context--share",
+    "workbench-cc--data", "workbench-cc--latest-refresh", "workbench-cc--timer",
+    "workbench-cc--fetch-failure-count", "workbench-context--share",
     "workbench-delivery--active", "workbench-delivery--resolutions", "workbench-delivery--model",
     "workbench-trace--scope", "workbench-trace-source--request",
     "workbench-chiasmus--scope", "workbench-chiasmus--page", "workbench-chiasmus--link-origin",
@@ -173,6 +173,12 @@ check("slides-library-preview", forbid=("slides", "slides-library"))
 check("slides-thumbnails", forbid=("slides", "slides-library", "slides-library-view",
                                   "slides-library-preview"))
 check("slides-library-view", forbid=("slides", "slides-library", "slides-library-preview"))
+check("command-centre-session", allow=("tools/jira.el", "tools/shell.el", "tools/async-eval.el"))
+check("command-centre-canvas", forbid=("command-centre", "command-centre-refresh",
+                                       "delivery", "delivery-session", "delivery-input"))
+check("delivery-session", forbid=("command-centre", "command-centre-refresh", "delivery",
+                                  "delivery-actions", "delivery-input", "delivery-people",
+                                  "delivery-canvas", "delivery-text", "delivery-ticket"))
 for module in ("command-centre-text", "command-centre-team", "command-centre-svg"):
     check(module, forbid=("command-centre", "command-centre-canvas", "delivery", "delivery-session"))
 

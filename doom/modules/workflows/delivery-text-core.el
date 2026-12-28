@@ -8,7 +8,8 @@
 (defvar workbench-cc--data)
 (defvar workbench-delivery--model)
 (defvar workbench-delivery--plan-error)
-(defvar workbench-delivery--positions)
+(defvar-local workbench-delivery--positions nil
+  "Selectable rows in this native page, indexed by stable ID.")
 (defvar workbench-delivery--queues)
 
 (declare-function workbench-delivery--pace-tone "delivery-pace")

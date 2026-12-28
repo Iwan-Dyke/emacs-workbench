@@ -8,16 +8,16 @@
          (expand-file-name "../tools/workspace-navigation" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-plan
          (expand-file-name "delivery-plan" (file-name-directory (macroexp-file-name))))
-(load! "delivery-store")
-(load! "delivery-evidence")
-(load! "delivery-api")
-(load! "delivery-stories")
-(load! "delivery-pace")
-(load! "delivery-data")
+(require 'workbench-delivery-stories
+         (expand-file-name "delivery-stories" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-pace
+         (expand-file-name "delivery-pace" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-facts
          (expand-file-name "delivery-facts" (file-name-directory (macroexp-file-name))))
-(load! "delivery-ownership")
-(load! "delivery-tasks")
+(require 'workbench-delivery-ownership
+         (expand-file-name "delivery-ownership" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-tasks
+         (expand-file-name "delivery-tasks" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-model
          (expand-file-name "delivery-model" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-report
@@ -30,16 +30,16 @@
          (expand-file-name "delivery-text" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-canvas
          (expand-file-name "delivery-canvas" (file-name-directory (macroexp-file-name))))
-(defvar workbench-cc--data)
-(defvar workbench-cc--buffer-name)
-(defvar workbench-cc--last-viewport)
+(require 'workbench-command-centre-session
+         (expand-file-name "command-centre-session" (file-name-directory (macroexp-file-name))))
+(require 'workbench-command-centre-surface
+         (expand-file-name "command-centre-surface" (file-name-directory (macroexp-file-name))))
+(require 'workbench-command-centre-canvas
+         (expand-file-name "command-centre-canvas" (file-name-directory (macroexp-file-name))))
 (defvar workbench-cc-mode-map)
-(defvar workbench-cc-canvas--state)
-(defvar workbench-cc-canvas--image)
 (defvar workbench-delivery-mode-map)
 (defvar workbench-delivery-board-map)
 (defvar workbench-delivery-directory-map)
-(defvar-local workbench-delivery--positions nil)
 
 (defcustom workbench-delivery-initial-layout 'rows
   "Initial work presentation. Rows stack every workflow in one column.
@@ -51,12 +51,6 @@ even at one card per page when it fits."
   "Preferred workflow card size. Nil fits the actual window."
   :type '(choice (const nil) (const 75) (const 85) (const 100) (const 115)
                  (const 130) (const 150) (const 175) (const 200)) :group 'workbench)
-(declare-function workbench-view-window "../tools/display")
-(declare-function workbench-view-buffer "../tools/display")
-(declare-function workbench-cc--render-jira-canvas "command-centre-canvas")
-(declare-function workbench-cc-canvas-available-p "command-centre-surface")
-(declare-function workbench-cc-canvas--viewport "command-centre-canvas")
-(declare-function workbench-cc-canvas-clear "command-centre-canvas")
 
 (defun workbench-delivery--viewport (window)
   "Return WINDOW dimensions and rendering medium for resize checks."

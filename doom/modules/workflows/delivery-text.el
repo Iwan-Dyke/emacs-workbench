@@ -22,7 +22,6 @@
 (defvar workbench-cc--data)
 (defvar workbench-delivery--model)
 (defvar workbench-delivery--plan-error)
-(defvar workbench-delivery--positions)
 (declare-function workbench-view-text-only-p "../tools/display")
 (declare-function workbench-cc--prepare-text "command-centre-surface")
 (declare-function workbench-delivery--progress "delivery-stories")

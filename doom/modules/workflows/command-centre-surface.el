@@ -7,6 +7,9 @@
          (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 (defvar workbench-cc--buffer-name)
 
+(defvar-local workbench-cc--last-viewport nil
+  "Last dashboard viewport, or column count for a text team board.")
+
 (defun workbench-cc--prepare-text (&optional margin)
   "Wrap text, including in narrow side-by-side windows, with optional MARGIN."
   (let ((indent (or margin 0)))

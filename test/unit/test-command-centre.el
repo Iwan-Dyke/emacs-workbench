@@ -275,6 +275,21 @@
         (should (eq timestamp workbench-jira--cache-time))
         (should (equal (workbench-jira-cache) '(:tickets nil :next ((:key "WB-5")))))))))
 
+(ert-deftest cc-cache/reentrant-sync-collection-cannot-undo-a-newer-dashboard ()
+  (workbench-test-with-command-centre
+    (with-current-buffer (get-buffer-create workbench-cc--buffer-name) (workbench-cc-mode))
+    (let ((workbench/command-centre-view 'team-lead) (renders 0))
+      (cl-letf (((symbol-function 'workbench-cc--async-collect)
+                 (lambda (callback) (funcall callback '(:tickets nil :time "new"))))
+                ((symbol-function 'workbench-cc--collect-team-lead)
+                 ;; Timers and process filters can run during a blocking read.
+                 (lambda () (workbench-cc-refresh) '(:tickets ((:key "OLD-1")) :time "old")))
+                ((symbol-function 'workbench-cc--render-current) (lambda () (cl-incf renders))))
+        (workbench-cc-refresh-sync)
+        (should (equal (plist-get workbench-cc--data :time) "new"))
+        (should (= renders 1))
+        (should (equal (workbench-jira-cache) '(:tickets nil)))))))
+
 (ert-deftest cc-cache/manual-refresh-supersedes-pending-dashboard ()
   (workbench-test-with-command-centre
     (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
@@ -366,6 +381,18 @@
      (should-not (memq resize-timer timer-list))
      (should-not workbench-jira-external-refresh-p)
      (should (timerp workbench-jira--timer)))))
+
+(ert-deftest cc-lifecycle/repurposing-the-owner-releases-refresh-and-returns-jira-to-agenda ()
+  (workbench-test-with-command-centre
+    (workbench-jira-start-timer 'agenda)
+    (with-current-buffer (get-buffer-create workbench-cc--buffer-name)
+      (workbench-cc-mode)
+      (let ((timer workbench-cc--timer))
+        (fundamental-mode)
+        (should-not (memq timer timer-list))
+        (should-not workbench-cc--timer)
+        (should-not workbench-jira-external-refresh-p)
+        (should (timerp workbench-jira--timer))))))
 
 (ert-deftest cc-lifecycle/killing-unconfigured-owner-does-not-start-jira ()
   "Returning ownership does not start an unconfigured Jira service."

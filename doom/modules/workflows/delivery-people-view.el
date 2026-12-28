@@ -14,7 +14,6 @@
 (defvar workbench-delivery--directory)
 (defvar workbench-delivery--people-request)
 (defvar workbench-delivery--people-page-size)
-(defvar workbench-delivery--positions)
 
 (defun workbench-delivery--home-name (id)
   "Resolve a stable workflow ID for local display."
