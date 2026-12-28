@@ -262,5 +262,20 @@
       (should-not (buffer-live-p view))
       (should (= (hash-table-count workbench-chiasmus--layouts) 0)))))
 
+(ert-deftest chiasmus/impact-sections-preserve-the-target-and-expose-all-neighbours ()
+  (workbench-test-with-graph
+    (workbench/toggle-chiasmus)
+    (let ((target (plist-get workbench-chiasmus--page :target)))
+      (dolist (section '(:tests :direct :events :tests :direct))
+        (workbench/chiasmus-section)
+        (should (eq section (plist-get workbench-chiasmus--page :section)))
+        (should (eq target (plist-get workbench-chiasmus--page :target))))
+      (workbench/chiasmus-next 1)
+      (workbench/chiasmus-refresh)
+      (should (eq :direct (plist-get workbench-chiasmus--page :section)))
+      (should (= 1 (plist-get workbench-chiasmus--page :index)))
+      (workbench/chiasmus-impact)
+      (should (eq 'function (plist-get workbench-chiasmus--page :level))))))
+
 (provide 'test-chiasmus)
 ;;; test-chiasmus.el ends here

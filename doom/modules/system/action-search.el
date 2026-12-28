@@ -51,6 +51,7 @@
     ("RET" workbench-links-visit "Follow the selected link")
     ("t" workbench-links-trace "Trace the selected link")
     ("i" workbench/chiasmus-impact "Inspect possible change impact" "callers tests graph")
+    ("TAB" workbench/chiasmus-section "Cycle impact sections" "direct indirect tests hooks keys")
     ("/" workbench/chiasmus-find "Find a file or definition in the map" "chiasmus")
     ("g" workbench/chiasmus-refresh "Rebuild the saved code map")
     ("v" workbench/chiasmus-toggle-text "Switch graph between Canvas and text")

@@ -119,13 +119,14 @@
                            :lines (and preview (workbench-chiasmus--preview preview)))
                      page))))))))
 
-(defun workbench-chiasmus--select (level focus &optional step)
+(defun workbench-chiasmus--select (level focus &optional step section)
   (let ((graph (plist-get workbench-chiasmus--page :graph)))
     (when (and (memq level '(function impact)) (not (nth 2 focus))
                (or (eq level 'function) (memq workbench-chiasmus--previous '(file function))))
       (user-error "No definitions mapped in this file"))
     (setq workbench-chiasmus--page
-          (workbench-graph-page graph focus level workbench-chiasmus--previous step))
+          (workbench-graph-page graph focus level workbench-chiasmus--previous step
+                                (or section (plist-get workbench-chiasmus--page :section))))
     (workbench-chiasmus--redraw)))
 
 (defun workbench-chiasmus--restore (graph old)
@@ -145,7 +146,7 @@
       (setq workbench-chiasmus--notice nil
             workbench-chiasmus--page (list :graph graph))
       (workbench-chiasmus--select level (workbench-graph-focus graph picked)
-                                  (locate (plist-get old :choice))))))
+                                  (locate (plist-get old :choice)) (plist-get old :section)))))
 
 (defun workbench-chiasmus--result (status text old)
   (let ((graph (when (eq status 0)
@@ -224,6 +225,18 @@
        (pcase (plist-get page :level) ('repo 'folder) ('folder 'file) ('file 'function) (_ 'impact))))))
 
 (defun workbench/chiasmus-impact () (interactive) (workbench-chiasmus--level 'impact))
+
+(defun workbench/chiasmus-section ()
+  "Cycle through tests, direct and indirect callers and registered events."
+  (interactive)
+  (let* ((page (workbench-chiasmus--require-page))
+         (current (plist-get page :section)))
+    (if (not current) (workbench/chiasmus-impact)
+      (let* ((sections (mapcar #'car workbench-graph-sections))
+             (rest (cdr (memq current sections)))
+             (next (seq-find (lambda (s) (or (eq s :tests) (plist-get (plist-get page :impact) s)))
+                             (append rest sections))))
+        (workbench-chiasmus--select 'impact (plist-get page :focus) nil next)))))
 
 (defun workbench/chiasmus-find ()
   "Jump to a file or definition within the map. Keep source names out of history."
@@ -343,6 +356,7 @@
     ("<left>" . workbench/chiasmus-up) ("<right>" . workbench/chiasmus-down)
     ("<down>" . workbench/chiasmus-next) ("<up>" . workbench/chiasmus-previous)
     ("RET" . workbench/chiasmus-open) ("i" . workbench/chiasmus-impact)
+    ("TAB" . workbench/chiasmus-section) ("<tab>" . workbench/chiasmus-section)
     ("/" . workbench/chiasmus-find) ("g" . workbench/chiasmus-refresh)
     ("v" . workbench/chiasmus-toggle-text) ("C-c v" . workbench/chiasmus-toggle-text)
     ("<mouse-1>" . workbench/chiasmus-click) ("q" . workbench/chiasmus-hide)))

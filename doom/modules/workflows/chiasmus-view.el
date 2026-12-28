@@ -68,7 +68,8 @@
               'font-lock-function-name-face))
       (line (format "%s   %d / %d"
                     (pcase level ('repo "Folders") ('folder "Files") ('file "Definitions")
-                      ('function "Incoming · target · outgoing") ('impact "Candidate tests"))
+                      ('function "Incoming · target · outgoing")
+                      ('impact (concat (plist-get page :section-title) "   Tab section")))
                     (if choice (1+ (plist-get page :index)) 0) (length (plist-get page :items))) 'bold)
       (unless rows (line "No matching locations in this scope" 'shadow))
       (dolist (item rows)

@@ -214,8 +214,9 @@
       (dolist (item (list '(("h" "l") "Level") '(("j" "k") "Select")
                           (list "RET" (if (memq level '(repo folder)) "Drill down" "Open source"))
                           (list "i" (if (eq level 'impact) "Back" "Impact"))
+                          (when (eq level 'impact) '("Tab" "Section"))
                           '("/" "Find") '("g" "Refresh") '("v" "Text") '("q" "Return")))
-        (setq x (apply #'workbench-map--hint x 855 item)))
+        (when item (setq x (apply #'workbench-map--hint x 855 item))))
       (workbench-map--label x 855 (or status "Static links   /   Saved code") 1
                             (if status :warn :dim) (- 1503 x) 'right))))
 
@@ -316,27 +317,29 @@
                                            (t :ink))
                                      (- w 102))))))
 
-(defun workbench-map--list (page tests)
+(defun workbench-map--list (page impact)
   "Draw the file index or test list, using a shared keyboard and mouse selection."
-  (let ((w (if tests 405 508)) (row (if tests 71 38)))
+  (let ((w (if impact 405 508)) (row (if impact 71 38)))
     (workbench-map--box 356 216 w 570 :panel 12 :rule)
-    (workbench-map--icon (if tests 'test 'fn) 384 248 :purple .9)
-    (workbench-map--label 409 248 (if tests "Candidate tests" "Definitions") 10 :ink)
+    (workbench-map--icon (if (eq (plist-get page :section) :tests) 'test 'fn) 384 248 :purple .9)
+    (workbench-map--label 409 248 (or (plist-get page :section-title) "Definitions") 10 :ink)
     (workbench-map--label (+ 356 w -142) 248 (workbench-map--count page) 6 :low 116 'right)
     (workbench-map--rule 357 277 (- w 2))
     (unless (plist-get page :items)
       (workbench-map--label 385 320 "No matching locations" 1 :dim))
-    (cl-loop for item in (workbench-graph-rows page (if tests 7 13))
-             for cy from (if tests 315 302) by row for top = (- cy (/ row 2))
+    (cl-loop for item in (workbench-graph-rows page (if impact 7 13))
+             for cy from (if impact 315 302) by row for top = (- cy (/ row 2))
              for on = (eq item (plist-get page :choice)) do
              (when on
                (workbench-map--box 365 top (- w 18) (- row 2) :on 6)
                (workbench-map--box 365 (+ 2 top) 3 (- row 6) :active 2))
              (workbench-map--hit 365 top (- w 18) row item)
-             (if tests
+             (if impact
                  (let* ((font (nth 9 (workbench-canvas-brush-fonts workbench-map--brush)))
                         (scale (workbench-canvas-brush-scale workbench-map--brush))
-                        (name (replace-regexp-in-string "[-_/]" " " (workbench-map--short item)))
+                        (name (if (eq (plist-get item :kind) 'test)
+                                  (replace-regexp-in-string "[-_/]" " " (workbench-map--short item))
+                                (plist-get item :name)))
                         (lines (workbench-canvas-wrap (car font) name (floor (* scale (- w 54)))
                                                      2 (cdr font)))
                         (offset (if (cdr lines) 20 12)))
@@ -384,7 +387,9 @@
     (workbench-map--list page t)
     (workbench-map--preview page 782 216 711 292)
     (workbench-map--box 782 531 711 255 :panel 12 :rule)
-    (workbench-map--group 810 565 655 "DIRECT CALLERS" (plist-get impact :direct) 3 :low)))
+    (if (eq (plist-get page :section) :direct)
+        (workbench-map--group 810 565 655 "CANDIDATE TESTS" (plist-get impact :tests) 3 :low)
+      (workbench-map--group 810 565 655 "DIRECT CALLERS" (plist-get impact :direct) 3 :low))))
 
 (defun workbench-graph-paint (page fit previous)
   "Return an image and its hit regions for PAGE, reusing PREVIOUS when it fits."

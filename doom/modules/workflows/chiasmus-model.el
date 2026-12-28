@@ -201,7 +201,11 @@ For a folder or file, start at every definition and exclude internal links."
 
 (defconst workbench-graph-levels '(repo folder file function))
 
-(defun workbench-graph-page (graph focus level previous step)
+(defconst workbench-graph-sections
+  '((:tests . "Candidate tests") (:direct . "Direct callers")
+    (:indirect . "Indirect callers") (:events . "Hooks and keys")))
+
+(defun workbench-graph-page (graph focus level previous step &optional section)
   "Project GRAPH onto one LEVEL for both presentations.
 FOCUS is the folder, file and definition trail. PREVIOUS identifies the
 scope of an impact query. STEP picks a neighbour or a candidate test."
@@ -210,6 +214,7 @@ scope of an impact query. STEP picks a neighbour or a candidate test."
          (left (gethash target (workbench-graph-incoming graph)))
          (right (gethash target (workbench-graph-outgoing graph)))
          (impact (and target (workbench-graph-impact graph target)))
+         (group (and (eq level 'impact) (if (plist-get impact section) section :tests)))
          (callers (seq-remove (lambda (link) (eq 'test (plist-get (car link) :kind))) left))
          (items (pcase level
                   ('repo (workbench-graph-folders graph))
@@ -217,9 +222,10 @@ scope of an impact query. STEP picks a neighbour or a candidate test."
                   ('file (workbench-graph-members graph (cadr focus)))
                   ('function (delete-dups (append (mapcar #'car callers) (list target)
                                                   (mapcar #'car right))))
-                  ('impact (plist-get impact :tests))))
+                  ('impact (plist-get impact group))))
          (choice (or (and (memq step items) step) (and (memq target items) target) (car items))))
     (list :graph graph :focus focus :level level :target target :items items :choice choice
+          :section group :section-title (alist-get group workbench-graph-sections)
           :index (or (cl-position choice items) 0) :impact impact
           :left (if (memq level '(file function)) callers left) :right right)))
 
