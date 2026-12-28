@@ -146,7 +146,7 @@
     (pcase-dolist (`(,level ,reading ,w ,h) '((file nil 605 220) (function nil 1137 278)
                                              (function t 1137 675) (impact nil 711 292)))
       (let (shown bottom)
-        (cl-letf (((symbol-function 'workbench-graph-fit) (lambda (&rest _) t))
+        (cl-letf (((symbol-function 'workbench-graph-fit) (lambda (&rest _) '(1534 892 1.0 1)))
                   ((symbol-function 'workbench-map--box) #'ignore)
                   ((symbol-function 'workbench-map--icon) #'ignore)
                   ((symbol-function 'workbench-map--button) #'ignore)

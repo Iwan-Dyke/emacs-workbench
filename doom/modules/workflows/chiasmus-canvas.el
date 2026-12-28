@@ -129,10 +129,10 @@
 
 (defun workbench-map--rule (x y w &optional c) (workbench-map--box x y w 1 (or c :rule)))
 
-(defun workbench-map--stage (height)
-  (workbench-map--box 356 194 1137 height :graph 12 :rule)
+(defun workbench-map--stage (width height)
+  (workbench-map--box 356 194 width height :graph 12 :rule)
   (cl-loop for y from 212 below (+ 184 height) by 23 do
-           (cl-loop for x from 376 below 1482 by 23 do (workbench-map--box x y 2 2 :grid))))
+           (cl-loop for x from 376 below (+ 345 width) by 23 do (workbench-map--box x y 2 2 :grid))))
 
 (defun workbench-map--stroke-span (x y w h colour kind &optional background)
   "Paint one clipped axis-aligned span with KIND's non-colour encoding."
@@ -204,6 +204,7 @@
 
 (defun workbench-map--frame (page)
   (let ((level (plist-get page :level)) (focus (plist-get page :focus))
+        (width (plist-get page :width)) (footer (- (plist-get page :height) 37))
         (impact (plist-get page :impact)) (status (plist-get page :status))
         (hint (plist-get page :observe-hint)))
     (workbench-map--logo 31 25)
@@ -212,15 +213,15 @@
     (workbench-map--icon 'repo 263 41 :low)
     (workbench-map--label 285 41 (plist-get page :project) 10 :ink 278)
     (workbench-map--label 573 41 (workbench-graph-language-label (plist-get page :graph)) 1 :dim 150)
-    (workbench-map--label 731 (if (or hint status) 28 41) (plist-get page :summary) 1 :low 428 'right)
+    (workbench-map--label 731 (if (or hint status) 28 41) (plist-get page :summary) 1 :low (- width 1106) 'right)
     (when (or status hint)
       (workbench-map--label 731 55 (string-join (delq nil (list status hint)) "  ·  ")
-                            11 (if status :warn :active) 428 'right))
-    (workbench-map--button 1180 42 75 "q  Hide" 'hide)
-    (workbench-map--size-controls page 1534)
-    (workbench-map--rule 0 81 1534 :edge)
-    (workbench-map--box 0 82 315 735 :panel)
-    (workbench-map--box 314 82 1 735 :rule)
+                            11 (if status :warn :active) (- width 1106) 'right))
+    (workbench-map--button (- width 354) 42 75 "q  Hide" 'hide)
+    (workbench-map--size-controls page width)
+    (workbench-map--rule 0 81 width :edge)
+    (workbench-map--box 0 82 315 (- footer 120) :panel)
+    (workbench-map--box 314 82 1 (- footer 120) :rule)
     (workbench-map--label 28 121 "EXPLORE" 0 :dim)
     (workbench-map--keycap 201 121 "BS")
     (workbench-map--keycap 246 121 "RET")
@@ -259,7 +260,7 @@
           (workbench-map--hit 20 697 270 99 entry))
       (workbench-map--label 28 708 "ENTRY POINTS" 0 :dim)
       (workbench-map--label 28 748 "No entry point resolved" 1 :low 260))
-    (workbench-map--rule 0 817 1534 :edge)
+    (workbench-map--rule 0 (- footer 38) width :edge)
     (let ((x 28))
       (dolist (item
                (if (plist-get page :reading)
@@ -272,18 +273,20 @@
                        '("Backspace" "Back") '("p" "Expand") '("s" "Source")
                        (if (eq level 'impact) '("Tab" "Section") '("i" "Impact"))
                        '("/" "Find") '("v" "Text") '("q" "Hide"))))
-        (setq x (apply #'workbench-map--hint x 855 item)))
+        (setq x (apply #'workbench-map--hint x footer item)))
       (when (and (eq level 'file) (plist-get page :choice) (not (plist-get page :reading)))
-        (workbench-map--button 1094 855 129 "x   Flow" 'flow t)))
-    (workbench-map--hint 1244 855 "e" (workbench-graph-filter-label (plist-get page :graph)))
-    (workbench-map--hit 1244 830 128 50 'evidence)
-    (workbench-map--hint 1380 855 "o" "Observe")
-    (workbench-map--hit 1380 830 124 50 'observe)))
+        (workbench-map--button (- width 440) footer 129 "x   Flow" 'flow t)))
+    (workbench-map--hint (- width 290) footer "e" (workbench-graph-filter-label (plist-get page :graph)))
+    (workbench-map--hit (- width 290) (- footer 25) 128 50 'evidence)
+    (workbench-map--hint (- width 154) footer "o" "Observe")
+    (workbench-map--hit (- width 154) (- footer 25) 124 50 'observe)))
 
-(defun workbench-map--heading (title detail extra)
-  (workbench-map--label 356 132 title 5 :ink 820)
-  (workbench-map--label 357 178 detail 3 :low 1136)
-  (workbench-map--label 1194 135 extra 6 :active 301 'right))
+(defun workbench-map--heading (page title detail extra)
+  (let ((width (plist-get page :width)) (list-p (plist-get page :listing)))
+    (workbench-map--label 356 132 title 5 :ink (- width 714))
+    (workbench-map--location 357 178 detail 3 :low (- width (if list-p 565 398)))
+    (workbench-map--label (- width 342) 135 extra 6 :active 301 'right)
+    (when list-p (workbench-map--button (- width 183) 180 142 "d   File flow" 'definitions t))))
 
 (defun workbench-map--card-hit (page item side x y w h)
   "Keep the keyboard selection visible while outlining a temporary preview."
@@ -293,21 +296,21 @@
       (workbench-map--box (+ x 6) (+ y 7) 4 (- h 14) :green 2))
     (workbench-map--hit x y w h (list :card item side))))
 
-(defun workbench-map--links (page side)
+(defun workbench-map--links (page side centre extra)
   "Show the strongest three links, always including the selected step."
   (let* ((left (eq side :left)) (graph (plist-get page :graph))
          (links (plist-get page side)) (choice (plist-get page :choice))
          (index (or (and (eq side (plist-get page :column)) (cl-position choice links :key #'car)) 0))
          (start (max 0 (min (- (length links) 3) (1- index))))
          (shown (seq-take (nthcdr start links) 3))
-         (x (if left 382 1160)) (w 305))
+         (w (+ 305 extra)) (x (if left 382 (- (plist-get page :width) 69 w))))
     (when links (workbench-map--keycap (+ x 11) 219 (if left "h" "l")))
-    (workbench-map--centre (+ x 152) 219
+    (workbench-map--centre (+ x (/ w 2)) 219
                            (format "%s   /   %s%d" (if left "CALLS THIS" "IT CALLS")
                                    (if (> (length links) 3)
                                        (format "%d–%d of " (1+ start) (+ start 3)) "")
                                    (length links)) 0 :dim)
-    (unless links (workbench-map--centre (+ x 152) 361 "None in this view" 1 :dim))
+    (unless links (workbench-map--centre (+ x (/ w 2)) 361 "None in this view" 1 :dim))
     (cl-loop for (item . _) in shown for i from 0
              for dy = (* 81 (- i (/ (1- (length shown)) 2.0)))
              for y = (+ 361 dy) for mid = (+ 361 (* dy 0.26))
@@ -315,9 +318,9 @@
              for kind = (workbench-graph-step-kind page item side)
              for test = (eq (plist-get item :kind) 'test) do
              (if left
-                 (workbench-map--wire (+ x w) y 762 mid
+                 (workbench-map--wire (+ x w) y centre mid
                                       (cond (on :active) (test :purple) (t :wire)) kind)
-               (workbench-map--wire 1086 mid x y :green kind))
+               (workbench-map--wire (+ centre 324 extra) mid x y :green kind))
              (workbench-map--node x y w 68 (workbench-map--kind item) (workbench-map--short item)
                                   (format "%s · %s" (capitalize (symbol-name kind))
                                           (workbench-graph-summary graph item))
@@ -325,27 +328,48 @@
              (workbench-map--card-hit page item side x (- y 34) w 68))))
 
 (defun workbench-map--flow (page)
-  (let ((target (plist-get page :target)))
-    (workbench-map--label 356 120 (plist-get target :name) 5 :ink 766)
-    (workbench-map--label 1132 121 "Hover to preview" 1 :low 163 'right)
-    (workbench-map--button 1314 121 177 "x   Expand flow" 'flow t)
-    (workbench-map--location 357 162 (workbench-graph-at target t) 1 :low 625)
-    (cl-loop for kind in '(static possible observed) for x from 1008 by 164
+  (let* ((target (plist-get page :target)) (width (plist-get page :width))
+         (extra (/ (- width 1534) 3)) (centre (+ 762 extra)))
+    (workbench-map--label 356 120 (plist-get target :name) 5 :ink (- width (if (> width 1720) 960 768)))
+    (when (> width 1720)
+      (workbench-map--label (- width 579) 121 "Hover to preview" 1 :low 163 'right))
+    (workbench-map--button (- width 390) 121 154 "d   File flow" 'definitions)
+    (workbench-map--button (- width 220) 121 177 "x   Expand flow" 'flow t)
+    (workbench-map--location 357 162 (workbench-graph-at target t) 1 :low (- width 909))
+    (cl-loop for kind in '(static possible observed) for x from (- width 526) by 164
              for ink = (if (eq kind 'observed) :active :body) do
              (workbench-map--stroke-span x 162 31 0 ink kind)
              (workbench-map--label (+ x 42) 162 (capitalize (symbol-name kind)) 1 ink 112)
              (workbench-map--hit (- x 8) 141 155 43 (list :evidence kind)))
-    (workbench-map--stage 298)
-    (workbench-map--links page :left)
-    (workbench-map--links page :right)
-    (workbench-map--centre 924 219 "FOCUS" 0 :active)
-    (workbench-map--node 762 361 324 88 (workbench-map--kind target) (workbench-map--short target)
+    (workbench-map--stage (- width 397) 298)
+    (workbench-map--links page :left centre extra)
+    (workbench-map--links page :right centre extra)
+    (workbench-map--centre (+ centre 162 (/ extra 2)) 219 "FOCUS" 0 :active)
+    (workbench-map--node centre 361 (+ 324 extra) 88 (workbench-map--kind target) (workbench-map--short target)
                          (workbench-graph-at target)
                          (when (eq target (plist-get page :choice)) 'focus) 2)
-    (workbench-map--card-hit page target nil 762 317 324 88)))
+    (workbench-map--card-hit page target nil centre 317 (+ 324 extra) 88)))
+
+(defun workbench-map--preview-box (fit level reading)
+  "Share the actual code rectangle between the saved-source reader and painter."
+  (let* ((w (floor (car fit) (nth 2 fit))) (h (floor (cadr fit) (nth 2 fit)))
+         (extra (min 268 (/ (- w 1534) 3))))
+    (cond ((and reading (memq level '(local flow))) (list 19 100 (- w 38) (- h 176)))
+          (reading (list 356 111 (- w 397) (- h 217)))
+          ((eq level 'local) (list 19 (- h 299) (- w 515) 228))
+          ((eq level 'flow) (list 19 (- h 305) (- w 342) 228))
+          ((eq level 'file) (list (+ 888 extra) 216 (- w 929 extra) (- h 672)))
+          ((eq level 'impact) (list (+ 782 extra) 216 (- w 823 extra) (- h 600)))
+          (t (list 356 508 (- w 397) (- h 614))))))
+
+(defun workbench-map-preview-size (fit level reading)
+  "Return the visible source rows and columns at the current interface scale."
+  (pcase-let ((`(,_ ,_ ,w ,h) (workbench-map--preview-box fit level reading)))
+    (cons (min 200 (1+ (floor (- h 98) (if (> w 800) 25 23))))
+          (floor (- w 112) (if (> w 800) 10 9)))))
 
 (defun workbench-map--preview (page x y w h)
-  "Draw the saved code for the pointer or keyboard card in a fixed panel."
+  "Draw the saved code for the pointer or keyboard card."
   (let* ((item (plist-get page :preview)) (lines (plist-get page :lines))
          (wide (> w 800)) (reading (plist-get page :reading))
          (hover (and (plist-get page :hover)
@@ -408,15 +432,16 @@
 
 (defun workbench-map--list (page impact)
   "Draw the file index or test list, using a shared keyboard and mouse selection."
-  (let ((w (if impact 405 508)) (row (if impact 71 38)))
-    (workbench-map--box 356 216 w 570 :panel 12 :rule)
+  (let ((w (- (car (plist-get page :code-box)) (if impact 377 380)))
+        (h (- (plist-get page :height) 322)) (row (if impact 71 38)))
+    (workbench-map--box 356 216 w h :panel 12 :rule)
     (workbench-map--icon (if (eq (plist-get page :section) :tests) 'test 'fn) 384 248 :purple .9)
     (workbench-map--label 409 248 (or (plist-get page :section-title) "Definitions") 10 :ink)
     (workbench-map--label (+ 356 w -142) 248 (workbench-map--count page) 6 :low 116 'right)
     (workbench-map--rule 357 277 (- w 2))
     (unless (plist-get page :items)
       (workbench-map--label 385 320 "No matching locations" 1 :dim))
-    (cl-loop for item in (workbench-graph-rows page (if impact 7 13))
+    (cl-loop for item in (workbench-graph-rows page (/ (- h 70) row))
              for cy from (if impact 315 302) by row for top = (- cy (/ row 2))
              for on = (eq item (plist-get page :choice)) do
              (when on
@@ -440,8 +465,8 @@
                                                  (capitalize (symbol-name (workbench-graph-step-kind page item)))
                                                  (workbench-graph-at item)) 7 :low (- w 54)))
                (workbench-map--icon (workbench-map--kind item) 390 cy (if on :active :dim) .82)
-               (workbench-map--label 414 cy (workbench-map--short item) 6 (if on :active :body) 371)
-               (workbench-map--label 791 cy (number-to-string (plist-get item :line))
+               (workbench-map--label 414 cy (workbench-map--short item) 6 (if on :active :body) (- w 137))
+               (workbench-map--label (+ w 283) cy (number-to-string (plist-get item :line))
                                      7 (if on :active :dim) 47 'right)))))
 
 (defun workbench-map--group (page x y w title items limit colour &optional side)
@@ -459,30 +484,29 @@
 
 (defun workbench-map--file (page)
   (let* ((file (cadr (plist-get page :focus))) (graph (plist-get page :graph))
+         (box (plist-get page :code-box)) (x (+ 26 (car box))) (w (- (nth 2 box) 51))
+         (y (- (plist-get page :height) 438))
          (item (plist-get page :preview)) (details (cons :target (cons item page))))
-    (workbench-map--heading (plist-get file :name) (plist-get file :file)
-                            (workbench-graph-summary (plist-get page :graph) file))
-    (when (plist-get page :listing)
-      (workbench-map--button 1204 180 142 "d   File flow" 'definitions t))
+    (workbench-map--heading page (plist-get file :name) (plist-get file :file)
+                            (workbench-graph-summary graph file))
     (workbench-map--list page nil)
-    (workbench-map--preview page 888 216 605 220)
-    (workbench-map--box 888 454 605 332 :panel 12 :rule)
-    (workbench-map--group details 914 480 554 "CALLS THIS"
+    (workbench-map--box (car box) y (nth 2 box) 332 :panel 12 :rule)
+    (workbench-map--group details x (+ y 26) w "CALLS THIS"
                           (mapcar #'car (workbench-graph-callers graph item)) 2 :low :left)
-    (workbench-map--rule 914 618 554)
-    (workbench-map--group details 914 645 554 "IT CALLS"
+    (workbench-map--rule x (+ y 164) w)
+    (workbench-map--group details x (+ y 191) w "IT CALLS"
                           (mapcar #'car (gethash item (workbench-graph-outgoing graph))) 2 :green :right)))
 
 (defun workbench-map--impact (page)
-  (let ((impact (plist-get page :impact)))
-    (workbench-map--heading "Change impact" (plist-get (plist-get page :target) :name)
+  (let* ((impact (plist-get page :impact)) (box (plist-get page :code-box))
+         (x (+ 28 (car box))) (w (- (nth 2 box) 56)) (y (- (plist-get page :height) 361)))
+    (workbench-map--heading page "Change impact" (plist-get (plist-get page :target) :name)
                             (format "%d indirect callers" (length (plist-get impact :indirect))))
     (workbench-map--list page t)
-    (workbench-map--preview page 782 216 711 292)
-    (workbench-map--box 782 531 711 255 :panel 12 :rule)
+    (workbench-map--box (car box) y (nth 2 box) 255 :panel 12 :rule)
     (if (eq (plist-get page :section) :direct)
-        (workbench-map--group page 810 565 655 "CANDIDATE TESTS" (plist-get impact :tests) 3 :low)
-      (workbench-map--group page 810 565 655 "DIRECT CALLERS" (plist-get impact :direct) 3 :low))))
+        (workbench-map--group page x (+ y 34) w "CANDIDATE TESTS" (plist-get impact :tests) 3 :low)
+      (workbench-map--group page x (+ y 34) w "DIRECT CALLERS" (plist-get impact :direct) 3 :low))))
 
 (defun workbench-map--paint (page fit previous painter)
   "Return an image and its hit regions for PAGE, reusing PREVIOUS when it fits."
@@ -500,7 +524,11 @@
                 (workbench-canvas-make-brush :surface surface :scale pixels
                                              :colours palette :fonts fonts))
                (workbench-map--hits nil))
-    (funcall painter page)
+    (let ((level (if (workbench-graph-file-map-p page) 'local (plist-get page :level))))
+      (funcall painter
+               (append (list :width (floor width scale) :height (floor height scale)
+                             :code-box (workbench-map--preview-box fit level (plist-get page :reading)))
+                       page)))
     (list :image image :hits workbench-map--hits :scale scale :hover (plist-get page :hover))))
 
 (defun workbench-graph-paint (page fit previous)
@@ -509,12 +537,12 @@
    page fit previous
    (lambda (page)
      (workbench-map--frame page)
-     (if (plist-get page :reading)
-         (workbench-map--preview page 356 111 1137 675)
+     (unless (plist-get page :reading)
        (pcase (plist-get page :level)
          ('file (workbench-map--file page))
          ('impact (workbench-map--impact page))
-         ('function (workbench-map--flow page) (workbench-map--preview page 356 508 1137 278)))))))
+         ('function (workbench-map--flow page))))
+     (apply #'workbench-map--preview page (plist-get page :code-box)))))
 
 (provide 'workbench-chiasmus-canvas)
 ;;; chiasmus-canvas.el ends here

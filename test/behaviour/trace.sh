@@ -189,11 +189,8 @@ test_chiasmus() {
                 (progn (execute-kbd-macro (kbd "v")) (redisplay t)
                        (if (not (workbench-graph-fit (workbench-graph--geometry (selected-window))))
                            t
-                         (let* ((scale (plist-get workbench-graph--display :scale))
-                                (x (+ (round (* scale 110))
-                                      (/ (- (window-body-width nil t) (floor (* scale 1534))) 2)))
-                                (pos (posn-at-x-y x (round (* scale 465)) (selected-window))))
-                           (funcall (key-binding [mouse-1]) (list (quote mouse-1) pos))
+                         (progn
+                           (wb-graph-flow-event (quote mouse-1) (quote function))
                            (eq (plist-get workbench-chiasmus--page :level) (quote function)))))))'
 
     assert_true "q restores both editor panes, SPC a g resumes and RET visits a test" \

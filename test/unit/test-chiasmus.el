@@ -123,6 +123,21 @@
                    (with-current-buffer buffer (set-buffer-modified-p nil))
                    (kill-buffer buffer))))))))))
 
+(ert-deftest chiasmus/shrinking-the-interface-retains-the-canvas-and-reveals-more-source ()
+  (cl-letf (((symbol-function 'workbench-graph--geometry) (lambda (_) '(1920 1080 1 20))))
+    (dolist (level '(file function impact flow local))
+      (let* ((geometry (workbench-graph--geometry nil))
+             (map (memq level '(local flow)))
+             (before (workbench-graph-fit geometry map))
+             (rows (workbench-graph-code-size nil nil t level))
+             (workbench-graph--ui-percent 80)
+             (after (workbench-graph-fit geometry map))
+             (extra (workbench-graph-code-size nil nil t level)))
+        (should (equal '(1916 1076) (seq-take before 2)))
+        (should (equal (seq-take before 2) (seq-take after 2)))
+        (should (> (car extra) (car rows)))
+        (should (> (cdr extra) (cdr rows)))))))
+
 (ert-deftest chiasmus/ui-size-is-local-survives-hide-and-never-rebuilds-the-graph ()
   (workbench-test-with-graph
     (workbench/toggle-chiasmus)

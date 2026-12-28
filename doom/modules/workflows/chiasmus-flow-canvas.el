@@ -184,20 +184,19 @@
           (workbench-map--paint
            (append view page) fit previous
            (lambda (data)
-             (if reading
-                 (workbench-map--preview data 19 100 (- width 38) (- height 176))
+             (unless reading
                (workbench-flow--draw-tree data)
                (workbench-map--hit 0 0 width 84 nil)
                (workbench-map--hit 0 top width (- height top) nil)
                (workbench-map--box 0 top width (- height top) :bg)
                (workbench-flow--draw-path data width (+ top 32))
-               (workbench-map--preview data 19 (+ top 64) (- edge 35) 228)
                (workbench-map--box edge (+ top 64) 288 228 :panel 10 :edge)
                (workbench-map--label (+ edge 17) (+ top 93) "Overview" 2 :ink)
                (workbench-map--label (+ edge 125) (+ top 93)
                                      (format "%d cards" (length (plist-get data :items))) 1 :low 144 'right)
                (setq mini (workbench-map--mini (cons :target (cons (plist-get data :column) data))
                                                 (+ edge 19) (+ top 128) 250 141)))
+             (apply #'workbench-map--preview data (plist-get data :code-box))
              (workbench-flow--header data width)
              (workbench-flow--footer data width height)))))
     (append view (list :mini mini) result)))

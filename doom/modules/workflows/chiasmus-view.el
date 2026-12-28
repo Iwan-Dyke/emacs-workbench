@@ -10,6 +10,8 @@
          (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-paint
   (expand-file-name "chiasmus-canvas" (file-name-directory (macroexp-file-name))))
+(autoload 'workbench-map-preview-size
+  (expand-file-name "chiasmus-canvas" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-paint-map
   (expand-file-name "chiasmus-map" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-paint-flow
@@ -38,16 +40,15 @@
 
 (defun workbench-graph-fit (geometry &optional map)
   "Fit Canvas to GEOMETRY using the frame font as the size reference.
-MAP fills the window so a smaller UI leaves more room for the graph.
+MAP has a smaller minimum layout than a detail page with a navigation rail.
 Keep the pixel budget and hit coordinates independent of the UI size."
   (pcase-let ((`(,width ,height ,density ,font . ,_) geometry))
-    (let* ((limit (if map (min 1.0 (sqrt (/ 8600000.0 (max 1 (* width height))))) 1.0))
+    (let* ((limit (min 1.0 (sqrt (/ 8600000.0 (max 1 (* width height))))))
            (w (floor (* limit (- width 4)))) (h (floor (* limit (- height 4))))
            (cap (min 2.5 (/ w (if map 1310.0 1534.0)) (/ h (if map 790.0 892.0))))
            (auto (min cap (max .94 (* .046 font))))
            (scale (min cap (max .68 (* auto (/ workbench-graph--ui-percent 100.0))))))
       (when (and density (>= cap (max .70 (* .031 font))))
-        (unless map (setq w (floor (* scale 1534)) h (floor (* scale 892))))
         (list w h scale (if (> (* w h density density) 8600000) 1 density))))))
 
 (defun workbench-graph-resize-ui (window map step)
@@ -76,11 +77,7 @@ Do not accumulate invisible steps beyond the fit limit."
   "Size of a saved code slice in rows and monospace columns."
   (if-let* ((fit (and (not text)
                       (workbench-graph-fit (workbench-graph--geometry window) (memq level '(local flow))))))
-      (cond ((memq level '(local flow))
-             (let ((w (floor (car fit) (nth 2 fit))) (h (floor (cadr fit) (nth 2 fit))))
-               (cons (if expanded (1+ (floor (- h 274) 25)) 6)
-                     (floor (- w (cond (expanded 150) ((eq level 'local) 620) (t 455))) 10))))
-            (expanded '(24 . 100)) ((eq level 'file) '(6 . 56)) (t '(8 . 100)))
+      (workbench-map-preview-size fit level expanded)
     (cons (if expanded (max 1 (min 200 (- (window-body-height window) 6))) 12)
           (max 8 (- (window-body-width window) 11)))))
 

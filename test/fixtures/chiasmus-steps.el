@@ -5,6 +5,12 @@
 (defun wb-graph-camera ()
   (plist-get workbench-graph--display :camera))
 
+(defun wb-graph-margin ()
+  "Read the displayed image size rather than assuming a particular layout."
+  (let* ((image (plist-get workbench-graph--display :image))
+         (margin (/ (- (window-body-width nil t) (car (image-size image t))) 2)))
+    (if (> margin 2) margin 0)))
+
 (defun wb-graph-wait ()
   (with-timeout (30 (error "Analysis timed out"))
     (while (gethash (current-buffer) workbench-async--processes)
@@ -170,7 +176,7 @@
              (card (seq-find (lambda (row) (equal (nth 4 row) (list :card peer :right)))
                              (plist-get view :hits)))
              (scale (plist-get view :scale))
-             (margin (/ (- (window-body-width nil t) (floor (* scale 1534))) 2))
+             (margin (wb-graph-margin))
              (pos (posn-at-x-y (+ margin (round (* scale (+ (car card) 50))))
                                (round (* scale (+ (cadr card) 20))) (selected-window)))
              (move (list 'mouse-movement pos)))
@@ -239,13 +245,11 @@
   (redisplay t)
   (let* ((view workbench-graph--display) (scale (plist-get view :scale))
          (hit (seq-find (lambda (zone) (equal action (nth 4 zone))) (plist-get view :hits)))
-         (fit (workbench-graph-fit (workbench-graph--geometry (selected-window))
-                                   (eq (plist-get workbench-chiasmus--page :level) 'flow)))
-         (margin (/ (- (window-body-width nil t) (car fit)) 2)))
+         (margin (wb-graph-margin)))
     (cl-assert hit)
     (let* ((x (round (* scale (+ (car hit) (/ (nth 2 hit) 2)))))
            (y (round (* scale (+ (cadr hit) (/ (nth 3 hit) 2)))))
-           (pos (posn-at-x-y (+ (if (> margin 2) margin 0) x) y (selected-window))))
+           (pos (posn-at-x-y (+ margin x) y (selected-window))))
       (cl-assert (and (posn-image pos) (equal action (workbench-graph-hit pos))))
       (funcall (key-binding (vector key)) (list key pos)))))
 
