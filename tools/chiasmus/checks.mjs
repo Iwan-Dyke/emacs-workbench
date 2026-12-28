@@ -341,6 +341,7 @@ def unrelated():
 render(True)
 `);
   writeFileSync(join(cwd,"renderer.py"), "def grid(): pass\ndef chart(): pass\n");
+  writeFileSync(join(cwd,"unrelated.py"), "def draw(): pass\n");
   track(cwd);
   const result = trace(cwd,"--explore","--source=app.py");
   assert.equal(result.status,0,result.stderr);
@@ -367,13 +368,24 @@ function display() {
 const alt = (grid) => (flag() ? grid : chart)();
 // (flag() ? grid : chart)();
 const other = () => flag() ? "grid" : "chart";
+function alsoDirect() {
+  handler();
+  {
+    const handler = flag() ? grid : chart;
+    return handler();
+  }
+}
 `);
+    writeFileSync(join(cwd,"different."+ext), "function handler() {}\n");
     track(cwd);
     const result = trace(cwd,"--explore","--source=module."+ext);
     assert.equal(result.status,0,result.stderr);
-    const {nodes,possible} = JSON.parse(result.stdout);
+    const {nodes,possible,edges} = JSON.parse(result.stdout);
+    assert.deepEqual(edges.filter(([,b]) => nodes[b][2] === "handler").map(([a]) => nodes[a][2]),
+                     ["alsoDirect"]);
     assert.deepEqual(possible.map(([a,b,line]) => [nodes[a][2],nodes[b][2],line]),
-                     [["display","grid",6],["display","chart",6],["alt","chart",8]], ext);
+                     [["display","grid",6],["display","chart",6],["alt","chart",8],
+                      ["alsoDirect","grid",15],["alsoDirect","chart",15]], ext);
   }
 });
 

@@ -50,8 +50,14 @@ function owner(call, definitions) {
   }
 }
 
+function callName(call) {
+  const fn = unwrap(field(call, "function"));
+  return identifier(fn) ?? identifier(field(fn, "property")) ?? identifier(field(fn, "attribute"));
+}
+
 export function conditionalCalls(graph, inputs) {
   const byFile = new Map();
+  const shadowed = new Map();
   for (const def of graph.defines) {
     if (!byFile.has(def.file)) byFile.set(def.file, new Map());
     byFile.get(def.file).set(def.name, def);
@@ -64,11 +70,21 @@ export function conditionalCalls(graph, inputs) {
     const imports = new Set(graph.imports.filter(i => i.file === path).map(i => i.name));
     const tree = parserFor(lang).parse(content, null, {bufferSize: content.length * 4 + 1024});
     const python = lang === "python";
-    for (const call of tree.rootNode.descendantsOfType(python ? "call" : "call_expression")) {
+    const calls = tree.rootNode.descendantsOfType(python ? "call" : "call_expression");
+    const local = new Set();
+    for (const call of calls) {
       const expr = expression(call);
       if (expr?.type !== (python ? "conditional_expression" : "ternary_expression")) continue;
       const scope = owner(call, defs);
       if (!scope) continue;
+      // The upstream graph stores a bare call to the variable. It must not
+      // become a static link to an unrelated function with that name.
+      const variable = identifier(unwrap(field(call, "function")));
+      if (variable) {
+        local.add(call.id);
+        if (!shadowed.has(scope.def.name)) shadowed.set(scope.def.name, new Set());
+        shadowed.get(scope.def.name).add(variable);
+      }
       const choices = python ? [expr.firstNamedChild, expr.lastNamedChild] :
         [field(expr, "consequence"), field(expr, "alternative")];
       for (const branch of choices) {
@@ -78,5 +94,14 @@ export function conditionalCalls(graph, inputs) {
         (scope.def[alternatives] ??= []).push({callee, via: "conditional", line: call.startPosition.row + 1});
       }
     }
+    // The upstream pair is already deduplicated. Keep it if a separate
+    // direct call exists, including a method with the same short name.
+    if (local.size) for (const call of calls) {
+      if (local.has(call.id)) continue;
+      const scope = owner(call, defs);
+      if (scope) shadowed.get(scope.def.name)?.delete(callName(call));
+    }
   }
+  if (shadowed.size)
+    graph.calls = graph.calls.filter(({caller, callee}) => !shadowed.get(caller)?.has(callee));
 }
