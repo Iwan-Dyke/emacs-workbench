@@ -29,7 +29,6 @@
 (declare-function workbench-knot-return "knot-reader")
 (declare-function workbench-knot-save "knot-reader")
 (declare-function workbench-knot--layout "knot-ui")
-(declare-function workbench-knot--panel-version "knot-ui")
 (declare-function workbench-knot--redraw "knot-ui")
 (declare-function workbench-knot--render "knot-ui")
 (declare-function workbench-knot--status "knot-ui")
@@ -37,7 +36,6 @@
 (declare-function workbench-knot--view "knot-ui")
 
 (defvar workbench-knot--owner)
-(defvar workbench-knot--panel-key)
 (defvar workbench-knot--role)
 (defvar workbench-knot-start-tab)
 
@@ -167,8 +165,7 @@
       (when (and (eq s workbench-knot--owner) (workbench-knot--page-p))
         (when (and top (memq workbench-knot--role '(catalogue questions)))
           (goto-char 1) (set-window-start win 1))
-        (workbench-knot--render s win)
-        (setq workbench-knot--panel-key (workbench-knot--panel-version s))))))
+        (workbench-knot--render s win)))))
 
 (defun workbench-knot--show (s id &optional edge)
   (workbench-knot--select s id t t)

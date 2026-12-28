@@ -22,12 +22,12 @@
 (declare-function workbench-knot--page-p "knot-tabs")
 (declare-function workbench-knot--measure "knot-ui")
 (declare-function workbench-knot--panel-size "knot-ui")
+(declare-function workbench-knot--invalidate-views "knot-ui")
 (declare-function workbench-knot--redraw "knot-ui")
 (declare-function workbench-knot--render "knot-ui")
 (declare-function workbench-knot--update-views "knot-ui")
 (defvar workbench-knot--current)
 (defvar workbench-knot--drag-window)
-(defvar workbench-knot--panel-key)
 (defvar workbench-knot--role)
 (defvar workbench-knot--resize)
 (defvar workbench-knot--size)
@@ -123,9 +123,7 @@
     ;; Both the small graph's timer and the live solver own old Canvas
     ;; geometry. Neither may paint after switching to the text graph.
     (workbench-knot--freeze workbench-knot--current)
-    (dolist (view (workbench-knot--views workbench-knot--current))
-      (when (buffer-live-p view) (with-current-buffer view (setq workbench-knot--panel-key nil))))
-    (workbench-knot--redraw workbench-knot--current)))
+    (workbench-knot--invalidate-views workbench-knot--current)))
 
 (defun workbench-knot--release-frame (frame)
   (when-let* ((s workbench-knot--current))

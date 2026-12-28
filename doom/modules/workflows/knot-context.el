@@ -25,7 +25,6 @@
 (defvar workbench-knot--historical)
 (defvar workbench-knot--note-id)
 (defvar workbench-knot--owner)
-(defvar workbench-knot--panel-key)
 (defvar workbench-knot--resize)
 (defvar workbench-knot--role)
 (defvar workbench-knot--size)
@@ -146,9 +145,7 @@
      ((and wide (not (cdr windows)))
       (let ((side (split-window nil (- (min 39 (/ (window-total-width) 3))) 'left)))
         (set-window-buffer side (workbench-knot--view s 'context))
-        (workbench-knot--render s side)
-        (with-current-buffer (window-buffer side)
-          (setq workbench-knot--panel-key (workbench-knot--context-version s))))))
+        (workbench-knot--render s side))))
     (let ((margin (if workbench-knot--reading-faces
                       (max 0 (/ (- (window-total-width) 90) 2)) 0)))
       (set-window-margins nil margin margin))))

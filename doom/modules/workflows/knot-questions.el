@@ -16,14 +16,11 @@
 (declare-function workbench-knot--relation "knot-data")
 (declare-function workbench-knot--input "knot-library")
 (declare-function workbench-knot--arrange "knot-tabs")
-(declare-function workbench-knot--desk-for "knot-tabs")
 (declare-function workbench-knot--repage "knot-tabs")
-(declare-function workbench-knot--panel-version "knot-ui")
 (declare-function workbench-knot--render "knot-ui")
-(declare-function workbench-knot--view "knot-ui")
+(declare-function workbench-knot--view-window "knot-ui")
 
 (defvar workbench-knot--directory)
-(defvar workbench-knot--panel-key)
 
 (defconst workbench-knot--presets
   '(("claims" . "Query builder") ("dependencies" . "Dependencies")
@@ -179,7 +176,7 @@
     (when spec (setf (workbench-knot--desk-query desk) spec))
     (setf (workbench-knot--desk-picker desk) picker)
     (workbench-knot--ensure-question s desk t)
-    (unless (get-buffer-window (workbench-knot--view s 'questions))
+    (unless (workbench-knot--view-window s 'questions)
       (workbench-knot--arrange s 'questions))
     (workbench-knot--repage s t)))
 
@@ -277,10 +274,8 @@
   (let ((opened (workbench-knot--desk-disclosures desk)))
     (setf (workbench-knot--desk-disclosures desk)
           (if (member key opened) (remove key opened) (cons key opened))))
-  (when-let* ((window (get-buffer-window (workbench-knot--view s 'questions))))
-    (workbench-knot--render s window)
-    (with-current-buffer (window-buffer window)
-      (setq workbench-knot--panel-key (workbench-knot--panel-version s)))))
+  (when-let* ((window (workbench-knot--view-window s 'questions)))
+    (workbench-knot--render s window)))
 
 (defun workbench-knot--answer-pin (s pin expanded)
   (let* ((rev (gethash "revision" pin)) (source (workbench-knot--get s "sources" rev))
@@ -355,10 +350,9 @@
     (workbench-knot--rule)
     (put-text-property begin (point) 'workbench-knot-key ref)))
 
-(defun workbench-knot--results (s answer)
+(defun workbench-knot--results (s desk answer)
   (let* ((total (gethash "total" answer)) (width (gethash "width" answer))
          (paths (> width 1)) (passages (gethash "passages" answer))
-         (desk (workbench-knot--desk-for s))
          (room (window-body-width))
          (columns (and (>= room 108) (not paths)
                        (list (/ (- room 28) 3) (* 2 (/ (- room 28) 3)) (- room 35))))
@@ -389,10 +383,10 @@
       (workbench-knot--result-row s desk row columns))
     (workbench-knot--pager (gethash "offset" answer) total 12 '(ask page))))
 
-(defun workbench-knot--questions-text (s desk)
+(defun workbench-knot--questions-text (s desk presets-visible)
   (let* ((answer (workbench-knot--desk-answer desk))
          (problem (workbench-knot--desk-problem desk)))
-    (unless (get-buffer-window (workbench-knot--view s 'presets))
+    (unless presets-visible
       (insert "\n   ") (workbench-knot--link "Browse questions" 'sidebar) (insert "\n"))
     (cond (problem
            (workbench-knot--page-title "Questions")
@@ -428,4 +422,4 @@
                    (workbench-knot--link "SPARQL" '(ask pick "sparql"))
                    (insert "\n"))
                (workbench-knot--conditions answer)))
-           (workbench-knot--results s answer)))))
+           (workbench-knot--results s desk answer)))))

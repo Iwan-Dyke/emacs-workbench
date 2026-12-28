@@ -145,12 +145,28 @@
                    (cond ((workbench-knot--simulation s) "    Moving")
                          ((workbench-knot--paused s) "    Paused") (t "")))))))))
 
+(defun workbench-knot--find-view (s role frame)
+  "Find S's existing ROLE buffer on FRAME, ignoring repurposed buffers."
+  (seq-find (lambda (b)
+              (and (buffer-live-p b)
+                   (eq s (buffer-local-value 'workbench-knot--owner b))
+                   (eq role (buffer-local-value 'workbench-knot--role b))
+                   (eq frame (buffer-local-value 'workbench-knot--frame b))))
+            (workbench-knot--views s)))
+
+(defun workbench-knot--view-window (s role &optional frame)
+  "Look up a visible ROLE in S without creating its buffer."
+  (let ((frame (or frame (selected-frame))))
+    (when-let* ((buffer (workbench-knot--find-view s role frame)))
+      (get-buffer-window buffer frame))))
+
+(defun workbench-knot--sidebar-visible-p (s)
+  "Whether this page's companion pane is actually visible on its frame."
+  (when-let* ((role (pcase workbench-knot--role ('catalogue 'shelf) ('questions 'presets))))
+    (and (workbench-knot--view-window s role workbench-knot--frame) t)))
+
 (defun workbench-knot--view (s role)
-  (or (seq-find (lambda (b)
-                  (and (buffer-live-p b)
-                       (eq role (buffer-local-value 'workbench-knot--role b))
-                       (eq (selected-frame) (buffer-local-value 'workbench-knot--frame b))))
-                (workbench-knot--views s))
+  (or (workbench-knot--find-view s role (selected-frame))
       (let ((b (generate-new-buffer (format "*KNOT %s*" role))))
         (with-current-buffer b
           (pcase role
@@ -183,7 +199,6 @@
     (with-selected-window window
       (workbench-knot--remember-list-page s group first)
       (workbench-knot--render s window)
-      (setq workbench-knot--panel-key (workbench-knot--panel-version s))
       (when-let* ((pos (text-property-any 1 (point-max) 'workbench-knot-list group)))
         (goto-char pos)
         (recenter 2)))))
@@ -230,8 +245,8 @@
     (pcase workbench-knot--role
       ('shelf (workbench-knot--shelf-text s desk))
       ('context (workbench-knot--context-text s desk))
-      ('catalogue (workbench-knot--catalogue-text s desk))
-      ('questions (workbench-knot--questions-text s desk))
+      ('catalogue (workbench-knot--catalogue-text s desk (workbench-knot--sidebar-visible-p s)))
+      ('questions (workbench-knot--questions-text s desk (workbench-knot--sidebar-visible-p s)))
       ('presets (workbench-knot--presets-text s desk))
       ('graph (workbench-knot--graph-text s window))
       ('library (workbench-knot--library-text s (workbench-knot--folders-for s)))
@@ -244,11 +259,15 @@
           (frame-char-width frame) (frame-char-height frame))))
 
 (defun workbench-knot--render (s window)
+  "Render WINDOW for S, publishing its size and cache key only after success."
   (with-selected-window window
     (let ((inhibit-read-only t) (key (get-text-property (line-beginning-position) 'workbench-knot-key))
           (pos (point)) (start (window-start)))
       (condition-case err
-          (atomic-change-group (workbench-knot--draw-panel s window))
+          (atomic-change-group
+            (workbench-knot--draw-panel s window)
+            (setq workbench-knot--size (workbench-knot--panel-size window)
+                  workbench-knot--panel-key (workbench-knot--panel-version s)))
         ((error quit)
          ;; A partial paint must not replace the last complete text or
          ;; count as a cache hit on retry, even at the same size.
@@ -256,7 +275,6 @@
          (goto-char pos)
          (set-window-start window start t)
          (signal (car err) (cdr err))))
-      (setq workbench-knot--size (workbench-knot--panel-size window))
       (goto-char (point-min))
       (let ((match (and key (text-property-search-forward 'workbench-knot-key key #'equal))))
         (cond (match (goto-char (prop-match-beginning match)))
@@ -279,6 +297,7 @@
            (list (gethash "library_stamp" model) (workbench-knot--desk-facet desk)
                  (workbench-knot--desk-search desk) (workbench-knot--desk-sort desk)
                  (workbench-knot--desk-page desk) (workbench-knot--desk-sidebar desk)
+                 (workbench-knot--sidebar-visible-p s)
                  (when (eq workbench-knot--role 'shelf)
                    (list (workbench-knot--desk-visits desk) (workbench-knot--desk-expanded desk)))
                  workbench-knot--size)))
@@ -288,6 +307,7 @@
                  (workbench-knot--desk-query desk) (workbench-knot--desk-picker desk)
                  (workbench-knot--desk-needle desk) (workbench-knot--desk-offset desk)
                  (workbench-knot--desk-sidebar desk) (workbench-knot--desk-problem desk)
+                 (workbench-knot--sidebar-visible-p s)
                  (workbench-knot--desk-disclosures desk)
                  (when-let* ((answer (workbench-knot--desk-answer desk)))
                    (cons t (mapcar (lambda (row)
@@ -319,6 +339,13 @@
                            (gethash "edges" node)))))
         (workbench-knot--visible s))))
 
+(defun workbench-knot--invalidate-views (s)
+  "Expire hidden panels in S too, then repaint its visible views."
+  (dolist (view (workbench-knot--views s))
+    (when (buffer-live-p view)
+      (with-current-buffer view (setq workbench-knot--panel-key nil))))
+  (workbench-knot--redraw s))
+
 (defun workbench-knot--redraw (s &optional old)
   (dolist (b (workbench-knot--views s))
     (when (buffer-live-p b)
@@ -330,8 +357,7 @@
                           (workbench-knot--same-map-p s old)
                         (and key (equal workbench-knot--panel-key key)
                              (equal workbench-knot--size (workbench-knot--panel-size w))))
-                (workbench-knot--render s w)
-                (setq workbench-knot--panel-key (workbench-knot--panel-version s)))))))))
+                (workbench-knot--render s w))))))))
   (force-mode-line-update t))
 
 (defun workbench-knot--update-views (s old camera arrivals)
@@ -445,10 +471,10 @@
     (pcase last-command-event
       (?b (setf (workbench-knot--library s) (not (and (or (eq workbench-knot--role 'library) (>= (frame-width) 106))
                                                        (workbench-knot--library s)
-                                                       (get-buffer-window (workbench-knot--view s 'library)))))
+                                                       (workbench-knot--view-window s 'library))))
           (workbench-knot--layout s (and (workbench-knot--library s) 'library)))
       (?i (setf (workbench-knot--inspector s) (not (and (workbench-knot--inspector s)
-                                                         (get-buffer-window (workbench-knot--view s 'inspector)))))
+                                                         (workbench-knot--view-window s 'inspector))))
           (workbench-knot--layout s (and (workbench-knot--inspector s) 'inspector)))
       (?t (setf (workbench-knot--filter s)
                 (workbench-view-choose-private

@@ -91,6 +91,7 @@ exclusive = {
     "workbench-cc--data", "workbench-cc--latest-refresh", "workbench-cc--timer",
     "workbench-cc--fetch-failure-count", "workbench-context--share",
     "workbench-delivery--active", "workbench-delivery--resolutions", "workbench-delivery--model",
+    "workbench-knot--panel-key", "workbench-knot--size",
     "workbench-trace--scope", "workbench-trace-source--request",
     "workbench-chiasmus--scope", "workbench-chiasmus--page", "workbench-chiasmus--link-origin",
     "workbench-chiasmus--reader", "workbench-graph--dwell",

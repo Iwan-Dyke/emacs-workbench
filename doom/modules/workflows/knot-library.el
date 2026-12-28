@@ -9,15 +9,13 @@
 (declare-function workbench-knot--get "knot-data")
 (declare-function workbench-knot--node "knot-data")
 (declare-function workbench-knot--arrange "knot-tabs")
-(declare-function workbench-knot--desk-for "knot-tabs")
 (declare-function workbench-knot--repage "knot-tabs")
-(declare-function workbench-knot--panel-version "knot-ui")
 (declare-function workbench-knot--redraw "knot-ui")
 (declare-function workbench-knot--render "knot-ui")
 (declare-function workbench-knot--title "knot-labels")
+(declare-function workbench-knot--view-window "knot-ui")
 (declare-function workbench-knot--view "knot-ui")
 
-(defvar workbench-knot--panel-key)
 
 ;; Bound during a live filter.  The tab handler calls through this binding.
 (defvar workbench-knot--finish-filter)
@@ -231,11 +229,11 @@
           (setq start (match-end 0)))))
     label))
 
-(defun workbench-knot--card (s id width words)
+(defun workbench-knot--card (s desk id width words)
   (let* ((node (workbench-knot--node s id)) (title (gethash "title" node))
          (subject (equal (gethash "type" node) "entity"))
          (meta (cond (subject (or (gethash "types" node) '("Subject")))
-                     ((and (eq 'recent (workbench-knot--desk-sort (workbench-knot--desk-for s)))
+                     ((and (eq 'recent (workbench-knot--desk-sort desk))
                            (gethash "modified" node))
                       (list (substring (gethash "modified" node) 0 10)))
                      ((gethash "themes" node))
@@ -278,14 +276,14 @@
     (workbench-knot--rule)
     (put-text-property begin (point) 'workbench-knot-key id)))
 
-(defun workbench-knot--catalogue-text (s desk)
+(defun workbench-knot--catalogue-text (s desk shelf-visible)
   (let* ((facet (workbench-knot--desk-facet desk))
          (subject (eq (car-safe facet) 'subject))
          (name (or (workbench-knot--collection-name s facet) "Unavailable filter"))
          (term (workbench-knot--desk-search desk))
          (words (mapcar #'regexp-quote (split-string term nil t)))
          (width (window-body-width))
-         (hidden (not (get-buffer-window (workbench-knot--view s 'shelf))))
+         (hidden (not shelf-visible))
          (ids (workbench-knot--catalogue-ids s desk))
          (total (length ids)) (length workbench-knot--page-size)
          (page (min (workbench-knot--desk-page desk) (/ (max 0 (1- total)) length)))
@@ -322,7 +320,7 @@
           ((not ids) (insert "   No matching records.  ")
            (workbench-knot--link "All notes" '(browse facet all)))
           (t (dolist (id (seq-take (nthcdr offset ids) length))
-               (workbench-knot--card s id width words))))
+               (workbench-knot--card s desk id width words))))
     (workbench-knot--pager offset total length '(browse page))))
 
 (defun workbench-knot--input (prompt old)
@@ -351,8 +349,7 @@
                           (workbench-knot--desk-page desk) 0)
                     (with-selected-window window
                       (goto-char 1) (set-window-start window 1)
-                      (workbench-knot--render s window)
-                      (setq workbench-knot--panel-key (workbench-knot--panel-version s)))))
+                      (workbench-knot--render s window))))
                 (changed ()
                   (let ((term (string-trim (minibuffer-contents-no-properties))))
                     (unless (equal last term)
@@ -376,7 +373,6 @@
                      (eq (window-buffer window) buffer))
             (with-selected-window window
               (workbench-knot--render s window)
-              (setq workbench-knot--panel-key (workbench-knot--panel-version s))
               (goto-char (min pos (point-max))) (set-window-start window start t)))))
       (when-let* ((target (car click))
                   ((window-live-p window))
@@ -398,7 +394,7 @@
            (if (member key (workbench-knot--desk-expanded desk))
                (remove key (workbench-knot--desk-expanded desk))
              (cons key (workbench-knot--desk-expanded desk))))
-     (when-let* ((window (get-buffer-window (workbench-knot--view s 'shelf))))
+     (when-let* ((window (workbench-knot--view-window s 'shelf)))
        (workbench-knot--render s window)))
     (_
      (workbench-knot--catalogue-window s)

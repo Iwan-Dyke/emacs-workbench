@@ -100,6 +100,23 @@
             (should (= refreshes (if replace 0 1)))
             (should-not workbench-knot--finish-filter)))))))
 
+(ert-deftest knot/painting-one-page-never-creates-its-hidden-sidebar ()
+  (save-window-excursion
+    (dolist (role '(catalogue questions))
+      (let* ((s (workbench-test-knot)) (workbench-knot--current s)
+             (page (workbench-knot--view s role)) (paints 0))
+        (unwind-protect
+            (progn
+              (switch-to-buffer page)
+              (workbench-knot--render s (selected-window))
+              (should (equal (workbench-knot--views s) (list page)))
+              (should workbench-knot--panel-key)
+              (cl-letf (((symbol-function 'workbench-knot--draw-panel)
+                         (lambda (&rest _) (cl-incf paints))))
+                (workbench-knot--redraw s))
+              (should (zerop paints)))
+          (mapc #'kill-buffer (workbench-knot--views s)))))))
+
 (ert-deftest knot/tabs-are-local-to-a-frame ()
   (let* ((s (workbench-test-knot))
          (workbench-knot-start-tab 'library)

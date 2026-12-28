@@ -32,7 +32,7 @@
 (declare-function workbench-knot--redraw "knot-ui")
 (declare-function workbench-knot--render "knot-ui")
 (declare-function workbench-knot--turn-page "knot-ui")
-(declare-function workbench-knot--view "knot-ui")
+(declare-function workbench-knot--view-window "knot-ui")
 (declare-function workbench-knot-edges "knot-ui")
 (declare-function workbench-knot-open "knot-ui")
 (declare-function workbench-knot-pane "knot-ui")
@@ -206,7 +206,7 @@
     (`(row (theme . ,theme))
      (setf (workbench-knot--filter s) theme) (workbench-knot--redraw s))
     (`(row ,id)
-     (if (and (get-buffer-window (workbench-knot--view s 'graph))
+     (if (and (workbench-knot--view-window s 'graph)
               (member id (workbench-knot--visible s)))
          (progn
            (workbench-knot--select s id nil t)
@@ -215,7 +215,7 @@
                           (<= 24 (cdr pos) (- (workbench-knot--height s) 24)))
                (workbench-knot--centre s)))
            (workbench-knot--redraw s)
-           (select-window (get-buffer-window (workbench-knot--view s 'graph))))
+           (select-window (workbench-knot--view-window s 'graph)))
        (workbench-knot--show s id)))))
 
 (defun workbench-knot--line-distance (point a b)
