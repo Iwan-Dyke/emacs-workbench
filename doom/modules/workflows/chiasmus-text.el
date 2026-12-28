@@ -295,7 +295,9 @@
                       (let ((limit (if (and (plist-get page :left) (plist-get page :right)) (/ (- w 3) 2) w)))
                         (string-join (cl-loop for side in '(:left :right) when (plist-get page side)
                                               collect (workbench-graph-text--local-peers page side limit)) "   "))
-                    "No mapped local links for this selection")) 'default))
+                    (if (workbench-graph-filter graph)
+                        (format "No %s links here. e changes filter" (workbench-graph-filter graph))
+                      "No mapped local links for this selection"))) 'default))
       (when wide
         (line (format "Other files   %d incoming   %d outgoing    x expand across files" (car outside) (cdr outside))
               'shadow 'flow))

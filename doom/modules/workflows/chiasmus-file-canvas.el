@@ -81,7 +81,10 @@
     (when (> n 3)
       (workbench-map--label (+ x 133) top "Tab all" 11 :low 65 'right)
       (workbench-map--hit (+ x 133) (- top 13) 65 26 'inspect))
-    (unless links (workbench-map--label x (+ top 32) "None mapped" 11 :dim 198))
+    (unless links
+      (workbench-map--label x (+ top 32)
+                            (if (workbench-graph-filter (plist-get page :graph))
+                                "None in this view" "None mapped") 11 :dim 198))
     (cl-loop for (item . count) in links for i from 0 below 3 for y = (+ top 32 (* i 29))
              for kind = (workbench-graph-step-kind page item side)
              for line = (format "L%d" (plist-get item :line))
@@ -93,18 +96,24 @@
 
 (defun workbench-file-map--detail (page x y)
   (let* ((link (plist-get page :relation)) (outside (plist-get page :outside))
+         (target (plist-get page :target))
+         (hover (and (not link) (plist-get page :hover) (not (eq target (plist-get page :preview)))))
          (layout (plist-get page :layout)))
     (workbench-map--box x y 462 228 :panel 10 :edge)
-    (if link
-        (let ((links (workbench-graph-relations page)))
-          (workbench-map--label (+ x 19) (+ y 28)
-                                (format "Link %d of %d" (1+ (cl-position link links :test #'equal))
-                                        (length links)) 2 :ink 188))
-      (workbench-map--label (+ x 19) (+ y 28)
-                            (pcase (gethash (plist-get page :target) (workbench-graph-layout-roles layout))
-                              ('start "Local start") ('end "Local end") ('loop "Local loop")
-                              ('single "Unlinked here") (_ "In this file")) 2 :ink 164))
-    (workbench-map--label (+ x 189) (+ y 28) (workbench-graph-layout-summary layout) 9 :low 252 'right)
+    ;; The code preview follows the pointer. The links stay with the selection.
+    (if hover
+        (workbench-map--location (+ x 19) (+ y 28)
+                                 (format "Selected   %s   L%d" (plist-get target :name) (plist-get target :line))
+                                 2 :active 424)
+      (let ((title
+             (if link
+                 (let ((links (workbench-graph-relations page)))
+                   (format "Link %d of %d" (1+ (cl-position link links :test #'equal)) (length links)))
+               (pcase (gethash target (workbench-graph-layout-roles layout))
+                 ('start "Local start") ('end "Local end") ('loop "Local loop")
+                 ('single "Unlinked here") (_ "In this file")))))
+        (workbench-map--label (+ x 19) (+ y 28) title 2 :ink 168))
+      (workbench-map--label (+ x 189) (+ y 28) (workbench-graph-layout-summary layout) 9 :low 252 'right))
     (workbench-map--rule (+ x 1) (+ y 51) 460)
     (if link
         (let ((pair (plist-get page :example)))

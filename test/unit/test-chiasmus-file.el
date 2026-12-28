@@ -265,5 +265,30 @@
       (workbench-graph-each-edge (append (workbench-graph-viewport page area) page) #'paint)
       (should (= 30 (length drawn))))))
 
+(ert-deftest chiasmus-file/hover-labels-the-selection-and-empty-filters-stay-explicit ()
+  (workbench-test-load-module "modules/workflows/chiasmus-file-canvas")
+  (let* ((file (workbench-test-local-file)) (workbench-graph--views nil)
+         (graph (workbench-graph-project (plist-get file :graph) 'observed))
+         (page (workbench-graph-page (list :graph graph) (plist-get file :focus) 'file nil nil))
+         (peer (caar (plist-get file :right)))
+         (hover (append (list :hover (list :card peer nil) :preview peer)
+                        (workbench-graph-viewport page '(0 84 1380 540)) page))
+         (workbench-map--hits nil)
+         (workbench-map--brush
+          (workbench-canvas-make-brush :surface (workbench-canvas-make-surface 980 230)
+                                       :scale 1 :colours (workbench-map--palette)))
+         labels)
+    (cl-letf (((symbol-function 'workbench-map--width) (lambda (_font s) (* 8 (string-width s))))
+              ((symbol-function 'workbench-map--label) (lambda (_x _y s &rest _) (push s labels))))
+      (workbench-file-map--detail hover 0 0)
+      (workbench-map--preview hover 0 0 980 230))
+    (should (member "parse" labels))
+    (should (member "Preview" labels))
+    (should (seq-some (lambda (label) (string-match-p "Selected +run +L1" label)) labels))
+    (should (member "None in this view" labels))
+    (with-temp-buffer
+      (workbench-graph-text-definitions page (selected-window))
+      (should (string-search "No observed links here" (buffer-string))))))
+
 (provide 'test-chiasmus-file)
 ;;; test-chiasmus-file.el ends here
