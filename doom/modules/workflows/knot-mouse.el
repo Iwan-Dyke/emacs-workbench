@@ -26,7 +26,6 @@
 (declare-function workbench-knot-physics "knot-physics")
 (declare-function workbench-knot--read "knot-reader")
 (declare-function workbench-knot--show "knot-tabs")
-(declare-function workbench-knot--bind "knot-ui")
 (declare-function workbench-knot--inspect-edge "knot-ui")
 (declare-function workbench-knot--label "knot-labels")
 (declare-function workbench-knot--layout "knot-ui")
@@ -47,7 +46,6 @@
 (defvar workbench-knot--moving-scene)
 (defvar workbench-knot--owner)
 (defvar workbench-knot--role)
-(defvar workbench-knot-graph-mode-map)
 
 (defvar-local workbench-knot--pinch-start nil)
 (defvar-local workbench-knot--last-zoom-paint 0.0)
@@ -404,11 +402,3 @@ No external solver is required for this fast path."
                  ((or 'mouse-4 'wheel-up) (* z 1.16))
                  (_ (/ z 1.16))) t))
           (unless (eq (event-basic-type event) 'pinch) (mwheel-scroll event)))))))
-
-(defun workbench-knot--mouse-keys ()
-  (let ((map workbench-knot-graph-mode-map))
-    (workbench-knot--bind map '("<mouse-movement>") #'workbench-knot-map-hover)
-    (workbench-knot--bind map '("a") #'workbench-knot-layer)
-    (workbench-knot--bind map '("<down-mouse-1>" "<double-down-mouse-1>") #'workbench-knot-map-down)
-    (workbench-knot--bind map '("<wheel-up>" "<wheel-down>" "<mouse-4>" "<mouse-5>" "<pinch>")
-                          #'workbench-knot-map-wheel)))

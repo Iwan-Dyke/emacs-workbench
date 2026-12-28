@@ -24,6 +24,14 @@
             (push-button pos)))
         (should (equal actions (list second first)))))))
 
+(ert-deftest knot/b-switches-the-page-sidebar-and-keeps-graph-pane-navigation ()
+  (let (action)
+    (cl-letf (((symbol-function 'workbench-knot--act) (lambda (value) (setq action value))))
+      (call-interactively (lookup-key workbench-knot-page-mode-map "b"))
+      (should (eq 'sidebar action)))
+    (dolist (map (list workbench-knot-graph-mode-map workbench-knot-panel-mode-map))
+      (should (eq #'workbench-knot-pane (lookup-key map "b"))))))
+
 (defun workbench-test-knot--compiled (name form)
   "Exercise FORM after compiling NAME without any workspace definitions."
   (workbench-test-fresh-emacs
