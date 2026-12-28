@@ -315,5 +315,23 @@
       (should (string-search "\"scope\":\"one package/\"" (car kill-ring)))
       (should (string-search "\"source\":\"one package/source file.el\"" (car kill-ring))))))
 
+(ert-deftest trace/expired-exclusion-jobs-cannot-start-another-query ()
+  (workbench-test-with-trace
+    (setq workbench-context-exclude-regexp "^omit-")
+    (let (callbacks launches)
+      (cl-letf (((symbol-function 'workbench-async-run)
+                 (lambda (_key argv callback &rest flags)
+                   (should (plist-get flags :private))
+                   (if (equal "git" (car argv)) (push callback callbacks)
+                     (push argv launches)))))
+        (workbench/trace)
+        (workbench/trace-refresh)
+        (funcall (cadr callbacks) 0 "entry.el\0")
+        (should-not launches)
+        (setq workbench-context-exclude-regexp "^entry")
+        (funcall (car callbacks) 0 "entry.el\0")
+        (should-not launches)
+        (should (string-search "exclusions" (buffer-string)))))))
+
 (provide 'test-trace)
 ;;; test/unit/test-trace.el ends here

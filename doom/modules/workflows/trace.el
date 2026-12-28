@@ -12,15 +12,12 @@
 (require 'thingatpt)
 (require 'xref)
 
-(defvar doom-user-dir)
+(require 'workbench-trace-source
+         (expand-file-name "trace-source" (file-name-directory (macroexp-file-name))))
 (declare-function +workspace-current "ext:workspaces")
 (declare-function workbench--workspace-directory "../system/core")
 (declare-function workbench-trace--render "trace-view")
 (declare-function workbench-trace--notice "trace-view")
-
-(defcustom workbench-trace-program nil
-  "Absolute path to the trusted Workbench launcher, or nil to use the installation."
-  :group 'workbench :type '(choice (const nil) file) :risky t)
 
 ;; A Trace is owned by a single frame and workspace. Its buffer is also
 ;; the cancellation key, so a replaced request cannot paint the new view.
@@ -36,16 +33,6 @@
 (defvar-local workbench-trace--selection nil)
 
 (load! "trace-view")
-
-(defun workbench-trace--launcher ()
-  (let* ((bundled (expand-file-name "../bin/workbench" (file-truename doom-user-dir)))
-         (program (or workbench-trace-program
-                      (and (file-executable-p bundled) bundled)
-                      (executable-find "workbench"))))
-    (unless (and program (file-name-absolute-p program) (not (file-remote-p program))
-                 (file-regular-p program) (file-executable-p program))
-      (user-error "Set workbench-trace-program to the Workbench bin/workbench launcher"))
-    program))
 
 (defun workbench-trace--symbol (name)
   "Accept a single symbol, never an arbitrary selection of source text."
@@ -90,7 +77,7 @@
 (add-hook 'persp-before-kill-functions #'workbench-trace--workspace-killed)
 
 (defun workbench-trace--cleanup ()
-  (workbench-async-cancel (current-buffer))
+  (workbench-trace-source-cancel)
   (when workbench-trace--scope
     (let ((frame (workbench-context--scope-frame workbench-trace--scope)))
       (when (and (frame-live-p frame) (eq (current-buffer) (workbench-trace--buffer frame)))
@@ -107,24 +94,8 @@
                           (workbench-context--scope-root workbench-trace--scope))))
     (user-error "Open Trace with SPC a t in this project")))
 
-(defun workbench-trace--checkout-path (name)
-  (substring (concat (workbench-context--scope-root workbench-trace--scope) name)
-             (length (workbench-context--scope-checkout workbench-trace--scope))))
-
 (defun workbench-trace--file (name)
-  "Recheck NAME at the point of use, including symlinks swapped since analysis."
-  (let ((root (workbench-context--scope-root workbench-trace--scope)))
-    (unless (and (stringp name) (not (string-empty-p name))
-                 (not (file-name-absolute-p name))
-                 (not (string-match-p (rx (or cntrl (seq (or string-start "/") "."))) name))
-                 (not (workbench-context--excluded-p (workbench-trace--checkout-path name))))
-      (user-error "Trace location outside the allowed project"))
-    (let ((file (expand-file-name name root)))
-      (unless (and (equal file (file-truename file))
-                   (workbench-context--inside-p file root)
-                   (file-regular-p file))
-        (user-error "Location moved or outside the project. Refresh with g"))
-      file)))
+  (workbench-trace-source-file workbench-trace--scope name))
 
 (defun workbench-trace--watch-buffer (buffer)
   "Remember BUFFER's initial state when opened or previewed during this trace."
@@ -148,6 +119,7 @@
   (condition-case err
       (progn
         (pcase status
+          ('exclusions (user-error "Could not check project exclusions"))
           ('timeout (user-error "Timed out. Try tracing a smaller package"))
           ('limit (user-error "Trace too large. Choose a smaller package"))
           ('failed (user-error "Could not start Trace. Check the Workbench launcher"))
@@ -168,54 +140,21 @@
      (setq workbench-trace--data nil)
      (workbench-trace--notice "Invalid Trace response. Check the installed version" 'warning))))
 
-(defun workbench-trace--run (launcher &optional exclusions)
-  "Run the local graph tool with an argument list. No shell or agent is involved."
-  (let ((view (current-buffer))
-        (default-directory (workbench-context--scope-root workbench-trace--scope)))
-    (workbench-async-run
-     view (append (list launcher "trace" (concat "--source=" workbench-trace--source))
-                  (when exclusions '("--exclude-stdin"))
-                  (when workbench-trace--from (list (concat "--from=" workbench-trace--from)))
-                  (list "--" workbench-trace--target))
-     (lambda (status text)
-       (when (buffer-live-p view)
-         (with-current-buffer view
-           (when (and workbench-trace--scope (workbench-context--profile-p workbench-trace--scope))
-             (workbench-trace--result status text)))))
-     :input exclusions :timeout 20 :limit 2000000 :label "Trace" :private t)))
-
 (defun workbench/trace-refresh (&optional keep-selection)
   "Rebuild from disk without saving. Interactive refreshes KEEP-SELECTION."
   (interactive (list t))
   (workbench-trace--require-owner)
-  (workbench-async-cancel (current-buffer))
+  (workbench-trace-source-cancel)
   (setq workbench-trace--selection (and keep-selection (get-text-property (point) 'workbench-row))
         workbench-trace--data nil workbench-trace--watched nil
         workbench-trace--started (current-time))
   (workbench-trace--notice "Reading saved files…" 'shadow)
   (condition-case err
-      (let ((view (current-buffer))
-            (launcher (workbench-trace--launcher))
-            (default-directory (workbench-context--scope-root workbench-trace--scope)))
-        (workbench-trace--file workbench-trace--source)
-        (if (not workbench-context-exclude-regexp)
-            (workbench-trace--run launcher)
-          ;; Resolve custom Emacs regular expressions before reading any files.
-          (workbench-async-run
-           view '("git" "-c" "core.fsmonitor=false" "ls-files" "--cached" "-z" "--")
-           (lambda (status names)
-             (when (buffer-live-p view)
-               (with-current-buffer view
-                 (if (not (and (eq status 0) workbench-trace--scope
-                               (workbench-context--profile-p workbench-trace--scope)))
-                     (workbench-trace--notice "Could not check project exclusions" 'warning)
-                   (let ((blocked
-                          (seq-filter
-                           (lambda (name)
-                             (workbench-context--excluded-p (workbench-trace--checkout-path name)))
-                           (split-string names "\0" t))))
-                     (workbench-trace--run launcher (string-join blocked "\0")))))))
-           :label "Trace exclusions" :timeout 5 :limit 4000000 :private t)))
+      (workbench-trace-source-run
+       workbench-trace--scope workbench-trace--source
+       (append (when workbench-trace--from (list (concat "--from=" workbench-trace--from)))
+               (list "--" workbench-trace--target))
+       #'workbench-trace--result)
     (error (workbench-trace--notice (error-message-string err) 'warning))))
 
 (defun workbench/trace (&optional prompt)
@@ -247,37 +186,6 @@
                      (window-height . 0.4)))
     (workbench/trace-refresh)))
 
-(defun workbench-trace--line (line)
-  "Move to saved LINE if it exists."
-  (goto-char (point-min))
-  (unless (and (= 0 (forward-line (1- line))) (not (eobp)))
-    (user-error "Location moved on disk. Refresh with g")))
-
-(defun workbench-trace--position (file line)
-  "Locate saved LINE of FILE in the current buffer without moving point.
-In a modified buffer, accept only a unique exact match for that line."
-  (let ((visible-start (point-min)) (visible-end (point-max)))
-    (save-restriction
-      (widen)
-      (save-excursion
-        (if (not (buffer-modified-p))
-            (workbench-trace--line line)
-          (let* ((text (with-temp-buffer
-                         (insert-file-contents file)
-                         (workbench-trace--line line)
-                         (buffer-substring-no-properties (point) (line-end-position))))
-                 (pattern (concat "^" (regexp-quote text) "$")))
-            (goto-char (point-min))
-            (unless (and (not (string-blank-p text))
-                         (let ((case-fold-search nil))
-                           (and (re-search-forward pattern nil t)
-                                (not (save-excursion (re-search-forward pattern nil t))))))
-              (user-error "Saved line %d changed or repeats. Check unsaved edits" line))
-            (beginning-of-line)))
-        (unless (and (<= visible-start (point)) (< (point) visible-end))
-          (user-error "The location is outside the narrowing. Widen the source first"))
-        (point)))))
-
 (defun workbench-trace--check-editor (editor)
   "Refuse a jump if EDITOR has been closed or repurposed since the last jump."
   (workbench-trace--require-owner)
@@ -293,31 +201,22 @@ In a modified buffer, accept only a unique exact match for that line."
   (workbench-trace--require-owner)
   (let* ((row (or button (button-at (point)) (user-error "Move to a trace row first")))
          (item (button-get row 'workbench-location))
-         (file (workbench-trace--file (plist-get item :file)))
          (line (plist-get item :line))
          (editor workbench-trace--editor))
     (workbench-trace--check-editor editor)
-    (let ((attributes (file-attributes file)))
-      (when (or (not attributes) (> (file-attribute-size attributes) 2000000)
-                (time-less-p workbench-trace--started (file-attribute-modification-time attributes)))
-        (user-error "The saved file changed. Refresh with g")))
-    (let ((buffer (find-file-noselect file)) (view (current-buffer)))
-      ;; File hooks and prompts can change the workspace, path or editor.
-      (workbench-trace--check-editor editor)
-      (unless (and (buffer-live-p buffer)
-                   (equal file (workbench-trace--file (plist-get item :file)))
-                   (equal file (buffer-local-value 'buffer-file-name buffer))
-                   (verify-visited-file-modtime buffer))
-        (user-error "The buffer and saved file differ. Review the disk changes first"))
-      (let ((position (with-current-buffer buffer (workbench-trace--position file line))))
-        (workbench-trace--watch-buffer buffer)
-        (select-window editor)
-        (unless preview (xref-push-marker-stack))
-        (switch-to-buffer buffer)
-        (with-current-buffer view (setq workbench-trace--editor-buffer buffer))
-        (goto-char position)
-        (when (buffer-modified-p)
-          (message "Saved line %d matches live line %d" line (line-number-at-pos nil t)))))))
+    (pcase-let* ((view (current-buffer))
+                 (`(,buffer . ,position)
+                  (workbench-trace-source-location
+                   workbench-trace--scope (plist-get item :file) line workbench-trace--started
+                   (lambda () (workbench-trace--check-editor editor)))))
+      (workbench-trace--watch-buffer buffer)
+      (select-window editor)
+      (unless preview (xref-push-marker-stack))
+      (switch-to-buffer buffer)
+      (with-current-buffer view (setq workbench-trace--editor-buffer buffer))
+      (goto-char position)
+      (when (buffer-modified-p)
+        (message "Saved line %d matches live line %d" line (line-number-at-pos nil t))))))
 
 (defun workbench/trace-preview ()
   "Show this row in the editor and keep focus in Trace."
@@ -370,7 +269,7 @@ In a modified buffer, accept only a unique exact match for that line."
            (json-serialize
             (list :scope (file-relative-name (workbench-context--scope-root workbench-trace--scope)
                                              (workbench-context--scope-checkout workbench-trace--scope))
-                  :source (workbench-trace--checkout-path workbench-trace--source)
+                  :source (workbench-trace-source-path workbench-trace--scope workbench-trace--source)
                   :target workbench-trace--target :from (or workbench-trace--from :null)))
            " Paths are relative to the checkout. Stay in the indicated scope. "
            "Use workbench trace there if available. If editor sharing is active, "

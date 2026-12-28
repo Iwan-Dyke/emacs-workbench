@@ -55,33 +55,35 @@ Never fall back past an ineligible file to a different editor."
   (and dir (not (file-remote-p dir)) (file-directory-p dir)
        (file-name-as-directory (file-truename dir))))
 
+(defun workbench-context--directory-scope (directory)
+  "Validate a local project DIRECTORY, without acquiring an editor or AI grant."
+  (let ((root (workbench-context--directory directory)))
+    (when (or (not root) (equal root "/") (file-equal-p root "~/"))
+      (workbench-context--deny 'no-project))
+    ;; A workspace opened from Dired may be one package in a monorepo.
+    ;; The project agent starts at the Git root. Keep its paths usable
+    ;; there without extending the set of eligible editor files.
+    (let* ((git (workbench-context--directory (locate-dominating-file root ".git")))
+           (checkout (if (or (not git) (equal git "/") (file-equal-p git "~/")) root git)))
+      ;; The checkout name itself disappears from all relative paths.
+      (when (workbench-context--private-path-p (file-name-nondirectory
+                                                (directory-file-name checkout)))
+        (workbench-context--deny 'private-project))
+      (workbench-context--make-scope
+       :frame (selected-frame) :workspace (+workspace-current) :root root :checkout checkout
+       :profile (default-value 'workbench/profile)))))
+
 (defun workbench-context--scope ()
   "Choose a local project once, from the editor where the command started."
   (let ((window (workbench-context--editor)))
     (unless (workbench-context--local-file window)
       (workbench-context--deny 'no-editor))
-    (let* ((workspace (+workspace-current))
-           (directory (workbench--workspace-directory))
-           (root (workbench-context--directory
-                  (or directory
-                      (with-current-buffer (window-buffer window)
-                        (when-let* ((project (and (not (file-remote-p default-directory))
-                                                  (project-current nil))))
-                          (project-root project)))))))
-      (when (or (not root) (equal root "/") (file-equal-p root "~/"))
-        (workbench-context--deny 'no-project))
-      ;; A workspace opened from Dired may be one package in a monorepo.
-      ;; The project agent starts at the Git root. Keep its paths usable
-      ;; there without extending the set of eligible editor files.
-      (let* ((git (workbench-context--directory (locate-dominating-file root ".git")))
-             (checkout (if (or (not git) (equal git "/") (file-equal-p git "~/")) root git)))
-        ;; The checkout name itself disappears from all relative paths.
-        (when (workbench-context--private-path-p (file-name-nondirectory
-                                                  (directory-file-name checkout)))
-          (workbench-context--deny 'private-project))
-        (workbench-context--make-scope
-         :frame (selected-frame) :workspace workspace :root root :checkout checkout
-         :profile (default-value 'workbench/profile))))))
+    (workbench-context--directory-scope
+     (or (workbench--workspace-directory)
+         (with-current-buffer (window-buffer window)
+           (when-let* ((project (and (not (file-remote-p default-directory))
+                                     (project-current nil))))
+             (project-root project)))))))
 
 (defun workbench-context--inside-p (path root)
   "Check canonical PATH is in ROOT without crossing into a nested checkout."
