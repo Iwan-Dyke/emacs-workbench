@@ -2,6 +2,47 @@
 
 (require 'test-helper)
 (workbench-test-load-module "modules/workflows/chiasmus")
+(workbench-test-load-module "modules/workflows/chiasmus-text")
+(workbench-test-load-module "modules/workflows/chiasmus-canvas")
+
+(ert-deftest chiasmus-evidence/monochrome-terminal-lines-keep-their-kind-in-both-directions ()
+  (pcase-dolist (`(,kind ,horizontal ,vertical)
+                 '((static "-" "|") (possible "." ":") (observed "=" "#")))
+    (let ((grid (vector (make-vector 4 nil) (make-vector 4 nil) (make-vector 4 nil))))
+      (workbench-graph-text--line grid 6 1 -2 1 'default kind)
+      (workbench-graph-text--line grid 1 -2 1 3 'default kind)
+      (should (equal (aref grid 1) (vector horizontal "+" horizontal horizontal)))
+      (should (equal (aref (aref grid 0) 1) vertical))
+      (should (equal (aref (aref grid 2) 1) vertical))
+      (should (equal (workbench-graph-text--mark kind) (concat horizontal horizontal))))))
+
+(ert-deftest chiasmus-evidence/canvas-patterns-survive-a-single-ink-colour ()
+  ;; Sample the centres of real horizontal and vertical map strokes. The
+  ;; observed stroke leaves two solid rails on either side of the centre.
+  (dolist (horizontal '(t nil))
+    (dolist (background '(t nil))
+      (let ((pixels (make-vector 52 nil)) (rails (make-vector 52 nil)))
+        (cl-letf (((symbol-function 'workbench-map--box)
+                   (lambda (x y w h colour)
+                     (let ((start (if horizontal x y)) (size (if horizontal w h))
+                           (edge (if horizontal y x)) (thickness (if horizontal h w)))
+                       (dotimes (i 52)
+                         (when (<= start i (+ start size))
+                           (aset pixels i colour)
+                           (when (and (<= edge -1.5) (>= (+ edge thickness) 1.5))
+                             (aset rails i colour))))))))
+          (dolist (kind '(static possible observed))
+            (fillarray pixels nil)
+            (fillarray rails nil)
+            (workbench-map--stroke-span 0 0 (if horizontal 52 0) (if horizontal 0 52)
+                                         :ink kind background)
+            (let ((ink (seq-count (lambda (p) (eq p :ink)) pixels)))
+              (pcase kind
+                ('static (should (= 52 ink)))
+                ('possible (should (< 0 ink 52)))
+                ('observed
+                 (should (= 0 ink))
+                 (should (equal rails (make-vector 52 :ink))))))))))))
 
 (defun workbench-test-evidence-map (&optional possible)
   (workbench-graph-read
