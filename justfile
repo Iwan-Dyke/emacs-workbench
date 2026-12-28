@@ -83,6 +83,7 @@ test-knot:
     set -euo pipefail
     node --version
     "$WORKBENCH_KNOT_PYTHON" -I test/knot/test_bridge.py
+    "$WORKBENCH_KNOT_PYTHON" -I -B test/knot/test_agenda.py
     "$WORKBENCH_KNOT_PYTHON" -I test/knot/test_questions.py
     forces=$("$WORKBENCH_KNOT_PYTHON" -I -c 'from knot.interfaces.text_client import ENGINE_DIRECTORY; print(ENGINE_DIRECTORY / "library_forces.js")')
     KNOT_FORCES="$forces" node --test test/knot/motion.cjs

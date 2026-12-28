@@ -336,6 +336,14 @@ def run(request):
         return {"error": INCOMPATIBLE}
     path = Path(request["root"])
     try:
+        if request["op"] in ("agenda", "agenda_update"):
+            # -I excludes the script directory. Load only our adjacent adapter.
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            try:
+                from knot_agenda import agenda
+            finally:
+                sys.path.pop(0)
+            return agenda(client, path, request)
         if request["op"] == "snapshot":
             return snapshot(path, request)
         if request["op"] in ("create", "save"):
@@ -346,10 +354,14 @@ def run(request):
     except client.Changed:
         return {"error": "Dataset changed during read"}
     except client.IdentityTaken:
+        if request["op"] == "agenda_update":
+            return {"state": "conflict"}
         return {"error": "Identity already exists. Inspect Library before retrying"}
     except client.DerivedNote:
         return {"error": "Use KNOT curation for derived notes"}
     except client.Conflict as conflict:
+        if request["op"] == "agenda_update":
+            return {"state": "conflict"}
         return dict(state="conflict", current=conflict.current)
 
 

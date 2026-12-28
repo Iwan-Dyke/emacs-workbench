@@ -1,0 +1,140 @@
+"""Exercise the real KNOT contract, including private reads and stale writes."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from uuid import uuid4
+
+from knot.interfaces import text_client
+from knot.writing.examples import build_examples
+from knot.writing.notes import create_note, list_notes, note_history, read_note, save_note
+
+HERE = Path(__file__).resolve().parent
+BRIDGE = HERE.parents[1] / "tools/knot_bridge.py"
+sys.path.insert(0, str(HERE))
+from agenda_fixture import page, populate
+sys.path.insert(0, str(BRIDGE.parent))
+from knot_agenda import CHECKLIST, TITLE, agenda
+
+
+class TestAgenda(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        build_examples(self.root)
+
+    def send(self, op="agenda", **fields):
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", BRIDGE],
+            input=json.dumps(dict(op=op, version=1, root=str(self.root), profile="work") | fields),
+            text=True, capture_output=True, check=True,
+            env=dict(os.environ, KNOT_DATA_ROOT="/unselected"),
+        )
+        self.assertEqual("", result.stderr)
+        self.assertNotIn(str(self.root), result.stdout)
+        return json.loads(result.stdout)
+
+    def update(self, response, item, command, **fields):
+        return self.send("agenda_update", **(dict(expected=response["expected"], id=item["id"],
+                            revision=item["revision"], command=command) | fields))
+
+    def test_scope_and_ordinary_notes(self):
+        create_note(self.root, "Unrelated secret\n\n<!-- workbench-action/1 {} -->")
+        self.assertEqual([], self.send()["items"])
+        for profile in ("personal", None):
+            self.assertIn("error", self.send(profile=profile))
+        self.assertNotIn(CHECKLIST, {n["note"] for n in list_notes(self.root)})
+
+    def test_decisions_survive_restarts_without_rewriting_sources(self):
+        populate(self.root)
+        initial = {n["note"]: n["revision"] for n in list_notes(self.root)}
+        snapshot = self.send()
+        self.assertIsNone(snapshot["expected"])
+        self.assertEqual(6, sum(i["status"] == "open" for i in snapshot["items"]))
+        self.assertEqual(2, sum(i["status"] == "review" for i in snapshot["items"]))
+        row = next(i for i in snapshot["items"] if i["title"].startswith("Send the revised"))
+        self.assertEqual((12, 3), (row["page"], row["line"]))
+        self.assertTrue(row["quote"].startswith("I’ll"))
+        self.assertNotIn("Other business", str(snapshot))
+        focus = self.update(snapshot, row, "focus")
+        self.assertEqual("conflict", self.update(snapshot, row, "complete")["state"])
+        self.assertEqual(focus["expected"], self.update(focus, row, "focus")["expected"])
+        done = self.update(focus, row, "complete")
+        self.assertEqual(done, self.send())
+        body = read_note(self.root, CHECKLIST)["body"]
+        self.assertIn("- [x] Done · Focus · Send the revised launch brief", body)
+        self.assertNotIn("I’ll", body)
+        self.assertEqual(2, len(note_history(self.root, CHECKLIST)))
+        reopened = self.update(done, row, "reopen")
+        self.assertEqual("open", next(r for r in reopened["items"] if r["id"] == row["id"])["status"])
+        self.assertEqual(initial, {n["note"]: n["revision"] for n in list_notes(self.root)
+                                   if n["note"] != CHECKLIST})
+
+    def test_review_requires_a_decision(self):
+        populate(self.root)
+        current = self.send()
+        row = next(r for r in current["items"] if r["status"] == "review")
+        for command in ("complete", "focus", "invent"):
+            self.assertIn("error", self.update(current, row, command))
+        skipped = self.update(current, row, "dismiss")
+        restored = self.update(skipped, row, "reopen")
+        accepted = self.update(restored, row, "accept")
+        later = self.update(accepted, row, "later")
+        final = next(r for r in later["items"] if r["id"] == row["id"])
+        self.assertEqual(("open", "later"), (final["status"], final["priority"]))
+        self.assertEqual(later, self.send())
+
+    def test_revised_page_preserves_decision_and_refuses_old_evidence(self):
+        pid = str(uuid4())
+        rows = [("commitment", "Send list", "I’ll send the list", "A promise.")]
+        page(self.root, 1, "Original", rows, page_id=pid)
+        original = self.send()
+        row, = original["items"]
+        done = self.update(original, row, "complete")
+        page(self.root, 4, "Reordered", [("commitment", "Send checklist", row["quote"], row["why"])],
+             page_id=pid, ink="edited")
+        updated = self.send()
+        changed, = updated["items"]
+        self.assertEqual((row["id"], "done", 4), (changed["id"], changed["status"], changed["page"]))
+        self.assertEqual("conflict", self.update(done, row, "reopen")["state"])
+        self.assertEqual(updated, self.send())
+
+    def test_malformed_source_marker_cannot_create_an_item(self):
+        row = ("review", "Confirm date", "Date?", "No owner.")
+        page(self.root, 10, "Edited", [row], transform=lambda meta: meta.update(start=300))
+        self.assertIn("error", self.send())
+        self.assertNotIn(CHECKLIST, {n["note"] for n in list_notes(self.root)})
+
+    def test_checklist_collision_is_never_overwritten(self):
+        saved = create_note(self.root, "A private draft", note_id=CHECKLIST, title=TITLE)
+        response = self.send()
+        self.assertIn("error", response)
+        self.assertNotIn("private draft", str(response))
+        self.assertEqual(saved["revision"], read_note(self.root, CHECKLIST)["revision"])
+
+    def test_intervening_save_cannot_be_overwritten_or_disclosed(self):
+        from unittest.mock import patch
+        populate(self.root)
+        initial = self.send()
+        item = next(i for i in initial["items"] if i["status"] == "open")
+        confirmed = self.update(initial, item, "later")
+        real = text_client.save
+
+        def race(root, note, body, **kwargs):
+            save_note(root, note, "Owner draft", expected=kwargs["expected"])
+            return real(root, note, body, **kwargs)
+
+        with patch.object(text_client, "save", race), self.assertRaises(text_client.Conflict):
+            agenda(text_client, self.root, dict(profile="work", op="agenda_update", id=item["id"],
+                   revision=item["revision"], command="complete", expected=confirmed["expected"]))
+        self.assertIn("error", self.send())
+        self.assertEqual("Owner draft", read_note(self.root, CHECKLIST)["body"])
+
+
+if __name__ == "__main__":
+    unittest.main()
