@@ -7,6 +7,8 @@
          (expand-file-name "trace-source" (file-name-directory (macroexp-file-name))))
 (require 'workbench-chiasmus-model
          (expand-file-name "chiasmus-model" (file-name-directory (macroexp-file-name))))
+(require 'workbench-chiasmus-flow
+         (expand-file-name "chiasmus-flow" (file-name-directory (macroexp-file-name))))
 (require 'workbench-chiasmus-source
          (expand-file-name "chiasmus-source" (file-name-directory (macroexp-file-name))))
 (require 'workbench-chiasmus-observe

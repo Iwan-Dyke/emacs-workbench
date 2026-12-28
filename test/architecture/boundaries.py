@@ -200,6 +200,8 @@ for module in ("chiasmus-source", "chiasmus-observe"):
 # The terminal map and Canvas share layout, links and camera without depending
 # on the popup controller, project reader or each other's rendering tools.
 graph_core = {workflow("chiasmus-model"), workflow("chiasmus-evidence")}
+check("chiasmus-flow", allow=graph_core)
+graph_core.add(workflow("chiasmus-flow"))
 for module in ("chiasmus-layout", "chiasmus-viewport", "chiasmus-text"):
     check(module, allow=graph_core)
     graph_core.add(workflow(module))

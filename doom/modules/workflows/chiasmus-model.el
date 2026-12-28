@@ -245,13 +245,15 @@ A fresh snapshot starts with just a :graph."
   (let* ((graph (plist-get page :graph)) (target (plist-get page :target))
          (side (or side (and (eq item (plist-get page :choice)) (plist-get page :column))))
          (steps (plist-get (plist-get page :impact) :steps)))
-    (cadar
-     (cond (side (workbench-graph-peer-groups page side item))
-           ((and steps (eq (plist-get page :level) 'impact))
-            (workbench-graph-between graph item (gethash item steps)))
-           ((eq (plist-get page :level) 'function)
-            (or (workbench-graph-between graph target item)
-                (workbench-graph-between graph item target)))))))
+    (if (eq (plist-get page :level) 'flow)
+        (plist-get side :fact)
+      (cadar
+       (cond (side (workbench-graph-peer-groups page side item))
+             ((and steps (eq (plist-get page :level) 'impact))
+              (workbench-graph-between graph item (gethash item steps)))
+             ((eq (plist-get page :level) 'function)
+              (or (workbench-graph-between graph target item)
+                  (workbench-graph-between graph item target))))))))
 
 (defun workbench-graph-step-kind (page item &optional side)
   (when-let* ((fact (workbench-graph-step-fact page item side)))
