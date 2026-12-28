@@ -7,19 +7,16 @@
          (expand-file-name "project-context" (file-name-directory (macroexp-file-name))))
 (require 'button)
 (require 'json)
-(defvar workbench-trace-mode-map)
-(declare-function workbench-trace-mode "trace-view")
-(declare-function workbench/trace-section "trace-view")
 (require 'subr-x)
 (require 'thingatpt)
 (require 'xref)
 
+(require 'workbench-trace-view
+         (expand-file-name "trace-view" (file-name-directory (macroexp-file-name))))
 (require 'workbench-trace-source
          (expand-file-name "trace-source" (file-name-directory (macroexp-file-name))))
 (declare-function +workspace-current "ext:workspaces")
 (declare-function workbench--workspace-directory "../system/core")
-(declare-function workbench-trace--render "trace-view")
-(declare-function workbench-trace--notice "trace-view")
 
 ;; A Trace is owned by a single frame and workspace. Its buffer is also
 ;; the cancellation key, so a replaced request cannot paint the new view.
@@ -29,12 +26,7 @@
 (defvar-local workbench-trace--source nil)
 (defvar-local workbench-trace--target nil)
 (defvar-local workbench-trace--from nil)
-(defvar-local workbench-trace--data nil)
-(defvar-local workbench-trace--watched nil)
 (defvar-local workbench-trace--started nil)
-(defvar-local workbench-trace--selection nil)
-
-(load! "trace-view")
 
 (defun workbench-trace--symbol (name)
   "Accept a single symbol, never an arbitrary selection of source text."
@@ -96,23 +88,6 @@
                           (workbench-context--scope-root workbench-trace--scope))))
     (user-error "Open Trace with SPC c T in this project")))
 
-(defun workbench-trace--watch-buffer (buffer)
-  "Remember BUFFER's initial state when opened or previewed during this trace."
-  (unless (assq buffer workbench-trace--watched)
-    (push (list buffer (buffer-chars-modified-tick buffer) (buffer-modified-p buffer))
-          workbench-trace--watched)))
-
-(defun workbench-trace--watch ()
-  "Record live buffers covered by this trace without visiting any files."
-  (let ((scope (plist-get workbench-trace--data :scope))
-        (root (workbench-context--scope-root workbench-trace--scope)))
-    (setq workbench-trace--watched nil)
-    (dolist (buffer (buffer-list))
-      (when-let* ((path (buffer-local-value 'buffer-file-name buffer))
-                  ((string-prefix-p root path))
-                  ((member (substring path (length root)) scope)))
-        (workbench-trace--watch-buffer buffer)))))
-
 (defun workbench-trace--result (status text)
   "Accept only a supported response. Never evaluate output from the project."
   (condition-case err
@@ -129,32 +104,28 @@
                        (member workbench-trace--source (plist-get data :scope))
                        (plist-get (plist-get data :target) :name))
             (user-error "Incomplete Trace response. Check the installed version"))
-          (setq workbench-trace--data data)
-          (workbench-trace--watch)
-          (workbench-trace--render #'workbench/trace-visit)))
+          (workbench-trace--render data (workbench-context--scope-root workbench-trace--scope)
+                                   workbench-trace--from #'workbench/trace-visit)))
     (user-error
-     (setq workbench-trace--data nil)
-     (workbench-trace--notice (error-message-string err) 'warning))
+     (workbench-trace--notice workbench-trace--target (error-message-string err) 'warning))
     (error
-     (setq workbench-trace--data nil)
-     (workbench-trace--notice "Invalid Trace response. Check the installed version" 'warning))))
+     (workbench-trace--notice workbench-trace--target
+                              "Invalid Trace response. Check the installed version" 'warning))))
 
 (defun workbench/trace-refresh (&optional keep-selection)
   "Rebuild from disk without saving. Interactive refreshes KEEP-SELECTION."
   (interactive (list t))
   (workbench-trace--require-owner)
   (workbench-trace-source-cancel)
-  (setq workbench-trace--selection (and keep-selection (get-text-property (point) 'workbench-row))
-        workbench-trace--data nil workbench-trace--watched nil
-        workbench-trace--started (current-time))
-  (workbench-trace--notice "Reading saved files…" 'shadow)
+  (setq workbench-trace--started (current-time))
+  (workbench-trace--notice workbench-trace--target "Reading saved files…" 'shadow keep-selection)
   (condition-case err
       (workbench-trace-source-run
        workbench-trace--scope workbench-trace--source
        (append (when workbench-trace--from (list (concat "--from=" workbench-trace--from)))
                (list "--" workbench-trace--target))
        #'workbench-trace--result)
-    (error (workbench-trace--notice (error-message-string err) 'warning))))
+    (error (workbench-trace--notice workbench-trace--target (error-message-string err) 'warning))))
 
 (defun workbench/trace (&optional prompt)
   "Trace a selected symbol or the symbol at point. With PROMPT, ask for a name."

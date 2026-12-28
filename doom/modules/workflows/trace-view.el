@@ -6,12 +6,28 @@
 
 (require 'subr-x)
 (require 'cl-lib)
-(defvar workbench-trace--target)
-(defvar workbench-trace--from)
-(defvar workbench-trace--watched)
-(defvar workbench-trace--selection)
-(defvar workbench-trace--data)
-(defvar-local workbench-trace--activate nil)
+
+;; Only the results view retains the displayed snapshot, its live buffer
+;; flags and the row to restore. The controller owns the query and process.
+(defvar-local workbench-trace--data nil)
+(defvar-local workbench-trace--watched nil)
+(defvar-local workbench-trace--selection nil)
+
+(defun workbench-trace--watch-buffer (buffer)
+  "Remember BUFFER's initial state when opened or previewed during this trace."
+  (unless (assq buffer workbench-trace--watched)
+    (push (list buffer (buffer-chars-modified-tick buffer) (buffer-modified-p buffer))
+          workbench-trace--watched)))
+
+(defun workbench-trace--watch (root)
+  "Record live buffers covered by this trace without visiting any files."
+  (let ((scope (plist-get workbench-trace--data :scope)))
+    (setq workbench-trace--watched nil)
+    (dolist (buffer (buffer-list))
+      (when-let* ((path (buffer-local-value 'buffer-file-name buffer))
+                  ((string-prefix-p root path))
+                  ((member (substring path (length root)) scope)))
+        (workbench-trace--watch-buffer buffer)))))
 
 (defun workbench-trace--header ()
   "Use live buffer flags only. Redisplay must not read files or run processes."
@@ -39,16 +55,21 @@
   (setq-local truncate-lines t
               header-line-format '(:eval (workbench-trace--header))))
 
-(defun workbench-trace--notice (text face)
+(defun workbench-trace--notice (target text face &optional keep-selection)
+  "Clear all results for TARGET. On retry keep the row across loading notices."
+  (setq workbench-trace--selection
+        (and keep-selection (or (get-text-property (point) 'workbench-row)
+                                workbench-trace--selection))
+        workbench-trace--data nil workbench-trace--watched nil)
   (let ((inhibit-read-only t))
     (erase-buffer)
-    (insert "  " (propertize workbench-trace--target 'face 'bold) "\n\n  "
+    (insert "  " (propertize target 'face 'bold) "\n\n  "
             (propertize text 'face face) "\n")
     (setq-local truncate-lines nil truncate-partial-width-windows nil)
     (goto-char (point-min))
     (set-buffer-modified-p nil)))
 
-(defun workbench-trace--row (item prefix width section &optional focus)
+(defun workbench-trace--row (item prefix width section activate &optional focus)
   (let* ((name (plist-get item :name))
          (file (plist-get item :file))
          (line (plist-get item :line)))
@@ -79,17 +100,17 @@
                (propertize (make-string (- column (string-width title)) ?\s) 'face 'default)
                (propertize label 'face 'shadow))
        'workbench-location item 'workbench-row (list section name file callback)
-       'action workbench-trace--activate 'follow-link t
+       'action activate 'follow-link t
        'mouse-face 'highlight 'help-echo (concat display-name "  " reference))
       (insert "\n"))))
 
-(defun workbench-trace--render (activate)
-  "Draw the current results and use ACTIVATE for each source button."
-  (setq workbench-trace--activate activate)
+(defun workbench-trace--render (data root from activate)
+  "Display DATA under ROOT from entry FROM. Bind each row to ACTIVATE."
+  (setq workbench-trace--data data)
+  (workbench-trace--watch root)
   (let* ((inhibit-read-only t)
          (window (get-buffer-window (current-buffer) t))
          (width (min 120 (window-body-width window)))
-         (data workbench-trace--data)
          (target (plist-get data :target))
          (flow (plist-get data :flow))
          (binding (seq-find (lambda (item)
@@ -117,7 +138,7 @@
                                  "   ")
                     'face 'warning) "\n"))
     (insert "\n  " (propertize (if flow "Possible flow"
-                                 (concat "No path found from " workbench-trace--from))
+                                 (concat "No path found from " from))
                                'face (if flow 'font-lock-keyword-face 'warning)))
     (when binding
       (insert (propertize (concat "   " (string-remove-prefix "key/" (plist-get binding :name)))
@@ -126,7 +147,7 @@
     (dolist (item (or flow (list target)))
       (let ((focus (equal item target)))
         (cl-incf index)
-        (workbench-trace--row item (if focus "  ◆  " (format " %2d  " index)) width :flow focus)))
+        (workbench-trace--row item (if focus "  ◆  " (format " %2d  " index)) width :flow activate focus)))
     (pcase-dolist (`(,key . ,title) '((:callers . "Direct callers") (:callees . "Calls")
                                      (:bindings . "Leader keys") (:hooks . "Hook registrations")
                                      (:indirect . "Indirect callers")
@@ -134,7 +155,7 @@
       (when-let* ((items (plist-get data key)))
         (insert "\n  " (propertize title 'face 'font-lock-keyword-face)
                 (propertize (format "  %d\n" (length items)) 'face 'shadow))
-        (dolist (item items) (workbench-trace--row item "     " width key))))
+        (dolist (item items) (workbench-trace--row item "     " width key activate))))
     (insert (propertize "\n  Check callbacks, configuration and process boundaries separately.\n"
                         'face 'shadow))
     (goto-char (point-min))
@@ -143,6 +164,7 @@
         (goto-char (prop-match-beginning match))
       (goto-char (point-min))
       (forward-button 1))
+    (setq workbench-trace--selection nil)
     (set-buffer-modified-p nil)
     (when window
       ;; Forcing the top of the buffer into view moves point on redisplay
@@ -165,3 +187,6 @@
   (interactive)
   (unless (re-search-forward "^$" nil t) (goto-char (point-min)))
   (forward-button 1 t))
+
+(provide 'workbench-trace-view)
+;;; trace-view.el ends here

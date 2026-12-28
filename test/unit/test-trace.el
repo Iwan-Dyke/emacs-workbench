@@ -246,6 +246,7 @@
       (should workbench-trace--data)
       (apply #'workbench-trace--result result)
       (should-not workbench-trace--data)
+      (should-not workbench-trace--watched)
       (should-not (string-search "private-fixture" (buffer-string)))
       (should-not (string-search "RET jump" (workbench-trace--header)))
       (should-not (button-at (point)))
@@ -288,6 +289,19 @@
       (should (eq (car id) :callers))
       (call-interactively #'workbench/trace-refresh)
       (should (equal (get-text-property (point) 'workbench-row) id)))))
+
+(ert-deftest trace/retrying-while-loading-preserves-the-original-row ()
+  (workbench-test-with-trace
+    (workbench/trace)
+    (workbench/trace-section)
+    (let ((id (get-text-property (point) 'workbench-row)) finish)
+      (should (eq :callers (car id)))
+      (cl-letf (((symbol-function 'workbench-trace-source-run)
+                 (lambda (_scope _source _args callback) (setq finish callback))))
+        (dotimes (_ 2) (call-interactively #'workbench/trace-refresh))
+        (should-not workbench-trace--data)
+        (funcall finish 0 (workbench-test--trace-response))
+        (should (equal id (get-text-property (point) 'workbench-row)))))))
 
 (ert-deftest trace/handoff-includes-names-and-no-source-or-editor-grant ()
   (workbench-test-with-trace
