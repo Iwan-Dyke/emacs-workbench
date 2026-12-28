@@ -6,7 +6,8 @@
 (require 'subr-x)
 (declare-function workbench-workspace-name "../system/workspace-registry")
 (declare-function image-size "ext:image.c" (spec &optional pixels frame) t)
-(unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
+(require 'workbench-canvas-ui
+         (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 ;; Browsing files and viewing image decks do not require the stage renderer.
 (autoload 'workbench-slides--paint
   (expand-file-name "slides-canvas" (file-name-directory load-file-name)))
@@ -32,15 +33,9 @@
 (defvar workbench-slides--opening)
 (defvar workbench-slides--rendering)
 (declare-function workbench-slides--paint "slides-canvas")
-(declare-function workbench-canvas-watch "../tools/canvas-ui")
-(declare-function workbench-canvas-image-surface "../tools/canvas-ui")
-(declare-function workbench-canvas-image "../tools/canvas-ui")
-(declare-function workbench-canvas-common-scale "../tools/canvas-ui")
-(declare-function workbench-canvas-available-p "../tools/canvas-ui")
 (declare-function workbench-slides--read "slides-source")
 (declare-function workbench-slides--markdown-p "slides-source")
 (declare-function org-fold-show-context "org-fold")
-(declare-function workbench-canvas-insert "../tools/canvas-ui")
 (unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
 (declare-function workbench-workspace-enter "../tools/workspace-navigation")
 (declare-function workbench-workspace-return "../tools/workspace-navigation")
@@ -503,7 +498,6 @@ slides already loaded in the viewer, never source buffers or speaker notes."
     (face-remap-add-relative 'default 'workbench-slides-stage))
   (workbench-canvas-watch #'workbench-slides--render
                           (lambda (_) (not (equal workbench-slides--geometry (workbench-slides--fit))))))
-
 
 (defun workbench-slides-preview (deck label check &optional detach-hook)
   "Preview DECK with source LABEL, revalidating with CHECK before export.

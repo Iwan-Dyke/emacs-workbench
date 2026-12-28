@@ -4,16 +4,8 @@
 ;; reader. No supersampled full-frame buffer is needed. Only edges generate
 ;; events. A wide interior remains one run per row.
 (require 'cl-lib)
-(unless (featurep 'workbench-canvas-ui) (load! "canvas-ui"))
-(declare-function workbench-canvas-brush-scale "canvas-ui" (brush) t)
-(declare-function workbench-canvas-brush-colours "canvas-ui" (brush) t)
-(declare-function workbench-canvas-brush-surface "canvas-ui" (brush) t)
-(declare-function workbench-canvas-surface-height "canvas-draw" (surface) t)
-(declare-function workbench-canvas-surface-width "canvas-draw" (surface) t)
-(declare-function workbench-canvas-surface-vec "canvas-draw" (surface) t)
-(declare-function workbench-canvas-mix "canvas-draw")
-(declare-function workbench-canvas-fill-rect "canvas-draw")
-(declare-function workbench-canvas--solid-span "canvas-draw")
+(require 'workbench-canvas-ui
+         (expand-file-name "canvas-ui" (file-name-directory (macroexp-file-name))))
 
 (defun workbench-canvas--edge (rows offset x0 y0 x1 y1)
   "Add intersections with four sample lines per row, clipped to ROWS.

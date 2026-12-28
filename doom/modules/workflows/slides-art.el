@@ -3,11 +3,8 @@
 ;; Artwork uses a 1280 by 720 grid. Every element is redrawn at the
 ;; current backing size. Deck metadata can select art but never run it.
 (require 'cl-lib)
-(declare-function workbench-canvas-path "../tools/canvas-path")
-(declare-function workbench-canvas-disc "../tools/canvas-path")
-(declare-function workbench-canvas-gradient "../tools/canvas-path")
-(declare-function workbench-canvas-box "../tools/canvas-ui")
-(declare-function workbench-canvas-segment "../tools/canvas-path")
+(require 'workbench-canvas-path
+         (expand-file-name "../tools/canvas-path" (file-name-directory (macroexp-file-name))))
 
 (defun workbench-slides--sky (b dawn)
   "Paint the sky, moon and distant ridges on brush B, optionally at DAWN."

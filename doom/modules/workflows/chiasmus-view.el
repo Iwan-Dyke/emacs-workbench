@@ -2,10 +2,8 @@
 
 (require 'workbench-chiasmus-model
          (expand-file-name "chiasmus-model" (file-name-directory (macroexp-file-name))))
-(unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
-(declare-function workbench-canvas-available-p "../tools/canvas-ui")
-(declare-function workbench-canvas-pixel-scale "../tools/canvas-ui")
-(declare-function workbench-canvas-insert "../tools/canvas-ui")
+(require 'workbench-canvas-ui
+         (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 (autoload 'workbench-graph-paint
   (expand-file-name "chiasmus-canvas" (file-name-directory (macroexp-file-name))))
 

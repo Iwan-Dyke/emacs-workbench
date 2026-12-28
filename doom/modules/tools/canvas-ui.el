@@ -4,19 +4,10 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
-(unless (featurep 'workbench-display) (load! "display"))
-(unless (featurep 'workbench-canvas-draw) (load! "canvas-draw"))
-(declare-function workbench-canvas-font "canvas-draw")
-(declare-function workbench-canvas-round-rect "canvas-draw")
-(declare-function workbench-canvas-draw-text "canvas-draw")
-(declare-function workbench-canvas-text-width "canvas-draw")
-(declare-function workbench-canvas-truncate "canvas-draw")
-(declare-function workbench-canvas-mix "canvas-draw")
-(declare-function workbench-canvas-make-surface "canvas-draw")
-(declare-function workbench-view-resize "display")
-(declare-function workbench-view-text-only-p "display")
-(declare-function workbench-view-graphics-p "display")
-(declare-function workbench-view--cancel-resize "display")
+(require 'workbench-display
+         (expand-file-name "display" (file-name-directory (macroexp-file-name))))
+(require 'workbench-canvas-draw
+         (expand-file-name "canvas-draw" (file-name-directory (macroexp-file-name))))
 (declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
 (defvar solaire-mode-real-buffer-fn)
 

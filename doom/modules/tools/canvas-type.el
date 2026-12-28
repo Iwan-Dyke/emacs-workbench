@@ -3,11 +3,8 @@
 ;; Keep the fast BDF path for UI controls. Large titles, body text and code
 ;; can instead request glyphs rasterized at the exact backing size.
 (require 'cl-lib)
-(unless (featurep 'workbench-canvas-path) (load! "canvas-path"))
-(declare-function workbench-canvas-path-runs "canvas-path")
-(declare-function workbench-canvas-face "canvas-ui")
-(declare-function workbench-canvas-font "canvas-draw")
-(defvar workbench-canvas-font-directory)
+(require 'workbench-canvas-path
+         (expand-file-name "canvas-path" (file-name-directory (macroexp-file-name))))
 
 (defconst workbench-canvas--outline-files
   '((regular . "../open-sans/regular.json.gz") (bold . "../open-sans/bold.json.gz")

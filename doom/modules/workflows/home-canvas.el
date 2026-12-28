@@ -2,33 +2,14 @@
 
 (require 'cl-lib)
 (require 'seq)
-(unless (featurep 'workbench-dashboard-canvas) (load! "dashboard-canvas"))
-(unless (featurep 'workbench-canvas-path) (load! "../tools/canvas-path"))
-(unless (featurep 'workbench-home-art) (load! "home-art"))
-(declare-function workbench-home-banner "home-art")
-(declare-function workbench-home-focus-art "home-art")
-(declare-function workbench-canvas-brush-fonts "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-measure "../tools/canvas-ui")
-(declare-function workbench-panel-design "dashboard-design")
-(declare-function workbench-panel-emblem "dashboard-design")
-(declare-function workbench-panel-frame "dashboard-design")
-(declare-function workbench-canvas-arc "../tools/canvas-path")
-(declare-function workbench-canvas-box "../tools/canvas-ui")
-(declare-function workbench-canvas-grid "../tools/canvas-ui")
-(declare-function workbench-canvas-label-at "../tools/canvas-ui")
-(declare-function workbench-canvas-face "../tools/canvas-ui")
-(declare-function workbench-canvas-colour "../tools/canvas-ui")
-(declare-function workbench-canvas-brush-colours "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-make-brush "../tools/canvas-ui" (&rest args) t)
-(declare-function workbench-canvas-brush-surface "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-brush-scale "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-disc "../tools/canvas-path")
-(declare-function workbench-canvas-segment "../tools/canvas-path")
-(declare-function workbench-canvas-mix "../tools/canvas-draw")
-(declare-function workbench-panel-hit "dashboard-canvas")
-(declare-function workbench-panel-insert "dashboard-canvas")
-(declare-function workbench-panel-repaint "dashboard-canvas")
-(defvar workbench-panel--layout)
+(require 'workbench-dashboard-canvas
+         (expand-file-name "dashboard-canvas" (file-name-directory (macroexp-file-name))))
+(require 'workbench-canvas-path
+         (expand-file-name "../tools/canvas-path" (file-name-directory (macroexp-file-name))))
+(require 'workbench-home-art
+         (expand-file-name "home-art" (file-name-directory (macroexp-file-name))))
+(require 'workbench-dashboard-design
+         (expand-file-name "dashboard-design" (file-name-directory (macroexp-file-name))))
 
 (defun workbench-home-grid (width height count projects index)
   "Place COUNT tiles and PROJECTS shortcuts in WIDTH by HEIGHT.

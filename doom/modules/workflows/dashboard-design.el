@@ -3,14 +3,8 @@
 ;; Operate on a brush alone. No workspace state, text, geometry decisions
 ;; about content, click targets or theme names belong in these drawings.
 (require 'cl-lib)
-(unless (featurep 'workbench-canvas-path) (load! "../tools/canvas-path"))
-(declare-function workbench-canvas-brush-colours "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-box "../tools/canvas-ui")
-(declare-function workbench-canvas-arc "../tools/canvas-path")
-(declare-function workbench-canvas-segment "../tools/canvas-path")
-(declare-function workbench-canvas-disc "../tools/canvas-path")
-(declare-function workbench-canvas-path "../tools/canvas-path")
-(declare-function workbench-canvas-mix "../tools/canvas-draw")
+(require 'workbench-canvas-path
+         (expand-file-name "../tools/canvas-path" (file-name-directory (macroexp-file-name))))
 
 (defun workbench-panel-design (brush)
   "Return the optional design carried by BRUSH."

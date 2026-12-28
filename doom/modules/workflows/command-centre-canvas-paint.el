@@ -8,17 +8,12 @@
 (require 'workbench-canvas-ui
          (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 (require 'seq)
-(unless (featurep 'workbench-dashboard-design) (load! "dashboard-design"))
-(declare-function workbench-panel-emblem "dashboard-design")
+(require 'workbench-dashboard-design
+         (expand-file-name "dashboard-design" (file-name-directory (macroexp-file-name))))
 
 (declare-function workbench-cc-canvas--wip-state "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--stale-p "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--threshold "command-centre-canvas-model")
-(declare-function workbench-canvas-surface-vec "../tools/canvas-draw" (surface) t)
-(declare-function workbench-canvas-fill-rect "../tools/canvas-draw")
-(declare-function workbench-canvas-round-rect "../tools/canvas-draw")
-(declare-function workbench-canvas-wrap "../tools/canvas-draw")
-(declare-function workbench-canvas-mix "../tools/canvas-draw")
 
 (defface workbench-cc-decoration
   '((t ()))

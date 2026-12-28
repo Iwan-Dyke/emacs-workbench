@@ -1,9 +1,7 @@
 ;;; tools/canvas-png.el --- Optional local export of opaque Canvas pixels -*- lexical-binding: t; -*-
 
-(unless (featurep 'workbench-canvas-draw) (load! "canvas-draw"))
-(declare-function workbench-canvas-surface-width "canvas-draw" (surface) t)
-(declare-function workbench-canvas-surface-height "canvas-draw" (surface) t)
-(declare-function workbench-canvas-surface-vec "canvas-draw" (surface) t)
+(require 'workbench-canvas-draw
+         (expand-file-name "canvas-draw" (file-name-directory (macroexp-file-name))))
 
 (defconst workbench-canvas--png-script
   (expand-file-name "../../../tools/canvas_png.py" (file-name-directory (file-truename load-file-name))))

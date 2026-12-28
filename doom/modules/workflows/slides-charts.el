@@ -2,16 +2,12 @@
 
 (require 'cl-lib)
 (require 'subr-x)
-(unless (featurep 'workbench-slides-content) (load! "slides-content"))
-(unless (featurep 'workbench-slides-typeset) (load! "slides-typeset"))
-(declare-function workbench-slides--label "slides-typeset")
-(declare-function workbench-slides--lines "slides-typeset")
-(declare-function workbench-slides--pairs "slides-content")
-(declare-function workbench-canvas-box "../tools/canvas-ui")
-(declare-function workbench-canvas-label-at "../tools/canvas-ui")
-(declare-function workbench-canvas-path "../tools/canvas-path")
-(declare-function workbench-canvas-disc "../tools/canvas-path")
-(declare-function workbench-canvas-segment "../tools/canvas-path")
+(require 'workbench-slides-content
+         (expand-file-name "slides-content" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-typeset
+         (expand-file-name "slides-typeset" (file-name-directory (macroexp-file-name))))
+(require 'workbench-canvas-path
+         (expand-file-name "../tools/canvas-path" (file-name-directory (macroexp-file-name))))
 
 (defun workbench-slides--bars (body)
   "Return label/value pairs for a simple nonnegative two-column Org table."

@@ -2,34 +2,14 @@
 
 ;; Measure in backing pixels on a 1280 by 720 design grid. Dense slides
 ;; and unsupported glyphs go to the native reader instead of disappearing.
-(unless (featurep 'workbench-canvas-type) (load! "../tools/canvas-type"))
-(unless (featurep 'workbench-slides-typeset) (load! "slides-typeset"))
-(unless (featurep 'workbench-slides-art) (load! "slides-art"))
-(unless (featurep 'workbench-slides-charts) (load! "slides-charts"))
-(declare-function workbench-slides--art "slides-art")
-(declare-function workbench-canvas-outline-face "../tools/canvas-type")
-(declare-function workbench-canvas-path "../tools/canvas-path")
-(declare-function workbench-canvas-disc "../tools/canvas-path")
-(declare-function workbench-canvas-surface-vec "../tools/canvas-draw" (surface) t)
-(declare-function workbench-canvas-surface-width "../tools/canvas-draw" (surface) t)
-(declare-function workbench-slides--balance "slides-typeset")
-(declare-function workbench-slides--label "slides-typeset")
-(declare-function workbench-slides--lines "slides-typeset")
-(declare-function workbench-canvas-make-brush "../tools/canvas-ui" (&rest args) t)
-(declare-function workbench-canvas-brush-surface "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-brush-scale "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-measure "../tools/canvas-ui")
-(declare-function workbench-canvas-text-line "../tools/canvas-ui")
-(declare-function workbench-canvas-label-at "../tools/canvas-ui")
-(declare-function workbench-canvas-box "../tools/canvas-ui")
-(declare-function workbench-slides--table "slides-charts")
-(declare-function workbench-slides--bars "slides-charts")
-(declare-function workbench-slides--figures "slides-charts")
-(declare-function workbench-slides--chart "slides-charts")
-(declare-function workbench-slides--compare "slides-charts")
-(declare-function workbench-slides--totals "slides-charts")
-(declare-function workbench-slides--trend "slides-charts")
-(declare-function workbench-slides--timeline "slides-charts")
+(require 'workbench-canvas-type
+         (expand-file-name "../tools/canvas-type" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-typeset
+         (expand-file-name "slides-typeset" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-art
+         (expand-file-name "slides-art" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-charts
+         (expand-file-name "slides-charts" (file-name-directory (macroexp-file-name))))
 (defconst workbench-slides--ink
   '(:bg #xff0b1729 :fg #xfffff6e6 :muted #xffb5c9de :line #xff2b405b
     :accent #xffff845c :blue #xff69d7cd))

@@ -3,12 +3,9 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
-(unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
-(declare-function workbench-canvas-available-p "../tools/canvas-ui")
-(declare-function workbench-canvas-pixel-scale "../tools/canvas-ui")
-(declare-function workbench-canvas-common-scale "../tools/canvas-ui")
+(require 'workbench-canvas-ui
+         (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 (defvar workbench-cc--buffer-name)
-(declare-function workbench-canvas-image "../tools/canvas-ui")
 
 (defun workbench-cc--prepare-text (&optional margin)
   "Wrap text, including in narrow side-by-side windows, with optional MARGIN."

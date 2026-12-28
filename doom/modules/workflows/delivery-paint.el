@@ -13,15 +13,14 @@
          (expand-file-name "delivery-labels" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-pace
          (expand-file-name "delivery-pace" (file-name-directory (macroexp-file-name))))
-(unless (featurep 'workbench-dashboard-design) (load! "dashboard-design"))
-(declare-function workbench-panel-emblem "dashboard-design")
+(require 'workbench-dashboard-design
+         (expand-file-name "dashboard-design" (file-name-directory (macroexp-file-name))))
 (defvar workbench-jira-status-wip)
 (defvar workbench-delivery--plan-error)
 (declare-function workbench-delivery--ticket-stage "delivery-report")
 (declare-function workbench-delivery--type-alert "delivery-report")
 (declare-function workbench-delivery--empty-report "delivery-selection")
 (declare-function workbench-delivery--task-summary "delivery-tasks")
-(declare-function workbench-canvas-wrap "../tools/canvas-draw")
 (declare-function workbench-delivery--week-hint "delivery-selection")
 (declare-function workbench-delivery--branch "delivery-selection")
 (declare-function workbench-delivery--delivery-day "delivery-report")

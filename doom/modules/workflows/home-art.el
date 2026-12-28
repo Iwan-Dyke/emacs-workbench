@@ -3,21 +3,10 @@
 ;; Static drawings, never status indicators. Each Home buffer keeps at
 ;; most one header and one selection mark at the current pixel density.
 (require 'cl-lib)
-(unless (featurep 'workbench-dashboard-design) (load! "dashboard-design"))
-(declare-function workbench-panel-wing "dashboard-design")
-(declare-function workbench-panel-tint "dashboard-design")
-(declare-function workbench-panel-design "dashboard-design")
-(declare-function workbench-canvas-brush-colours "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-brush-scale "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-brush-surface "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-make-brush "../tools/canvas-ui" (&rest args) t)
-(declare-function workbench-canvas-make-surface "../tools/canvas-draw")
-(declare-function workbench-canvas-blit "../tools/canvas-draw")
-(declare-function workbench-canvas-box "../tools/canvas-ui")
-(declare-function workbench-canvas-disc "../tools/canvas-path")
-(declare-function workbench-canvas-arc "../tools/canvas-path")
-(declare-function workbench-canvas-path "../tools/canvas-path")
-(declare-function workbench-canvas-segment "../tools/canvas-path")
+(require 'workbench-dashboard-design
+         (expand-file-name "dashboard-design" (file-name-directory (macroexp-file-name))))
+(require 'workbench-canvas-path
+         (expand-file-name "../tools/canvas-path" (file-name-directory (macroexp-file-name))))
 
 (defvar-local workbench-home--banner-tile nil)
 (defvar-local workbench-home--focus-tile nil)

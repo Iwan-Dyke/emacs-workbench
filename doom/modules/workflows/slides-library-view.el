@@ -4,7 +4,8 @@
 (require 'seq)
 (require 'subr-x)
 ;; The library header uses paths even before any slide has been drawn.
-(unless (featurep 'workbench-canvas-path) (load! "../tools/canvas-path"))
+(require 'workbench-canvas-path
+         (expand-file-name "../tools/canvas-path" (file-name-directory (macroexp-file-name))))
 (defvar workbench/profile)
 (defvar workbench-slide-library--rows)
 (defvar workbench-slide-library--roots)
@@ -27,8 +28,6 @@
 (defvar workbench-slide-library--notice)
 (defvar workbench-slide-library--total)
 (defvar workbench-slide-thumbnails--size)
-(declare-function workbench-view-graphics-p "../tools/display")
-(declare-function workbench-view-text-only-p "../tools/display")
 (declare-function workbench-slide-thumbnails--layout "slides-thumbnails")
 (declare-function workbench-slide-thumbnails--cell "slides-thumbnails")
 (declare-function workbench-slide-thumbnails--schedule "slides-thumbnails")
@@ -44,11 +43,6 @@
 (declare-function workbench-panel-insert "dashboard-canvas")
 (declare-function workbench-panel-columns "dashboard-canvas")
 (declare-function workbench-panel-hit "dashboard-canvas")
-(declare-function workbench-icon "../tools/display")
-(declare-function workbench-canvas-box "../tools/canvas-ui")
-(declare-function workbench-canvas-label-at "../tools/canvas-ui")
-(declare-function workbench-canvas-path "../tools/canvas-path")
-(declare-function workbench-canvas-disc "../tools/canvas-path")
 
 (defun workbench-slide-library--columns ()
   (max 12 (- (workbench-panel-columns (workbench-view-window (current-buffer)) 151) 3)))

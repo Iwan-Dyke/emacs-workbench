@@ -4,11 +4,8 @@
 ;; long words.  Both can decline a layout and defer to the text viewer.
 (require 'cl-lib)
 (require 'seq)
-(declare-function workbench-canvas-brush-fonts "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-brush-scale "../tools/canvas-ui" (brush) t)
-(declare-function workbench-canvas-measure "../tools/canvas-ui")
-(declare-function workbench-canvas-label-at "../tools/canvas-ui")
-(declare-function workbench-canvas-wrap "../tools/canvas-draw")
+(require 'workbench-canvas-ui
+         (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 
 (defun workbench-slides--lines (brush style text width)
   "Wrap TEXT in STYLE at WIDTH or request native text for a missing glyph."

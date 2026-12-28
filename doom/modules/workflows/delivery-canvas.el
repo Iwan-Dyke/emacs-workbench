@@ -29,7 +29,6 @@
 (defvar workbench-delivery--open-flows)
 (defvar workbench-delivery--ticket-offsets)
 (defvar evil-normal-state-cursor)
-(declare-function workbench-canvas-make-surface "../tools/canvas-draw")
 (declare-function workbench-delivery--row "delivery-selection")
 (declare-function workbench-delivery--visible-tickets "delivery-selection")
 
