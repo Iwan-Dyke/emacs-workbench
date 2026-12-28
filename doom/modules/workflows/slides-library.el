@@ -1,11 +1,12 @@
 ;;; workflows/slides-library.el --- Local presentation catalogue -*- lexical-binding: t; -*-
 
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
 (require 'json)
 (unless (featurep 'workbench-profile-state) (load! "../tools/profile-state"))
-(declare-function workbench-view-graphics-p "../tools/display")
 (declare-function workbench-state-file "../tools/profile-state")
 (declare-function workbench-state-read-bytes "../tools/profile-state")
 (declare-function workbench-state-write-bytes "../tools/profile-state")
@@ -382,13 +383,9 @@ The interactive folder list is separate and private to the active profile."
             ("q" workbench-slide-library-quit))))
 
 (defvar workbench-slide-library-mode-map (make-sparse-keymap))
-(dolist (entry workbench-slide-library--keys)
-  (define-key workbench-slide-library-mode-map (kbd (car entry)) (cadr entry)))
+(workbench-view-bind-keys workbench-slide-library-mode-map workbench-slide-library--keys
+                          'workbench-slide-library-mode)
 
-(after! evil
-  (evil-set-initial-state 'workbench-slide-library-mode 'normal)
-  (dolist (entry workbench-slide-library--keys)
-    (evil-define-key 'normal workbench-slide-library-mode-map (kbd (car entry)) (cadr entry))))
 (defvar evil-snipe-disabled-modes)
 (with-eval-after-load 'evil-snipe
   (add-to-list 'evil-snipe-disabled-modes 'workbench-slide-library-mode))

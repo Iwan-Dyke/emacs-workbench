@@ -100,6 +100,14 @@
                             (link caller line second 'publish))
                            ((memq context '(default-value symbol-value buffer-local-value))
                             (link caller line second 'read))))
+                    ;; A literal view table registers commands, even when
+                    ;; its keys are alternatives or remapping vectors.
+                    ((and (eq head 'quote) (eq context 'workbench-view-bind-keys)
+                          (proper-list-p second))
+                     (dolist (entry second)
+                       (let ((command (car-safe (cdr-safe entry))))
+                         (when (wb-audit--symbol-p command)
+                           (link caller line command 'callback)))))
                     ((eq head 'quote) nil)
                     ((memq head '(let let*))
                      ;; In a Lisp-2 a local binding can have the name of a

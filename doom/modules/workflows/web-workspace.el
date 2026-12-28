@@ -2,6 +2,8 @@
 
 ;; Session prepares a local buffer. Only an explicit address or approved
 ;; query reaches the transport in tools/web.el.
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'button)
 (require 'cl-lib)
 (require 'subr-x)
@@ -19,8 +21,6 @@
 (declare-function workbench-workspace-enter "../tools/workspace-navigation")
 (declare-function workbench-workspace-return "../tools/workspace-navigation")
 (declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
-(declare-function workbench-view-buffer "../tools/display")
-(declare-function workbench-call-with-window-recovery "../tools/display")
 (declare-function workbench-panel-insert "dashboard-canvas")
 (declare-function workbench-panel--changed "dashboard-canvas")
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
@@ -46,10 +46,6 @@
 (declare-function workbench-panel-columns "dashboard-canvas")
 (declare-function workbench-panel-heading "dashboard-canvas")
 (declare-function workbench-panel-style-selection "dashboard-canvas")
-(declare-function workbench-view-window "../tools/display")
-(declare-function workbench-view-save-selections "../tools/display")
-(declare-function workbench-view-restore-selections "../tools/display")
-(declare-function workbench-view-highlight-rows "../tools/display")
 (defvar eww-mode-hook)
 (defvar workbench-web--page-address)
 (defvar workbench-web--managed)
@@ -239,12 +235,8 @@
             ("RET" push-button) ("<return>" push-button))
           (cl-loop for n from 1 to 9 collect (list (number-to-string n) 'workbench-web-number))
           workbench-panel-keys))
-(dolist (entry workbench-web--keys)
-  (define-key workbench-web-mode-map (kbd (car entry)) (cadr entry)))
-(with-eval-after-load 'evil
-  (evil-set-initial-state 'workbench-web-mode 'normal)
-  (dolist (entry workbench-web--keys)
-    (evil-define-key 'normal workbench-web-mode-map (kbd (car entry)) (cadr entry))))
+(workbench-view-bind-keys workbench-web-mode-map workbench-web--keys
+                          'workbench-web-mode)
 
 (define-derived-mode workbench-web-mode special-mode "Web"
   "Start an explicit browser action without opening a network connection."
@@ -303,8 +295,6 @@ Restore the calling workspace if either the dashboard or EWW fails."
   "Resume the Web workspace. Inside Web, show the local start page."
   (interactive)
   (workbench-web-display-in-workspace))
-
-(declare-function workbench-view-release "../tools/display")
 
 (defun workbench-web-close-workspace ()
   "Release only the current profile's Web tabs and local start page."

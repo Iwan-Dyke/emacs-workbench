@@ -27,6 +27,7 @@ class Boundaries(unittest.TestCase):
 (defun workbench-example (session)
   (ignore '(workbench-delivery-render) 'workbench/open-slides)
   (add-hook 'after-save-hook #'workbench-delivery-render)
+  (workbench-view-bind-keys map '((("RET" [return]) workbench-delivery-inspect)))
   (funcall 'workbench/open-knot)
   (setq workbench-cc--data (copy-tree workbench-repos--statuses))
   (setf (workbench-knot--model session) nil))
@@ -62,7 +63,8 @@ class Boundaries(unittest.TestCase):
             check = subprocess.run([sys.executable, "-I", HERE / "boundaries.py", "out"],
                                    cwd=tree, capture_output=True, text=True)
             self.assertNotEqual(0, check.returncode)
-            for name in ("workbench-delivery-render", "workbench/open-knot", "workbench-cc--data",
+            for name in ("workbench-delivery-render", "workbench-delivery-inspect",
+                         "workbench/open-knot", "workbench-cc--data",
                          "workbench-repos--statuses", "workbench-knot--model", "workbench-jira--cache",
                          "workbench-async--processes", "workbench-knot-snapshot-installed-hook",
                          "Upward load! from tools/example.el to workflows/example.el",

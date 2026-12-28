@@ -2,6 +2,8 @@
 
 ;; Render only the snapshot supplied by the sharing workflow. Switching
 ;; between the summary and JSON never re-reads the editor or changes access.
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'json)
 (require 'seq)
 (require 'subr-x)
@@ -89,15 +91,10 @@
   (buffer-disable-undo)
   (setq-local truncate-lines nil truncate-partial-width-windows nil))
 
-(define-key workbench-ai-preview-mode-map "q" #'workbench/quit-ai-preview)
-(define-key workbench-ai-preview-mode-map (kbd "TAB") #'workbench/toggle-ai-preview-json)
-(define-key workbench-ai-preview-mode-map [tab] #'workbench/toggle-ai-preview-json)
-(after! evil
-  (evil-set-initial-state 'workbench-ai-preview-mode 'normal)
-  (evil-define-key 'normal workbench-ai-preview-mode-map
-    "q" #'workbench/quit-ai-preview
-    (kbd "TAB") #'workbench/toggle-ai-preview-json
-    [tab] #'workbench/toggle-ai-preview-json))
+(workbench-view-bind-keys
+ workbench-ai-preview-mode-map
+ '(("q" workbench/quit-ai-preview) (("TAB" [tab]) workbench/toggle-ai-preview-json))
+ 'workbench-ai-preview-mode)
 
 (defun workbench-context--show-preview (view)
   "Show VIEW in the selected frame, reusing only its own preview."

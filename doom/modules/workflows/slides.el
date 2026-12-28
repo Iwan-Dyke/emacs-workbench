@@ -1,10 +1,9 @@
 ;;; workflows/slides.el --- Present saved decks in a dedicated workspace -*- lexical-binding: t; -*-
 
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'cl-lib)
 (require 'subr-x)
-(declare-function workbench-view-text-only-p "../tools/display")
-(declare-function workbench-view-graphics-p "../tools/display")
-(declare-function workbench-view-check-graphics "../tools/display")
 (declare-function workbench-workspace-name "../system/workspace-registry")
 (declare-function image-size "ext:image.c" (spec &optional pixels frame) t)
 (unless (featurep 'workbench-canvas-ui) (load! "../tools/canvas-ui"))
@@ -44,7 +43,6 @@
   (expand-file-name "../tools/canvas-png" (file-name-directory load-file-name)))
 
 (declare-function org-fold-show-context "org-fold")
-(declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-canvas-insert "../tools/canvas-ui")
 (unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
 (declare-function workbench-workspace-enter "../tools/workspace-navigation")
@@ -498,27 +496,22 @@ slides already loaded in the viewer, never source buffers or speaker notes."
   (message nil)
   (workbench-slides--render))
 
-(defconst workbench-slides--keys
-  '((workbench-slides-next "n" "j" "l" "<right>" "<next>" "RET")
-    (workbench-slides-previous "p" "k" "h" "<left>" "<prior>")
-    (workbench-slides-first "<home>") (workbench-slides-last "<end>")
-    (workbench-slides-choose "1" "2" "3" "4")
-    (workbench-slides-jump "/") (workbench-slides-reload "g")
-    (workbench-slides-source "e") (workbench-slides-present "f")
-    (workbench-slides-guide "?") (workbench-slides-blank "b") (workbench-slides-demo "d")
-    (workbench-slides-export "E")
-    (workbench-slide-library-toggle-thumbnails "T")
-    (workbench-slide-library-focus "TAB" "<tab>")
-    (workbench/open-slide-library "L")
-    (workbench-slides-toggle-text "v") (workbench-slides-open-file "o")
-    (workbench-slides-quit "q")))
-
 (defvar workbench-slides-mode-map (make-sparse-keymap))
-
 ;; A running viewer keeps its keymap when the module is reloaded.
-(dolist (entry workbench-slides--keys)
-  (dolist (key (cdr entry))
-    (define-key workbench-slides-mode-map (kbd key) (car entry))))
+(workbench-view-bind-keys
+ workbench-slides-mode-map
+ '((("n" "j" "l" "<right>" "<next>" "RET") workbench-slides-next)
+   (("p" "k" "h" "<left>" "<prior>") workbench-slides-previous)
+   ("<home>" workbench-slides-first) ("<end>" workbench-slides-last)
+   (("1" "2" "3" "4") workbench-slides-choose)
+   ("/" workbench-slides-jump) ("g" workbench-slides-reload)
+   ("e" workbench-slides-source) ("f" workbench-slides-present)
+   ("?" workbench-slides-guide) ("b" workbench-slides-blank) ("d" workbench-slides-demo)
+   ("E" workbench-slides-export) ("T" workbench-slide-library-toggle-thumbnails)
+   (("TAB" "<tab>") workbench-slide-library-focus) ("L" workbench/open-slide-library)
+   ("v" workbench-slides-toggle-text) ("o" workbench-slides-open-file)
+   ("q" workbench-slides-quit))
+ 'workbench-slides-mode)
 
 (define-derived-mode workbench-slides-mode special-mode "Slides"
   "Read a deck one slide at a time."
@@ -533,11 +526,6 @@ slides already loaded in the viewer, never source buffers or speaker notes."
   (workbench-canvas-watch #'workbench-slides--render
                           (lambda (_) (not (equal workbench-slides--geometry (workbench-slides--fit))))))
 
-(after! evil
-  (evil-set-initial-state 'workbench-slides-mode 'normal)
-  (dolist (entry workbench-slides--keys)
-    (dolist (key (cdr entry))
-      (evil-define-key 'normal workbench-slides-mode-map (kbd key) (car entry)))))
 
 (defun workbench-slides-preview (deck label check &optional detach-hook)
   "Preview DECK with source LABEL, revalidating with CHECK before export.
@@ -614,7 +602,6 @@ The first visit outside a deck shows the example. Use a prefix to choose a file.
       (when deck (workbench-slides--install deck pos))
       (workbench-slides--render))))
 
-(declare-function workbench-view-release "../tools/display")
 (defvar workbench-slide-library--name)
 
 (defun workbench-slides-close ()

@@ -3,6 +3,8 @@
 ;; Multi-repo operations dashboard (ADR 0066).
 ;; A native, searchable table with a responsive Canvas summary.
 
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'seq)
 (require 'cl-lib)
 (unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
@@ -11,10 +13,8 @@
 (unless (fboundp 'workbench-repos--scan-roots)
   (load! "repos-data"))
 
-(declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-workspace-enter "../tools/workspace-navigation")
 (declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
-(declare-function workbench-view-highlight-rows "../tools/display")
 (declare-function face-remap-add-relative "face-remap")
 (declare-function workbench-canvas--resize "../tools/canvas-ui")
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
@@ -160,14 +160,12 @@
                                    (lambda () (interactive) (workbench-repos--apply-filter choice))))))
   "Direct keyboard equivalents for the summary filters and row navigation.")
 
-(defvar workbench-repos-mode-map
-  (let ((map (make-sparse-keymap)))
-    (dolist (entry workbench-repos--navigation)
-      (define-key map (kbd (car entry)) (cadr entry)))
-    (dolist (entry workbench-repos--commands)
-      (define-key map (kbd (car entry)) (nth 2 entry)))
-    map)
-  "Keymap for repos dashboard.")
+(defvar workbench-repos-mode-map (make-sparse-keymap))
+(workbench-view-bind-keys
+ workbench-repos-mode-map
+ (append workbench-repos--navigation
+         (cl-loop for (key _label command) in workbench-repos--commands collect (list key command)))
+ 'workbench-repos-mode)
 
 (define-derived-mode workbench-repos-mode special-mode "Repos"
   "Major mode for the workbench repos dashboard."
@@ -182,12 +180,6 @@
               word-wrap t
               buffer-read-only t))
 
-(after! evil
-  (evil-set-initial-state 'workbench-repos-mode 'normal)
-  (dolist (entry workbench-repos--commands)
-    (evil-define-key 'normal workbench-repos-mode-map (kbd (car entry)) (nth 2 entry)))
-  (dolist (entry workbench-repos--navigation)
-    (evil-define-key 'normal workbench-repos-mode-map (kbd (car entry)) (cadr entry))))
 
 ;; Evil Snipe's global modes can turn back on after the major-mode hook.
 (with-eval-after-load 'evil-snipe
@@ -439,7 +431,6 @@ Interactive calls always PREVIEW the exact batch before starting Git."
 ;;; ── Entry point ────────────────────────────────────────────────────────────
 
 (declare-function workbench-workspace-name "../system/workspace-registry")
-(declare-function workbench-view-release "../tools/display")
 (declare-function workbench-async-cancel "../tools/async-eval")
 (defvar workbench-repos--scan-time)
 (defvar workbench-repos--fetch-in-progress)

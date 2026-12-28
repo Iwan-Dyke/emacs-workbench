@@ -3,7 +3,25 @@
 ;; Shared window handling and rendering for Workbench views.
 
 (declare-function hl-line-highlight "hl-line")
+(declare-function evil-define-key* "ext:evil-core")
+(declare-function evil-set-initial-state "ext:evil-core")
 (defvar hl-line-overlay)
+
+(defun workbench-view-bind-keys (map bindings &optional mode)
+  "Install BINDINGS in MAP and its Evil normal state, in the same order.
+Each entry is (KEY COMMAND). KEY can be a `kbd' string, a vector or a
+list of alternatives. Optionally start MODE in normal state. Return MAP."
+  (let (pairs)
+    (pcase-dolist (`(,keys ,command) bindings)
+      (dolist (key (ensure-list keys))
+        (let ((event (if (stringp key) (kbd key) key)))
+          (define-key map event command)
+          (push event pairs)
+          (push command pairs))))
+    (with-eval-after-load 'evil
+      (when mode (evil-set-initial-state mode 'normal))
+      (when pairs (apply #'evil-define-key* 'normal map (reverse pairs)))))
+  map)
 
 (defun workbench-view-text-only-p (&optional theme)
   "Whether THEME asks for text even on graphical displays.

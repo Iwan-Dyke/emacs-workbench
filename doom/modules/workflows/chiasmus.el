@@ -1,5 +1,7 @@
 ;;; chiasmus.el --- Workspace-local code explorer -*- lexical-binding: t; -*-
 
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'workbench-popup)
 (require 'workbench-trace-source
          (expand-file-name "trace-source" (file-name-directory (macroexp-file-name))))
@@ -13,7 +15,6 @@
 (declare-function workbench--workspace-directory "../system/core")
 (declare-function workbench-repos--path-at-point "repos-render")
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
-(declare-function workbench-view--cancel-resize "../tools/display")
 (defvar workbench--dashboard-directory)
 
 ;; Like the terminal popup, use one saved layout per frame and workspace.
@@ -349,23 +350,16 @@
   (add-hook 'change-major-mode-hook #'workbench-chiasmus--cleanup nil t)
   (workbench-canvas-watch #'workbench-chiasmus--redraw #'workbench-graph-resized-p))
 
-(defconst workbench-chiasmus--keys
-  '(("h" . workbench/chiasmus-up) ("l" . workbench/chiasmus-down)
-    ("j" . workbench/chiasmus-next) ("k" . workbench/chiasmus-previous)
-    ("<left>" . workbench/chiasmus-up) ("<right>" . workbench/chiasmus-down)
-    ("<down>" . workbench/chiasmus-next) ("<up>" . workbench/chiasmus-previous)
-    ("RET" . workbench/chiasmus-open) ("i" . workbench/chiasmus-impact)
-    ("TAB" . workbench/chiasmus-section) ("<tab>" . workbench/chiasmus-section)
-    ("/" . workbench/chiasmus-find) ("g" . workbench/chiasmus-refresh)
-    ("v" . workbench/chiasmus-toggle-text) ("C-c v" . workbench/chiasmus-toggle-text)
-    ("<mouse-1>" . workbench/chiasmus-click) ("q" . workbench/chiasmus-hide)))
-
-(dolist (key workbench-chiasmus--keys)
-  (define-key workbench-chiasmus-mode-map (kbd (car key)) (cdr key)))
-(after! evil
-  (evil-set-initial-state 'workbench-chiasmus-mode 'normal)
-  (dolist (key workbench-chiasmus--keys)
-    (evil-define-key 'normal workbench-chiasmus-mode-map (kbd (car key)) (cdr key))))
+(workbench-view-bind-keys
+ workbench-chiasmus-mode-map
+ '((("h" "<left>") workbench/chiasmus-up) (("l" "<right>") workbench/chiasmus-down)
+   (("j" "<down>") workbench/chiasmus-next) (("k" "<up>") workbench/chiasmus-previous)
+   ("RET" workbench/chiasmus-open) ("i" workbench/chiasmus-impact)
+   (("TAB" "<tab>") workbench/chiasmus-section)
+   ("/" workbench/chiasmus-find) ("g" workbench/chiasmus-refresh)
+   (("v" "C-c v") workbench/chiasmus-toggle-text)
+   ("<mouse-1>" workbench/chiasmus-click) ("q" workbench/chiasmus-hide))
+ 'workbench-chiasmus-mode)
 
 ;;;###autoload
 (defun workbench/toggle-chiasmus ()

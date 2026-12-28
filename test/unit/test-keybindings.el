@@ -26,6 +26,27 @@
 (defvar vterm-keymap-exceptions nil)
 (defvar workbench-ai-terminal-hook nil)
 
+(ert-deftest keybindings/view-map-supports-late-evil-and-local-overrides ()
+  (workbench-test-fresh-emacs
+   '(let ((map (make-sparse-keymap)) (normal (make-sparse-keymap)) initial)
+      (cl-letf (((symbol-function 'evil-set-initial-state)
+                 (lambda (mode state) (setq initial (list mode state))))
+                ((symbol-function 'evil-define-key*)
+                 (lambda (state target &rest pairs)
+                   (should (eq target map))
+                   (should (eq state 'normal))
+                   (while pairs (define-key normal (pop pairs) (pop pairs))))))
+        (workbench-view-bind-keys map '((("TAB" [tab]) forward-button)
+                                        ("C-c v" ignore) ("C-c v" recenter)) 'fixture-mode)
+        (should (eq (lookup-key map [tab]) 'forward-button))
+        (should-not initial)
+        (provide 'evil)
+        (should (equal initial '(fixture-mode normal)))
+        (workbench-view-bind-keys map '(([remap forward-button] next-line)))
+        (should (eq (lookup-key normal (kbd "C-c v")) 'recenter))
+        (should (eq (lookup-key normal [remap forward-button]) 'next-line))
+        (should (equal map normal))))))
+
 (ert-deftest workflow-bug/14-vterm-exceptions-include-window-nav-keys ()
   "Keep navigation and popup keys in Emacs while preserving user exceptions."
   (let ((vterm-keymap-exceptions '("C-c" "C-h"))

@@ -1,5 +1,7 @@
 ;;; workflows/trace.el --- Trace saved project code locally -*- lexical-binding: t; -*-
 
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'workbench-async-eval)
 (require 'workbench-project-context
          (expand-file-name "project-context" (file-name-directory (macroexp-file-name))))
@@ -283,18 +285,13 @@
   (workbench-trace--require-owner)
   (quit-window t))
 
-(defconst workbench-trace--keys
-  '(("RET" . workbench/trace-visit) ("n" . workbench/trace-next) ("p" . workbench/trace-previous)
-    ("TAB" . workbench/trace-section) ("<tab>" . workbench/trace-section)
-    ("o" . workbench/trace-preview) ("f" . workbench/trace-from)
-    ("t" . workbench/trace-target) ("g" . workbench/trace-refresh)
-    ("y" . workbench/trace-copy-review) ("q" . workbench/trace-quit)))
-
-(dolist (key workbench-trace--keys)
-  (define-key workbench-trace-mode-map (kbd (car key)) (cdr key)))
+(workbench-view-bind-keys
+ workbench-trace-mode-map
+ '(("RET" workbench/trace-visit) ("n" workbench/trace-next) ("p" workbench/trace-previous)
+   (("TAB" "<tab>") workbench/trace-section)
+   ("o" workbench/trace-preview) ("f" workbench/trace-from)
+   ("t" workbench/trace-target) ("g" workbench/trace-refresh)
+   ("y" workbench/trace-copy-review) ("q" workbench/trace-quit))
+ 'workbench-trace-mode)
 ;; Text buttons take precedence over the mode map for terminal TAB.
 (define-key workbench-trace-mode-map [remap forward-button] #'workbench/trace-section)
-(after! evil
-  (evil-set-initial-state 'workbench-trace-mode 'normal)
-  (dolist (key workbench-trace--keys)
-    (evil-define-key 'normal workbench-trace-mode-map (kbd (car key)) (cdr key))))

@@ -1,5 +1,7 @@
 ;;; links-view.el --- Local link navigation in the current workspace -*- lexical-binding: t; -*-
 
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
@@ -21,9 +23,7 @@
 (defvar-local workbench-links--name nil)
 (defvar-local workbench-links--workspace nil)
 (declare-function +workspace-current "ext:workspaces")
-(declare-function workbench-view-buffer "../tools/display")
 (declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
-(declare-function workbench-call-with-window-recovery "../tools/display")
 (defvar evil-normal-state-cursor)
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
 (declare-function workbench/trace "../workflows/trace")
@@ -132,12 +132,8 @@
             ("D" workbench-links-forget) ("q" workbench-links-back)
             ("<down-mouse-1>" ignore) ("<mouse-1>" workbench-links-click))
           workbench-panel-keys))
-(dolist (entry workbench-links--keys)
-  (define-key workbench-links-mode-map (kbd (car entry)) (cadr entry)))
-(with-eval-after-load 'evil
-  (evil-set-initial-state 'workbench-links-mode 'normal)
-  (dolist (entry workbench-links--keys)
-    (evil-define-key 'normal workbench-links-mode-map (kbd (car entry)) (cadr entry))))
+(workbench-view-bind-keys workbench-links-mode-map workbench-links--keys
+                          'workbench-links-mode)
 
 (defun workbench-links--strip ()
   (let ((w (window-body-width)))

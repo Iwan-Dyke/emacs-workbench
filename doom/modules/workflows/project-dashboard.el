@@ -3,14 +3,11 @@
 ;; Project intelligence dashboard: overview, git, languages, deps, CI/CD.
 ;; Split into data collection and rendering sub-modules.
 
+(require 'workbench-display
+         (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'subr-x)
 (unless (featurep 'workbench-dashboard-canvas) (load! "dashboard-canvas"))
 
-(declare-function workbench-view-buffer "../tools/display")
-(declare-function workbench-view-save-selections "../tools/display")
-(declare-function workbench-view-restore-selections "../tools/display")
-(declare-function workbench-view-save-starts "../tools/display")
-(declare-function workbench-view-restore-starts "../tools/display")
 (declare-function workbench-async-eval "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
 (declare-function workbench-canvas-watch "../tools/canvas-ui")
@@ -86,16 +83,12 @@
     ("r" "readme" workbench--dashboard-open-readme :has-readme))
   "Key, label, command and optional overview property for each action.")
 
-(defvar workbench-project-dashboard-mode-map
-  (let ((map (make-sparse-keymap)))
-    (dolist (action workbench--dashboard-actions)
-      (define-key map (kbd (car action)) (nth 2 action)))
-    (define-key map (kbd "TAB") #'forward-button)
-    (dolist (key workbench-panel-keys)
-      (define-key map (kbd (car key)) (cadr key)))
-    (define-key map [backtab] #'backward-button)
-    map)
-  "Keymap for the project dashboard buffer.")
+(defvar workbench-project-dashboard-mode-map (make-sparse-keymap))
+(workbench-view-bind-keys
+ workbench-project-dashboard-mode-map
+ (append (cl-loop for (key _label command) in workbench--dashboard-actions collect (list key command))
+         workbench-panel-keys '(("TAB" forward-button) ([backtab] backward-button)))
+ 'workbench-project-dashboard-mode)
 
 (defun workbench--dashboard-after-pull (path)
   "Expire project snapshots within the checkout at PATH."
@@ -134,16 +127,7 @@
   (add-to-list 'evil-snipe-disabled-modes 'workbench-project-dashboard-mode))
 
 (after! evil
-  (evil-set-initial-state 'workbench-project-dashboard-mode 'normal)
-  (dolist (action workbench--dashboard-actions)
-    (evil-define-key 'normal workbench-project-dashboard-mode-map
-      (kbd (car action)) (nth 2 action)))
-  (dolist (key workbench-panel-keys)
-    (evil-define-key 'normal workbench-project-dashboard-mode-map (kbd (car key)) (cadr key)))
-  (evil-define-key 'normal workbench-project-dashboard-mode-map
-    (kbd "TAB") #'forward-button
-    [tab] #'forward-button
-    [backtab] #'backward-button))
+  (evil-define-key 'normal workbench-project-dashboard-mode-map [tab] #'forward-button))
 
 ;;; ── Entry Points ───────────────────────────────────────────────────────────
 
