@@ -64,7 +64,12 @@
     (when (and (> (funcall measure name) width)
                (string-match "\\`[[:alnum:]_]+[-./:]+\\(.+\\)" name))
       (setq name (concat "…" (match-string 1 name))))
-    (workbench-graph-fit-label name width measure)))
+    (when (and (> (funcall measure name) width)
+               (string-match "\\(?:--\\|[./:]\\)\\([^./:]+\\)\\'" name))
+      (setq name (concat "…" (match-string 1 name))))
+    (if (and (> (funcall measure name) width) (string-prefix-p "…" name))
+        (workbench-graph-fit-label (substring name 1) width measure)
+      (workbench-graph-fit-label name width measure))))
 
 (defun workbench-flow-split-name (name width measure)
   "Keep NAME intact across two lines when a natural split fits WIDTH.

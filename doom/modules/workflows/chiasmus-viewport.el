@@ -98,7 +98,7 @@ Never transfer a delayed event to a different view, window or frame."
          :camera (or camera (when (< (aref (workbench-graph-camera plan w h nil) 2) .82)
                               (workbench-graph-frame-node plan card w h 1.0))))))))
 
-(defun workbench-graph--file-view (page area old)
+(defun workbench-graph--file-view (page area old minimum)
   "Keep one geography across filters, rebuilding only for new evidence or files."
   (let* ((graph (plist-get page :graph)) (cards (plist-get page :items))
          (facts (workbench-graph-facts graph))
@@ -112,11 +112,12 @@ Never transfer a delayed event to a different view, window or frame."
                 (and (<= (length cards) 60)
                      (<= (cl-loop for (_ . n) in (plist-get page :local-totals) sum n) 45)))
          :camera (if same (workbench-graph-view-camera old)
-                   (when (< (aref (workbench-graph-camera plan w h nil) 2) .78)
-                     (workbench-graph-frame-node plan (plist-get page :target) w h 1.0))))))))
+                   (when (< (aref (workbench-graph-camera plan w h nil) 2) minimum)
+                     (workbench-graph-frame-node plan (plist-get page :target) w h minimum))))))))
 
-(defun workbench-graph-viewport (page area)
-  "Project the same map into a Canvas or terminal AREA in logical pixels."
+(defun workbench-graph-viewport (page area &optional minimum)
+  "Project the same map into a Canvas or terminal AREA in logical pixels.
+MINIMUM is the smallest initial scale for legible file labels."
   (let* ((level (plist-get page :level)) (files (eq level 'folder))
          (local (workbench-graph-file-map-p page))
          (graph (plist-get page :graph)) (flow (eq level 'flow))
@@ -126,7 +127,7 @@ Never transfer a delayed event to a different view, window or frame."
       (setq state (workbench-graph--flow-view page area state))
       (setf (alist-get level workbench-graph--views) state))
     (when local
-      (setq state (workbench-graph--file-view page area state))
+      (setq state (workbench-graph--file-view page area state (or minimum .82)))
       (setf (alist-get level workbench-graph--views) state))
     (unless state
       (let ((plan (if files (workbench-graph-file-layout graph)

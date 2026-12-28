@@ -58,16 +58,17 @@
                                            (t mark)))))))
 
 (defun workbench-graph-text--draw (page width rows)
-  "Render the shared PAGE geometry with a 10 by 22 logical pixel character cell."
+  "Render shared PAGE coordinates in the character grid allocated to its map."
   (pcase-let* ((layout (plist-get page :layout))
                (boxes (workbench-graph-layout-boxes layout))
                (target (plist-get page :target)) (link (plist-get page :relation))
                (`[,cx ,cy ,z] (plist-get page :camera))
+               (pitch (/ (nth 3 (plist-get page :area)) rows))
                (grid (make-vector rows nil)))
     (dotimes (i rows) (aset grid i (make-vector width nil)))
     (cl-labels
         ((col (x) (floor (+ (/ width 2.0) (* (- x cx) (/ z 10)))))
-         (row (y) (floor (+ (/ rows 2.0) (* (- y cy) (/ z 22)))))
+         (row (y) (floor (+ (/ rows 2.0) (* (- y cy) (/ z pitch)))))
          (middle (box) (row (+ (cadr box) (/ (nth 3 box) 2.0))))
          (edge (a b side kind)
            (let* ((points (workbench-graph-route a b kind))
@@ -231,14 +232,21 @@
                              (if (= i start) 'font-lock-function-name-face 'default) action)))
     (funcall line "Source unavailable or changed. Refresh with r" 'warning)))
 
-(defun workbench-graph-text--local-peers (page side)
-  "Name peers, not their shared file, and retain evidence without colour."
-  (mapconcat (lambda (link)
-               (let ((item (car link)))
-                 (format "%s %s L%d"
-                         (workbench-graph-text--mark (workbench-graph-step-kind page item side))
-                         (plist-get item :name) (plist-get item :line))))
-             (plist-get page side) "  "))
+(defun workbench-graph-text--local-peers (page side width)
+  "Fit names, evidence and line numbers within this direction's WIDTH."
+  (let* ((links (plist-get page side)) (left (length links)) (total left)
+         (label (if (eq side :left) "From" "To")))
+    (while links
+      (let* ((item (caar links)) (line (format " L%d" (plist-get item :line)))
+             (mark (workbench-graph-text--mark (workbench-graph-step-kind page item side)))
+             (more (if (> left 1) (format " +%d" (1- left)) ""))
+             (room (- width (string-width label) 4 (length line) (length more))))
+        (if (and (< room (string-width (plist-get item :name))) (< left total))
+            (setq links nil)
+          (setq label (concat label " " mark " " (workbench-flow-name item (max 1 room) #'string-width) line))
+          (cl-decf left)
+          (pop links))))
+    (if (zerop left) label (format "%s +%d" label left))))
 
 (defun workbench-graph-text-definitions (page window)
   "Show local starts, steps and ends on the same plane as Canvas."
@@ -248,25 +256,29 @@
          (wide (>= w 76)) (outside (plist-get page :outside))
          (room (max 1 (- height 9 (if status 1 0) (if wide 1 0))))
          (rows (max 1 (- room (min 6 (/ room 3)))))
-         (view (workbench-graph-viewport page (list 0 0 (* 10 w) (* 22 rows))))
+         ;; Each function occupies just one text row. Keep the columns legible
+         ;; by tightening vertical spacing first in a short terminal.
+         (pitch (max 22 (min 44 (/ 264 rows))))
+         (view (workbench-graph-viewport page (list 0 0 (* 10 w) (* pitch rows)) .5))
          (layout (plist-get view :layout))
+         (summary (if (workbench-graph-filter graph)
+                      (concat "e " (workbench-graph-filter-label graph) "   o Observe")
+                    (workbench-graph-layout-summary layout)))
          (role (gethash target (workbench-graph-layout-roles layout))))
     (cl-labels ((line (s face &optional action)
                   (insert (propertize (truncate-string-to-width s w nil nil "…")
                                       'face face 'workbench-graph-item action) "\n")))
-      (line (format "File flow  %s  %s  %d%%" (workbench-graph-node-name (cadr (plist-get page :focus)) (max 6 (- w 39)))
-                    (if (workbench-graph-filter graph)
-                        (concat "e " (workbench-graph-filter-label graph) "   o Observe")
-                      (workbench-graph-layout-summary layout))
-                    (round (* 100 (aref (plist-get view :camera) 2)))) 'bold)
+      (line (format "File flow  %s  %s  %d%%"
+                    (workbench-graph-node-name (cadr (plist-get page :focus)) (max 6 (- w 19 (string-width summary))))
+                    summary (round (* 100 (aref (plist-get view :camera) 2)))) 'bold)
       (line (cond (link "j/k link  RET follow  Tab back  p pair  q hide")
                   (wide "hjkl move  RET in  x flow  d list  p code  Tab links  BS back  q hide")
-                  (t "hjkl move RET in x flow d list p code q hide")) 'help-key-binding)
+                  (t "hjkl RET in x flow d list p code Tab q hide")) 'help-key-binding)
       (line (workbench-graph-text--legend graph w page) 'shadow)
       (line (if wide
                 (concat "? keys  +/- zoom  0 fit  ^ start  $ end  f find  " (if (plist-get view :all) "a focus" "a all")
                         "  HJKL pan  c centre" (when (> w 86) "  s source"))
-              "? keys +/- zoom 0 fit ^ start $ end f find")
+              (concat "? keys +/- 0 fit ^ start $ end f find " (if (plist-get view :all) "a focus" "a all")))
             'help-key-binding)
       (when status (line status 'warning))
       (workbench-graph-text--draw (append view page) w rows)
@@ -280,11 +292,9 @@
                         (workbench-graph-fact-label (plist-get page :fact))) 'bold 'open)
         (line (or (plist-get page :observe-hint)
                   (if (or (plist-get page :left) (plist-get page :right))
-                      (string-join (delq nil (list
-                                              (when (plist-get page :left)
-                                                (concat "From " (workbench-graph-text--local-peers page :left)))
-                                              (when (plist-get page :right)
-                                                (concat "To " (workbench-graph-text--local-peers page :right))))) "   ")
+                      (let ((limit (if (and (plist-get page :left) (plist-get page :right)) (/ (- w 3) 2) w)))
+                        (string-join (cl-loop for side in '(:left :right) when (plist-get page side)
+                                              collect (workbench-graph-text--local-peers page side limit)) "   "))
                     "No mapped local links for this selection")) 'default))
       (when wide
         (line (format "Other files   %d incoming   %d outgoing    x expand across files" (car outside) (cdr outside))

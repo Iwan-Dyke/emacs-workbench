@@ -207,7 +207,7 @@ Use parallel lanes for evidence KIND and separate ports for each direction."
                 (list (cons lane sy) (cons lane ey))
               (let ((lane2 (+ (- end (* dir gap) (if right 5 -5)) shift))
                     (row (+ (if (> v y) (+ y h 1) y) (* (if (> v y) 1 -1)
-                                                        (if (= w 226) 31 15))
+                                                        (if (and (= w 226) (>= h 76)) 31 15))
                             (* dir 4) shift)))
                 (list (cons lane sy) (cons lane row) (cons lane2 row) (cons lane2 ey))))
             (list (cons end ey)))))

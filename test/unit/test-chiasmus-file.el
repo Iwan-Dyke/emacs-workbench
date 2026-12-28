@@ -149,6 +149,55 @@
         (should-not (workbench-graph-file-endpoints other layout 'start))
         (should-not (workbench-graph-file-endpoints other layout 'end))))))
 
+(ert-deftest chiasmus-file/independent-branches-do-not-cross-when-source-order-reverses ()
+  (let* ((graph (workbench-graph-read
+                 (json-serialize
+                  '(:version 1 :kind "explore" :languages ["python"] :skipped 0 :ambiguous 0
+                    :scope ["report.py"]
+                    :nodes [[0 1 "north" "entry" 3] [0 4 "south" "entry" 6]
+                            [0 7 "save_south" "definition" 9] [0 10 "save_north" "definition" 12]]
+                    :edges [[0 3] [1 2]]))))
+         (nodes (append (workbench-graph-nodes graph) nil))
+         (boxes (workbench-graph-layout-boxes (workbench-graph-definition-layout graph nodes))))
+    (should (= (cadr (gethash (nth 0 nodes) boxes)) (cadr (gethash (nth 3 nodes) boxes))))
+    (should (= (cadr (gethash (nth 1 nodes) boxes)) (cadr (gethash (nth 2 nodes) boxes))))))
+
+(ert-deftest chiasmus-file/tall-files-fit-readable-columns-and-route-around-intermediate-cards ()
+  (let* ((graph (workbench-graph-read
+                 (json-serialize
+                  (list :version 1 :kind "explore" :languages ["python"] :skipped 0 :ambiguous 0
+                        :scope ["batch.py"]
+                        :nodes (vconcat (cl-loop for i from 1 to 16
+                                                 collect (vector 0 i (format "step%d" i) "definition" i)))
+                        :edges (vconcat [[0 1] [0 3]] (cl-loop for i from 2 to 15 collect (vector 1 i)))))))
+         (nodes (append (workbench-graph-nodes graph) nil))
+         (layout (workbench-graph-definition-layout graph nodes))
+         (boxes (workbench-graph-layout-boxes layout))
+         (mid (gethash (nth 1 nodes) boxes)))
+    (should (> (aref (workbench-graph-camera layout 1500 540 nil) 2) .50))
+    (dolist (kind '(possible observed static))
+      (let* ((route (workbench-graph-route (gethash (car nodes) boxes) (gethash (nth 3 nodes) boxes) kind))
+             (cross (cdr (nth 2 route))))
+        (should (< cross (cadr mid)))
+        (should (< (- (cadr mid) 30) cross))))
+    (should (equal "…logo" (workbench-flow-name '(:name "workbench-map--logo") 6 #'string-width)))))
+
+(ert-deftest chiasmus-file/terminal-shows-both-directions-and-fits-four-stages-in-80-columns ()
+  (pcase-dolist (`(,width ,height) '((48 15) (80 22) (116 32)))
+    (let ((workbench-graph--views nil) (page (workbench-test-local-file)))
+      (with-temp-buffer
+        (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) width))
+                  ((symbol-function 'window-body-height) (lambda (&rest _) height)))
+          (let ((view (workbench-graph-text-definitions page (selected-window))))
+            (should (string-search "From --" (buffer-string)))
+            (should (string-search "To --" (buffer-string)))
+            (should (string-search "^ start" (buffer-string)))
+            (should (string-search "$ end" (buffer-string)))
+            (should (< (count-lines (point-min) (point-max)) height))
+            (should (seq-every-p (lambda (s) (< (string-width s) width)) (split-string (buffer-string) "\n")))
+            (when (= width 80)
+              (should (= 8 (length (workbench-graph-visible-items view)))))))))))
+
 (ert-deftest chiasmus-file/manual-zoom-survives-selecting-neighbours-even-on-a-flow ()
   (let* ((file (workbench-test-local-file)) (area '(0 84 1400 570))
          (workbench-graph--views nil))

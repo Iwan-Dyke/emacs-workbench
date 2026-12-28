@@ -50,6 +50,19 @@ order. Each component goes one column beyond its deepest incoming caller."
 (defun workbench-graph-role-label (role)
   (pcase role ('start "Start") ('end "End") ('loop "Loop") ('single "Unlinked") (_ "Step")))
 
+(defun workbench-graph--order-column (items incoming boxes)
+  "Keep branches close to their callers. Break ties in source order."
+  (if (not (cdr items)) items
+    (let ((placed (make-hash-table :test 'eq)))
+      (dolist (item items)
+        (let ((sum 0) (n 0))
+          (dolist (caller (gethash item incoming))
+            (when-let* ((box (gethash caller boxes)))
+              (cl-incf n)
+              (cl-incf sum (cadr box))))
+          (puthash item (/ (float sum) (max 1 n)) placed)))
+      (sort items :key (lambda (item) (gethash item placed)) :lessp #'<))))
+
 (defun workbench-graph-definition-layout (graph items)
   "Place every definition of one file once, including disconnected ones.
 Use the unfiltered snapshot so changing evidence keeps the same geography."
@@ -58,7 +71,7 @@ Use the unfiltered snapshot so changing evidence keeps the same geography."
          (boxes (make-hash-table :test 'eq)) (out (make-hash-table :test 'eq))
          (in (make-hash-table :test 'eq)) (layers (make-hash-table :test 'eql))
          (roles (make-hash-table :test 'eq))
-         (rows 0) (columns 0) (starts 0) (ends 0) isolated)
+         (rows 0) (columns 0) (starts 0) (ends 0) isolated pitch)
     (dolist (from items)
       (dolist (link (workbench-graph-local-links from (gethash from links)))
         (push (car link) (gethash from out))
@@ -77,18 +90,22 @@ Use the unfiltered snapshot so changing evidence keeps the same geography."
             (setq columns (max columns (1+ depth)))))))
     (maphash (lambda (_ items) (setq rows (max rows (length items)))) layers)
     (setq columns (max columns 1 (min 5 (ceiling (sqrt (length isolated))))))
+    ;; A long stack of endpoints otherwise forces every column's names
+    ;; down to a few letters on Fit. Short files keep their two-line cards.
+    (setq pitch (if (> (+ rows (ceiling (length isolated) columns)) 6) 74 132))
     (cl-labels ((place (item col row)
-                  (puthash item (list (+ 39 (* 304 col)) (+ 28 (* 132 row)) 226 76) boxes)))
-      (maphash
-       (lambda (col nodes)
-         (cl-loop for item in nodes for row from (/ (- rows (length nodes)) 2)
-                  do (place item col row)))
-       layers)
+                  (let ((margin (if (= pitch 74) 15 28)))
+                    (puthash item (list (+ 39 (* 304 col)) (+ margin (* pitch row))
+                                        226 (- pitch (* 2 margin))) boxes))))
+      (dotimes (col columns)
+        (let ((nodes (workbench-graph--order-column (gethash col layers) in boxes)))
+          (cl-loop for item in nodes for row from (/ (- rows (length nodes)) 2)
+                   do (place item col row))))
       (cl-loop for item in isolated for i from 0
                do (place item (% i columns) (+ rows (/ i columns)))))
     (make-workbench-graph-layout
      :boxes boxes :roles roles :width (* 304 columns)
-     :height (* 132 (max 1 (+ rows (ceiling (length isolated) columns))))
+     :height (* pitch (max 1 (+ rows (ceiling (length isolated) columns))))
      :summary (cond ((= (length isolated) (length items)) "No mapped local links")
                     ((zerop (+ starts ends)) "Loops · no start or end")
                     (t (format "%d start%s  →  %d end%s" starts (if (= starts 1) "" "s")
