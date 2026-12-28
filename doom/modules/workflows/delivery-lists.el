@@ -7,26 +7,20 @@
          (expand-file-name "delivery-facts" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-labels
          (expand-file-name "delivery-labels" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-selection
+         (expand-file-name "delivery-selection" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-text-core
+         (expand-file-name "delivery-text-core" (file-name-directory (macroexp-file-name))))
 (defvar workbench-cc--data)
 (defvar workbench-delivery-story-types)
 (defvar workbench-delivery--model)
-(defvar workbench-delivery--page)
 (defvar workbench-delivery--queues)
 (defvar workbench-jira-stale-days)
-(declare-function workbench-delivery--ink "delivery-text-core")
-(declare-function workbench-delivery--line "delivery-text-core")
-(declare-function workbench-delivery--muted "delivery-text-core")
-(declare-function workbench-delivery--section "delivery-text-core")
-(declare-function workbench-delivery--start-text "delivery-text-core")
-(declare-function workbench-delivery--ticket-age "delivery-text-core")
 
 (declare-function workbench-jira-queue-status "../tools/jira")
-(declare-function workbench-delivery--row "delivery-selection")
 (declare-function workbench-delivery--progress "delivery-stories")
 (declare-function workbench-delivery--task-total "delivery-tasks")
 (declare-function workbench-delivery--rows "delivery-data")
-
-(defvar workbench-delivery--text-width)
 
 (defun workbench-delivery--ticket-line (ticket &optional prefix suffix id)
   "Insert TICKET, optional PREFIX and SUFFIX, using ID to disambiguate tree rows."

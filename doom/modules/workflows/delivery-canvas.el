@@ -7,22 +7,16 @@
          (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 (require 'seq)
 (require 'subr-x)
+(require 'workbench-delivery-paint
+         (expand-file-name "delivery-paint" (file-name-directory (macroexp-file-name))))
 (declare-function workbench-delivery-signals "delivery")
 (declare-function workbench-delivery-workflow "delivery")
-(declare-function workbench-delivery--paint-branch "delivery-paint")
-(declare-function workbench-delivery--paint-card "delivery-paint")
-(declare-function workbench-delivery--paint-empty "delivery-paint")
-(declare-function workbench-delivery--paint-header "delivery-paint")
-(declare-function workbench-delivery--paint-row "delivery-paint")
-(declare-function workbench-delivery--paint-signals "delivery-paint")
-(declare-function workbench-delivery--paint-ticket-focus "delivery-paint")
 (defvar workbench-cc-canvas--zoom-levels)
 (defvar workbench-cc-canvas--image)
 (defvar workbench-delivery--model)
 (declare-function workbench-cc-canvas--zoom-controls "command-centre-surface")
 (declare-function workbench-cc-canvas--image "command-centre-surface")
 (declare-function workbench-cc--prepare-text "command-centre-surface")
-(declare-function workbench-delivery--tree-shape "delivery-paint")
 (defvar workbench-delivery--canvas)
 (defvar workbench-delivery--selected)
 (defvar workbench-delivery--target)
@@ -191,8 +185,6 @@ All targets share the geometry used for drawing."
               :unit unit :pad pad :gap gap :top top :bottom y :area (- height y pad)
               :first first :position pos :cards (nreverse cards) :hits hits
               :tables tables :people people :child key :opened opened)))))
-
-(load! "delivery-paint")
 
 (defun workbench-delivery--paint (layout data &optional old previous)
   "Paint LAYOUT in the Canvas pixel vector DATA.

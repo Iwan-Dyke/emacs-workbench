@@ -5,27 +5,16 @@
 (require 'subr-x)
 (require 'workbench-delivery-labels
          (expand-file-name "delivery-labels" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-plan
+         (expand-file-name "delivery-plan" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-text-core
+         (expand-file-name "delivery-text-core" (file-name-directory (macroexp-file-name))))
 (defvar workbench-delivery--plan)
 (defvar workbench-delivery--model)
-(defvar workbench-delivery--allocation)
 (defvar workbench-delivery--directory)
 (defvar workbench-delivery--people-request)
 (defvar workbench-delivery--people-page-size)
 (defvar workbench-delivery--positions)
-(declare-function workbench-delivery--field "delivery-text-core")
-(declare-function workbench-delivery--ink "delivery-text-core")
-(declare-function workbench-delivery--keys-label "delivery-text-core")
-(declare-function workbench-delivery--line "delivery-text-core")
-(declare-function workbench-delivery--muted "delivery-text-core")
-(declare-function workbench-delivery--section "delivery-text-core")
-(declare-function workbench-delivery--start-text "delivery-text-core")
-
-(declare-function workbench-delivery--person "delivery-plan")
-(declare-function workbench-delivery--by-id "delivery-plan")
-(declare-function workbench-delivery--display-name "delivery-plan")
-(declare-function workbench-delivery--name-only "delivery-plan")
-
-(defvar workbench-delivery--text-width)
 
 (defun workbench-delivery--home-name (id)
   "Resolve a stable workflow ID for local display."

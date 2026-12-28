@@ -3,10 +3,11 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'workbench-delivery-selection
+         (expand-file-name "delivery-selection" (file-name-directory (macroexp-file-name))))
 (defvar workbench-cc--data)
 (defvar workbench-delivery--model)
 (defvar workbench-delivery--plan-error)
-(defvar workbench-delivery--page)
 (defvar workbench-delivery--positions)
 (defvar workbench-delivery--queues)
 

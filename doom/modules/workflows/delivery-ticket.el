@@ -6,12 +6,9 @@
          (expand-file-name "delivery-facts" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-labels
          (expand-file-name "delivery-labels" (file-name-directory (macroexp-file-name))))
+(require 'workbench-delivery-text-core
+         (expand-file-name "delivery-text-core" (file-name-directory (macroexp-file-name))))
 (defvar workbench-cc--data)
-(defvar workbench-delivery--page)
-(defvar workbench-delivery--pending)
-(defvar workbench-delivery--detail-error)
-(defvar workbench-delivery--text-width)
-(defvar workbench-delivery--ticket)
 (defvar workbench-delivery--hero-shown nil "Non-nil while a graphic header carries the status block.")
 (defvar workbench-delivery--hero-feature nil "The Feature record whose Stories this page lists.")
 (defvar workbench-jira-status-wip)
@@ -24,11 +21,6 @@
 (declare-function workbench-delivery--time "delivery-evidence")
 (declare-function workbench-delivery--pace-label "delivery-pace")
 (declare-function workbench-delivery--pace-tone "delivery-pace")
-(declare-function workbench-delivery--section "delivery-text-core")
-(declare-function workbench-delivery--ink "delivery-text-core")
-(declare-function workbench-delivery--muted "delivery-text-core")
-(declare-function workbench-delivery--field "delivery-text-core")
-(declare-function workbench-delivery--start-text "delivery-text-core")
 
 (defun workbench-delivery--date (date)
   "Show DATE in local time with its independent elapsed age."

@@ -2,6 +2,21 @@
 
 (require 'delivery-test-helper)
 
+(ert-deftest delivery/native-help-and-selection-load-without-a-running-dashboard ()
+  (workbench-test-fresh-emacs
+   '(progn
+      (workbench-test-load-module "modules/workflows/delivery-text")
+      (with-temp-buffer
+        (setq-local workbench-cc--data nil workbench-delivery--plan-error nil
+                    workbench-delivery--model '(:freshness "Offline" :rows ((:id "A") (:id "B")))
+                    workbench-delivery--selected "B" workbench-delivery--page 'help)
+        (workbench-delivery--help-text)
+        (should (string-search "Delivery keys" (buffer-string)))
+        (should (equal "B" (plist-get (workbench-delivery--row) :id))))
+      (dolist (feature '(workbench-delivery-session workbench-delivery-data workbench-jira
+                         workbench-delivery-canvas workbench-canvas-draw))
+        (should-not (featurep feature))))))
+
 (ert-deftest delivery/canvas-all-scales-preserve-selection-and-fit-window ()
   (let ((model '(:rows ((:id "A") (:id "B") (:id "C") (:id "D")))))
     (dolist (width '(260 320 480 590 910 1110 1280 1440 1800 2560))

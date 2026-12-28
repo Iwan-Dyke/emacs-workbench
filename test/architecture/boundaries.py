@@ -166,11 +166,13 @@ for module in ("delivery-data", "delivery-facts", "delivery-model", "delivery-ow
                "delivery-pace", "delivery-plan", "delivery-report", "delivery-tasks"):
     check(module, forbid=("delivery", "delivery-selection", "delivery-session", "delivery-people",
                           "delivery-canvas", "delivery-text", "delivery-ticket", "delivery-labels",
-                          "delivery-header", "delivery-input", "delivery-paint", "command-centre"))
+                          "delivery-header", "delivery-input", "delivery-paint", "command-centre",
+                          "delivery-text-core", "delivery-lists", "delivery-people-view"))
 check("delivery-labels", forbid=("delivery-model", "delivery", "delivery-text", "delivery-canvas"))
 check("delivery-header", forbid=("delivery", "delivery-paint", "delivery-ticket", "command-centre"))
 check("delivery-stories", forbid=("delivery-data", "delivery", "delivery-model"))
-check("delivery-ticket", forbid=("delivery-session", "delivery", "command-centre"))
+for module in ("delivery-text-core", "delivery-lists", "delivery-people-view", "delivery-ticket"):
+    check(module, forbid=("delivery-session", "delivery", "command-centre"))
 check("trace-view", forbid=("trace", "ai-context", "project-context"))
 check("trace-source", forbid=("trace", "chiasmus", "ai-context"))
 check("chiasmus-model", allow=())

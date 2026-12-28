@@ -3,8 +3,9 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'workbench-delivery-plan
+         (expand-file-name "delivery-plan" (file-name-directory (macroexp-file-name))))
 (defvar workbench-delivery--model)
-(declare-function workbench-delivery--by-id "delivery-plan")
 
 (defvar-local workbench-delivery--page 'overview)
 (defvar-local workbench-delivery--selected nil "Selected workflow ID.")
