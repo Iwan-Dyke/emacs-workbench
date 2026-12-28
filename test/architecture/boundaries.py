@@ -188,6 +188,8 @@ check("trace-view", forbid=("trace", "ai-context", "project-context"))
 check("trace-source", forbid=("trace", "chiasmus", "ai-context"))
 check("chiasmus-evidence", allow=())
 check("chiasmus-model", allow={workflow("chiasmus-evidence")})
+check("chiasmus-observe", forbid=("chiasmus", "chiasmus-view", "chiasmus-canvas", "chiasmus-map",
+                                  "chiasmus-text", "trace", "ai-context"))
 # The terminal map and Canvas share layout, links and camera without depending
 # on the popup controller, project reader or each other's rendering tools.
 graph_core = {workflow("chiasmus-model"), workflow("chiasmus-evidence")}
