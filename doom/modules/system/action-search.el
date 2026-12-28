@@ -155,7 +155,7 @@
      ("SPC w l" workbench/open-slide-library "Browse PowerPoint slides" "presentation deck library")
      ("SPC w v" workbench/open-slides "Present slides" "presentation deck viewer")
      ("SPC n k" workbench/open-knot "Open KNOT" "knowledge notes graph questions")
-     ("SPC n a" workbench-org/open-agenda "Open today's agenda" "calendar tasks")
+     ("SPC n a" workbench/open-agenda "Open Agenda" "calendar tasks notebook actions")
      ("SPC n c" org-capture "Capture a note" "meeting decision new write" "SPC X")
      ("SPC n f" org-roam-node-find "Find a note" "search roam")
      ("SPC w n" workbench/open-weeknote-workspace "Open this week's note" "weeknote"))

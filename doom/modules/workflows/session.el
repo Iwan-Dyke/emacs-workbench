@@ -12,6 +12,8 @@
 (declare-function workbench-workspace-name "../system/workspace-registry")
 (declare-function workbench-workspace-for-name "../system/workspace-registry")
 (declare-function workbench/open-slides "slides")
+(declare-function workbench-org-notebook-p "../workflows/org")
+(declare-function workbench-org/open-today "../workflows/org")
 (declare-function +workspace-kill "ext:workspaces")
 (declare-function +workspace/kill "ext:workspaces")
 (declare-function get-frame-persp "ext:persp-mode")
@@ -228,6 +230,13 @@ Keep Doom's usual close command for projects."
   "Start or resume the work profile's Command Centre."
   (interactive)
   (workbench-workspace-activate 'pace))
+
+(defun workbench/open-agenda ()
+  "Resume Work Agenda, preserving the original Org shortcut in other setups."
+  (interactive)
+  (if (workbench-org-notebook-p)
+      (workbench-workspace-activate 'agenda)
+    (workbench-org/open-today)))
 
 (defun workbench/open-weeknote-workspace ()
   "Open this week's note without replacing the active editor or team view."

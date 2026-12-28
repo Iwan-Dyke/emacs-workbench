@@ -13,6 +13,7 @@
   (defun org-roam-db-sync () nil))
 
 (workbench-test-load-module "modules/tools/jira")
+(workbench-test-load-module "modules/workflows/knot-config")
 
 ;; Load the module under test — use a temp org-directory
 (workbench-test-load-module "modules/workflows/org")
@@ -480,5 +481,22 @@
                   ((symbol-function 'org-agenda-redo) (lambda () (ert-fail "Redrew another agenda"))))
           (workbench-org--on-display (selected-window))
           (should workbench-org--outdated))))))
+
+(ert-deftest org-agenda/notebook-requires-the-work-daemon-and-its-own-grant ()
+  (let ((workbench-knot-profiles '(("personal" "/personal" "/python")))
+        (workbench/profile "work"))
+    (cl-letf (((symbol-function 'workbench-org/open-today) (lambda () 'today))
+              ((symbol-function 'workbench-agenda-open)
+               (lambda (today)
+                 (should (eq today #'workbench-org/open-today))
+                 'notebook)))
+      (should (eq 'today (workbench-org/open-agenda)))
+      (push '("work" "/work" "/python") workbench-knot-profiles)
+      (should (eq 'notebook (workbench-org/open-agenda)))
+      (setq workbench/profile "personal")
+      (should (eq 'today (workbench-org/open-agenda)))
+      (with-temp-buffer
+        (setq-local workbench/profile "work")
+        (should (eq 'today (workbench-org/open-agenda)))))))
 
 ;;; test-org.el ends here

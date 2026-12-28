@@ -81,9 +81,9 @@ test_keybindings() {
         '(lookup-key doom-leader-map "ap")' \
         "workbench/toggle-project-ai"
 
-    assert_equal "SPC n a → org agenda" \
+    assert_equal "SPC n a → profile agenda" \
         '(lookup-key doom-leader-map "na")' \
-        "workbench-org/open-agenda"
+        "workbench/open-agenda"
 
     assert_equal "SPC f m → file manager" \
         '(lookup-key doom-leader-map "fm")' \

@@ -26,7 +26,7 @@
                                       (workbench-knot--debounce s))))))
 
 (defun knot-test-fixture (action &rest args)
-  (should (zerop (apply #'call-process knot-test-python nil nil nil "-I"
+  (should (zerop (apply #'call-process knot-test-python nil nil nil "-I" "-B"
                         (expand-file-name "fixture.py" knot-test-dir) knot-test-root action args))))
 
 (defun knot-test-cli (body &rest args)
@@ -91,6 +91,8 @@
   (setq workbench-knot-profiles (list (list "work" knot-test-root knot-test-python)))
   (workbench/open-startup-workspaces)
   (should-not (member "KNOT" (+workspace-list-names)))
+  (load (expand-file-name "agenda-e2e" knot-test-dir) nil t)
+  (knot-test-agenda)
   (knot-test-keys "SPC n k")
   (knot-test-idle workbench-knot--current)
   (let ((session workbench-knot--current))

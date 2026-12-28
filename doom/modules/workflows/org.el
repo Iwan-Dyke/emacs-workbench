@@ -11,6 +11,11 @@
 (defvar org-agenda-files)
 (defvar org-capture-templates)
 (defvar org-directory)
+(defvar workbench/profile)
+(defvar workbench-knot-profiles)
+(declare-function workbench-agenda-cached-status "agenda")
+(autoload 'workbench-agenda-open
+  (expand-file-name "agenda" (file-name-directory (macroexp-file-name))))
 (defvar org-roam-db-location)
 (defvar org-roam-directory)
 (declare-function org-roam-db-sync "ext:org-roam-db")
@@ -216,7 +221,8 @@ if it cannot safely regenerate the file.  Return written, edited or unchanged."
   (workbench-jira-stop-timer 'agenda))
 
 (defun workbench-org-close-agenda ()
-  "Release only the generated Today buffer, leaving its source notes alone."
+  "Release the generated Agenda buffers, leaving all source notes alone."
+  (workbench-view-release "*Work Agenda*" 'workbench-agenda-mode)
   (when-let* ((buffer (and (boundp 'org-agenda-buffer-name)
                            (get-buffer org-agenda-buffer-name))))
     (with-current-buffer buffer
@@ -442,11 +448,30 @@ while their project's design_decisions directory remains present."
 
 ;;; ── Open Agenda ────────────────────────────────────────────────────────────
 
-(defun workbench-org/open-agenda ()
-  "Open the org agenda dispatcher."
+(defun workbench-org/open-today ()
+  "Open the original Org Today view, including configured Jira tickets."
   (interactive)
   (org-agenda nil "d")
   (workbench-org--watch-today))
+
+(defun workbench-org-notebook-p ()
+  "Check only for a work grant. Resolve the paths on explicit launch."
+  (and (equal workbench/profile "work") (equal (default-value 'workbench/profile) "work")
+       (boundp 'workbench-knot-profiles)
+       (assoc "work" (default-value 'workbench-knot-profiles))))
+
+(defun workbench-org-agenda-home-status ()
+  "Describe the work grant or its in-memory counts without loading the reader."
+  (when-let* ((grant (workbench-org-notebook-p)))
+    (or (and (featurep 'workbench-agenda) (workbench-agenda-cached-status grant))
+        "Notebook actions")))
+
+(defun workbench-org/open-agenda ()
+  "Open Work Agenda with a local work grant, otherwise use Org Today."
+  (interactive)
+  (if (workbench-org-notebook-p)
+      (workbench-agenda-open #'workbench-org/open-today)
+    (workbench-org/open-today)))
 
 (defun workbench-org/open-jira-file ()
   "Open jira.org directly."

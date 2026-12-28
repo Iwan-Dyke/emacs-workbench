@@ -207,7 +207,7 @@ session.  SPC h b b lists bindings regardless of this setting."
 
       (:prefix-map ("n" . "notes")
        :desc "Open KNOT" "k" #'workbench/open-knot
-       :desc "Open agenda" "a" #'workbench-org/open-agenda
+       :desc "Open agenda" "a" #'workbench/open-agenda
        :desc "Weeknote" "w" #'workbench-org/open-weeknote
        :desc "Find node" "f" #'org-roam-node-find
        :desc "Insert link" "i" #'org-roam-node-insert

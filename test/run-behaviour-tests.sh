@@ -79,11 +79,11 @@ esac
 
 prepare_environment
 if [[ "$SUITE" == knot* ]]; then
-    [[ ("$PROFILE" == personal || "$SUITE" == knot) &&
+    [[ ("$PROFILE" == personal || "$SUITE" != knot-bench) &&
         ${WORKBENCH_KNOT_PYTHON:-} == /* && -x $WORKBENCH_KNOT_PYTHON ]] ||
-        die "Set WORKBENCH_KNOT_PYTHON to an absolute KNOT Python executable. Use personal for text, mouse or benchmarks"
+        die "Set WORKBENCH_KNOT_PYTHON to an absolute KNOT Python executable. Use personal for benchmarks"
     mkdir -p "$HOME/.config/tools"
-    cp "$REPO_ROOT/tools/"knot_{bridge.py,questions.cjs,motion.cjs} "$HOME/.config/tools/" || die "Cannot stage bridge"
+    cp "$REPO_ROOT/tools/"knot_{agenda.py,bridge.py,questions.cjs,motion.cjs} "$HOME/.config/tools/" || die "Cannot stage bridge"
     export WORKBENCH_KNOT_RESULT="$RUN_DIR/result" WORKBENCH_KNOT_SUITE="$SUITE"
     export TMPDIR="$RUN_DIR" KNOT_CONFIG="$RUN_DIR/config.json" KNOT_DATA_ROOT="$RUN_DIR/not-selected"
     touch "$WORKBENCH_KNOT_RESULT"

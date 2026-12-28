@@ -97,7 +97,8 @@ Registration is safe before packages load and never runs those functions."
   :description "Browse and present decks"
   :command 'workbench/open-slide-library :close 'workbench-slides-close)
 (workbench-register-workspace 'agenda :key "d" :label "Agenda" :icon 'calendar
-  :description "Today’s tasks and schedule" :command 'workbench-org/open-agenda :close 'workbench-org-close-agenda)
+  :description "Tasks and schedule" :command 'workbench-org/open-agenda
+  :status 'workbench-org-agenda-home-status :close 'workbench-org-close-agenda)
 (workbench-register-workspace 'weeknote :key "t" :label "Weeknote" :icon 'note
   :description "This week’s working notes" :command 'workbench-org/open-weeknote)
 

@@ -50,6 +50,11 @@ if __name__ == "__main__":
                 title=f"Observation {i}",
                 entities=[PROJECT] if i % 4 == 0 else [],
             )
+    elif action == "agenda" and (root / ".synthetic-test").exists():
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from agenda_fixture import populate
+
+        populate(root)
     elif (root / ".synthetic-test").exists():
         {"publish": publish, "burst": burst}[action](root)
     else:
