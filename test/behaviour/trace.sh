@@ -152,9 +152,10 @@ test_chiasmus() {
                 (eq (key-binding (kbd "C-S-g")) (quote workbench/toggle-chiasmus))
                 (eq (key-binding (kbd "C-g")) (quote doom/escape))))'
     [[ -f "$REPO_ROOT/tools/chiasmus/node_modules/chiasmus/dist/mcp-server.js" ]] || return 0
-    local TIMEOUT=34
-    assert_true "Ctrl-Shift-G maps the function at point, then Evil and mouse traverse the saved graph" \
+    local TIMEOUT=45
+    assert_true "Ctrl-Shift-G opens the folder map, Evil pans, follows a link and returns to source context" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (setq workbench-test-graph-origin (+workspace-current-name))
            (+workspace-switch "graph-test" t)
            (find-file (expand-file-name "doom/modules/tools/terminals.el" (getenv "WORKBENCH_TEST_ROOT")))
            (goto-char (point-min))
@@ -170,8 +171,8 @@ test_chiasmus() {
              (while (gethash workbench-test-graph-buffer workbench-async--processes)
                (accept-process-output nil 0.05)))
            (setq workbench-test-graph-data (plist-get workbench-chiasmus--page :graph))
-           (and (eq major-mode (quote workbench-chiasmus-mode))
-                (eq evil-state (quote normal)) (one-window-p)
+           (load (expand-file-name "~/bin/chiasmus-steps.el") nil t)
+           (and (one-window-p) (wb-graph-check-map)
                 (eq (plist-get workbench-chiasmus--page :level) (quote function))
                 (equal (plist-get (plist-get workbench-chiasmus--page :target) :name)
                        "workbench--popup-terminal-buffer-name")
@@ -217,7 +218,7 @@ test_chiasmus() {
 
     assert_true "Closing the workspace discards its graph without starting another service" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
-           (+workspace-switch "ai")
+           (+workspace-switch workbench-test-graph-origin)
            (+workspace-kill "graph-test" t)
            (setq workbench-trace-program nil workbench-test-graph-data nil)
            (and (not (buffer-live-p workbench-test-graph-buffer))

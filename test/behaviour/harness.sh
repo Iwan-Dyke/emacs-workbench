@@ -137,7 +137,7 @@ prepare_environment() {
         die "Cannot stage local presentation readers"
     cp "$REPO_ROOT/doom/profiles/"{personal.el,work.el} "$DOOMDIR/profiles/" ||
         die "Cannot copy workbench profiles"
-    cp "$REPO_ROOT/test/fixtures/"{links-steps,home-steps,key-steps,slides-steps,web}.el "$HOME/bin/" ||
+    cp "$REPO_ROOT/test/fixtures/"{links-steps,home-steps,key-steps,slides-steps,chiasmus-steps,web}.el "$HOME/bin/" ||
         die "Cannot copy offline navigation fixtures"
     rsync -a --exclude=/.local/ --exclude=/eln-cache/ --exclude=/server/ "$doom_source/" "$EMACSDIR/" ||
         die "Cannot copy Doom"
@@ -251,6 +251,19 @@ SH
             install -m 755 "$WORKBENCH_TEST_VTERM_MODULE" "$module" || die "Cannot stage vterm for test daemon"
         fi
     fi
+}
+
+run_terminal_test() {
+    command -v script >/dev/null || die "$SUITE requires util-linux script"
+    # Closed CI stdin can introduce a stray NUL and put Evil in visual
+    # state. Keep a private, empty input open for the duration of the run.
+    mkfifo "$RUN_DIR/terminal-input" || die "Cannot isolate terminal input"
+    export WORKBENCH_TEST_DRIVER=$1
+    # The child shell expands the exported driver path.
+    # shellcheck disable=SC2016
+    TERM=xterm-256color timeout 90 script -eqc \
+        'stty rows 36 cols 120; exec emacs -nw -l "$WORKBENCH_TEST_DRIVER"' /dev/null \
+        <>"$RUN_DIR/terminal-input" >/dev/null
 }
 
 start_daemon() {
