@@ -185,8 +185,10 @@ for module in ("knot-geometry", "knot-labels", "knot-canvas", "knot-live", "knot
                "knot-widgets", "knot-panels", "knot-question-view"):
     check(module, forbid=(*knot_controllers, "knot-ui"))
 check("knot-ui", forbid=knot_controllers)
-for module in ("slides-source", "slides-markdown"):
-    check(module, allow=(workflow("slides-content"), workflow("slides-markdown")))
+check("slides-markdown-page", allow=(workflow("slides-content"),))
+check("slides-markdown", allow=(workflow("slides-content"), workflow("slides-markdown-page")))
+check("slides-source", allow=(workflow("slides-content"), workflow("slides-markdown-page"), workflow("slides-markdown")))
+check("slides-stage", forbid=("slides", "slides-viewer", "slides-library", "slides-powerpoint"))
 for module in ("slides-typeset", "slides-charts"):
     check(module, forbid=("slides", "slides-canvas", "slides-library"))
 check("slides-export", forbid=("slides", "slides-viewer", "slides-library", "slides-powerpoint", "knot-reader"))

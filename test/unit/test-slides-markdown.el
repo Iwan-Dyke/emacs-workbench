@@ -63,18 +63,133 @@
         (should-not (string-search "secret" (prin1-to-string deck)))
         (should (workbench-slides--paint (workbench-canvas-make-surface 640 360) deck 0))))))
 
-(ert-deftest slides-md/reject-ambiguous-or-active-content-without-running-projects ()
+(ert-deftest slides-md/ambiguous-visibility-and-incomplete-input-still-fail-closed ()
+  (dolist (text '("<!-- hidden" "---\nlayout: center\n" "# Demo\n~~~python\nsecret"
+                  "---\ndisabled: true\n---\n\n# All hidden"
+                  "---\n{ hide: true }\n---\n# Private"
+                  "---\n  disabled: true\n---\n# Private"))
+    (workbench-test-with-temp-file file text
+      (should-error (workbench-slides--read-markdown file) :type 'user-error))))
+
+(ert-deftest slides-md/unsupported-pages-preserve-neighbours-without-reading-the-project ()
+  (dolist (body '("layout: iframe\nurl: https://example.invalid/secret\n---\n# Remote"
+                  "src: ./secret.md\n---" "\n# Vue\n<SecretChart />"
+                  "\n# Example\n{{ secret() }}" "\n# Example\n<<< ./secret.ts"
+                  "\n# Demo\n![secret](https://example.invalid/secret.png)"
+                  "\n# Missing\n![secret](../secret.png)"
+                  "\n# Image\n<img src=\"/ssh:secret:/private.png\" />"
+                  "\n# Graph\n~~~mermaid\ngraph LR\nsecret-->B\n~~~"
+                  "\n# Code\n<script setup>\nconst secret = 1\n</script>"))
+    (workbench-test-with-temp-file file
+        (concat "# Opening\nReady\n---\n" body "\n---\n\n# Closing\nDone")
+      (cl-letf (((symbol-function 'call-process) (lambda (&rest _) (ert-fail "Executed a command")))
+                ((symbol-function 'start-process) (lambda (&rest _) (ert-fail "Started a process")))
+                ((symbol-function 'url-retrieve) (lambda (&rest _) (ert-fail "Fetched a URL"))))
+        (let* ((deck (workbench-slides--read-markdown file))
+               (pages (plist-get deck :slides)))
+          (should (= 3 (length pages)))
+          (should (equal "Opening" (plist-get (aref pages 0) :title)))
+          (should (plist-get (aref pages 1) :notice))
+          (should (equal "Done" (plist-get (aref pages 2) :body)))
+          (should-not (string-match-p "secret" (prin1-to-string pages))))))))
+
+(ert-deftest slides-md/fileless-readers-still-reject-unsupported-input ()
   (dolist (text '("<!-- hidden" "---\nlayout: center\n" "# Demo\n```python\nsecret"
                   "---\nlayout: iframe\n---\n\n# Remote"
                   "---\nsrc: ./secret.md\n---\n\n" "# Vue\n<SomeComponent />"
                   "---\ndisabled: true\n---\n\n# All hidden"
                   "# Example\n{{ $slidev }}\n" "# Image\n![remote](https://example.invalid/p.png)"
                   "# Graph\n```mermaid\ngraph LR\nA-->B\n```\n"))
-    (workbench-test-with-temp-file file text
-      (cl-letf (((symbol-function 'call-process) (lambda (&rest _) (error "Executed a command")))
-                ((symbol-function 'start-process) (lambda (&rest _) (error "Started a process")))
-                ((symbol-function 'url-retrieve) (lambda (&rest _) (error "Fetched a URL"))))
-        (should-error (workbench-slides--read-markdown file) :type 'user-error)))))
+    (should-error (workbench-slides-read-text "markdown" text "Note") :type 'user-error)))
+
+(ert-deftest slides-md/never-expand-conditional-html-or-code-samples-as-media ()
+  (workbench-test-with-temp-file file
+      (concat "# Demo\n<div v-if=\"false\">\nSecret\n![ignored](private.png)\n</div>\n"
+              "---\n\n# Code\nExample\n~~~markdown\n![Literal](sample.jpg)\n~~~")
+    (cl-letf (((symbol-function 'workbench-slides--picture)
+               (lambda (&rest _) (ert-fail "Read a non-public image"))))
+      (let ((pages (plist-get (workbench-slides--read-markdown file) :slides)))
+        (should (equal "Demo" (plist-get (aref pages 0) :title)))
+        (should-not (string-match-p "Secret" (prin1-to-string pages)))
+        (should (string-match-p "sample.jpg" (plist-get (aref pages 1) :body)))))))
+
+(ert-deftest slides-md/reveal-lists-backgrounds-and-simple-markup-remain-readable ()
+  (workbench-test-with-temp-file file
+      (concat "---\nbackground: https://example.invalid/secret.jpg\n---\n"
+              "# Welcome\n\n<v-clicks>\n\n- **Open**\n- Read\n\n</v-clicks>\n<!-- Secret -->\n"
+              "---\nlayout: fact\n---\n# <span class=\"highlight\">99%</span>\n"
+              "Ready<br>Today\n---\nlayout: custom\n---\n# Cost\n<Plot />\nSaved **time**.\n"
+              "---\nlayout: image-right\ndisabled: true\nimage: ../secret.png\n---\n# Secret")
+    (let* ((deck (workbench-slides--read-markdown file))
+           (pages (plist-get deck :slides)))
+      (should (equal '("Welcome" "99%" "Cost") (mapcar (lambda (p) (plist-get p :title)) pages)))
+      (should-not (string-match-p "[Ss]ecret" (prin1-to-string pages)))
+      (should (equal "- Open\n- Read" (plist-get (aref pages 0) :display-body)))
+      (should (plist-get (aref pages 0) :notice))
+      (should (equal "Ready\nToday" (plist-get (aref pages 1) :body)))
+      (should (equal "Saved time." (plist-get (aref pages 2) :display-body)))
+      (should (plist-get (aref pages 2) :notice)))))
+
+(ert-deftest slides-md/local-artwork-beside-text-uses-only-the-deck-and-public-directory ()
+  (workbench-test-with-temp-dir root
+    (let ((file (expand-file-name "slides.md" root))
+          (chart (expand-file-name "public/plot.png" root)))
+      (make-directory (file-name-directory chart))
+      (write-region "test" nil chart nil 'silent)
+      (with-temp-file file
+        (insert "---\nlayout: image-left\nimage: /plot.png\n---\n# First\nReady\n"
+                "---\nlayout: image-right\nimage: ./public/plot.png\n---\n# Second\nRead\n"
+                "---\n\n# Third\nExplore\n\n![Plot](./public/plot.png)\n"
+                "---\n\n# Last\n<img src=\"/plot.png\" alt=\"Diagram\" />\nDone"))
+      (let* ((deck (workbench-slides--read-saved file)) (pages (plist-get deck :slides)))
+        (should (= 4 (length pages)))
+        (should (equal '("Ready" "Read" "Explore" "Done")
+                       (mapcar (lambda (p) (plist-get p :body)) pages)))
+        (cl-loop for p across pages do
+                 (should (equal (list chart) (plist-get p :pictures)))
+                 (should-not (plist-get p :notice))
+                 (should-not (plist-get p :image)))))))
+
+(ert-deftest slides-md/ordinary-markdown-after-a-divider-is-not-yaml ()
+  (workbench-test-with-temp-file file
+      (concat "# First\nOne\n---\n<v-clicks>\n- Second\n</v-clicks>\n"
+              "---\n![Plot](./missing.png)\n---\n~~~sh\necho hi\n~~~\n"
+              "---\n# Last\nReady")
+    (let ((pages (plist-get (workbench-slides--read-markdown file) :slides)))
+      (should (= (length pages) 5))
+      (should (equal (plist-get (aref pages 1) :body) "- Second"))
+      (should (plist-get (aref pages 2) :notice))
+      (should (equal (plist-get (aref pages 3) :code) '("sh" "echo hi")))
+      (should (equal (plist-get (aref pages 4) :title) "Last")))))
+
+(ert-deftest slides-md/only-literal-visible-references-are-resolved ()
+  (workbench-test-with-temp-file file
+      (concat "# Opening\nUse `![plot](literal.png)` here.\n"
+              "---\n\n# Dynamic\nStill public.\n<Panel>\n![chart](private.jpg)\n</Panel>\n"
+              "---\n\n# Picture\n<img :src=\"variable.png\" />\n"
+              "---\n\n# Rule\nKeep this.\n<style scoped>\n.hidden { background: red }\n</style>\n"
+              "---\n\n# Notes\n<img src=\"private.png\" style=\"display: none\" />\n")
+    (cl-letf (((symbol-function 'workbench-slides--picture)
+               (lambda (&rest _) (ert-fail "Read a non-public picture"))))
+      (let ((pages (plist-get (workbench-slides--read-markdown file) :slides)))
+        (should (string-search "literal.png" (plist-get (aref pages 0) :body)))
+        (should (plist-get (aref pages 1) :notice))
+        (should (equal (plist-get (aref pages 1) :body) "Still public."))
+        (should (plist-get (aref pages 2) :notice))
+        (should (equal (plist-get (aref pages 3) :body) "Keep this."))
+        (should (plist-get (aref pages 4) :notice))
+        (should-not (string-match-p "private\\|variable\\|hidden" (prin1-to-string pages)))))))
+
+(ert-deftest slides-md/cover-background-keeps-its-public-heading ()
+  (workbench-test-with-temp-dir root
+    (let ((file (expand-file-name "slides.md" root))
+          (art (expand-file-name "cover.jpg" root)))
+      (write-region "example" nil art nil 'silent)
+      (with-temp-file file (insert "---\nlayout: cover\nbackground: ./cover.jpg\n---\n# Title"))
+      (let ((page (aref (plist-get (workbench-slides--read-markdown file) :slides) 0)))
+        (should (equal (plist-get page :title) "Title"))
+        (should (equal (plist-get page :pictures) (list art)))
+        (should-not (plist-get page :image))))))
 
 (ert-deftest slides-md/two-columns-render-both-sides-or-preserve-raw-content ()
   (let* ((s (workbench-canvas-make-surface 1280 720))

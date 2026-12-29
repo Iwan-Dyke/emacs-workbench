@@ -1,6 +1,6 @@
 ;;; slides-export.el --- Publish a complete native deck as PNG files -*- lexical-binding: t; -*-
 
-(require 'seq)
+(require 'cl-lib)
 (require 'workbench-canvas-png
          (expand-file-name "../tools/canvas-png" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-canvas
@@ -18,8 +18,14 @@ and again before publishing. A single surface serves all pages."
     (when (or (file-remote-p target) (file-exists-p target) (file-symlink-p target)
               (not (file-directory-p parent)))
       (user-error "Choose a new local folder inside an existing directory"))
-    (when (seq-some (lambda (s) (plist-get s :image)) pages)
-      (user-error "PNG export is for native Canvas decks. Keep the original image files"))
+    ;; Do not silently export a placeholder, omit a picture or paint the
+    ;; remaining text as if it were the whole slide.
+    (cl-loop for page across pages for n from 1
+             when (plist-get page :notice)
+             do (user-error "Slide %d is simplified (%s). Use Slidev for a complete export"
+                            n (plist-get page :notice))
+             when (or (plist-get page :image) (plist-get page :pictures))
+             do (user-error "Slide %d contains an image. Keep the originals or export with Slidev" n))
     (let ((surface (workbench-canvas-make-surface width height))
           (stage (make-temp-file (expand-file-name ".slides-" parent) t)))
       (unwind-protect

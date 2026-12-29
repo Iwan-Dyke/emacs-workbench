@@ -5,11 +5,8 @@
 ;; own theme and runtime, open a trusted Slidev PNG export instead.
 (require 'cl-lib)
 (require 'subr-x)
-(unless (featurep 'workbench-slides-content) (load! "slides-content"))
-(declare-function workbench-slides--picture "slides-content")
-
-(defun workbench-slides--export-needed ()
-  (user-error "This Slidev deck needs a PNG export. Open the exported folder with o"))
+(require 'workbench-slides-markdown-page
+         (expand-file-name "slides-markdown-page" (file-name-directory (macroexp-file-name))))
 
 (defun workbench-slides--markdown-meta (terminator)
   "Read flat slide options up to TERMINATOR, leaving point after it.
@@ -38,7 +35,8 @@ Ignore unrelated settings. Never return a raw YAML block as slide content."
          ;; visibility settings and complex YAML require the actual exporter.
          ((and (string-match-p (rx bos blank) line)
                (not (string-match-p (rx bos (+ blank) (or "hide" "disabled" "src") ":") line))))
-         (t (workbench-slides--export-needed))))
+         (t (user-error "Cannot verify Slidev visibility at line %d. Use simple frontmatter"
+                        (line-number-at-pos)))))
       (forward-line 1))
     (when (eobp) (user-error "Unclosed Slidev metadata. Leave a blank line after a plain ---"))
     (forward-line 1)
@@ -53,64 +51,6 @@ Consume comment delimiters before interpreting any following separators."
       (setq from (match-end 0) hidden (not hidden)))
     (unless hidden (push (substring line from) parts))
     (cons (apply #'concat (nreverse parts)) hidden)))
-
-(defun workbench-slides--markdown-code (body)
-  "Recognize one complete fenced block with a simple language name."
-  (let* ((lines (split-string body "\n"))
-         (open (car lines)))
-    (when (and (cdr lines)
-               (string-match (rx bos (* blank) (group (or (>= 3 "`") (>= 3 "~")))
-                                 (* blank) (group (* (any alnum "_#+.-"))) (* blank)
-                                 (? "{" (+ (any digit ",-")) "}" (* blank)) eos) open))
-      (let ((delimiter (match-string 1 open))
-            (language (match-string 2 open))
-            (code (butlast (cdr lines))))
-        (when (and (equal (string-trim (car (last lines))) delimiter)
-                   (not (seq-some (lambda (s) (string-prefix-p delimiter (string-trim-left s))) code)))
-          (when (member language '("mermaid" "plantuml")) (workbench-slides--export-needed))
-          (cons (if (string-empty-p language) "text" language) code))))))
-
-(defun workbench-slides--markdown-prose (text)
-  "Remove paired inline code and strong delimiters from public TEXT."
-  (dolist (marker '("`" "**"))
-    (let ((m (regexp-quote marker)))
-      (setq text (replace-regexp-in-string (concat m "\\(.+?\\)" m) "\\1" text t))))
-  text)
-
-(defun workbench-slides--markdown-page (file text meta number start begin)
-  "Build public slide NUMBER with source positions START and BEGIN."
-  (let* ((heading (string-match (rx bos (1+ "#") (+ blank) (group (+ nonl))) text))
-         (title (if heading (string-trim (match-string 1 text))
-                  (or (cdr (assoc "title" meta)) (cdr (assoc "name" meta))
-                      (format "Slide %d" number))))
-         (body (if heading (string-trim (substring text (match-end 0))) text))
-         (code (workbench-slides--markdown-code body))
-         (focus (and code (string-match (rx bos (*? (not (any "\n"))) "{"
-                                             (group (+ (any digit ",-"))) "}" (* blank) eol) body)
-                     (match-string 1 body)))
-         (picture (cond ((and (string-empty-p body) (assoc "image" meta))
-                         (cdr (assoc "image" meta)))
-                        ((string-match (rx bos "![" (* (not (any "[]\n"))) "]("
-                                           (group (+ (not (any "()\n")))) ")" eos) body)
-                         (match-string 1 body))))
-         (layout (or (cdr (assoc "workbenchLayout" meta)) (cdr (assoc "layout" meta)))))
-    (when (or (assoc "src" meta) (assoc "background" meta)
-              (and (not picture) (or (assoc "image" meta) (equal layout "image")))
-              (and (not picture) (not code)
-                   (string-match-p (rx (or "{{" "<<<" "!["
-                                           (seq bol (* blank) (or "hide" "disabled" "src") ":")
-                                           (seq "<" (? "/") alpha (* (not (any ">\n"))) ">")))
-                                   text))
-              (and layout (not (member layout '("default" "cover" "intro" "section"
-                                                "center" "statement" "end" "two-cols"
-                                                "image" "timeline" "trend")))))
-      (workbench-slides--export-needed))
-    (list :title (workbench-slides--markdown-prose title)
-          :body (if (and picture (string-empty-p body)) picture body)
-          :code code :focus focus :image (and picture (workbench-slides--picture file picture))
-          :display-body (unless code (workbench-slides--markdown-prose body))
-          :layout layout :art (cdr (assoc "workbenchArt" meta)) :start start :begin (or begin start)
-          :plain (and (not code) (string-match-p (rx bol (* blank) (or "```" "~~~")) body)))))
 
 (defun workbench-slides--read-markdown (file &optional text)
   "Parse Slidev FILE or fileless TEXT, omitting notes and disabled pages."
@@ -146,7 +86,10 @@ Consume comment delimiters before interpreting any following separators."
               (finish)
               (setq start pos)
               (when (and (not (string-prefix-p "----" line))
-                         (not (looking-at-p (rx (* blank) (or eol "<!--"))))
+                         ;; An image, fenced example or reveal can start a
+                         ;; page immediately. None is a YAML setting.
+                         (not (looking-at-p (rx (* blank) (or eol "<!--" "![" "```" "~~~"
+                                                            (seq "<" alpha) (seq (any "*-+") blank)))))
                          ;; Also accept straight Markdown with a heading just
                          ;; after the divider. A YAML comment before a key
                          ;; still belongs to metadata.

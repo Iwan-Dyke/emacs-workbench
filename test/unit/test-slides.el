@@ -428,6 +428,29 @@
           (should (equal (append (buffer-string) nil)
                          '(0 18 52 170 1 2 3 0 205 239 0 255 85 136))))))))
 
+(ert-deftest slides/partial-slide-explains-its-limit-and-cannot-export-as-complete ()
+  (workbench-test-with-temp-dir dir
+    (with-temp-buffer
+      (workbench-slides-mode)
+      (let* ((out (expand-file-name "out" dir))
+             (workbench-slides--deck
+              '(:title "Team" :slides [(:title "One" :body "Open")
+                                       (:title "Two" :body "Next" :notice "Diagram requires Slidev")
+                                       (:title "Three" :body "Last")])))
+        (workbench-slides-next)
+        (should (string-search "Simplified" (workbench-slides--header)))
+        (should (string-search "? why" (workbench-slides--header)))
+        (workbench-slides-guide)
+        (should (string-search "Diagram requires Slidev" (buffer-string)))
+        (workbench-slides-next)
+        (should-not (string-search "Simplified" (workbench-slides--header)))
+        (cl-letf (((symbol-function 'workbench-canvas-make-surface)
+                   (lambda (&rest _) (ert-fail "Export started on an incomplete deck"))))
+          (let ((err (should-error (workbench-slides-export out) :type 'user-error)))
+            (should (string-search "Slide 2" (error-message-string err))))
+          (should-not (file-exists-p out))
+          (should (= 2 workbench-slides--index)))))))
+
 (ert-deftest slides/export-reuses-one-private-surface-and-publishes-only-complete-decks ()
   (workbench-test-with-temp-dir dir
     (with-temp-buffer
