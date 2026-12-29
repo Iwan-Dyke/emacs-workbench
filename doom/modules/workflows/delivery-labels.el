@@ -10,6 +10,15 @@
 (defvar workbench-delivery-count-weekends)
 (declare-function workbench-delivery--pace-label "delivery-pace")
 
+;; The overview and native pages use the same roles. A monochrome theme
+;; can make exceptions stand out without changing the editor's error face.
+(defface workbench-delivery-violation
+  '((t (:inherit error)))
+  "Confirmed PACE time or ticket type violation." :group 'workbench)
+(defface workbench-delivery-warning
+  '((t (:inherit warning)))
+  "PACE caution, such as a late target or incomplete evidence." :group 'workbench)
+
 (defun workbench-delivery--marker (issue &optional omit-pace)
   "Show explicit evidence and exceptions on ISSUE.  OMIT-PACE avoids repetition."
   (let* ((pace (plist-get issue :pace))

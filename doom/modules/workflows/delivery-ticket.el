@@ -211,11 +211,9 @@ FAILED distinguishes an unsuccessful read from an explicitly empty field."
                      (t "Issue fields unavailable. R retries.\n"))
                (if workbench-delivery--pending 'shadow 'warning))))
     (when (workbench-delivery--type-violation-p issue)
-      (workbench-delivery--field
-       "Type violation"
-       (format "%s   ·   Approved for delivery   %s" (plist-get issue :type)
-               (string-join (workbench-delivery--approved-ticket-types) ", "))
-       'error))
+      (workbench-delivery--field "Type violation" (plist-get issue :type) 'error)
+      (workbench-delivery--field "Approved types"
+                                 (string-join (workbench-delivery--approved-ticket-types) ", ")))
     (unless workbench-delivery--hero-shown
     (insert (workbench-delivery--status-badge status)
             (workbench-delivery--muted "   Priority  ") (or (plist-get issue :priority) "Unknown")

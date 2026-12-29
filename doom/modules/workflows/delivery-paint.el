@@ -23,6 +23,25 @@
 (declare-function workbench-delivery--branch "delivery-selection")
 (declare-function workbench-delivery--progress "delivery-stories")
 
+(defun workbench-delivery--header-notice (model partial)
+  "Pair the visible dashboard notice with its tone, including PARTIAL refreshes."
+  (let ((features (or (plist-get model :feature-exceptions) 0))
+        (tasks (length (plist-get model :task-exceptions))))
+    (cond
+     ((> features 0)
+      (cons (format "%d Feature exception%s     ·     see workflows"
+                    features (if (= 1 features) "" "s")) :warn))
+     (partial '("R   Retry refresh" . :warn))
+     ((> tasks 0)
+      (cons (format "%d workflow%s over Task limit   ·   t  Signals"
+                    tasks (if (= 1 tasks) "" "s")) :warn))
+     ((plist-get model :type-violations)
+      (cons (format "%s   ·   t  Signals" (workbench-delivery--type-alert model)) :bad))
+     ((plist-get model :decisions)
+      (cons (format "Decision notes   %d     ·     t   Details" (length (plist-get model :decisions)))
+            :muted))
+     (t (cons (format "%d available     ·     p   People" (length (plist-get model :free))) :muted)))))
+
 (defun workbench-delivery--paint-header (brush layout model width)
   "Draw MODEL header and summary on BRUSH with WIDTH and LAYOUT."
   (let* ((n (length (plist-get model :rows)))
@@ -76,26 +95,8 @@
              (+ pad 48) 46 (- w (if narrow 48 343)) (if (and narrow partial) :warn :muted))
     (unless narrow
       (funcall label brush 1 last (- width 323) 25 305 (if partial :warn :muted) 'right)
-      (funcall label brush 0
-               (cond ((> (or (plist-get model :feature-exceptions) 0) 0)
-                      (format "%d Feature exception%s     ·     see workflows"
-                              (plist-get model :feature-exceptions)
-                              (if (= 1 (plist-get model :feature-exceptions)) "" "s")))
-                     (partial "R   Retry refresh")
-                     ((plist-get model :task-exceptions)
-                      (let ((n (length (plist-get model :task-exceptions))))
-                        (format "%d workflow%s over Task limit   ·   t  Signals"
-                                n (if (= n 1) "" "s"))))
-                     ((plist-get model :type-violations)
-                      (format "%s   ·   t  Signals" (workbench-delivery--type-alert model)))
-                     ((plist-get model :decisions)
-                      (format "Decision notes   %d     ·     t   Details"
-                              (length (plist-get model :decisions))))
-                     (t (format "%d available     ·     p   People" (length (plist-get model :free)))))
-               (- width 300) 47 282
-               (if (or (> (or (plist-get model :feature-exceptions) 0) 0)
-                       (plist-get model :type-violations)
-                       (plist-get model :task-exceptions)) :warn :muted) 'right))
+      (pcase-let ((`(,notice . ,tone) (workbench-delivery--header-notice model partial)))
+        (funcall label brush 0 notice (- width 300) 47 282 tone 'right)))
     (workbench-canvas-box brush pad 65 w 59 :panel 11)
     (cl-loop for (long short value tone) in counts for i from 0
              for left = (+ pad (* i slot)) do
@@ -130,8 +131,8 @@
                (flow (plist-get row :flow)) (feature (plist-get row :feature))
                (state (plist-get row :state))
                (issue (plist-get row :focus))
-               (marker (or (workbench-delivery--type-alert row)
-                           (workbench-delivery--marker issue)))
+               (type-alert (workbench-delivery--type-alert row))
+               (marker (or type-alert (workbench-delivery--marker issue)))
                (reserve (+ 8 (/ (workbench-canvas-measure
                                  (car (workbench-canvas-brush-fonts brush)) marker)
                                 (workbench-canvas-brush-scale brush))))
@@ -174,7 +175,10 @@
       (label 0 (upcase (concat (workbench-delivery--row-label row)
                                 (when issue (concat "    " (plist-get issue :key)))))
              210 stage nil (- width reserve))
-      (label 0 marker 210 :warn t)
+      (label 0 marker 210
+             (if (or type-alert (eq (workbench-delivery--pace-tone (plist-get issue :pace)) :bad))
+                 :bad :warn)
+             t)
       (label 2 (workbench-delivery--outcome row) 235 :fg)
       (cl-loop for line in lines for y from 262 by 18 do
                (label 1 line y (if (or (> wip limit) (plist-get row :mismatch)
@@ -392,7 +396,8 @@ Use BRUSH for all geometry. SELECTED and PEOPLE control focus and assignments."
       (when progress (label 0 progress (- cut 131) 87 114 :muted 'right))
       (label 0 (workbench-delivery--task-summary row (< room 252))
              x 114 room (cond ((eq (plist-get task-pace :band) 'violation) :bad)
-                              ((or (plist-get row :task-excess) (not (plist-get row :tasks-known))) :warn)
+                              ((or (plist-get row :task-excess) (not (plist-get row :tasks-known))
+                                   (eq (plist-get task-pace :band) 'past-target)) :warn)
                               (t :muted)))
       (line 25 (if (plist-get feature :multiple) "Features" "Feature")
             (cond ((plist-get feature :multiple) (string-join (plist-get feature :keys) "   ·   "))
@@ -524,20 +529,21 @@ FULL lifts the line limit. Work outside the Feature carries its own tag."
       (dolist (group (workbench-delivery--branch row))
         (dolist (ticket (cdr group))
           (when (< dy (- h 7))
-            (let* ((bad (plist-get ticket :type-violation))
+            (let* ((unapproved (plist-get ticket :type-violation))
                    (type (or (plist-get ticket :type) "Type unknown"))
                    (pace (plist-get ticket :pace))
-                   (hint (if bad "Type violation"
+                   (tone (if unapproved :bad (workbench-delivery--pace-tone pace)))
+                   (inline (and (not wide) (eq tone :bad)))
+                   (hint (if unapproved "Type violation"
                            (or (workbench-delivery--pace-label pace t) type))))
               (funcall label brush 0 (car group) 35 (+ y dy) 107
                        (pcase (car group) ("Done" :good) ("Next" :fg) (_ :active)))
               (funcall label brush 1 (concat (plist-get ticket :key) "   " type
-                                             (when (and bad (not wide)) (concat " · " hint))
+                                             (when inline (concat " · " hint))
                                              "     " (plist-get ticket :summary))
-                       150 (+ y dy) (- w (if wide 336 188)) (if bad :bad :fg))
+                       150 (+ y dy) (- w (if wide 336 188)) (if inline :bad :fg))
               (when wide
-                (funcall label brush 0 hint 35 (+ y dy) (- w 70)
-                         (if bad :bad (workbench-delivery--pace-tone pace)) 'right)))
+                (funcall label brush 0 hint 35 (+ y dy) (- w 70) tone 'right)))
             (cl-incf dy 24))))
       (when (= dy 51)
         (funcall label brush 1 (workbench-delivery--empty-report row) 35 (+ y dy) (- w 70) :muted)))))

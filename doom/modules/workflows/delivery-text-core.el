@@ -27,8 +27,12 @@
 (defvar workbench-delivery--text-width 90)
 
 (defun workbench-delivery--ink (value &optional face)
-  "Return VALUE with theme FACE."
-  (propertize (format "%s" (or value "Unknown")) 'face (or face 'default)))
+  "Return VALUE with FACE, using PACE's local alert colours."
+  (propertize (format "%s" (or value "Unknown"))
+              'face (pcase face
+                      ('error 'workbench-delivery-violation)
+                      ('warning 'workbench-delivery-warning)
+                      (_ (or face 'default)))))
 
 (defun workbench-delivery--muted (value)
   "Format secondary VALUE."
@@ -96,8 +100,9 @@
            (room (if small 16 18))
            (stacked (or (> (+ 2 (string-width label)) room)
                         (and small (> (+ room (string-width value)) workbench-delivery--text-width)))))
-      (insert (workbench-delivery--muted (if stacked (concat label "\n  ")
-                                          (format (if small "%-16s" "%-18s") label)))
+      (insert (workbench-delivery--ink
+               (if stacked (concat label "\n  ") (format (if small "%-16s" "%-18s") label))
+               (if (eq face 'error) 'error 'shadow))
               (workbench-delivery--ink value face) "\n"))))
 
 (defun workbench-delivery--line (id &rest pieces)

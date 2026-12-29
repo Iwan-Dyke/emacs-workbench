@@ -185,6 +185,17 @@ All targets share the geometry used for drawing."
               :first first :position pos :cards (nreverse cards) :hits hits
               :tables tables :people people :child key :opened opened)))))
 
+(defun workbench-delivery--palette ()
+  "Apply explicit PACE face colours to a local copy of the Canvas palette.
+When a face only inherits its colour, keep the theme's normal Canvas mix."
+  (let ((colours (copy-sequence (workbench-canvas-palette))))
+    (pcase-dolist (`(,role ,face) '((:bad workbench-delivery-violation)
+                                    (:warn workbench-delivery-warning)))
+      (when (face-foreground face)
+        (setf (plist-get colours role)
+              (workbench-canvas-colour face :foreground (plist-get colours role)))))
+    colours))
+
 (defun workbench-delivery--paint (layout data &optional old previous)
   "Paint LAYOUT in the Canvas pixel vector DATA.
 OLD limits drawing to the old and current workflow. PREVIOUS is the
@@ -193,7 +204,7 @@ if they are still in the same viewport."
   (let* ((k (plist-get layout :k)) (zoom (plist-get layout :zoom))
          (width (plist-get layout :width)) (height (plist-get layout :height))
          (unit (plist-get layout :unit))
-         (colours (workbench-canvas-palette))
+         (colours (workbench-delivery--palette))
          (surface (workbench-canvas-make-surface (* width k) (* height k)
                                                 (unless old (plist-get colours :bg)) data))
          (brush (workbench-canvas-make-brush :surface surface :colours colours

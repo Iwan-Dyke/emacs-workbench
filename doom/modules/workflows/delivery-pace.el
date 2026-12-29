@@ -114,7 +114,7 @@ Never run a clock on completed work or revive one on a failed refresh."
   "Give only a genuine exception in PACE the corresponding warning tone."
   (pcase (plist-get pace :band)
     ('violation :bad)
-    ('over-range :warn)
+    ((or 'over-range 'past-target) :warn)
     ((or 'unknown 'nil) :muted)
     (_ :active)))
 

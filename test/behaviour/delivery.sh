@@ -24,7 +24,7 @@ test_delivery() {
               (= 0 (wb-delivery-calls "detail")) (= 0 (wb-delivery-calls "unexpected")))'
     delivery_check "the Org cache gets only personal WIP" \
         '(equal (workbench-delivery--keys (workbench-jira-cache-tickets)) (quote ("WB-101")))'
-    delivery_check "Matrix text and graphics keep the selected Story without a Jira refresh" \
+    delivery_check "Matrix text and graphics keep the selected Story and red violations without a Jira refresh" \
         '(wb-delivery-themes)'
     delivery_check "the finder respects PACE remaps and opens the selected Feature in Emacs" \
         '(let ((rows (workbench-actions--choices)))

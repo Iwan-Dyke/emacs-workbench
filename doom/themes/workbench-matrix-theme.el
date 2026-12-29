@@ -18,6 +18,9 @@
    (base8      '("#a1ffb2" "#afffaf" "brightgreen"))
    (fg-alt     base7)
    (red        base8)
+   ;; Reserve warm ink for PACE signals. Keep selection and editor faces green.
+   (pace-red   '("#ff7474" "#ff5f5f" "brightred"))
+   (pace-amber '("#e9bf75" "#ffd787" "yellow"))
    (orange     '("#81ee95" "#87ff87" "brightgreen"))
    (teal       '("#30cd57" "#00d75f" "green"))
    (yellow     '("#74ff87" "#87ff87" "brightgreen"))
@@ -35,6 +38,8 @@
    (error :foreground red :weight 'bold :underline t)
    (isearch :background green :foreground bg :weight 'bold)
    (lazy-highlight :background base3 :foreground base8 :weight 'bold)
+   (workbench-delivery-violation :foreground pace-red :weight 'bold)
+   (workbench-delivery-warning :foreground pace-amber)
    (workbench-cc-decoration :foreground green)
    (workbench-cc-metadata :foreground base6)))
 

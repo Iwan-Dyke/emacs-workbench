@@ -39,6 +39,12 @@ comment and update. Narrow panes stack the metadata. Scroll with the
 wheel or Page Up and Page Down. Canvas keeps the workflow heading in
 view while scrolling a long list.
 
+In Matrix, red marks a confirmed time or type violation. Look for the
+red count, the violation label and the thin bar beside the ticket.
+Amber highlights cautions such as a missed target, a Feature over range
+or incomplete data. The green outline follows keyboard selection.
+The text view keeps the labels and uses the same signals.
+
 **Today and yesterday** appear at the end of the list. `H` jumps to the
 first earlier completion from the rolling last seven days. Press `H` again
 to fold that group. This affects just the selected workflow. The Feature

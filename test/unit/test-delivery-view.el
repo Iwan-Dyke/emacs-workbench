@@ -21,6 +21,43 @@
                          workbench-delivery-canvas workbench-canvas-draw))
         (should-not (featurep feature))))))
 
+(ert-deftest delivery/only-confirmed-breaches-highlight-native-counts-and-ticket-ages ()
+  (let ((workbench-delivery--plan-error nil)
+        (workbench-delivery--model '(:name "Team" :active 1 :wip 1 :team-limit 2
+                                     :violations ((:key "WB-1")) :unknown-starts t
+                                     :task-violations nil :task-unknown t)))
+    (dolist (width '(46 120))
+      (with-temp-buffer
+        (let ((workbench-delivery--text-width width))
+          (if (< width 72)
+              (workbench-delivery--compact-tree workbench-delivery--model nil)
+            (workbench-delivery--tree-text)))
+        (goto-char (point-min))
+        (search-forward "1+")
+        (should (eq 'workbench-delivery-violation (get-text-property (1- (point)) 'face)))
+        (search-forward "—")
+        (should-not (eq 'workbench-delivery-violation (get-text-property (1- (point)) 'face))))))
+  (pcase-dolist (`(,band ,face) '((violation workbench-delivery-violation)
+                                  (past-target workbench-delivery-warning)
+                                  (on-track font-lock-keyword-face)
+                                  (unknown shadow)))
+    (let* ((days (pcase band ('violation 3) ('past-target 2) ('on-track 1)))
+           (pace (list :kind 'story :band band :days days))
+           (label (workbench-delivery--ticket-age (list :pace pace))))
+      (should (eq face (get-text-property 0 'face label))))))
+
+(ert-deftest delivery/header-tones-describe-the-visible-notice-only ()
+  (let ((model '(:type-violations ((:type "Spike")))))
+    (should (eq :bad (cdr (workbench-delivery--header-notice model nil))))
+    (should (eq :warn (cdr (workbench-delivery--header-notice model t))))
+    (should (eq :muted (cdr (workbench-delivery--header-notice nil nil))))))
+
+(ert-deftest delivery/other-themes-keep-their-palette-when-pace-has-no-override ()
+  (let ((palette (workbench-canvas-palette)))
+    (should (equal palette (workbench-delivery--palette)))
+    (should (eq 'error (face-attribute 'workbench-delivery-violation :inherit)))
+    (should (eq 'warning (face-attribute 'workbench-delivery-warning :inherit)))))
+
 (ert-deftest delivery/card-footer-is-data-and-click-routes-through-the-input-layer ()
   (with-temp-buffer
     (dolist (expanded '(nil t))

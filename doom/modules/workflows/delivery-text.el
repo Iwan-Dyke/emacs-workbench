@@ -55,7 +55,7 @@
                                          alert))
                        (cond ((eq band 'violation) 'error)
                              ((or (not (plist-get row :tasks-known))
-                                  (plist-get row :task-excess) (eq band 'unknown)) 'warning)
+                                  (plist-get row :task-excess) (memq band '(unknown past-target))) 'warning)
                              (t 'shadow)))
               "\n"))))
 
@@ -253,6 +253,14 @@
         (insert "     " (workbench-delivery--muted "Assigned   ") summary "\n"))
       (workbench-delivery--tree-tickets row open))))
 
+(defun workbench-delivery--violation-text (model &optional tasks)
+  "Highlight a verified nonzero count of Story or TASKS breaches in MODEL."
+  (let ((count (workbench-delivery--violation-count model tasks)))
+    (cond ((plist-get model (if tasks :task-violations :violations))
+           (workbench-delivery--ink count 'error))
+          ((equal count "—") (workbench-delivery--ink count 'warning))
+          (t count))))
+
 (defun workbench-delivery--compact-tree (model rows)
   "Insert a compact dashboard of MODEL with open report ROWS."
   (insert (workbench-delivery--ink (plist-get model :name) 'bold) "\n"
@@ -264,8 +272,8 @@
                     (if (plist-get model :uncertain) "?" (plist-get model :wip))
                     (plist-get model :team-limit) (workbench-delivery--count-label model :wip)
                     (workbench-delivery--count-label model :due)
-                    (workbench-delivery--violation-count model)
-                    (workbench-delivery--violation-count model t)))
+                    (workbench-delivery--violation-text model)
+                    (workbench-delivery--violation-text model t)))
     (workbench-delivery--keys-label (workbench-delivery--overview-keys))
     (if rows
         (dolist (row rows)
@@ -292,8 +300,8 @@
                           (plist-get model :team-limit) (workbench-delivery--count-label model :wip)
                           (workbench-delivery--count-label model :due) (workbench-delivery--count-label model :recent)))
     (insert (format "Violations     %s Stories over 2d     %s Tasks open over 1d    ·    Weekdays only\n"
-                    (workbench-delivery--violation-count model)
-                    (workbench-delivery--violation-count model t)))
+                    (workbench-delivery--violation-text model)
+                    (workbench-delivery--violation-text model t)))
     (if rows (mapc #'workbench-delivery--tree-row rows)
       (unless workbench-delivery--plan-error
         (insert "\n   W   Create your first workflow\n   F   Link its Jira Feature\n"
