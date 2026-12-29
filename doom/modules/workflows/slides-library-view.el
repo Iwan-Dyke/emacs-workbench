@@ -32,6 +32,12 @@
   (unless (derived-mode-p 'workbench-slide-library-mode)
     (user-error "Open the slide library with SPC w l first")))
 
+(cl-defun workbench-slide-library--scan-status (status &optional (limited workbench-slide-library--limited))
+  "Update the scan message and limit flag.  Return non-nil for a visible change."
+  (unless (and (equal status workbench-slide-library--status) (eq limited workbench-slide-library--limited))
+    (setq workbench-slide-library--status status workbench-slide-library--limited limited)
+    t))
+
 (defun workbench-slide-library--columns ()
   (max 12 (- (workbench-panel-columns (workbench-view-window (current-buffer)) 151) 3)))
 
@@ -364,6 +370,12 @@ Only format one page of matches, even when thousands of decks are indexed."
      starts (lambda (path) (goto-char (or (gethash path positions) (point-min)))))
     (set-buffer-modified-p nil)
     (workbench-slide-thumbnails--schedule)))
+
+(defun workbench-slide-library-help ()
+  (interactive)
+  (workbench-slide-library--check-buffer)
+  (setq workbench-slide-library--help (not workbench-slide-library--help))
+  (workbench-slide-library--render))
 
 (provide 'workbench-slides-library-view)
 ;;; slides-library-view.el ends here

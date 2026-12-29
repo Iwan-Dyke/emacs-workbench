@@ -91,8 +91,7 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
          (root (workbench-slide-library--local directory)))
     (unless (file-accessible-directory-p root) (user-error "Folder unavailable"))
     (workbench-slide-library--change-root root nil)
-    (setq workbench-slide-library--query "" workbench-slide-library--folder nil
-          workbench-slide-library--scan-root nil)
+    (workbench-slide-library--set-filters :query "" :folder nil :root nil)
     (workbench-slide-library-refresh)))
 
 (defun workbench-slide-library-forget ()
@@ -105,14 +104,14 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
     (let ((root (completing-read "Forget folder (keep files): " roots nil t nil t)))
       (when (member root roots)
         (workbench-slide-library--change-root root t)
-        (setq workbench-slide-library--folder nil workbench-slide-library--scan-root nil)
+        (workbench-slide-library--set-filters :folder nil :root nil)
         (workbench-slide-library-refresh)))))
 
 (defun workbench-slide-library--cancel ()
   (when workbench-slide-library--scan
     (setq workbench-slide-library--scan nil)
     (when (eq workbench-slide-library--status 'scanning)
-      (setq workbench-slide-library--status nil))
+      (workbench-slide-library--scan-status nil))
     (workbench-async-cancel 'slides-scan)))
 
 (defun workbench-slide-library--stop ()
@@ -125,33 +124,32 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
   (when (eq token workbench-slide-library--scan)
     (setq workbench-slide-library--scan nil)
     (let* ((rows (plist-get result :rows)) (missing (plist-get result :unavailable))
-           (status workbench-slide-library--status)
-           (limited workbench-slide-library--limited)
            (same (and workbench-slide-library--signature (plist-get result :unchanged)
                       (equal workbench-slide-library--signature (plist-get result :signature))
-                      (natnump missing))))
+                      (natnump missing)))
+           status-changed)
       (when workbench-slide-library--roots
         (workbench-slide-watch-update (plist-get result :directories)
                                       #'workbench-slide-library--auto-refresh))
       (if (not (or same (and (vectorp rows) (natnump missing))))
-          (setq workbench-slide-library--status
-                (concat (if workbench-slide-library--rows "Showing previous results. " "")
-                        (workbench-slides--explain (plist-get result :error))))
+          (workbench-slide-library--scan-status
+           (concat (if workbench-slide-library--rows "Showing previous results. " "")
+                   (workbench-slides--explain (plist-get result :error))))
         (unless same (workbench-slide-library--set-rows (append rows nil)))
         (when (plist-member result :probes)
           (setq workbench-slide-library--probes (plist-get result :probes)))
         (setq workbench-slide-library--signature (plist-get result :signature)
-              workbench-slide-library--limited (eq t (plist-get result :limited))
-              workbench-slide-library--status
-              (when (> missing 0) (format "Partial results. Could not read %d locations." missing))))
+              status-changed
+              (workbench-slide-library--scan-status
+               (when (> missing 0) (format "Partial results. Could not read %d locations." missing))
+               (eq t (plist-get result :limited)))))
       ;; A second save can reach the index before an older PowerPoint read
       ;; fails. Recheck that failed outline even on the next unchanged poll.
       (when (and workbench-slide-library--deck
                  (or (vectorp rows) (and same (not workbench-slide-library--pages))))
         (workbench-slide-library--reconcile-preview))
       ;; A quiet poll must not move a cursor or rebuild the Canvas or tree.
-      (unless (and same (equal status workbench-slide-library--status)
-                   (eq limited workbench-slide-library--limited))
+      (when (or (not same) status-changed)
         (workbench-slide-library--render)))))
 
 (defun workbench-slide-library-scan-folder ()
@@ -161,34 +159,31 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
   (let* ((roots (workbench-slide-library--configured))
          (root (and roots (completing-read "Rescan source: " roots nil t nil t))))
     (unless (member root roots) (user-error "Add a source folder first"))
-    (setq workbench-slide-library--scan-root root
-          workbench-slide-library--folder nil)
+    (workbench-slide-library--set-filters :root root :folder nil)
     (workbench-slide-library-refresh)))
 
 (defun workbench-slide-library--scan-roots ()
   (let ((roots (workbench-slide-library--configured)))
     (if (member workbench-slide-library--scan-root roots)
         (list workbench-slide-library--scan-root)
-      (setq workbench-slide-library--scan-root nil)
+      (workbench-slide-library--set-filters :root nil)
       roots)))
 
 (defun workbench-slide-library--start-scan (automatic)
   "Start a scoped read. AUTOMATIC reads reuse metadata and avoid flashing the UI."
   (let ((roots (workbench-slide-library--scan-roots))
-        (owner (current-buffer)) (token (list (if automatic 'auto 'scan))))
+        (owner (current-buffer)) (token (list 'scan)))
     (workbench-slide-library--cancel)
     (workbench-slide-watch-pause)
     (unless (equal roots workbench-slide-library--roots)
       (workbench-slide-library--stop)
       (workbench-slide-library--forget-outline)
-      (clrhash workbench-slide-library--expanded)
-      (workbench-slide-library--set-rows nil)
-      (setq workbench-slide-library--status nil workbench-slide-library--limited nil
-            workbench-slide-library--folder nil automatic nil))
-    (setq workbench-slide-library--roots roots
-          workbench-slide-library--scan (and roots token))
+      (workbench-slide-library--reset-catalogue roots)
+      (workbench-slide-library--scan-status nil nil)
+      (setq automatic nil))
+    (setq workbench-slide-library--scan (and roots token))
     (unless automatic
-      (setq workbench-slide-library--status (and roots 'scanning))
+      (workbench-slide-library--scan-status (and roots 'scanning))
       (workbench-slide-library--render))
     (when roots
       (workbench-slides--worker
@@ -208,7 +203,7 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
       (error
        (workbench-slide-library--cancel)
        (workbench-slide-watch-update nil #'workbench-slide-library--auto-refresh)
-       (setq workbench-slide-library--status "Automatic scan failed. Check slide folders and press r.")
+       (workbench-slide-library--scan-status "Automatic scan failed. Check slide folders and press r.")
        (workbench-slide-library--render)))))
 
 (defun workbench-slide-library-refresh ()
@@ -221,8 +216,7 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
   "Switch between the folder tree and all files, revealing the selected file."
   (interactive)
   (let ((key (workbench-slide-library--selection)))
-    (setq workbench-slide-library--flat (workbench-slide-library--tree-p)
-          workbench-slide-library--query "" workbench-slide-library--folder nil)
+    (workbench-slide-library--set-filters :flat (workbench-slide-library--tree-p) :query "" :folder nil)
     (workbench-slide-library--reveal key)
     (workbench-slide-library--render key)))
 
@@ -247,23 +241,21 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
                           (workbench-slide-library--folders)))
          (name (completing-read "Folder and subfolders: " (cons '("All folders") folders)
                                 nil t nil t)))
-    (setq workbench-slide-library--folder (cdr (assoc name folders)))
+    (workbench-slide-library--set-filters :folder (cdr (assoc name folders)))
     (workbench-slide-library--render)))
 
 (defun workbench-slide-library-sort ()
   (interactive)
-  (setq workbench-slide-library--sort
-        (pcase workbench-slide-library--sort ('modified 'name) ('name 'folder) (_ 'modified)))
-  (workbench-slide-library--set-rows workbench-slide-library--rows)
+  (workbench-slide-library--set-rows
+   workbench-slide-library--rows
+   (pcase workbench-slide-library--sort ('modified 'name) ('name 'folder) (_ 'modified)))
   (workbench-slide-library--render))
 
 (defun workbench-slide-library-clear ()
   (interactive)
   (workbench-slide-library--check-buffer)
-  (setq workbench-slide-library--query "" workbench-slide-library--folder nil)
-  (if workbench-slide-library--scan-root
-      (progn (setq workbench-slide-library--scan-root nil)
-             (workbench-slide-library-refresh))
+  (if (workbench-slide-library--set-filters :query "" :folder nil :root nil)
+      (workbench-slide-library-refresh)
     (workbench-slide-library--reveal (workbench-slide-library--selection))
     (workbench-slide-library--render)))
 
@@ -276,8 +268,8 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
         (owner (current-buffer)) timer accepted)
     (unwind-protect
         (progn
-          (setq workbench-slide-library--query
-                (or term
+          (workbench-slide-library--set-filters
+           :query (or term
                     (minibuffer-with-setup-hook
                         (lambda ()
                           (add-hook
@@ -292,13 +284,13 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
                                         (when (buffer-live-p owner)
                                           (with-current-buffer owner
                                             (unless (equal value workbench-slide-library--query)
-                                              (setq workbench-slide-library--query value)
+                                              (workbench-slide-library--set-filters :query value)
                                               (workbench-slide-library--render)))))))))
                            nil t))
                       (read-from-minibuffer "Search name or folder: " old nil nil t))))
           (setq accepted t))
       (when (timerp timer) (cancel-timer timer))
-      (unless accepted (setq workbench-slide-library--query old))
+      (unless accepted (workbench-slide-library--set-filters :query old))
       (workbench-slide-library--render (unless accepted path)))))
 
 (defun workbench-slide-library-next-page ()
@@ -355,11 +347,6 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
                (_ (concat (format-time-string "%Y-%m-%d %H:%M" (plist-get row :modified))
                           "    " (file-size-human-readable (plist-get row :size) 'si " " "B")))))))
 
-(defun workbench-slide-library-help ()
-  (interactive)
-  (setq workbench-slide-library--help (not workbench-slide-library--help))
-  (workbench-slide-library--render))
-
 (defvar workbench-slide-library-mode-map (make-sparse-keymap))
 
 (defvar evil-snipe-disabled-modes)
@@ -389,7 +376,7 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
   (setq-local cursor-type nil cursor-in-non-selected-windows nil line-spacing 0.36
               evil-normal-state-cursor '(nil) truncate-lines t mode-line-format nil
               header-line-format '(:eval (workbench-slide-library--strip)))
-  (workbench-slide-library--set-rows nil)
+  (workbench-slide-library--reset-catalogue nil)
   (workbench-view-highlight-rows #'workbench-slide-library--selection)
   (workbench-canvas-watch
    #'workbench-slide-library--render

@@ -100,6 +100,10 @@ exclusive = {
     "workbench-graph--views", "workbench-graph--pinch",
     "workbench-web--tabs", "workbench-slides--deck",
     "workbench-slide-library--rows", "workbench-slide-library--children",
+    "workbench-slide-library--roots", "workbench-slide-library--sort", "workbench-slide-library--flat",
+    "workbench-slide-library--query", "workbench-slide-library--folder", "workbench-slide-library--scan-root",
+    "workbench-slide-library--status", "workbench-slide-library--limited", "workbench-slide-library--help",
+    "workbench-slide-library--deck", "workbench-slide-library--pages", "workbench-slide-library--playing", "workbench-slide-library--notice",
     "workbench-slide-library--scan", "workbench-slide-library--signature",
     "workbench-slide-library--probes", "workbench-slide-watch--directories",
     "workbench-slide-watch--timer", "workbench-slide-watch--pending",
@@ -117,12 +121,9 @@ exclusive = {
     "workbench--agent-workspace-buffer", "workbench--ai-launch-timer",
 }
 writers = {symbol: {owners.get(symbol)} for symbol in exclusive}
-# Shared view models declare buffer-local defaults. Each input still has
-# a single publisher, independent of which module declares those defaults.
-for field in ("query", "folder", "roots", "sort", "flat", "scan-root", "limited", "status", "help"):
-    writers["workbench-slide-library--" + field] = {workflow("slides-library")}
-for field in ("deck", "pages", "playing", "notice"):
-    writers["workbench-slide-library--" + field] = {workflow("slides-library-preview")}
+# Only the paired preview can change a page mark or stale notice in place.
+for field in ("playing", "notice"):
+    writers["workbench-slide-library--" + field].add(workflow("slides-library-preview"))
 writers["workbench-delivery--model"] = {workflow("delivery-session")}
 for slot in ("model", "reader", "signature", "generation", "pending", "writer"):
     writers["workbench-knot--" + slot] = {workflow("knot-data")}

@@ -17,10 +17,10 @@
 ;; Only the boolean marker travels with the window, never a file path.
 (add-to-list 'window-persistent-parameters '(workbench-slide-preview . writable))
 
-(defun workbench-slide-library--forget-outline ()
+(defun workbench-slide-library--forget-outline (&optional next-deck)
+  "Release thumbnails and clear the previous outline before NEXT-DECK."
   (workbench-slide-thumbnails--reset)
-  (setq workbench-slide-library--deck nil workbench-slide-library--pages nil
-        workbench-slide-library--playing nil workbench-slide-library--notice nil))
+  (workbench-slide-library--set-outline next-deck))
 
 (defun workbench-slide-library--sync (&optional closing)
   "Publish the current viewer's visible outline, without moving focus.
@@ -52,9 +52,8 @@ Never show the last good deck underneath a pending or failed file."
               (if (or notice current)
                   (progn
                     (workbench-slide-thumbnails--reset (and current cache))
-                    (setq workbench-slide-library--pages current
-                          workbench-slide-library--playing (and current page)
-                          workbench-slide-library--notice notice))
+                    (workbench-slide-library--set-outline workbench-slide-library--deck
+                                                         current page notice))
                 (workbench-slide-library--forget-outline))
               (workbench-slide-library--render)))))))))
 
@@ -169,8 +168,7 @@ On narrow displays BROWSE loads the outline without replacing the tree."
       ;; just as j/k do, before Evil restores the window on return.
       (beginning-of-line)
       (unless (equal file workbench-slide-library--deck)
-        (workbench-slide-library--forget-outline))
-      (setq workbench-slide-library--deck file)
+        (workbench-slide-library--forget-outline file))
       (let ((right (workbench-slide-library--preview-window viewer)))
         (when (or right (not browse))
           ;; A full-width viewer replaces the library window.  Save the

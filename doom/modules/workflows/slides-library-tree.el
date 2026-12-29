@@ -34,12 +34,37 @@
                     ('folder (downcase (file-name-directory path))))
                   path)))))
 
-(defun workbench-slide-library--set-rows (rows)
-  "Replace the sorted catalogue and invalidate the folder index together."
+(defun workbench-slide-library--set-rows (rows &optional order)
+  "Apply ORDER, sort ROWS and invalidate the folder index together."
+  (when order (setq workbench-slide-library--sort order))
   (unless workbench-slide-library--expanded
     (setq workbench-slide-library--expanded (make-hash-table :test 'equal)))
   (setq workbench-slide-library--rows (workbench-slide-library--order rows)
         workbench-slide-library--children nil))
+
+(defun workbench-slide-library--reset-catalogue (roots)
+  "Discard the old folder tree when changing ROOTS, retaining the text query."
+  (unless (member workbench-slide-library--scan-root roots)
+    (setq workbench-slide-library--scan-root nil))
+  (setq workbench-slide-library--roots roots
+        workbench-slide-library--folder nil
+        workbench-slide-library--expanded nil)
+  (workbench-slide-library--set-rows nil))
+
+(cl-defun workbench-slide-library--set-filters
+    (&key (query workbench-slide-library--query) (folder workbench-slide-library--folder)
+          (root workbench-slide-library--scan-root) (flat workbench-slide-library--flat))
+  "Change the specified filters.  Return non-nil if the ROOT needs a rescan."
+  (let ((changed (not (equal root workbench-slide-library--scan-root))))
+    (setq workbench-slide-library--query query workbench-slide-library--flat flat
+          workbench-slide-library--folder (unless changed folder)
+          workbench-slide-library--scan-root root)
+    changed))
+
+(defun workbench-slide-library--set-outline (deck &optional pages page notice)
+  "Replace DECK and all derived outline state, including a pending NOTICE."
+  (setq workbench-slide-library--deck deck workbench-slide-library--pages pages
+        workbench-slide-library--playing (and pages page) workbench-slide-library--notice notice))
 
 (defun workbench-slide-library--tree-p ()
   "Search and folder filters temporarily expose direct file matches."
