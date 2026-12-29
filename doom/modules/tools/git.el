@@ -12,13 +12,6 @@
 ;; config. Toggle saves the current layout, takes over the frame with
 ;; magit-status at the project root, and restores on dismiss.
 
-(defvar workbench--popup-magit-configs (make-hash-table :test 'equal)
-  "Hash table mapping a frame and workspace to the saved window configuration.
-Non-nil entry means the popup magit is active in that workspace.")
-
-(defvar workbench--popup-magit-buffers (make-hash-table :test 'equal)
-  "Hash table mapping a frame and workspace to the magit-status buffer.")
-
 (defun workbench--popup-magit-buffer ()
   "Return the live magit-status buffer for the current workspace, or nil."
   (let ((buf (gethash (workbench-popup-key) workbench--popup-magit-buffers)))
@@ -59,20 +52,12 @@ On dismiss, selects the primary editing window."
              (magit-status root)
              (puthash key (current-buffer) workbench--popup-magit-buffers))))))))
 
-;; Workspace switch and frame deletion cleanup via shared infrastructure.
 (defun workbench--popup-magit-clear-stale (&rest _)
-  "Discard stale popup magit state when workspace layout changes."
+  "Discard stale popup Magit state when the workspace layout changes."
   (workbench-popup-clear-stale workbench--popup-magit-configs
-                               workbench--popup-magit-buffers
-                               #'workbench--popup-magit-showing-p))
-
-(defun workbench--popup-magit-clear-frame (frame)
-  "Remove popup magit entries for FRAME on frame deletion."
-  (workbench-popup-clear-frame workbench--popup-magit-configs
-                               workbench--popup-magit-buffers
-                               frame))
+                               #'workbench--popup-magit-showing-p
+                               workbench--popup-magit-buffers))
 
 (add-hook 'persp-activated-functions #'workbench--popup-magit-clear-stale)
-(add-hook 'delete-frame-functions #'workbench--popup-magit-clear-frame)
 
 (provide 'workbench-git)

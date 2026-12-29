@@ -8,11 +8,22 @@
 ;; window is selected. A workspace can be open in multiple client frames.
 ;; Each frame owns its layout, while the terminal process remains shared.
 ;;
-;; Callers retain separate terminal and Magit state tables.
+;; Keep every saved layout here so frame and workspace cleanup agree.
 
 (require 'seq)
 
 (declare-function +workspace-current-name "ext:workspaces")
+
+(defvar workbench--popup-terminal-configs (make-hash-table :test 'equal)
+  "Saved layouts for terminal popups. The terminal itself is named by workspace.")
+(defvar workbench--popup-magit-configs (make-hash-table :test 'equal)
+  "Saved layouts for Magit popups, independent of nested terminal layouts.")
+(defvar workbench--popup-magit-buffers (make-hash-table :test 'equal)
+  "Last Magit status buffer for each frame and workspace, even after dismissal.")
+
+(defun workbench-popup--tables ()
+  "Return all tables indexed by frame and workspace."
+  (list workbench--popup-terminal-configs workbench--popup-magit-configs workbench--popup-magit-buffers))
 
 (defun workbench-popup-key (&optional workspace frame)
   "Identify the popup belonging to WORKSPACE on FRAME.
@@ -94,25 +105,32 @@ A successful SHOW keeps the saved configuration for the next toggle."
 
 ;;; ── Cleanup Hooks ──────────────────────────────────────────────────────────
 
-(defun workbench-popup-clear-stale (configs buffers showing-p-fn)
-  "Discard stale popup state from CONFIGS/BUFFERS when popup is not visible.
-SHOWING-P-FN should return non-nil if the popup is currently displayed.
-Call from `persp-activated-functions'."
+(defun workbench-popup-clear-stale (configs showing-p &optional buffers)
+  "Forget hidden layouts in CONFIGS and dead references in BUFFERS.
+SHOWING-P checks visibility only when a saved layout exists. A buffer
+can be killed after its layout was restored."
   (let ((key (workbench-popup-key)))
-    (when (and (gethash key configs)
-               (not (funcall showing-p-fn)))
-      (remhash key configs)
-      (unless (buffer-live-p (gethash key buffers))
-        (remhash key buffers)))))
+    (when (and (gethash key configs) (not (funcall showing-p)))
+      (remhash key configs))
+    (when (and buffers (not (buffer-live-p (gethash key buffers))))
+      (remhash key buffers))))
 
-(defun workbench-popup-clear-frame (configs buffers frame)
-  "Forget all of FRAME's popup layouts and cached buffer references.
-Include hidden buffers whose saved layout was cleared on dismissal."
-  (dolist (table (list configs buffers))
+(defun workbench-popup-clear-frame (frame)
+  "Forget FRAME's layouts and cached buffers, including dismissed popups."
+  (dolist (table (workbench-popup--tables))
     (maphash (lambda (key _value)
-               (when (eq (car-safe key) frame)
-                 (remhash key table)))
+               (when (eq (car-safe key) frame) (remhash key table)))
              table)))
+
+(add-hook 'delete-frame-functions #'workbench-popup-clear-frame)
+
+(defun workbench-popup-update-workspace (old new)
+  "Move OLD's entries across all frames to NEW, or forget them when NEW is nil."
+  (dolist (table (workbench-popup--tables))
+    (dolist (key (hash-table-keys table))
+      (when (equal (cdr-safe key) old)
+        (when new (puthash (workbench-popup-key new (car key)) (gethash key table) table))
+        (remhash key table)))))
 
 (provide 'workbench-popup)
 ;;; tools/popup.el ends here

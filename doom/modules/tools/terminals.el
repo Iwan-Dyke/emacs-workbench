@@ -21,17 +21,6 @@ Start in the current project root or the configured code directory."
 ;; has its own popup. The terminal starts in the project root and persists
 ;; across toggles within the same workspace.
 
-;; Why a hash table instead of a buffer-name convention (like AI panes)?
-;; The popup terminal saves/restores a full window-configuration object per
-;; workspace — that cannot be encoded in a buffer name. AI panes only need
-;; show/hide (window exists or not), so a naming convention suffices there.
-(defvar workbench--popup-terminal-configs (make-hash-table :test 'equal)
-  "Hash table mapping a frame and workspace to the saved window configuration.
-Non-nil entry means the popup is active in that workspace.")
-
-(defvar workbench--popup-terminal-buffers (make-hash-table :test 'equal)
-  "Hash table mapping a frame and workspace to the popup terminal buffer.")
-
 (defconst workbench--popup-terminal-role "workbench-popup-term")
 
 (defun workbench--popup-terminal-buffer-name ()
@@ -85,14 +74,12 @@ left by an interrupted launch.  Refuse collisions with unrelated buffers."
 (defun workbench--popup-terminal-buffer ()
   "Return this workspace's live vterm or prepare a new popup buffer.
 Defer vterm initialization until after display for accurate dimensions."
-  (let* ((name (workbench--popup-terminal-buffer-name))
-         (buffer (or (workbench--terminal-for-reuse name workbench--popup-terminal-role)
-                     (let ((root (workbench--popup-terminal-sensible-root)))
-                       (with-current-buffer (get-buffer-create name)
-                         (setq default-directory root)
-                         (current-buffer))))))
-    (puthash (workbench-popup-key) buffer workbench--popup-terminal-buffers)
-    buffer))
+  (let ((name (workbench--popup-terminal-buffer-name)))
+    (or (workbench--terminal-for-reuse name workbench--popup-terminal-role)
+        (let ((root (workbench--popup-terminal-sensible-root)))
+          (with-current-buffer (get-buffer-create name)
+            (setq default-directory root)
+            (current-buffer))))))
 
 (defun workbench--popup-terminal-showing-p ()
   "Return non-nil if the popup terminal buffer is currently displayed."
@@ -126,21 +113,11 @@ was focused when the popup was opened."
                    (setq-local workbench--workspace-buffer-role workbench--popup-terminal-role))
                (error (user-error "vterm-mode failed: %s" (error-message-string err)))))))))))
 
-;; Workspace switch and frame deletion cleanup via shared popup infrastructure.
 (defun workbench--popup-terminal-clear-stale (&rest _)
-  "Discard stale popup terminal state when workspace layout changes."
-  (workbench-popup-clear-stale workbench--popup-terminal-configs
-                               workbench--popup-terminal-buffers
-                               #'workbench--popup-terminal-showing-p))
-
-(defun workbench--popup-terminal-clear-frame (frame)
-  "Remove popup terminal entries for FRAME on frame deletion."
-  (workbench-popup-clear-frame workbench--popup-terminal-configs
-                               workbench--popup-terminal-buffers
-                               frame))
+  "Discard a saved layout if the workspace no longer shows the terminal."
+  (workbench-popup-clear-stale workbench--popup-terminal-configs #'workbench--popup-terminal-showing-p))
 
 (add-hook 'persp-activated-functions #'workbench--popup-terminal-clear-stale)
-(add-hook 'delete-frame-functions #'workbench--popup-terminal-clear-frame)
 
 (defun workbench--vterm-resize (buffer window)
   "Apply the terminal's sizing policy while WINDOW still displays BUFFER.

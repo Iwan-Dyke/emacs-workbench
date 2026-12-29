@@ -123,6 +123,19 @@
     (should-not (gethash (workbench-popup-key "alpha") workbench--popup-magit-configs))
     (should-not (gethash (workbench-popup-key "alpha") workbench--popup-magit-buffers))))
 
+(ert-deftest popup-magit/returning-after-dismissal-forgets-killed-status-only ()
+  (let* ((workbench-test--current-workspace "alpha")
+         (workbench--popup-magit-configs (make-hash-table :test 'equal))
+         (workbench--popup-magit-buffers (make-hash-table :test 'equal))
+         (old (generate-new-buffer " *dismissed status*"))
+         (here (workbench-popup-key)) (other (workbench-popup-key "beta")))
+    (puthash here old workbench--popup-magit-buffers)
+    (puthash other (current-buffer) workbench--popup-magit-buffers)
+    (kill-buffer old)
+    (run-hook-with-args 'persp-activated-functions 'frame)
+    (should-not (gethash here workbench--popup-magit-buffers))
+    (should (eq (gethash other workbench--popup-magit-buffers) (current-buffer)))))
+
 (ert-deftest popup-magit/clear-stale-keeps-active-entry ()
   "Clear-stale preserves hash entry when magit-status buffer is displayed."
   (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
@@ -151,44 +164,6 @@
     (workbench--popup-magit-clear-stale)
     (should (= 0 (hash-table-count workbench--popup-magit-configs)))
     (should (= 0 (hash-table-count workbench--popup-magit-buffers)))))
-
-;;; ── Frame deletion cleanup ─────────────────────────────────────────────────
-
-(ert-deftest popup-magit/clear-frame-removes-matching-entries ()
-  "Clear-frame removes entries whose config belongs to the given frame."
-  (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
-        (workbench--popup-magit-buffers (make-hash-table :test 'equal))
-        (frame (selected-frame))
-        (buf-a (get-buffer-create "*test-frame-a*"))
-        (buf-b (get-buffer-create "*test-frame-b*")))
-    (unwind-protect
-        (progn
-          (puthash (workbench-popup-key "ws-a") (current-window-configuration) workbench--popup-magit-configs)
-          (puthash (workbench-popup-key "ws-b") (current-window-configuration) workbench--popup-magit-configs)
-          (puthash (workbench-popup-key "ws-a") buf-a workbench--popup-magit-buffers)
-          (puthash (workbench-popup-key "ws-b") buf-b workbench--popup-magit-buffers)
-          (workbench--popup-magit-clear-frame frame)
-          (should (= 0 (hash-table-count workbench--popup-magit-configs)))
-          (should (= 0 (hash-table-count workbench--popup-magit-buffers))))
-      (kill-buffer buf-a)
-      (kill-buffer buf-b))))
-
-(ert-deftest popup-magit/clear-frame-preserves-other-frame-entries ()
-  "Clear-frame only removes entries for the specified frame."
-  (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
-        (workbench--popup-magit-buffers (make-hash-table :test 'equal)))
-    (puthash (workbench-popup-key "ws-a") (current-window-configuration) workbench--popup-magit-configs)
-    (puthash (workbench-popup-key "ws-a") (get-buffer-create "*test-frame-other-a*") workbench--popup-magit-buffers)
-    ;; Even the same workspace can have a separate layout in another frame.
-    (puthash (workbench-popup-key "ws-other" (quote other-frame)) 'not-a-config workbench--popup-magit-configs)
-    (puthash (workbench-popup-key "ws-other" (quote other-frame)) (get-buffer-create "*test-frame-other-b*") workbench--popup-magit-buffers)
-    (workbench--popup-magit-clear-frame (selected-frame))
-    (should-not (gethash (workbench-popup-key "ws-a") workbench--popup-magit-configs))
-    (should-not (gethash (workbench-popup-key "ws-a") workbench--popup-magit-buffers))
-    (should (gethash (workbench-popup-key "ws-other" (quote other-frame)) workbench--popup-magit-configs))
-    (should (gethash (workbench-popup-key "ws-other" (quote other-frame)) workbench--popup-magit-buffers))
-    (ignore-errors (kill-buffer "*test-frame-other-a*"))
-    (ignore-errors (kill-buffer "*test-frame-other-b*"))))
 
 ;;; ── Showing predicate ──────────────────────────────────────────────────────
 
@@ -342,17 +317,18 @@ check is the primary toggle condition, showing-p is a fallback."
       (should (zerop (hash-table-count configs))))))
 
 (ert-deftest popup/frame-cleanup-covers-hidden-buffers-in-the-same-workspace ()
-  (let ((configs (make-hash-table :test 'equal))
-        (buffers (make-hash-table :test 'equal))
+  (let ((workbench--popup-magit-configs (make-hash-table :test 'equal))
+        (workbench--popup-magit-buffers (make-hash-table :test 'equal))
         (first (workbench-popup-key "shared" 'frame-a))
         (other (workbench-popup-key "shared" 'frame-b)))
-    (puthash first (current-buffer) buffers)
-    (puthash other (current-buffer) buffers)
-    (puthash other 'active configs)
-    (workbench-popup-clear-frame configs buffers 'frame-a)
-    (should-not (gethash first buffers))
-    (should (gethash other buffers))
-    (should (gethash other configs))))
+    (puthash first (current-buffer) workbench--popup-magit-buffers)
+    (puthash other (current-buffer) workbench--popup-magit-buffers)
+    (puthash other 'active workbench--popup-magit-configs)
+    (should (memq #'workbench-popup-clear-frame delete-frame-functions))
+    (workbench-popup-clear-frame 'frame-a)
+    (should-not (gethash first workbench--popup-magit-buffers))
+    (should (gethash other workbench--popup-magit-buffers))
+    (should (gethash other workbench--popup-magit-configs))))
 
 (ert-deftest popup-magit/failure-restores-original-split ()
   (save-window-excursion

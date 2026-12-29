@@ -2,6 +2,8 @@
 
 (require 'subr-x)
 (require 'cl-lib)
+(require 'workbench-popup
+         (expand-file-name "../tools/popup" (file-name-directory (macroexp-file-name))))
 (unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
 (defvar workbench--startup-origin)
 (defvar workbench-workspace-home-function)
@@ -30,11 +32,6 @@
 (defvar +workspaces-main)
 (declare-function safe-persp-name "ext:persp-mode")
 (defvar workbench--workspace-directories)
-(defvar workbench--popup-terminal-configs)
-(defvar workbench--popup-terminal-buffers)
-(defvar workbench--popup-magit-configs)
-(defvar workbench--popup-magit-buffers)
-
 (defun workbench--associate-client-frame (frame &optional new)
   "Give a `workbench terminal' client Home without a spare numbered tab.
 Leave ordinary graphical frames and editor requests to Doom."
@@ -81,12 +78,7 @@ names without killing those buffers or their terminal processes."
   (when-let* ((dir (gethash old workbench--workspace-directories)))
     (remhash old workbench--workspace-directories)
     (when new (puthash new dir workbench--workspace-directories)))
-  (dolist (table (list workbench--popup-terminal-configs workbench--popup-terminal-buffers
-                       workbench--popup-magit-configs workbench--popup-magit-buffers))
-    (dolist (key (hash-table-keys table))
-      (when (and (consp key) (equal (cdr key) old))
-        (when new (puthash (workbench-popup-key new (car key)) (gethash key table) table))
-        (remhash key table))))
+  (workbench-popup-update-workspace old new)
   (dolist (buffer (buffer-list))
     (when-let* ((role (buffer-local-value 'workbench--workspace-buffer-role buffer))
                 ((equal (buffer-name buffer) (workbench--workspace-buffer-name role old))))

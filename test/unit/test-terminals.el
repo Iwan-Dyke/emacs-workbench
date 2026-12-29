@@ -335,31 +335,6 @@ to bury-buffer path instead of crashing."
             (should (gethash (workbench-popup-key "test") workbench--popup-terminal-configs)))
         (kill-buffer buf)))))
 
-;;; ── Frame cleanup ──────────────────────────────────────────────────────────
-
-(ert-deftest popup-terminal/clear-frame-removes-matching-entries ()
-  "Clear-frame removes entries whose config belongs to the given frame."
-  (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
-        (frame (selected-frame)))
-    ;; current-window-configuration belongs to selected-frame
-    (puthash (workbench-popup-key "ws-a") (current-window-configuration) workbench--popup-terminal-configs)
-    (puthash (workbench-popup-key "ws-b") (current-window-configuration) workbench--popup-terminal-configs)
-    (workbench--popup-terminal-clear-frame frame)
-    (should (= 0 (hash-table-count workbench--popup-terminal-configs)))))
-
-(ert-deftest popup-terminal/clear-frame-preserves-other-frame-entries ()
-  "Clear-frame only removes entries for the specified frame."
-  (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal)))
-    ;; Store a real config (belongs to selected-frame)
-    (puthash (workbench-popup-key "ws-a") (current-window-configuration) workbench--popup-terminal-configs)
-    ;; Store a non-window-configuration value to simulate another frame's entry
-    ;; (clear-frame checks window-configuration-p first)
-    (puthash (workbench-popup-key "ws-other" (quote other-frame)) 'not-a-config workbench--popup-terminal-configs)
-    (workbench--popup-terminal-clear-frame (selected-frame))
-    ;; Only the selected frame was deleted.
-    (should-not (gethash (workbench-popup-key "ws-a") workbench--popup-terminal-configs))
-    (should (gethash (workbench-popup-key "ws-other" (quote other-frame)) workbench--popup-terminal-configs))))
-
 ;;; ── Cross-workspace isolation ──────────────────────────────────────────────
 
 (ert-deftest popup-terminal/cross-workspace-state-is-independent ()
@@ -401,7 +376,6 @@ to bury-buffer path instead of crashing."
 
 (ert-deftest popup-terminal/exited-process-restarts-and-preserves-scrollback ()
   (let* ((workbench-test--current-workspace "exited")
-         (workbench--popup-terminal-buffers (make-hash-table :test 'equal))
          (old (get-buffer-create (workbench--popup-terminal-buffer-name)))
          replacement)
     (unwind-protect
@@ -411,7 +385,6 @@ to bury-buffer path instead of crashing."
           (setq replacement (workbench--popup-terminal-buffer))
           (should (buffer-live-p replacement))
           (should-not (eq replacement old))
-          (should (eq replacement (gethash (workbench-popup-key) workbench--popup-terminal-buffers)))
           (should (equal (buffer-name replacement) (workbench--popup-terminal-buffer-name)))
           (should (buffer-live-p old))
           (should (equal (with-current-buffer old (buffer-string)) "Last command output")))

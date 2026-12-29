@@ -128,7 +128,8 @@ test_popup_terminal() {
                (and (buffer-live-p buffer)
                     (process-live-p process)
                     (not (get-buffer name))
-                    (not (gethash key workbench--popup-terminal-buffers))))))'
+                    (not (buffer-local-value (quote workbench--workspace-buffer-role) buffer))
+                    (not (gethash key workbench--popup-terminal-configs))))))'
 }
 
 test_popup_magit() {
