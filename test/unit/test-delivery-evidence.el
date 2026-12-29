@@ -317,6 +317,31 @@
       (should-not (plist-get (workbench-delivery--feature "WB-1" (list :families result))
                              :complete)))))
 
+(ert-deftest delivery/embedded-links-survive-plain-and-formatted-evidence ()
+  (let ((doc (test-delivery--read
+              "{\"type\":\"doc\",\"content\":[
+               {\"type\":\"embedCard\",\"attrs\":{\"url\":\"https://example.invalid/embedded\"}},
+               {\"type\":\"blockCard\",\"attrs\":{\"url\":\"https://example.invalid/block\"}},
+               {\"type\":\"paragraph\",\"content\":[
+                 {\"type\":\"inlineCard\",\"attrs\":{\"url\":\"https://example.invalid/inline\"}}]}]}")))
+    (dolist (text (list (workbench-delivery--markdown doc) (workbench-delivery--plain doc)))
+      (should (equal '("https://example.invalid/embedded" "https://example.invalid/block"
+                       "https://example.invalid/inline")
+                     (split-string text "\n+" t))))))
+
+(ert-deftest delivery/malformed-marks-do-not-hide-neighbouring-evidence ()
+  (let* ((doc (test-delivery--read
+               "{\"type\":\"doc\",\"content\":[
+                 {\"type\":\"paragraph\",\"content\":[
+                   {\"type\":\"text\",\"text\":\"Keep \",\"marks\":[null]},
+                   {\"type\":\"text\",\"text\":\" \",\"marks\":[{\"type\":\"strong\"}]},
+                   {\"type\":\"text\",\"text\":\"this\",\"marks\":[
+                     {\"type\":\"em\"},{\"type\":\"strong\"},{\"type\":\"em\"},
+                     {\"type\":\"code\"},{\"type\":\"link\",\"attrs\":false}]},
+                   {\"type\":\"mention\",\"attrs\":{\"text\":false}},
+                   {\"type\":\"text\",\"text\":\" too\"}]}]}")))
+    (should (equal "Keep  ***`this`***@someone too" (workbench-delivery--markdown doc)))))
+
 (ert-deftest delivery/descriptions-keep-their-markdown-structure ()
   (let* ((adf "{\"type\":\"doc\",\"content\":[
    {\"type\":\"heading\",\"attrs\":{\"level\":2},\"content\":[{\"type\":\"text\",\"text\":\"Scope\"}]},
