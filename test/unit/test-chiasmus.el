@@ -58,6 +58,7 @@
           (should (eq (workbench-graph-hit nil) 'file)))))))
 
 (ert-deftest chiasmus/adjacent-cards-never-share-an-edge-pixel ()
+  (workbench-test-load-module "modules/workflows/chiasmus-map")
   (let (workbench-map--hits workbench-graph--display)
     ;; Pan a large card behind all the fixed controls.
     (workbench-map--hit -20 -20 200 200 'card)
