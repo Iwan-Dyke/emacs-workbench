@@ -5,7 +5,7 @@ set -uo pipefail
 # Starts an isolated Doom daemon and checks it via emacsclient.
 #
 # Usage: test/run-behaviour-tests.sh [work|personal] [suite]
-# Suites: all, home, endurance, files-frames, delivery, delivery-demo, chiasmus-text, knot, knot-text, knot-mouse, knot-bench
+# Suites: all, home, slides, endurance, files-frames, delivery, delivery-demo, chiasmus-text, knot, knot-text, knot-mouse, knot-bench
 # Default profile: work (has the most to test — command centre, Jira board)
 # Requires a synced Doom installation and a graphical display.
 
@@ -66,7 +66,7 @@ esac
 printf '\n\033[1mEmacs Workbench — Behaviour Tests (%s profile)\033[0m\n\n' "$PROFILE"
 
 case "$SUITE" in
-    all|home|endurance|files-frames|chiasmus-text|knot|knot-text|knot-mouse|knot-bench) ;;
+    all|home|slides|endurance|files-frames|chiasmus-text|knot|knot-text|knot-mouse|knot-bench) ;;
     delivery|delivery-demo)
         [[ "$PROFILE" = work ]] || die "Delivery requires the work profile"
         if [[ "$SUITE" = delivery-demo ]]; then
@@ -74,7 +74,7 @@ case "$SUITE" in
             SUITE=delivery
         fi
         ;;
-    *) die "Expected all, home, endurance, files-frames, delivery, delivery-demo, chiasmus-text, knot, knot-text, knot-mouse or knot-bench suite, got $SUITE" ;;
+    *) die "Expected all, home, slides, endurance, files-frames, delivery, delivery-demo, chiasmus-text, knot, knot-text, knot-mouse or knot-bench suite, got $SUITE" ;;
 esac
 
 prepare_environment
@@ -135,6 +135,8 @@ if [[ "$DEMO" = true ]]; then
     exit "$?"
 elif [[ "$SUITE" = home ]]; then
     test_home
+elif [[ "$SUITE" = slides ]]; then
+    test_slides
 elif [[ "$SUITE" = endurance ]]; then
     test_endurance
 elif [[ "$SUITE" = files-frames ]]; then

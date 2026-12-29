@@ -296,7 +296,7 @@ test_slides() {
                            (let ((viewer (get-buffer "*Workbench Slides*")) (end (+ (float-time) 10)))
                              (while (and (buffer-local-value (quote workbench-slides--opening) viewer)
                                          (< (float-time) end)) (sit-for 0.03))
-                             (with-selected-window (get-buffer-window viewer)
+                             (save-selected-window
                                (cl-letf (((symbol-function (quote yes-or-no-p))
                                           (lambda (prompt &rest _)
                                             (string-search "Planning/Evening service.pptx" prompt))))
@@ -366,5 +366,13 @@ test_slides() {
                (set-buffer (window-buffer))
                (load (expand-file-name "~/bin/slides-steps.el") nil t)
                (wb-slides-live-library))'
+        assert_true "Open Slidev without export, present a local picture, then preview a PowerPoint without Office" \
+            '(with-selected-frame (seq-find (lambda (frame)
+                                             (and (display-graphic-p frame) (frame-visible-p frame)
+                                                  (not (frame-parent frame))))
+                                           (frame-list))
+               (set-buffer (window-buffer))
+               (load (expand-file-name "~/bin/slides-steps.el") nil t)
+               (wb-slides-pictures))'
     fi
 }
