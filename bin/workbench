@@ -168,6 +168,11 @@ stop_daemon() {
     done
 }
 
+# The daemon outlives this shell, and every terminal it opens inherits its
+# environment. Started from inside a Kiro session, it would pin that session's
+# runtime paths and ready-file; once they are gone, Kiro hangs at "Initializing".
+unset "${!KIRO_@}" CLOUD_CONFIG_ENDPOINT
+
 case "$command_name" in
 start)
     emacsclient --socket-name "$server_name" --alternate-editor "" -c

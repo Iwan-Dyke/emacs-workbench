@@ -41,6 +41,7 @@ case "$last_arg" in
         fi
         printf '%s\n' "$last_arg" > "$WORKBENCH_TEST_DIR/frame"
         printf '%s\n' "$WORKBENCH_PROFILE" > "$WORKBENCH_TEST_DIR/attached"
+        env > "$WORKBENCH_TEST_DIR/daemon-env"
         ;;
     *)
         case "$WORKBENCH_TEST_REPLY" in
@@ -106,6 +107,13 @@ done
 [[ $(<"$fixture_dir/attached") == personal && $(<"$fixture_dir/frame") == -t ]]
 "$fixture_dir/bin/workbench" start
 [[ $(<"$fixture_dir/attached") == personal ]]
+
+# A daemon started from a Kiro session must not inherit its stale environment.
+KIRO_SESSION_ID=stale CLOUD_CONFIG_ENDPOINT=stale PATH="$PATH" "$fixture_dir/bin/workbench" start personal
+if grep -q -E '^(KIRO_|CLOUD_CONFIG_ENDPOINT=)' "$fixture_dir/daemon-env"; then
+    printf 'Daemon inherited Kiro environment\n' >&2
+    exit 1
+fi
 
 for command_name in stop restart; do
     check_lifecycle "$command_name" absent 0 ''
