@@ -147,23 +147,17 @@ Trusted Office graphics always need a fresh, explicit approval after a save."
                       (buffer-local-value 'workbench-slide-library--notice owner))))
               (error "Reload failed. Previous copy shown. r retry")))))))
 
-(defun workbench-slide-library--visit (row &optional browse)
+(defun workbench-slide-library--visit (row &optional browse original)
   "Preview a deck or page ROW.  BROWSE keeps focus in the tree.
-On narrow displays BROWSE loads the outline without replacing the tree."
+On narrow displays BROWSE loads the outline without replacing the tree.
+Only an explicit request for ORIGINAL may offer Office conversion."
   (let ((file (plist-get row :path))
         (page (plist-get row :page))
         (owner (current-buffer)))
     (unless (workbench-slide-library--local-row-p row)
       (user-error "Location changed or unavailable. Press r to refresh"))
     (let* ((viewer (workbench-view-buffer workbench-slides--name 'workbench-slides-mode))
-           (resume (with-current-buffer viewer (workbench-slides--resume-p file)))
-           (pending (equal file (buffer-local-value 'workbench-slides--opening-file viewer)))
-           ;; Parse before switching panes. An invalid file must leave the
-           ;; last working viewer, outline and selection intact.
-           (deck (unless (or page pending resume (workbench-slides--powerpoint-p file))
-                   (workbench-slides--read-saved file))))
-      (when (and page (not resume))
-        (user-error "Presentation changed. Press h and reopen the deck"))
+           (prepared (with-current-buffer viewer (workbench-slides--prepare-visit file page))))
       ;; Mouse point can be deep inside a row.  Always leave at its start,
       ;; just as j/k do, before Evil restores the window on return.
       (beginning-of-line)
@@ -186,11 +180,7 @@ On narrow displays BROWSE loads the outline without replacing the tree."
           (add-hook 'workbench-slides--after-render-hook #'workbench-slide-library--sync nil t)
           (add-hook 'kill-buffer-hook #'workbench-slide-library--detach nil t)
           (add-hook 'change-major-mode-hook #'workbench-slide-library--detach nil t)
-          (cond (pending (workbench-slides--render))
-                (resume (workbench-slides--go (or page workbench-slides--index)))
-                (deck (workbench-slides--install deck)
-                      (workbench-slides--render))
-                (t (workbench-slides--import file))))))))
+          (workbench-slides--visit file prepared page original))))))
 
 (defun workbench-slide-library--fold-folder (path)
   "Toggle PATH without losing the state of nested branches."
@@ -207,6 +197,16 @@ On narrow displays BROWSE loads the outline without replacing the tree."
     (if (eq 'folder (plist-get row :kind))
         (workbench-slide-library--fold-folder (plist-get row :path))
       (workbench-slide-library--visit row))))
+
+(defun workbench-slide-library-original ()
+  "Request the selected PowerPoint's full layout with one-time consent."
+  (interactive)
+  (let ((row (workbench-slide-library--at-point)))
+    (unless (and row (not (eq (plist-get row :kind) 'folder))
+                 (workbench-slides--powerpoint-p (plist-get row :path)))
+      (user-error "Choose a PowerPoint deck or one of its slides"))
+    (workbench-slides--check-original)
+    (workbench-slide-library--visit row nil t)))
 
 (defun workbench-slide-library-toggle ()
   "Expand a folder or file in place.  Fold it again without losing the page."

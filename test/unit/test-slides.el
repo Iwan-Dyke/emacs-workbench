@@ -3,6 +3,7 @@
 (require 'test-helper)
 (workbench-test-load-module "modules/workflows/slides")
 ;; This suite also tests private layout helpers directly.
+(workbench-test-load-module "modules/workflows/slides-stage")
 (workbench-test-load-module "modules/workflows/slides-export")
 
 (ert-deftest slides/header-uses-one-split-and-reserves-return ()
@@ -50,6 +51,7 @@
             (workbench-slides--render)))
         (should (equal seen '(1 0))))
       (should-not (featurep 'workbench-slides-library))
+      (should-not (featurep 'workbench-slides-stage))
       (should-not (featurep 'workbench-slides-canvas)))))
 
 (ert-deftest slides/library-needs-paths-but-stage-waits-for-first-paint ()
@@ -57,6 +59,8 @@
    '(progn
       (workbench-test-load-module "modules/workflows/slides")
       (should (fboundp 'workbench-canvas-disc))
+      (should-not (featurep 'workbench-slides-stage))
+      (workbench-test-load-module "modules/workflows/slides-stage")
       (should-not (featurep 'workbench-slides-canvas))
       (should-not (featurep 'workbench-slides-export))
       (should-not (featurep 'workbench-canvas-png))
@@ -149,9 +153,7 @@
         (should-not (workbench-slides--paint surface deck 0))))))
 
 (ert-deftest slides/fit-a-large-window-without-stretching-or-exceeding-4k ()
-  (cl-letf (((symbol-function 'workbench-canvas-image) (lambda (_ w h) (list w h)))
-            ((symbol-function 'workbench-canvas-image-surface) #'identity)
-            ((symbol-function 'workbench-slides--paint) (lambda (&rest _) t)))
+  (cl-letf (((symbol-function 'workbench-canvas-image) (lambda (_ w h) (list w h))))
     (should (equal '(2560 1440) (workbench-slides--canvas 2560 1600)))
     (should (equal '(2560 1440) (workbench-slides--canvas 3440 1440)))
     (should (equal '(3840 2160) (workbench-slides--canvas 5120 2880)))
@@ -160,14 +162,49 @@
 
 (ert-deftest slides/retina-density-never-exceeds-the-4k-backing-budget ()
   (cl-letf (((symbol-function 'workbench-canvas-image)
-             (lambda (_ w h &optional k smooth) (list (* (or k 1) w) (* (or k 1) h) smooth)))
-            ((symbol-function 'workbench-canvas-image-surface) #'identity)
-            ((symbol-function 'workbench-slides--paint) (lambda (&rest _) t)))
+             (lambda (_ w h &optional k smooth) (list (* (or k 1) w) (* (or k 1) h) smooth))))
     (should (equal '(2560 1440 t) (workbench-slides--canvas 1280 720 2)))
     (should (equal '(3840 2160 t) (workbench-slides--canvas 1920 1080 2)))
     (should (equal '(2560 1440 nil) (workbench-slides--canvas 2560 1600 2)))
     (should (equal '(3840 2160 nil) (workbench-slides--canvas 5120 3200 2)))
     (should-not (workbench-slides--canvas 630 580 2))))
+
+(ert-deftest slides/captions-and-picture-grids-fit-a-narrow-pane-and-a-projector ()
+  (dolist (size '((360 510) (1024 550) (1920 1080) (5120 2880)))
+    (cl-loop for count from 1 to 4 do
+             (let* ((page (list :title "Title" :body "Visible" :pictures (make-list count "img")))
+                    (layout (apply #'workbench-slides--media-layout page size))
+                    (side (plist-get layout :side))
+                    (w (plist-get layout :width))
+                    (h (plist-get layout :height)))
+               (should (eq (and side t) (= count 1)))
+               (should (<= w (min 3840 (car size))))
+               (should (<= h (min 2160 (cadr size))))
+               (should (= (* 9 w) (* 16 h)))
+               (should (<= (+ (if side (plist-get layout :caption-width) 0)
+                              (* (plist-get layout :columns) (plist-get layout :cell-width))) w))
+               (should (<= (+ (if side 0 (plist-get layout :caption-height))
+                              (* (ceiling count 2) (plist-get layout :cell-height))) h))))))
+
+(ert-deftest slides/missing-art-keeps-other-pictures-and-page-turn-evicts-only-those-specs ()
+  (with-temp-buffer
+    (workbench-slides-mode)
+    (let ((spec '(image :type png :file "chart.png")) flushed)
+      (setq workbench-slides--deck
+            '(:slides [(:title "Plots" :body "Evidence" :pictures ("gone.png" "chart.png"))
+                       (:title "Next" :body "Decision")]))
+      (cl-letf (((symbol-function 'workbench-slides--fit) (lambda () '(500 380)))
+                ((symbol-function 'workbench-slides--media-image)
+                 (lambda (path &rest _) (when (equal path "chart.png") spec)))
+                ((symbol-function 'image-flush) (lambda (s &rest _) (push s flushed))))
+        (workbench-slides--render)
+        (should (eq spec workbench-slides--image))
+        (should (string-search "Evidence" (buffer-string)))
+        (should (string-search "Pictures unavailable" (buffer-string)))
+        (workbench-slides-next)
+        (should (equal flushed (list spec)))
+        (should-not workbench-slides--media)
+        (should (string-search "Decision" (buffer-string)))))))
 
 (ert-deftest slides/first-fit-discounts-the-previous-views-tall-image-row ()
   (with-temp-buffer
@@ -527,6 +564,7 @@
       (let ((prior '(image :type canvas :data [1])) flushed)
         (setq workbench-canvas--displayed prior workbench-slides--image prior)
         (cl-letf (((symbol-function 'image-flush) (lambda (spec _frame) (push spec flushed)))
+                  ((symbol-function 'workbench-slides--fit) (lambda () '(800 600)))
                   ((symbol-function 'workbench-slides--show) (lambda (&rest _) next)))
           (workbench-slides--render)
           (should (eq next workbench-slides--image))

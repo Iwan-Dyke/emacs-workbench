@@ -10,9 +10,6 @@
          (expand-file-name "slides-art" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-charts
          (expand-file-name "slides-charts" (file-name-directory (macroexp-file-name))))
-(defconst workbench-slides--ink
-  '(:bg #xff0b1729 :fg #xfffff6e6 :muted #xffb5c9de :line #xff2b405b
-    :accent #xffff845c :blue #xff69d7cd))
 
 (defun workbench-slides--statement (brush title body compact motif dawn)
   "Set a statement opposite the selected illustration, or full width with none."
@@ -205,10 +202,10 @@
         (if code (throw 'text nil) (workbench-slides--columns brush title body compact)))
        ((and (not rows) (not comparison) (not code)
              (not (string-match-p (rx bol (any "-+") blank) body))
-             (or (member layout '("cover" "intro" "section" "center" "statement" "end"))
+             (or (member layout '("cover" "intro" "section" "center" "statement" "end" "fact" "quote"))
                  (and (not layout)
                       (or (zerop index) (string-empty-p body) (= (1+ index) (length pages))))))
-        (if (member layout '("section" "center" "statement" "end"))
+        (if (member layout '("section" "center" "statement" "end" "fact" "quote"))
             (workbench-slides--centre brush title body compact)
           (let ((draw (lambda ()
                         (workbench-slides--statement

@@ -343,7 +343,9 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
     (message "%s    %s" (abbreviate-file-name (plist-get row :path))
              (pcase (plist-get row :kind)
                ('folder (format "%d decks" (plist-get row :count)))
-               ('slide (format "%02d  %s" (1+ (plist-get row :page)) (plist-get row :title)))
+               ('slide (format "%02d  %s%s" (1+ (plist-get row :page)) (plist-get row :title)
+                               (if-let* ((notice (plist-get row :notice)))
+                                   (concat "    " notice) "")))
                (_ (concat (format-time-string "%Y-%m-%d %H:%M" (plist-get row :modified))
                           "    " (file-size-human-readable (plist-get row :size) 'si " " "B")))))))
 
@@ -361,6 +363,10 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
                                      workbench-slide-library--page-starts
                                      (> (hash-table-count workbench-slide-library--page-starts) 0))
                             '("T thumbnails"))
+                          (when (and workbench-slides-powerpoint-graphics (workbench-view-graphics-p)
+                                     (let ((row (workbench-slide-library--at-point)))
+                                       (and row (workbench-slides--powerpoint-p (plist-get row :path)))))
+                            '("g graphics"))
                           (cond ((not workbench-slide-library--roots) '("o open file"))
                                 ((or workbench-slide-library--folder
                                      (not (string-empty-p workbench-slide-library--query)))

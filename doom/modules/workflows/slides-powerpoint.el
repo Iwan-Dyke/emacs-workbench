@@ -6,13 +6,14 @@
 (require 'subr-x)
 (unless (featurep 'workbench-async-eval) (load! "../tools/async-eval"))
 (declare-function workbench-view-text-only-p "../tools/display")
+(declare-function workbench-view-graphics-p "../tools/display")
 (declare-function workbench-async-run "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
 (defvar workbench/profile)
 
 (defcustom workbench-slides-powerpoint-graphics t
-  "Offer trusted LibreOffice rendering on interactive PowerPoint reload.
-Set to nil for text only.  Browsing and opening never launch Office."
+  "Preview embedded pictures and offer one trusted LibreOffice conversion.
+Set to nil for text only. Browsing and ordinary opens never launch Office."
   :group 'workbench :type 'boolean)
 
 (defconst workbench-slides--tools
@@ -49,12 +50,12 @@ Set to nil for text only.  Browsing and opening never launch Office."
 
 (defun workbench-slides--explain (code)
   (pcase code
-    ("tools" "Install LibreOffice and Poppler for graphical previews.")
-    ("trust" "Press g in the viewer to render this deck only if you trust it.")
+    ("tools" "For the full layout install LibreOffice and Poppler (pdfinfo and pdftoppm).")
+    ("trust" "Press g for the full layout and thumbnails. Approve only a deck you trust.")
     ("disabled" "PowerPoint graphics are disabled in this profile.")
     ("terminal" (if (workbench-view-text-only-p)
                     "Choose a graphical theme with SPC e t to enable previews."
-                  "Press g to request a preview of a trusted deck."))
+                  "Use a graphical Emacs frame for pictures and full layout."))
     ("linked" "Active content or external media. Office rendering skipped.")
     ("mismatch" "The renderer returned a different slide count.")
     ("changed" "The presentation changed while opening. Try again.")
@@ -86,13 +87,19 @@ Set to nil for text only.  Browsing and opening never launch Office."
   (when (and file (fboundp 'clear-image-cache))
     (clear-image-cache file)))
 
-(defun workbench-slides--replace-cache (pages &optional next)
-  "Release the preview of PAGES before adopting NEXT, if any."
+(defun workbench-slides--replace-cache (deck &optional next)
+  "Release DECK's embedded pictures or rendered PDF before adopting NEXT."
   (workbench-slides--cancel-open)
+  (when-let* ((assets (plist-get deck :assets)))
+    ;; Mixed pages release their own display specs on page turn. A single
+    ;; picture filling a slide follows the ordinary image-deck path instead.
+    (cl-loop for page across (plist-get deck :slides)
+             do (workbench-slides--flush-file (plist-get page :image)))
+    (workbench-slides--discard assets))
   (when workbench-slides--cache
     (workbench-slides--cancel-raster)
     (dolist (index workbench-slides--recent)
-      (workbench-slides--flush-file (plist-get (aref pages index) :image)))
+      (workbench-slides--flush-file (plist-get (aref (plist-get deck :slides) index) :image)))
     (workbench-slides--discard workbench-slides--cache))
   (setq workbench-slides--cache next workbench-slides--recent nil
         workbench-slides--rendering nil workbench-slides--failure nil
@@ -134,6 +141,29 @@ Set to nil for text only.  Browsing and opening never launch Office."
   (and workbench-slides--failure (equal (car workbench-slides--failure) file)
        (not (workbench-slides--same-revision-p file workbench-slides--failed-stamp))))
 
+(defun workbench-slides--staged-picture (stage name)
+  "Return only an ordinary generated picture inside STAGE."
+  (when (and (stringp name)
+             (string-match-p (rx bos "art-" (+ digit) "." (or "png" "jpeg" "jpg") eos) name))
+    (let ((file (expand-file-name name stage)))
+      (and (file-regular-p file) (not (file-symlink-p file)) file))))
+
+(defun workbench-slides--adopt-pictures (pages stage)
+  "Resolve only generated picture names in STAGE. Return it if in use.
+Never interpret a worker reply as an arbitrary file path."
+  (let (used)
+    (cl-loop for page across pages for i from 0
+             for names = (plist-get page :pictures)
+             for files = (when (and (vectorp names) (<= (length names) 4))
+                           (delq nil (mapcar (lambda (name) (workbench-slides--staged-picture stage name))
+                                             names)))
+             do (when files (setq used stage))
+             (when (or names (plist-get page :image))
+               (let ((only (and (plist-get page :pictureOnly) (length= files 1))))
+                 (setf (plist-get (aref pages i) :image) (and only (car files))
+                       (plist-get (aref pages i) :pictures) (unless only files)))))
+    used))
+
 (defun workbench-slides--finish-open (file stage result stamp notify)
   "Deliver a complete deck from the current STAGE or report the failure."
   (when (eq stage workbench-slides--opening)
@@ -148,11 +178,11 @@ Set to nil for text only.  Browsing and opening never launch Office."
                (cl-every (lambda (p) (and (stringp (plist-get p :title))
                                           (stringp (plist-get p :body)))) pages)
                (or fallback rendered))
-          (progn
-            (unless rendered (workbench-slides--discard stage))
+          (let ((assets (workbench-slides--adopt-pictures pages stage)))
+            (unless (or rendered assets) (workbench-slides--discard stage))
             (funcall notify
              (list :file file :title (file-name-base file) :powerpoint t :stamp stamp
-                   :fallback fallback :slides pages)
+                   :fallback fallback :assets assets :slides pages)
              (and rendered stage)))
         (workbench-slides--discard stage)
         (setq workbench-slides--failed-stamp stamp
@@ -160,14 +190,30 @@ Set to nil for text only.  Browsing and opening never launch Office."
               (cons file (workbench-slides--explain (if changed "changed" (plist-get result :error)))))
         (funcall notify)))))
 
+(defun workbench-slides--office-tools-p ()
+  "Check renderer availability without starting a process."
+  (and (executable-find "pdftoppm") (executable-find "pdfinfo")
+       (or (executable-find "soffice") (executable-find "libreoffice")
+           (and (eq system-type 'darwin)
+                (seq-some #'file-executable-p
+                          '("/Applications/LibreOffice.app/Contents/MacOS/soffice"
+                            "~/Applications/LibreOffice.app/Contents/MacOS/soffice"))))))
+
+(defun workbench-slides--check-original ()
+  "Explain why a full PowerPoint layout is unavailable before changing panes."
+  (when-let* ((reason (cond ((not workbench-slides-powerpoint-graphics) "disabled")
+                            ((not (workbench-view-graphics-p)) "terminal")
+                            ((not (workbench-slides--office-tools-p)) "tools"))))
+    (user-error "%s" (workbench-slides--explain reason))))
+
 (defun workbench-slides--open-powerpoint (file offer notify)
-  "Read FILE asynchronously.  Only OFFER a trust prompt on explicit reload.
+  "Read FILE asynchronously.  Only OFFER a trust prompt on explicit request.
 Call NOTIFY with the deck and cache on success, without arguments for status."
   (workbench-slides--cancel-open)
   (let ((stamp (workbench-slides--stamp file))
         (stage (make-temp-file "workbench-slides-" t))
         (disabled (cond ((not workbench-slides-powerpoint-graphics) "disabled")
-                        ((workbench-view-text-only-p) "terminal")))
+                        ((not (workbench-view-graphics-p)) "terminal")))
         (owner (current-buffer))
         submitted)
     (push stage workbench-slides--temporary)
@@ -176,13 +222,14 @@ Call NOTIFY with the deck and cache on success, without arguments for status."
     ;; A redraw or interrupted launch can unwind before any callback owns the
     ;; stage. Never cancel a replacement that started during the redraw.
     (unwind-protect
-        (let* ((graphics (and (not disabled) (executable-find "pdftoppm")))
+        (let* ((graphics (and (not disabled) (workbench-slides--office-tools-p)))
                (print-escape-newlines t)
                (approved
                 (and offer graphics stamp
-                     (yes-or-no-p
-                      (format "Trust %S and render once in LibreOffice with your user permissions? "
-                              file))
+                     (let ((message-log-max nil))
+                       (yes-or-no-p
+                        (format "Trust %S and render once in LibreOffice with your user permissions? "
+                                file)))
                      (car stamp))))
           (when (and offer stamp (not (workbench-slides--same-revision-p file stamp)))
             (user-error "%s" (workbench-slides--explain "changed")))
@@ -191,6 +238,7 @@ Call NOTIFY with the deck and cache on success, without arguments for status."
             (workbench-slides--worker
              'slides-open "slide_powerpoint.py"
              (append (list :file file :graphics (if graphics t :false))
+                     (unless disabled (list :pictures t))
                      (when approved (list :approved approved)))
              (lambda (result)
                (when (buffer-live-p owner)

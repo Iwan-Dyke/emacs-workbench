@@ -7,6 +7,10 @@
 (require 'workbench-canvas-ui
          (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 
+(defconst workbench-slides--ink
+  '(:bg #xff0b1729 :fg #xfffff6e6 :muted #xffb5c9de :line #xff2b405b
+    :accent #xffff845c :blue #xff69d7cd))
+
 (defun workbench-slides--lines (brush style text width)
   "Wrap TEXT in STYLE at WIDTH or request native text for a missing glyph."
   (let* ((face (nth style (workbench-canvas-brush-fonts brush)))

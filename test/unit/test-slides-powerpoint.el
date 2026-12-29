@@ -2,6 +2,7 @@
 
 (require 'test-helper)
 (workbench-test-load-module "modules/workflows/slides")
+(workbench-test-load-module "modules/workflows/slides-stage")
 
 (ert-deftest slide-library/terminal-skips-office-thumbnails-and-image-decoding ()
   (workbench-test-with-temp-file file "synthetic"
@@ -39,6 +40,7 @@
       (let ((workbench-slides-powerpoint-graphics t)
             (prompts 0) approved requests)
         (cl-letf (((symbol-function 'executable-find) #'identity)
+                  ((symbol-function 'workbench-view-graphics-p) #'always)
                   ((symbol-function 'yes-or-no-p)
                    (lambda (prompt &rest _)
                      (should (string-search file prompt))
@@ -71,6 +73,7 @@
       (let ((workbench/profile "work") (workbench-slides-powerpoint-graphics t))
         (dolist (change '(replace profile))
           (cl-letf (((symbol-function 'executable-find) #'identity)
+                    ((symbol-function 'workbench-view-graphics-p) #'always)
                     ((symbol-function 'yes-or-no-p)
                      (lambda (&rest _)
                        (if (eq change 'replace) (with-temp-file file (insert "other"))
@@ -237,6 +240,94 @@
          (with-current-buffer viewer (workbench-slides-mode) ,@body)
        (kill-buffer viewer))))
 
+(ert-deftest slide-library/embedded-art-is-private-and-never-becomes-a-pdf-cache ()
+  (workbench-test-with-temp-file file "fixture"
+    (let ((workbench-slides-powerpoint-graphics t) folder art)
+      (workbench-test-with-viewer
+        (cl-letf (((symbol-function 'workbench-view-graphics-p) #'always)
+                  ((symbol-function 'workbench-slides--office-tools-p) #'ignore)
+                  ((symbol-function 'yes-or-no-p) (lambda (&rest _) (ert-fail "Trust prompt")))
+                  ((symbol-function 'workbench-slides--request-raster)
+                   (lambda (&rest _) (ert-fail "Unexpected PDF request")))
+                  ((symbol-function 'workbench-slides--worker)
+                   (lambda (_key _script request done stage)
+                     (should (eq (plist-get request :graphics) :false))
+                     (should (eq (plist-get request :pictures) t))
+                     (should-not (plist-get request :approved))
+                     (setq folder stage art (expand-file-name "art-1.jpg" stage))
+                     (write-region "jpeg" nil art nil 'silent)
+                     (funcall done
+                              (json-parse-string
+                               "{\"fallback\":\"tools\",\"slides\":[
+                                   {\"title\":\"Data\",\"body\":\"Context\",\"pictures\":[\"art-1.jpg\"]},
+                                   {\"title\":\"Photo\",\"body\":\"\",\"pictureOnly\":true,
+                                    \"pictures\":[\"art-1.jpg\"]}]}" :object-type 'plist)))))
+          (workbench-slides--import file)
+          (should (eq folder (plist-get workbench-slides--deck :assets)))
+          (should-not workbench-slides--cache)
+          (should (file-regular-p art))
+          (should (equal (list art) (plist-get (workbench-slides--page) :pictures)))
+          (should (string-search "Context" (buffer-string)))
+          (should (workbench-slides--resume-p file))
+          (workbench-slides-next)
+          (should (equal art (plist-get (workbench-slides--page) :image)))
+          (should-error (workbench-slides-graphics) :type 'user-error)
+          (should (file-exists-p art))))
+      (should-not (file-exists-p folder))
+      (should-not (memq folder workbench-slides--temporary)))))
+
+(ert-deftest slide-library/never-adopt-a-worker-path-or-symlink ()
+  (workbench-test-with-temp-dir root
+    (let* ((stage (expand-file-name "preview" root))
+           (outside (expand-file-name "art-1.png" root))
+           (pages (vector (list :image outside :pictures (vector outside "../art-1.png" "art-2.jpg"))
+                          (list :pictures (make-vector 5 "art-3.png")))))
+      (make-directory stage)
+      (write-region "private" nil outside nil 'silent)
+      (make-symbolic-link outside (expand-file-name "art-2.jpg" stage))
+      (write-region "excess" nil (expand-file-name "art-3.png" stage) nil 'silent)
+      (should-not (workbench-slides--adopt-pictures pages stage))
+      (cl-loop for page across pages do
+               (should-not (plist-get page :pictures))
+               (should-not (plist-get page :image)))
+      (should (file-exists-p outside)))))
+
+(ert-deftest slide-library/graphic-key-reuses-an-approved-revision-without-another-prompt ()
+  (workbench-test-with-temp-file file "source"
+    (workbench-test-with-viewer
+      (let ((cache (make-temp-file "test-trusted-graphics-" t)))
+        (push cache workbench-slides--temporary)
+        (write-region "pdf" nil (expand-file-name "deck.pdf" cache) nil 'silent)
+        (workbench-slides--install
+         (list :file file :stamp (workbench-slides--stamp file) :powerpoint t
+               :slides [(:title "Slide 1") (:title "Slide 2")]) nil nil cache)
+        (setq workbench-slides--text t workbench-slides--index 1)
+        (cl-letf (((symbol-function 'workbench-view-graphics-p) #'always)
+                  ((symbol-function 'workbench-slides--office-tools-p) #'always)
+                  ((symbol-function 'workbench-slides--worker)
+                   (lambda (&rest _) (ert-fail "Reopened approved deck"))))
+          (call-interactively (lookup-key workbench-slides-mode-map "g"))
+          (should (= workbench-slides--index 1))
+          (should-not workbench-slides--text)
+          (should (eq cache workbench-slides--cache)))))))
+
+(ert-deftest slide-library/never-request-graphics-from-a-text-frame-or-disabled-profile ()
+  (workbench-test-with-temp-file file "fixture"
+    (workbench-test-with-viewer
+      (dolist (enabled '(t nil))
+        (let ((workbench-slides-powerpoint-graphics enabled))
+          (cl-letf (((symbol-function 'workbench-view-graphics-p) (lambda (&rest _) (not enabled)))
+                    ((symbol-function 'workbench-slides--office-tools-p)
+                     (lambda () (ert-fail "Probed for Office")))
+                    ((symbol-function 'workbench-slides--worker)
+                     (lambda (_key _script input done _stage)
+                       (should-not (plist-member input :pictures))
+                       (should-not (plist-member input :approved))
+                       (funcall done '(:error "tools")))))
+            (workbench-slides--import file nil t)
+            (should workbench-slides--failure)
+            (should-not workbench-slides--opening)))))))
+
 (ert-deftest slide-library/preview-cleanup-does-not-require-image-support ()
   (let ((cache (make-temp-file "slides-test-" t)))
     (cl-letf (((symbol-function 'clear-image-cache) nil)
@@ -296,11 +387,12 @@
                    (lambda (&rest _) (list (selected-window))))
                   ((symbol-function 'workbench-view-graphics-p) (lambda (&rest _) t))
                   ((symbol-function 'image-type-available-p) (lambda (&rest _) t))
-                  ((symbol-function 'workbench-slides--fit) #'ignore)
+                  ((symbol-function 'workbench-slides--fit) (lambda () '(1280 720)))
                   ((symbol-function 'workbench-slides--show)
-                   (lambda (file _text)
+                   (lambda (deck index &rest _)
                      (cl-incf draws)
-                     (when file (insert "Image") t))))
+                     (when (plist-get (aref (plist-get deck :slides) index) :image)
+                       (insert "Image") t))))
           (workbench-slides--render)
           (should (= draws 1))
           (should (equal (buffer-string) (if (zerop status) "Image" "One\n\nText")))

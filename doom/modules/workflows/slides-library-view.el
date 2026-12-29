@@ -121,7 +121,8 @@
               "  Plain decks can use these names\n  Talk.slides.org  ·  Talk.slidev.md\n\n")
       (workbench-insert-groups
        (append '("RET  Open" "TAB  Expand or fold" "h/l  Parent or child" "j/k  Move"
-                 "t  Tree or all files")
+                 "t  Tree or all files" "!  Simplified slide, i details")
+               (when (workbench-view-graphics-p) '("g  Full PowerPoint layout with approval"))
                (when (and workbench-slide-thumbnails--source (workbench-view-graphics-p))
                  '("T  Thumbnails"))
                '("/  Match name and path" "f  Filter folder" "c  Clear" "s  Sort files"
@@ -264,7 +265,7 @@
          (title (cond ((not row) (if (workbench-slide-library--tree-p) "Folders and decks" "Presentations"))
                       (folder (if root (abbreviate-file-name (directory-file-name path))
                                 (file-name-nondirectory (directory-file-name path))))
-                      (page (plist-get row :title))
+                      (page (concat (when (plist-get row :notice) "! ") (plist-get row :title)))
                       ((not details) (file-name-nondirectory path))
                       (t (file-name-base path))))
          (extra (cond ((null row) "Contents")
@@ -279,7 +280,7 @@
      (make-string lead ?\s) prefix
      (workbench-slide-library--cell
       title (- body (string-width prefix))
-      (cond ((null row) 'shadow) (folder 'bold)
+      (cond ((null row) 'shadow) (folder 'bold) ((plist-get row :notice) 'warning)
             (open 'font-lock-keyword-face) (t 'default)) root)
      (when details (workbench-slide-library--cell extra 15 (if (and file open) 'font-lock-keyword-face 'shadow)))
      (when date

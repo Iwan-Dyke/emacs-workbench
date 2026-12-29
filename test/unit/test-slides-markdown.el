@@ -2,6 +2,7 @@
 
 (require 'test-helper)
 (workbench-test-load-module "modules/workflows/slides")
+(workbench-test-load-module "modules/workflows/slides-stage")
 
 (ert-deftest slides-md/example-fits-every-layout-and-keeps-the-public-source ()
   (let* ((deck (workbench-slides--read workbench-slides--example-markdown))

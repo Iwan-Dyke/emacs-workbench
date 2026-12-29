@@ -4,17 +4,16 @@
          (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'cl-lib)
 (require 'subr-x)
-(declare-function image-size "ext:image.c" (spec &optional pixels frame) t)
 (require 'workbench-canvas-ui
          (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
-;; Browsing files and viewing image decks do not require the stage renderer.
-(autoload 'workbench-slides--paint
-  (expand-file-name "slides-canvas" (file-name-directory load-file-name)))
+;; Browsing files and reading a text deck never need the graphical stage.
+(autoload 'workbench-slides--show
+  (expand-file-name "slides-stage" (file-name-directory load-file-name)))
+(declare-function workbench-slides--release-media "slides-stage")
 (require 'workbench-slides-source
          (expand-file-name "slides-source" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-powerpoint
          (expand-file-name "slides-powerpoint" (file-name-directory (macroexp-file-name))))
-(declare-function workbench-slides--paint "slides-canvas")
 (declare-function org-fold-show-context "org-fold")
 
 (defface workbench-slides-stage
@@ -84,52 +83,14 @@ and theme padding, and use its actual face height for an oversized row."
               ((not (or workbench-slides--text workbench-slides--panel
                         workbench-slides--opening workbench-slides--failure)))
               (windows (get-buffer-window-list (current-buffer) nil 'visible))
-              (supported (if (plist-get (aref (workbench-slides--pages) workbench-slides--index)
-                                        :image)
+              (page (workbench-slides--page))
+              (supported (if (or (plist-get page :image) (plist-get page :pictures))
                              #'workbench-view-graphics-p
                            #'workbench-canvas-available-p))
               ((cl-every (lambda (w) (funcall supported (window-frame w))) windows)))
     (list (cl-loop for w in windows minimize (- (window-body-width w t) 8))
           (cl-loop for w in windows minimize (- (workbench-slides--body-height w) 4))
           (workbench-canvas-common-scale windows))))
-
-(defun workbench-slides--canvas (width height &optional density)
-  "Fit WIDTH and HEIGHT, with a 4K budget for the backing pixels at DENSITY."
-  (let ((unit (min 240 (/ width 16) (/ height 9))))
-    (when (>= unit 40)
-      (let* ((w (* 16 unit)) (h (* 9 unit))
-             (image (if (and (= (or density 1) 2) (<= unit 120))
-                        (workbench-canvas-image workbench-slides--image w h 2 t)
-                      (workbench-canvas-image workbench-slides--image w h))))
-        (when (workbench-slides--paint (workbench-canvas-image-surface image)
-                                       workbench-slides--deck workbench-slides--index)
-          image)))))
-
-(defun workbench-slides--show (file text)
-  "Centre the image from FILE or a painted slide over its alternate TEXT."
-  (when workbench-slides--geometry
-    (condition-case err
-        (pcase-let* ((`(,w ,h . ,rest) workbench-slides--geometry)
-                     (image (if file (create-image file
-                                                   (if (equal "png" (downcase (file-name-extension file)))
-                                                       'png 'jpeg)
-                                                   nil :scale 1 :max-width w :max-height h
-                                                   :transform-smoothing t)
-                              (workbench-slides--canvas w h (car rest)))))
-          (when image
-            (let* ((size (image-size image t))
-                   (x (/ (- w (car size)) 2)) (y (/ (- h (cdr size)) 2)))
-              (when (and (>= x 0) (>= y 0))
-                (atomic-change-group
-                  (when (> y (frame-char-height))
-                    (insert (propertize " " 'display `(space :height (,y))) "\n"))
-                  (when (> x 0) (insert (propertize " " 'display `(space :width (,x)))))
-                  (if file (insert (propertize text 'display image 'rear-nonsticky t))
-                    (workbench-canvas-insert image text 'pointer 'arrow)))
-                image))))
-      (error (when (and workbench-slides--controls (not (plist-get workbench-slides--deck :powerpoint)))
-               (message "Slides using text (%s)" (error-message-string err)))
-             nil))))
 
 (defun workbench-slides--help ()
   "Describe viewer actions without showing a file path or speaker notes."
@@ -161,17 +122,23 @@ and theme padding, and use its actual face height for an oversized row."
          (concat "  Preview   " workbench-slides--preview-label
                  "   e  Return to note   E  Export public PNGs\n\n")
        (concat "            d             Example decks     r            Reload saved deck\n"
-               (if office "            PowerPoint previews are read-only.\n\n"
+               (if office "            g             Request full layout for a trusted PowerPoint\n            PowerPoint previews are read-only.\n\n"
                  "            e             Edit source       E            Export PNGs\n\n")))
      "  Return    ? / q         Close this guide. Press q on a slide to leave."
+     (when-let* ((notice (plist-get (workbench-slides--page) :notice)))
+       (concat "\n\n  Simplified slide    " notice
+               "\n  Press o to open an existing Slidev PNG folder for the original layout."))
+     (when (plist-get (workbench-slides--page) :picturesOmitted)
+       "\n\n  Some pictures need the full layout. Only simple, visible PNGs and JPEGs are previewed.")
      (when-let* ((reason (or (plist-get workbench-slides--deck :fallback)
                              (and (plist-get (workbench-slides--page) :raster-failed) "render"))))
-       (concat "\n\n  PowerPoint text    " (workbench-slides--explain reason))))))
+       (concat "\n\n  PowerPoint preview    " (workbench-slides--explain reason))))))
 
 (defvar workbench-action-local-entries)
 
 (defun workbench-slides--release ()
-  (workbench-slides--replace-cache (workbench-slides--pages)))
+  (when (featurep 'workbench-slides-stage) (workbench-slides--release-media))
+  (workbench-slides--replace-cache workbench-slides--deck))
 
 (defun workbench-slides--raster-ready (index)
   "Repaint a completed preview only while INDEX is still selected."
@@ -212,6 +179,7 @@ and theme padding, and use its actual face height for an oversized row."
                 (unless workbench-slides--panel
                   (workbench-view-numbered-actions "Follow slide choice" 'workbench-slides-choose
                                                   (min 4 (length (plist-get page :choices))))))
+    (when (featurep 'workbench-slides-stage) (workbench-slides--release-media))
     (erase-buffer)
     (setq header-line-format (and workbench-slides--controls (not workbench-slides--panel)
                                   '(:eval (workbench-slides--header)))
@@ -230,9 +198,19 @@ and theme padding, and use its actual face height for an oversized row."
       (setq workbench-slides--image nil)
       (insert (format "\n  Rendering slide %d…    v text" (1+ workbench-slides--index))))
      (t
-      (setq workbench-slides--image (workbench-slides--show (plist-get (workbench-slides--page) :image) text)
-            truncate-lines (and workbench-slides--image t))
-      (unless workbench-slides--image (insert text))))
+      (let ((pictures (plist-get page :pictures)))
+        (setq workbench-slides--image
+              (and workbench-slides--geometry
+                   (workbench-slides--show workbench-slides--deck workbench-slides--index
+                                           text workbench-slides--geometry workbench-slides--image))
+              truncate-lines (and workbench-slides--image
+                                  (or (not pictures)
+                                      (eq (plist-get (cdr workbench-slides--image) :type) 'canvas))))
+        (unless workbench-slides--image
+          (insert text)
+          (when pictures
+            (insert (propertize (format "\n\nPictures not displayed   %d" (length pictures))
+                                'face 'shadow)))))))
     (unless (eq 'canvas (plist-get (cdr-safe workbench-slides--image) :type))
       (workbench-canvas-release))
     (goto-char (point-min))
@@ -298,9 +276,9 @@ and theme padding, and use its actual face height for an oversized row."
   (let ((pages (plist-get deck :slides))
         (title (plist-get (workbench-slides--page) :title))
         (index workbench-slides--index))
-    (workbench-slides--replace-cache (workbench-slides--pages) cache)
+    (workbench-slides--replace-cache workbench-slides--deck cache)
     ;; An asynchronous load must never undo an intentional blackout.
-    (unless reload (setq workbench-slides--text nil))
+    (when (or (not reload) cache) (setq workbench-slides--text nil))
     (when (eq workbench-slides--panel 'guide) (setq workbench-slides--panel nil))
     (setq workbench-slides--deck deck
           workbench-slides--image nil
@@ -321,6 +299,8 @@ and theme padding, and use its actual face height for an oversized row."
   (and (not (or workbench-slides--opening workbench-slides--failure))
        (equal file (plist-get workbench-slides--deck :file))
        (workbench-slides--same-revision-p file (plist-get workbench-slides--deck :stamp))
+       (or (not (plist-get workbench-slides--deck :assets))
+           (file-directory-p (plist-get workbench-slides--deck :assets)))
        (or (not workbench-slides--cache)
            (file-exists-p (expand-file-name "deck.pdf" workbench-slides--cache)))))
 
@@ -332,6 +312,27 @@ and theme padding, and use its actual face height for an oversized row."
    (lambda (&optional deck cache)
      (when deck (workbench-slides--install deck nil reload cache))
      (workbench-slides--render))))
+
+(defun workbench-slides--prepare-visit (file page)
+  "Check a library selection before switching panes or replacing the outline.
+Return a saved deck or the required action for FILE and optional PAGE."
+  (cond ((workbench-slides--resume-p file) 'resume)
+        (page (user-error "Presentation changed. Press h and reopen the deck"))
+        ((equal file workbench-slides--opening-file) 'pending)
+        ((workbench-slides--powerpoint-p file) 'import)
+        (t (workbench-slides--read-saved file))))
+
+(defun workbench-slides--visit (file prepared page original)
+  "Show PREPARED selection of FILE and PAGE. Only ORIGINAL may offer Office."
+  (setq workbench-slides--controls t)
+  (when original (setq workbench-slides--text nil))
+  (pcase prepared
+    ('resume
+     (workbench-slides--go (or page workbench-slides--index))
+     (when (and original (not workbench-slides--cache)) (workbench-slides--import file t t)))
+    ('pending (workbench-slides--render))
+    ('import (workbench-slides--import file nil original))
+    (_ (workbench-slides--install prepared) (workbench-slides--render))))
 
 (defun workbench-slides--read-saved (file)
   "Read FILE as data and tag a local text deck with its verified revision.
@@ -357,9 +358,21 @@ Use the same revision check as PowerPoint before reusing its outline."
      (t
       (let ((deck (workbench-slides--read-saved file)))
         (cl-loop for page across (plist-get deck :slides)
-                 do (workbench-slides--flush-file (plist-get page :image)))
+                 do (workbench-slides--flush-file (plist-get page :image))
+                 (mapc #'workbench-slides--flush-file (plist-get page :pictures)))
         (workbench-slides--install deck nil t)
         (workbench-slides--render))))))
+
+(defun workbench-slides-graphics ()
+  "Show full PowerPoint graphics. Keep g as reload for other formats."
+  (interactive)
+  (if (not (or workbench-slides--failure (plist-get workbench-slides--deck :powerpoint)))
+      (workbench-slides-reload)
+    (workbench-slides--check-original)
+    (if (and workbench-slides--cache
+             (workbench-slides--resume-p (plist-get workbench-slides--deck :file)))
+        (progn (setq workbench-slides--text nil) (workbench-slides--go workbench-slides--index))
+      (workbench-slides-reload t))))
 
 (defun workbench-slides-source ()
   "Visit the current slide’s source heading or image."
@@ -400,14 +413,22 @@ Use the same revision check as PowerPoint before reusing its outline."
   (let ((choices (plist-get (workbench-slides--page) :choices))
         (preview workbench-slides--preview-label)
         (split (workbench-slide-library--pair)))
-    (list (when choices (cons (if (cdr choices) (format "1-%d" (length choices)) "1") "choose"))
+    (list (when (and office (not workbench-slides--cache)
+                     (equal (plist-get workbench-slides--deck :fallback) "trust")
+                     (workbench-view-graphics-p))
+            '("g" . "full layout"))
+          (when choices (cons (if (cdr choices) (format "1-%d" (length choices)) "1") "choose"))
           (when preview (cons nil preview))
-          '("?" . "help") '("j/k" . "move") (when split '("TAB" . "tree")) '("/" . "jump")
-          (if preview '("E" . "export PNGs") '("L" . "library"))
-          (if split '("f" . "present") '("f" . "hide bar")) '("b" . "blank")
-          (unless preview '("o" . "open")) (unless preview '("d" . "examples"))
-          (unless office (if preview '("e" . "note") '("e" . "source")))
-          (unless preview '("r" . "reload"))
+          (cond ((plist-get (workbench-slides--page) :notice) '("?" . "why"))
+                ((plist-get (workbench-slides--page) :picturesOmitted) '("?" . "missing images"))
+                ((and office (equal (plist-get workbench-slides--deck :fallback) "tools"))
+                 '("?" . "graphics setup"))
+                (t '("?" . "help")))
+          '("j/k" . "move") (if split '("f" . "present") '("f" . "hide bar"))
+          (if split '("TAB" . "tree") (unless preview '("L" . "library")))
+          '("/" . "jump")
+          (when preview '("E" . "export PNGs"))
+          (when preview '("e" . "note"))
           (cond ((workbench-view-text-only-p) '("SPC e t" . "theme"))
                 (workbench-slides--text '("v" . "auto")) (t '("v" . "text"))))))
 
@@ -424,10 +445,13 @@ Use the same revision check as PowerPoint before reusing its outline."
                       (workbench-slides--failure "  Error")
                       (pages (format "  %d/%d" (1+ workbench-slides--index) (length pages)))))
          (mode (cond ((or workbench-slides--opening workbench-slides--failure) "")
-                     (office (if (or workbench-slides--text
-                                     (and (not workbench-slides--rendering)
-                                          (not (eq 'png (plist-get (cdr workbench-slides--image) :type)))))
-                                 "  PPT text" "  PPT"))
+                     (office (cond ((and (not workbench-slides--image) (not workbench-slides--rendering))
+                                    "  PPT text")
+                                   (workbench-slides--cache "  PPT")
+                                   ((plist-get workbench-slides--deck :assets) "  PPT preview")
+                                   (t "  PPT text")))
+                     ((plist-get (workbench-slides--page) :notice)
+                      (propertize "  Simplified" 'face 'warning))
                      ((and pages (not workbench-slides--image)) "  Text")))
          (title (concat (propertize "  Slides" 'face 'bold) state mode))
          (quit (workbench-slides--hint "q" "return"))
@@ -449,7 +473,8 @@ Use the same revision check as PowerPoint before reusing its outline."
   (buffer-disable-undo)
   (add-hook 'kill-buffer-hook #'workbench-slides--release nil t)
   (add-hook 'change-major-mode-hook #'workbench-slides--release nil t)
-  (setq-local cursor-type nil cursor-in-non-selected-windows nil
+  (setq-local hl-line-range-function #'workbench-view-empty-range
+              cursor-type nil cursor-in-non-selected-windows nil
               evil-normal-state-cursor '(nil) line-spacing nil word-wrap t
               mode-line-format nil header-line-format '(:eval (workbench-slides--header)))
   (when (display-graphic-p)

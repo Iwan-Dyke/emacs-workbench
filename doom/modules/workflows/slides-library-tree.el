@@ -188,7 +188,7 @@ roots visible when browsing multiple folders."
                          collect (list :kind 'slide :path workbench-slide-library--deck
                                        :root (plist-get deck :root) :page i
                                        :depth (1+ (or (plist-get deck :depth) 0))
-                                       :title (plist-get page :title)))
+                                       :title (plist-get page :title) :notice (plist-get page :notice)))
                 (nthcdr (1+ index) files))))))
 
 (provide 'workbench-slides-library-tree)
