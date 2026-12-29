@@ -103,7 +103,7 @@ An edit, a comment and an undated Done status cannot date a completion."
          (yesterday (workbench-delivery--previous-date checked))
          (since (- checked (* 7 86400)))
          (fallback (or resolutions (workbench-delivery--resolution-index data)))
-         (undated 0) violations investigate other next finished previous earlier expired)
+         (undated 0) violations investigate other next finished previous earlier)
     (dolist (issue tickets)
       (let ((state (plist-get issue :state))
             (band (plist-get (plist-get issue :pace) :band)))
@@ -118,7 +118,7 @@ An edit, a comment and an undated Done status cannot date a completion."
                  (time (and (numberp value) value))
                  (date (and time (<= time checked) (workbench-delivery--date-of time))))
             (cond
-             ((and time (< time since)) (push key expired))
+             ((and time (< time since)) nil)
              ((or (equal date today) (eq value :today))
               (push (cl-list* :completed-label "Today" issue) finished))
              ((or (equal date yesterday) (eq value :yesterday))
@@ -136,7 +136,7 @@ An edit, a comment and an undated Done status cannot date a completion."
          (t (push issue other)))))
     (list :current (append (nreverse violations) (nreverse investigate) (nreverse other)
                            (nreverse next) (nreverse finished) (nreverse previous))
-          :earlier (nreverse earlier) :undated undated :expired expired)))
+          :earlier (nreverse earlier) :undated undated)))
 
 (defun workbench-delivery--finish-report (row data resolutions)
   "Order the admitted tickets in ROW and apply its focus and type warnings.

@@ -371,7 +371,6 @@ INDEX joins ticket details and ACTIVE keys include planned local starts."
           :tickets nil :report nil :type-violations nil
           :pull-ready (and current-done (not local) queue-known candidates t)
           :feature feature
-          :observed (seq-difference doing planned #'equal)
           :conflict conflict
           :mismatch (and feature (seq-some (lambda (item)
                                              (and (not (workbench-delivery--task-p item))

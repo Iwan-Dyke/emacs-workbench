@@ -40,7 +40,7 @@ a team summary including unallocated Tasks. Only ROWS is modified."
                     (not (eq (plist-get (plist-get data :families) :state) 'partial))
                     (not (memq :assigned (plist-get data :failures)))
                     (not (memq :tasks (plist-get data :limited)))))
-        all outside unknown violations excess)
+        all unknown violations excess)
     ;; Even if the open-Task search failed, retain verified active work from
     ;; other reads. In this case every count is only a lower bound.
     (dolist (raw (workbench-delivery--distinct
@@ -66,7 +66,7 @@ a team summary including unallocated Tasks. Only ROWS is modified."
             (pcase (plist-get (plist-get issue :pace) :band)
               ('violation (push issue violations))
               ('unknown (push issue unknown)))
-            (if row (push issue (plist-get row :tasks)) (push issue outside)))))))
+            (when row (push issue (plist-get row :tasks))))))))
     (dolist (row rows)
       (let* ((tasks (seq-sort-by #'workbench-delivery--task-rank #'< (nreverse (plist-get row :tasks))))
              (count (workbench-delivery--task-count tasks (plist-get (plist-get row :flow) :items)))
@@ -76,7 +76,7 @@ a team summary including unallocated Tasks. Only ROWS is modified."
               (plist-get row :task-count) count
               (plist-get row :task-excess) (> count 1))
         (when (> count 1) (push row excess))))
-    (list :tasks (nreverse all) :unallocated-tasks (nreverse outside)
+    (list :tasks (nreverse all)
           :task-uncertain (not known) :task-unknown (nreverse unknown)
           :task-violations (nreverse violations) :task-exceptions (nreverse excess))))
 
