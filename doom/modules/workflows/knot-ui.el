@@ -264,6 +264,7 @@
                    (error (setq workbench-knot--canvas-failed t) nil)))
       (kill-local-variable 'evil-normal-state-cursor)
       (kill-local-variable 'track-mouse)
+      (workbench-canvas-release)
       (setq cursor-type t workbench-knot--image nil workbench-knot--moving-scene nil)
       (visual-line-mode 1)
       (workbench-knot--connections s)

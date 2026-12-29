@@ -9,6 +9,7 @@
 (require 'workbench-canvas-draw
          (expand-file-name "canvas-draw" (file-name-directory (macroexp-file-name))))
 (declare-function canvas-refresh "ext:image.c" (image &optional immediate) t)
+(declare-function image-flush "ext:image.c" (spec &optional frame) t)
 (defvar solaire-mode-real-buffer-fn)
 
 (defun workbench-canvas-available-p (&optional frame)
@@ -74,10 +75,27 @@ Keep the returned spec as the display property.  Copying it with
   "Publish changes to the original Canvas IMAGE without replacing its spec."
   (canvas-refresh image t))
 
+(defvar-local workbench-canvas--displayed nil
+  "The private Canvas spec published by this view, never shared across buffers.")
+
+(defun workbench-canvas-release ()
+  "Evict just this view's pixels from the image caches of its display frames."
+  (when-let* ((image workbench-canvas--displayed))
+    (setq workbench-canvas--displayed nil)
+    ;; Erasing the text or killing the buffer leaves its spec (including
+    ;; the entire backing vector) rooted in Emacs until cache eviction.
+    (when (and (fboundp 'image-flush) (eq (plist-get (cdr image) :type) 'canvas))
+      (image-flush image t))))
+
 (defun workbench-canvas-insert (image alternate &rest properties)
-  "Refresh IMAGE once and display it over ALTERNATE with text PROPERTIES.
+  "Publish this buffer's single private IMAGE over ALTERNATE with PROPERTIES.
 Use the original spec as the display property so repaints update in place."
   (workbench-canvas-refresh image)
+  (unless (eq image workbench-canvas--displayed)
+    (workbench-canvas-release)
+    (setq workbench-canvas--displayed image)
+    (add-hook 'kill-buffer-hook #'workbench-canvas-release nil t)
+    (add-hook 'change-major-mode-hook #'workbench-canvas-release nil t))
   (insert (apply #'propertize alternate 'display image 'rear-nonsticky t properties)))
 
 (defvar-local workbench-canvas--redraw nil)
@@ -119,6 +137,7 @@ Text scale changes call FN immediately."
   "Run the current view's repaint callback, if registered."
   (when workbench-canvas--redraw
     (setq workbench-canvas--text-only (workbench-view-text-only-p))
+    (when workbench-canvas--text-only (workbench-canvas-release))
     (funcall workbench-canvas--redraw)))
 
 (dolist (hook '(window-size-change-functions window-buffer-change-functions

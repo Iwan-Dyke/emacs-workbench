@@ -15,6 +15,7 @@
 (defvar workbench-delivery-feature-types)
 (defvar-local workbench-delivery--sticky nil "Cons of the sticky header text and whether a graphic header exists.")
 (declare-function workbench-delivery--hero-image "delivery-header")
+(declare-function workbench-canvas-insert "../tools/canvas-ui")
 (declare-function workbench-delivery--feature "delivery-stories")
 (declare-function workbench-delivery--type-violation-p "delivery-report")
 (declare-function workbench-delivery--approved-ticket-types "delivery-report")
@@ -417,8 +418,9 @@ Pass the optional MORE action to the comments view."
        '("d" "description" "c" "comments" "v" "value" "R" "reload" "J" "open Jira"))
       (when hero
         ;; Retain searchable, copyable text behind the graphical heading.
-        (insert "\n" (propertize (or (plist-get issue :summary) key)
-                                   'display (car hero) 'pointer 'arrow) "\n"))
+        (insert "\n")
+        (workbench-canvas-insert (car hero) (or (plist-get issue :summary) key) 'pointer 'arrow)
+        (insert "\n"))
       ;; Keep the ticket in view once the graphic header has scrolled away.
       (setq workbench-delivery--sticky (cons (workbench-delivery--header-line key issue) (and hero t)))
       (setq-local header-line-format

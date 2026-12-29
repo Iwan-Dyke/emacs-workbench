@@ -19,6 +19,7 @@
 (declare-function workbench-cc-canvas--threshold "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--zoom-controls "command-centre-surface")
 (declare-function workbench-canvas-refresh "../tools/canvas-ui")
+(declare-function workbench-canvas-insert "../tools/canvas-ui")
 (declare-function workbench-cc-canvas--image "command-centre-surface")
 (declare-function workbench-cc-canvas--pixel-scale "command-centre-surface")
 (declare-function workbench-cc-canvas--windows "command-centre-surface")
@@ -139,7 +140,7 @@ taller than another copy, so compute the available height independently."
     (workbench-cc-canvas--paint
      (workbench-canvas-image-surface image) model layout selected previous)
     (setq workbench-cc-canvas--state (plist-put state :layout layout))
-    (workbench-canvas-refresh image)))
+    image))
 
 (defun workbench-cc-canvas--write-footer ()
   "Update the controls below the image without moving the selection."
@@ -183,8 +184,9 @@ taller than another copy, so compute the available height independently."
         (setq workbench-cc--last-viewport viewport
               workbench-cc-canvas--state (list :model model :selected selected :image image
                                                :infra (plist-get data :infra)))
-        (workbench-cc-canvas--paint-state nil (plist-get previous :layout))
-        (insert (propertize " " 'display image 'pointer 'arrow) "\n")
+        (workbench-canvas-insert (workbench-cc-canvas--paint-state nil (plist-get previous :layout))
+                                 " " 'pointer 'arrow)
+        (insert "\n")
         (workbench-cc-canvas--write-footer)
         (goto-char (point-min))))
     buffer))
@@ -215,7 +217,7 @@ so also check that the board image is still in the buffer."
   (unless (workbench-cc-canvas-active-p) (user-error "No canvas board here"))
   (unless (eq zoom workbench-cc-canvas-zoom)
     (setq-local workbench-cc-canvas-zoom zoom)
-    (workbench-cc-canvas--paint-state)
+    (workbench-canvas-refresh (workbench-cc-canvas--paint-state))
     (workbench-cc-canvas--write-footer)))
 
 (defun workbench-cc-canvas--zoom (step)
@@ -262,7 +264,7 @@ so also check that the board image is still in the buffer."
       (user-error "%s is no longer on the board" key))
     (when (and key (not (equal key (plist-get state :selected))))
       (setf (plist-get workbench-cc-canvas--state :selected) key)
-      (workbench-cc-canvas--paint-state page)
+      (workbench-canvas-refresh (workbench-cc-canvas--paint-state page))
       (when workbench-cc-canvas-echo-selection
         (let* ((column (nth (car pos) (plist-get model :columns)))
                (ticket (nth (cdr pos) (plist-get column :tickets)))

@@ -258,7 +258,10 @@ insertion so the header, buttons and row highlights share the same edges."
         workbench-panel--layout (workbench-panel--geometry)
         workbench-panel--hits nil)
   (if (not workbench-panel--layout)
-      (progn (workbench-panel--set-margins) (setq workbench-panel--image nil))
+      (progn
+        (workbench-canvas-release)
+        (workbench-panel--set-margins)
+        (setq workbench-panel--image nil))
     (condition-case nil
         (pcase-let* ((`(,w ,zoom ,k . ,_) workbench-panel--layout)
                      (unit (/ zoom 100.0))
@@ -273,6 +276,7 @@ insertion so the header, buttons and row highlights share the same edges."
           (insert "\n")
           t)
       (error
+       (workbench-canvas-release)
        (workbench-panel--set-margins)
        (setq workbench-panel--image nil workbench-panel--hits nil)
        (message "Workbench: Canvas unavailable, using text")

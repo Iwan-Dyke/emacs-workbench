@@ -266,13 +266,13 @@ Changing levels, pages or geometry still goes through the full renderer."
          (image (workbench-cc-canvas--image (* (plist-get layout :width) k)
                                             (* (plist-get layout :height) k) k)))
     (workbench-delivery--paint layout (plist-get (cdr image) :data))
-    (workbench-canvas-refresh image)
     (erase-buffer)
     (workbench-cc--prepare-text 0)
     (setq-local truncate-lines t word-wrap nil line-spacing nil cursor-type nil
                 cursor-in-non-selected-windows nil evil-normal-state-cursor '(nil))
     (workbench-delivery--remember-canvas layout)
-    (insert (propertize " " 'display image 'pointer 'arrow) "\n")
+    (workbench-canvas-insert image " " 'pointer 'arrow)
+    (insert "\n")
     ;; A high-DPI split can fit a card but have very few text cells.
     ;; Reserve help first, then keep the clickable controls if they fit.
     (let* ((width (- (plist-get layout :columns) 3))

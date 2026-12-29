@@ -147,7 +147,6 @@ Each chip records its final position so the painter needs no mutable cursor."
            (surface (workbench-canvas-image-surface image (plist-get colours :bg)))
            (brush (workbench-canvas-make-brush :surface surface :colours colours :fonts fonts :scale k)))
       (workbench-delivery--paint-hero brush issue feature layout)
-      (workbench-canvas-refresh image)
       (cons image height))))
 
 (provide 'workbench-delivery-header)

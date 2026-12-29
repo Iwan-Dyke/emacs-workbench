@@ -153,6 +153,7 @@ even at one card per page when it fits."
          (canvas
           (workbench-delivery--render-canvas canvas))
          (t
+          (workbench-canvas-release)
           (setq workbench-cc-canvas--image nil)
           (kill-local-variable 'evil-normal-state-cursor)
           (kill-local-variable 'cursor-in-non-selected-windows)

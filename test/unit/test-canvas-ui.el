@@ -3,6 +3,33 @@
 (require 'test-helper)
 (workbench-test-load-module "modules/tools/canvas-ui")
 
+(ert-deftest canvas-ui/retire-only-the-replaced-or-closed-views-private-image ()
+  (let ((first (list 'image :type 'canvas :id (make-symbol "first") :data [1]))
+        (next (list 'image :type 'canvas :id (make-symbol "next") :data [2]))
+        (other (list 'image :type 'canvas :id (make-symbol "other") :data [3]))
+        flushed)
+    (cl-letf (((symbol-function 'canvas-refresh) #'ignore)
+              ((symbol-function 'image-flush)
+               (lambda (image frame) (should (eq frame t)) (push image flushed))))
+      ;; Unlike a temporary buffer, a real view runs its kill hooks.
+      (let ((view (generate-new-buffer " *Canvas test*")))
+        (unwind-protect
+            (with-current-buffer view
+              (workbench-canvas-insert first "one")
+              (erase-buffer)
+              (workbench-canvas-insert first "repaint")
+              (should-not flushed)
+              (with-temp-buffer
+                (workbench-canvas-insert other "other viewport")
+                (should-not flushed)
+                (fundamental-mode)
+                (should (equal flushed (list other))))
+              (erase-buffer)
+              (workbench-canvas-insert next "resize")
+              (should (equal flushed (list first other))))
+          (kill-buffer view)))
+      (should (equal flushed (list next first other))))))
+
 (ert-deftest canvas-ui/grid-keeps-both-edges-and-every-gutter-exact ()
   (dolist (width '(327 499 650 1021 1384 1584 1870 1944 2805))
     (dolist (columns '(1 2 3 6))
