@@ -16,13 +16,8 @@ def rows(name):
         yield from csv.DictReader(stream)
 
 
-nodes = {}
-groups = defaultdict(set)
-for row in rows("modules.csv"):
-    nodes[row["module"]] = set()
-    for label, field in (("New direct", "cycle_group"), ("Control", "control_cycle_group")):
-        if row[field]:
-            groups[label, row[field]].add(row["module"])
+modules = list(rows("modules.csv"))
+nodes = {row["module"]: set() for row in modules}
 for row in rows("edges.csv"):
     nodes[row["caller_module"]].add(row["callee_module"])
 
@@ -43,10 +38,20 @@ def workflow(name):
 
 issues = []
 
-# Report the whole component, including cycles longer than two files.
-# A read of a shared constant is inventoried separately from control.
-for (label, _), group in sorted(groups.items()):
-    issues.append(f"{label} cycle involving " + ", ".join(sorted(group)))
+# Report each component once, at the first layer that closes the loop.
+# A reverse read can couple a model to its controller even without a call.
+reported = set()
+for label, field in (("New direct", "cycle_group"), ("Control", "control_cycle_group"),
+                     ("State reference", "reference_cycle_group")):
+    groups = defaultdict(list)
+    for row in modules:
+        if row[field]:
+            groups[row[field]].append(row["module"])
+    for group in groups.values():
+        members = ", ".join(sorted(group))
+        if members not in reported:
+            issues.append(f"{label} cycle involving {members}")
+            reported.add(members)
 
 for caller in sorted(nodes):
     if caller.startswith("tools/"):

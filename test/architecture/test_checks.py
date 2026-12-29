@@ -100,8 +100,11 @@ class Boundaries(unittest.TestCase):
                          "Unexpected writer of workbench-slide-library--offset",
                          "Unexpected writer of workbench-slide-library--rows",
                          "New direct cycle involving workflows/cycle.el",
-                         "Control cycle involving workflows/first.el, workflows/second.el, workflows/third.el"):
+                         "Control cycle involving workflows/first.el, workflows/second.el, workflows/third.el",
+                         "State reference cycle involving workflows/first.el, workflows/fourth.el, "
+                         "workflows/second.el, workflows/third.el"):
                 self.assertIn(name, check.stderr)
+            self.assertEqual(1, check.stderr.count("cycle involving workflows/cycle.el, workflows/example.el"))
             first, second, third, fourth = (inventory[f"workflows/{n}.el"]
                                              for n in ("first", "second", "third", "fourth"))
             self.assertFalse(any(row["cycle_group"] for row in (first, second, third, fourth)))
