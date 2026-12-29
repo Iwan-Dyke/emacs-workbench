@@ -60,6 +60,8 @@ def slide_text(slide, number, picture=None):
     lines = []
     pictures = []
     page = {}
+    if picture and slide.find("./{*}cSld/{*}bg/{*}bgPr/{*}blipFill") is not None:
+        page["visualsOmitted"] = True
 
     def visit(node):
         nonlocal title
@@ -82,8 +84,14 @@ def slide_text(slide, number, picture=None):
                     if image:
                         pictures.append(image)
                     else:
-                        page["picturesOmitted"] = True
+                        page["visualsOmitted"] = True
                 continue
+            # Charts, SmartArt and picture fills can be the entire content
+            # below a heading. Tables use the same frame but have readable text.
+            if picture and ((name == "graphicFrame" and
+                             shape.find("./{*}graphic/{*}graphicData/{*}tbl") is None)
+                            or shape.find("./{*}spPr/{*}blipFill") is not None):
+                page["visualsOmitted"] = True
             parts = []
             for paragraph in shape.iterfind(".//{*}p"):
                 text = paragraph_text(paragraph)
@@ -104,7 +112,7 @@ def slide_text(slide, number, picture=None):
         page["pictures"] = pictures
         if not title and not lines:
             page["pictureOnly"] = True
-    if not title and not lines:
+    if not title and not lines and not page.get("visualsOmitted"):
         lines.append("No readable slide text. Use a rendered preview for this page.")
     return dict(page, title=title or f"Slide {number}", body="\n".join(lines))
 

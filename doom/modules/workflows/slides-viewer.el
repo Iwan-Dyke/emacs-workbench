@@ -127,12 +127,12 @@ and theme padding, and use its actual face height for an oversized row."
      "  Return    ? / q         Close this guide. Press q on a slide to leave."
      (when-let* ((notice (plist-get (workbench-slides--page) :notice)))
        (concat "\n\n  Simplified slide    " notice
-               "\n  Press o to open an existing Slidev PNG folder for the original layout."))
-     (when (plist-get (workbench-slides--page) :picturesOmitted)
-       "\n\n  Some pictures need the full layout. Only simple, visible PNGs and JPEGs are previewed.")
+               (unless office
+                 "\n  Press o to open an existing Slidev PNG folder for the original layout.")))
      (when-let* ((reason (or (plist-get workbench-slides--deck :fallback)
                              (and (plist-get (workbench-slides--page) :raster-failed) "render"))))
-       (concat "\n\n  PowerPoint preview    " (workbench-slides--explain reason))))))
+       (unless (and (equal reason "trust") (plist-get (workbench-slides--page) :notice))
+         (concat "\n\n  PowerPoint preview    " (workbench-slides--explain reason)))))))
 
 (defvar workbench-action-local-entries)
 
@@ -420,7 +420,6 @@ Use the same revision check as PowerPoint before reusing its outline."
           (when choices (cons (if (cdr choices) (format "1-%d" (length choices)) "1") "choose"))
           (when preview (cons nil preview))
           (cond ((plist-get (workbench-slides--page) :notice) '("?" . "why"))
-                ((plist-get (workbench-slides--page) :picturesOmitted) '("?" . "missing images"))
                 ((and office (equal (plist-get workbench-slides--deck :fallback) "tools"))
                  '("?" . "graphics setup"))
                 (t '("?" . "help")))
@@ -445,6 +444,8 @@ Use the same revision check as PowerPoint before reusing its outline."
                       (workbench-slides--failure "  Error")
                       (pages (format "  %d/%d" (1+ workbench-slides--index) (length pages)))))
          (mode (cond ((or workbench-slides--opening workbench-slides--failure) "")
+                     ((and office (plist-get (workbench-slides--page) :notice))
+                      (propertize "  ! PPT preview" 'face 'warning))
                      (office (cond ((and (not workbench-slides--image) (not workbench-slides--rendering))
                                     "  PPT text")
                                    (workbench-slides--cache "  PPT")

@@ -302,8 +302,27 @@ class Slides(unittest.TestCase):
         first = powerpoint.slide_text(slide, 1, lambda *_: "art-1.png")
         self.assertTrue(first["pictureOnly"])
         self.assertEqual(first["pictures"], ["art-1.png"])
-        self.assertNotIn("picturesOmitted", first)
-        self.assertTrue(powerpoint.slide_text(slide, 1, lambda *_: None)["picturesOmitted"])
+        self.assertNotIn("visualsOmitted", first)
+        self.assertTrue(powerpoint.slide_text(slide, 1, lambda *_: None)["visualsOmitted"])
+
+    def test_native_chart_and_background_need_layout_but_text_table_does_not(self):
+        def preview(shape="", background="", pictures=True):
+            slide = powerpoint.ET.fromstring(f"""
+              <sld><cSld>{background}<spTree>
+                <sp><txBody><p><t>Journey times</t></p></txBody></sp>
+                {shape}
+              </spTree></cSld></sld>""")
+            return powerpoint.slide_text(slide, 1, self.fail if pictures else None)
+
+        chart = "<graphicFrame><graphic><graphicData><chart/></graphicData></graphic></graphicFrame>"
+        for result in [preview(chart), preview("<sp><spPr><blipFill/></spPr></sp>"),
+                       preview(background="<bg><bgPr><blipFill/></bgPr></bg>")]:
+            self.assertEqual(result["title"], "Journey times")
+            self.assertTrue(result["visualsOmitted"])
+        self.assertNotIn("visualsOmitted", preview(chart, pictures=False))
+        table = preview(chart.replace("<chart/>", "<tbl><tr><tc><p><t>45</t></p></tc></tr></tbl>"))
+        self.assertNotIn("visualsOmitted", table)
+        self.assertEqual(table["body"], "45")
 
     def test_jpeg_header_and_total_picture_budget(self):
         # APP0 and a progressive frame, with dimensions in height/width order.

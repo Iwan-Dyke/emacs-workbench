@@ -292,6 +292,24 @@
                (should-not (plist-get page :image)))
       (should (file-exists-p outside)))))
 
+(ert-deftest slide-library/omitted-office-graphics-explain-why-a-title-is-alone ()
+  (workbench-test-with-viewer
+    (let ((pages (vector (list :title "Journey times" :body "" :visualsOmitted t)
+                         (list :title "Text" :body "Complete")
+                         (list :title "Diagram" :body "Keep these words" :visualsOmitted t))))
+      (workbench-slides--adopt-pictures pages temporary-file-directory)
+      (setq workbench-slides--deck (list :slides pages :powerpoint t :fallback "tools"))
+      (should (string-search "full layout" (plist-get (aref pages 0) :notice)))
+      (should (string-search "Press g" (plist-get (aref pages 0) :body)))
+      (should (equal "Keep these words" (plist-get (aref pages 2) :body)))
+      (should (string-search "!" (workbench-slides--header)))
+      (should (string-search "Press g" (workbench-slides--help)))
+      (should (string-search "LibreOffice" (workbench-slides--help)))
+      (should-not (string-search "Slidev" (workbench-slides--help)))
+      (workbench-slides-next)
+      (should-not (string-search "!" (workbench-slides--header)))
+      (should-not (plist-get (workbench-slides--page) :notice)))))
+
 (ert-deftest slide-library/graphic-key-reuses-an-approved-revision-without-another-prompt ()
   (workbench-test-with-temp-file file "source"
     (workbench-test-with-viewer

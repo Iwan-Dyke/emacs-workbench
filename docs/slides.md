@@ -154,8 +154,10 @@ fails, keep browsing by title or fold and reopen the deck to retry.
 - For `.pptx` and `.ppsx` the reader skips hidden slides, hidden shapes,
   speaker notes and comments. It reads up to four simple embedded PNGs or
   JPEGs per slide. It skips cropped, masked, grouped, linked, off-slide or
-  potentially covered images. It does no OCR. Use `g` for complex diagrams,
-  native Office charts, slide masters and the original placement of objects.
+  potentially covered images. It does no OCR. **`!`** flags a skipped picture,
+  chart, diagram or image fill. Use `i` in the tree or `?` in the viewer to
+  see the reason. Use `g` for native Office graphics, slide masters and the
+  original placement of objects.
 - Older `.ppt` and `.pps` files require the graphics tools. Use graphical
   Emacs with PNG support. Slides are static. Fonts, diagrams and spacing
   can differ from Microsoft PowerPoint. Check the deck before presenting.
