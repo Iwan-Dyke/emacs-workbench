@@ -148,9 +148,12 @@
   (cl-letf (((symbol-function 'float-time)
              (let ((original (symbol-function 'float-time)))
                (lambda (&optional time) (if time (funcall original time) 86400.0)))))
-    (should (= 1 (workbench-delivery--age "1970-01-01T00:00:00Z")))
-    (should-not (workbench-delivery--age "unavailable"))
-    (should-not (workbench-delivery--age "2027-01-01T00:00:00Z"))))
+    (should (equal "1d ago" (workbench-delivery--age-label "1970-01-01T00:00:00Z")))
+    (should (equal "23h ago" (workbench-delivery--age-label "1970-01-01T00:00:01Z")))
+    (should (equal "1m ago" (workbench-delivery--age-label "1970-01-01T23:59:00Z")))
+    (should (equal "now" (workbench-delivery--age-label "1970-01-01T23:59:01Z")))
+    (should (equal "unknown" (workbench-delivery--age-label "unavailable")))
+    (should (equal "unknown" (workbench-delivery--age-label "2027-01-01T00:00:00Z")))))
 
 (ert-deftest delivery/collector-uses-one-feature-scope-and-the-configured-rank ()
   (test-delivery--work

@@ -5,7 +5,6 @@
 (declare-function workbench--project-root "../tools/files")
 (declare-function magit-status "ext:magit-status")
 (declare-function magit-refresh "ext:magit-mode")
-(declare-function +workspace-current-name "ext:workspaces")
 
 ;; Popup magit — workspace-scoped, using shared popup infrastructure.
 ;;

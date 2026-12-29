@@ -304,10 +304,8 @@
   (get-text-property (line-beginning-position) 'slide-library-row))
 
 (defun workbench-slide-library--selection ()
+  "Return the selected path, or (PATH . PAGE) for a slide within a deck."
   (workbench-slide-library--key (workbench-slide-library--at-point)))
-
-(defun workbench-slide-library--path ()
-  (plist-get (workbench-slide-library--at-point) :path))
 
 (defun workbench-slide-library--empty ()
   (cond

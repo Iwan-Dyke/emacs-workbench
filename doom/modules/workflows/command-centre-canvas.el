@@ -9,7 +9,6 @@
          (expand-file-name "command-centre-session" (file-name-directory (macroexp-file-name))))
 (require 'seq)
 
-(declare-function workbench-cc-canvas--card-at "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--inside-p "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--keys "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--layout "command-centre-canvas-model")
@@ -57,7 +56,6 @@ are never sent to the message log by this option."
 (declare-function workbench-cc-canvas--pinch "command-centre-surface")
 (declare-function workbench-cc-canvas--show-zoom "command-centre-surface")
 (declare-function workbench-cc-canvas--step-zoom "command-centre-canvas-model")
-(declare-function workbench-view-bind-keys "../tools/display")
 
 (defun workbench-cc-canvas--viewport (window)
   "Return logical dimensions, backing scale, footer columns and type zoom.

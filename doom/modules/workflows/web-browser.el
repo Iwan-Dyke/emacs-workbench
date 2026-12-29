@@ -31,7 +31,6 @@
 (defvar url-callback-arguments)
 (defvar eww-history)
 (defvar eww-history-position)
-(defvar eww-mode-hook)
 (defvar shr-inhibit-images)
 (defvar shr-max-width)
 (defvar shr-fill-text)

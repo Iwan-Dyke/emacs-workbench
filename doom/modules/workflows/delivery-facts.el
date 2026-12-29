@@ -39,13 +39,6 @@
   (and (equal (plist-get issue :type) "Task")
        (workbench-delivery--project-key-p (plist-get issue :key))))
 
-(defun workbench-delivery--age (date)
-  "Return whole elapsed days since Jira DATE. Reject absent or future data."
-  (when-let* ((stamp (workbench-delivery--time date))
-              (elapsed (- (float-time) stamp))
-              ((>= elapsed 0)))
-    (floor elapsed 86400)))
-
 (defun workbench-delivery--age-label (date)
   "Return an elapsed time for DATE without equating an unknown age with today."
   (if-let* ((stamp (workbench-delivery--time date))
