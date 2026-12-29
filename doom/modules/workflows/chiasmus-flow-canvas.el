@@ -184,8 +184,7 @@
            (lambda (data)
              (unless reading
                (workbench-flow--draw-tree data)
-               (workbench-map--hit 0 0 width 84 nil)
-               (workbench-map--hit 0 top width (- height top) nil)
+               (workbench-map--mask-controls data)
                (workbench-map--box 0 top width (- height top) :bg)
                (workbench-flow--draw-path data width (+ top 32))
                (workbench-map--box edge (+ top 64) 288 228 :panel 10 :edge)

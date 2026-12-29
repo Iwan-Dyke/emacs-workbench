@@ -213,16 +213,17 @@ BACKGROUND can paint the shared strokes in bulk. Inspection isolates one link."
     (cons (/ (car xy) scale) (/ (cdr xy) scale))))
 
 (defun workbench-graph--point-in (point box)
-  "Return POINT relative to BOX, or nil outside it."
+  "Return POINT relative to BOX, excluding its right and bottom edges."
   (when (and point box)
-    (pcase-let ((`(,x ,y ,w ,h) box) (`(,a . ,b) point))
-      (when (and (<= x a (+ x w)) (<= y b (+ y h))) (cons (- a x) (- b y))))))
+    (pcase-let ((`(,x ,y ,w ,h . ,_) box) (`(,a . ,b) point))
+      (when (and (<= x a) (< a (+ x w)) (<= y b) (< b (+ y h)))
+        (cons (- a x) (- b y))))))
 
 (defun workbench-graph-hit (pos)
   "Resolve an image or text POS using the layout actually displayed."
   (if-let* ((xy (workbench-graph--pointer pos)))
-      (cl-loop for (l top w h action) in (plist-get workbench-graph--display :hits)
-               when (and (<= l (car xy) (+ l w)) (<= top (cdr xy) (+ top h))) return action)
+      (cl-loop for box in (plist-get workbench-graph--display :hits)
+               when (workbench-graph--point-in xy box) return (nth 4 box))
     (and (integerp (posn-point pos)) (get-text-property (posn-point pos) 'workbench-graph-item))))
 
 (defun workbench-graph-adjust (action target &optional pos)

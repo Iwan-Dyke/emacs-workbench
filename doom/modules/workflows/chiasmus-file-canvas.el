@@ -165,8 +165,7 @@
            (lambda (data)
              (unless reading
                (workbench-map--plane data #'workbench-file-map--card)
-               (workbench-map--hit 0 0 width 84 nil)
-               (workbench-map--hit 0 top width (- height top) nil)
+               (workbench-map--mask-controls data)
                (workbench-map--box 0 top width (- height top) :bg)
                (workbench-map--guide data width top)
                (workbench-file-map--detail data (- width 481) (+ top 58)))

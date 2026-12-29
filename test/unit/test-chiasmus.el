@@ -57,6 +57,22 @@
         (cl-letf (((symbol-function 'posn-object-x-y) (lambda (_) (cons (* 40 scale) (* 90 scale)))))
           (should (eq (workbench-graph-hit nil) 'file)))))))
 
+(ert-deftest chiasmus/adjacent-cards-never-share-an-edge-pixel ()
+  (let (workbench-map--hits workbench-graph--display)
+    ;; Pan a large card behind all the fixed controls.
+    (workbench-map--hit -20 -20 200 200 'card)
+    (workbench-map--mask-controls '(:width 100 :height 150 :area (0 84 75 40)))
+    (workbench-map--hit 4 4 20 20 'button)
+    (setq workbench-graph--display (list :scale 1 :hits workbench-map--hits))
+    (cl-letf (((symbol-function 'posn-object-x-y) #'identity))
+      (should (eq 'button (workbench-graph-hit '(4 . 4))))
+      (should-not (workbench-graph-hit '(0 . 83)))
+      (should (eq 'card (workbench-graph-hit '(0 . 84))))
+      (should (eq 'card (workbench-graph-hit '(74 . 123))))
+      (should-not (workbench-graph-hit '(75 . 123)))
+      (should-not (workbench-graph-hit '(10 . 124)))
+      (should-not (workbench-graph--point-in '(74 . 124) '(0 84 75 40))))))
+
 (ert-deftest chiasmus/automatic-size-follows-the-font-and-can-be-reduced-on-every-screen ()
   (let ((desktop '(3840 2160 2 26)) (laptop '(1500 900 1 17)))
     (dolist (map '(nil t))

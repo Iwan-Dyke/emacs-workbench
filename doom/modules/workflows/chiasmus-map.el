@@ -310,6 +310,15 @@
       (workbench-map--peers page :right x (+ body 71 (* limit 32)) limit))
     (workbench-map--mini page (+ x 4) mini-y 284 102)))
 
+(defun workbench-map--mask-controls (page)
+  "Hide card hits outside PAGE's viewport before painting fixed controls."
+  (pcase-let* ((`(,x ,y ,w ,h) (plist-get page :area))
+               (width (plist-get page :width)) (height (plist-get page :height)))
+    (workbench-map--hit 0 0 width y nil)
+    (workbench-map--hit 0 (+ y h) width (- height y h) nil)
+    (when (> x 0) (workbench-map--hit 0 y x h nil))
+    (when (< (+ x w) width) (workbench-map--hit (+ x w) y (- width x w) h nil))))
+
 (defun workbench-graph-paint-map (page fit previous)
   "Render the complete, pannable map with its own viewport and fixed controls."
   (let* ((width (floor (car fit) (nth 2 fit))) (height (floor (cadr fit) (nth 2 fit)))
@@ -319,10 +328,7 @@
                   (append view page) fit previous
                   (lambda (data)
                     (workbench-map--plane data)
-                    ;; Mask both artwork and mouse regions under the fixed controls.
-                    (workbench-map--hit 0 0 width 84 nil)
-                    (workbench-map--hit (- width 336) 84 336 height nil)
-                    (workbench-map--hit 0 (- height 110) width 110 nil)
+                    (workbench-map--mask-controls data)
                     (workbench-map--guide data (- width 336) (- height 110))
                     (setq mini (workbench-map--inspector data width height))
                     (workbench-map--header data width)
