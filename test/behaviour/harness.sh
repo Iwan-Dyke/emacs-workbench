@@ -159,7 +159,7 @@ prepare_environment() {
 #+title: Workbench behaviour test
 ORG
     printf '(setq workbench-jira-project "WB" workbench-jira-user "test@example.invalid" workbench-jira-team-id "test-team")\n' > "$DOOMDIR/profiles/local.el"
-    if [[ "$SUITE" = all || "$SUITE" = home ]]; then
+    if [[ "$SUITE" = all || "$SUITE" = home || "$SUITE" = endurance ]]; then
         cp "$REPO_ROOT/test/fixtures/home-probe.el" "$HOME/bin/"
         printf '(load (expand-file-name "~/bin/home-probe.el") nil t)\n' >> "$DOOMDIR/profiles/local.el"
     elif [[ "$SUITE" = files-frames ]]; then

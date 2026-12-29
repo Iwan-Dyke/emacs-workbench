@@ -198,6 +198,17 @@ checking their font sizes, Home zoom, frame geometry and selection without
 requiring physical displays. `test-monitor.el` covers display density,
 desktop scaling, unavailable physical dimensions, repeated moves, local
 overrides and the PGTK timer lifetime.
+
+For a longer check, run `just test-behaviour work endurance` and
+`just test-behaviour personal endurance` on a graphical display. Each
+disposable daemon repeats the eight Home launch, resume and close journeys
+12 times. Weak keys check that closed views' private Canvas images become
+collectible. The test also checks that no async job remains, indentation
+agents do not accumulate and dead perspective keys disappear on the next
+round. It reports heap and resident memory for comparison on the same
+machine. Allocator behaviour and initial package loading vary, so pass or
+fail depends on resource ownership rather than a memory threshold.
+
 The graphical checks exercise the profile home and workspace order,
 weeknote return, the visible Treemacs root, project and Repos controls,
 Canvas zoom and text fallback. Delivery tests exercise the weekly fold

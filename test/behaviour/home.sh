@@ -1,6 +1,31 @@
 # shellcheck shell=bash
 # Disposable real Doom frames. Integrated tools use the harness's offline programs.
 
+test_home_tools() {
+    local pair name key
+    local -a tools=("slides s" "web w" "files f" "repos r" "ai a" "agenda d")
+    if [[ "$PROFILE" = work ]]; then tools+=("pace p"); else tools+=("resume u"); fi
+    tools+=("weeknote t")
+    for pair in "${tools[@]}"; do
+        read -r name key <<< "$pair"
+        assert_true "$name opens alone, resumes via SPC w and releases its resources on close" \
+            "(wb-home-step (lambda () (wb-home-tool (quote $name) \"$key\")))"
+    done
+}
+
+test_endurance() {
+    local TIMEOUT=30 iteration stats
+    assert_true "Track private images in the real views" \
+        '(progn (load (expand-file-name "~/bin/key-steps.el") nil t)
+                (load (expand-file-name "~/bin/home-steps.el") nil t)
+                (setq wb-home-retired (make-hash-table :test (quote eq) :weakness (quote key))) t)'
+    for iteration in {1..12}; do
+        test_home_tools
+        eval_or_fail "Resources on pass $iteration" '(wb-home-resources)' stats || return
+        pass "Pass $iteration $stats"
+    done
+}
+
 test_home() {
     local TIMEOUT=15
     info "── Home workspace ──"
@@ -24,15 +49,7 @@ test_home() {
         '(wb-home-step (function wb-home-tty-check))'
     assert_true "Denied grants leave only Home and do not open KNOT readers" \
         '(wb-home-step (function wb-home-permissions))'
-    local pair name key
-    local -a tools=("slides s" "web w" "files f" "repos r" "ai a" "agenda d")
-    if [[ "$PROFILE" = work ]]; then tools+=("pace p"); else tools+=("resume u"); fi
-    tools+=("weeknote t")
-    for pair in "${tools[@]}"; do
-        read -r name key <<< "$pair"
-        assert_true "$name opens alone, resumes via SPC w and releases its resources on close" \
-            "(wb-home-step (lambda () (wb-home-tool (quote $name) \"$key\")))"
-    done
+    test_home_tools
     assert_true "Late registration appears in Home, click, resume and close keep a split and draft" \
         '(wb-home-step (function wb-home-round-trip))'
     assert_true "A failed launch releases its job, rolls back and can be retried" \

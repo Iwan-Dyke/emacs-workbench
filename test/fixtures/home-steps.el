@@ -43,6 +43,25 @@
                   (get-buffer workbench-slide-library--name)
                   (buffer-live-p workbench--agent-workspace-buffer))))
 
+(defvar wb-home-retired nil)
+(defvar wb-home-previous-dead nil)
+
+(defun wb-home-resources ()
+  "Verify ownership after a complete round trip. Report memory without a machine-specific cap."
+  (let* ((heap (cl-loop for (_ size used) in (garbage-collect) sum (* size used)))
+         (indent (cl-count #'org-indent-initialize-agent timer-idle-list :key #'timer--function))
+         (dead (cl-loop for key being the hash-keys of persp-buffer-props-hash
+                        when (and (bufferp key) (not (buffer-live-p key))) collect key)))
+    (should (zerop (hash-table-count wb-home-retired)))
+    (should (zerop (hash-table-count workbench-async--processes)))
+    (should (<= indent 1))
+    ;; The last close can leave dead keys until the next activation.
+    (should-not (seq-intersection dead wb-home-previous-dead #'eq))
+    (setq wb-home-previous-dead dead)
+    (list :heap-bytes heap :rss-kib (alist-get 'rss (process-attributes (emacs-pid)))
+          :buffers (length (buffer-list)) :processes (length (process-list))
+          :idle (length timer-idle-list) :dead-keys (length dead))))
+
 (defun wb-home-tool (id key)
   "Exercise the actual launchers one by one. Keep the other tools closed."
   (wb-home-empty)
@@ -54,6 +73,8 @@
     (sit-for 0.2)
     (set-buffer (window-buffer))
     (wb-home-shell-keys)
+    (when (and wb-home-retired (bound-and-true-p workbench-canvas--displayed))
+      (puthash workbench-canvas--displayed id wb-home-retired))
     (let ((buffer (current-buffer)) (directory default-directory)
           (agent (and (eq id 'ai) (get-buffer-process (current-buffer)))))
       (should (eq (not (null workbench-cc--timer)) (eq id 'pace)))
