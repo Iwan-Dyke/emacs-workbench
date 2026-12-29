@@ -4,6 +4,8 @@
 
 (require 'svg)
 (require 'subr-x)
+(require 'workbench-canvas-draw
+         (expand-file-name "../tools/canvas-draw" (file-name-directory (macroexp-file-name))))
 (require 'workbench-display
          (expand-file-name "../tools/display" (file-name-directory (macroexp-file-name))))
 (require 'workbench-command-centre-text
@@ -19,7 +21,8 @@
 
 (defun workbench-cc--theme-colour (face attr)
   "Get colour from FACE's ATTR, falling back to defaults."
-  (or (face-attribute face attr nil t) "#ffffff"))
+  (let ((value (face-attribute face attr nil t)))
+    (if (stringp value) value "#ffffff")))
 
 (defun workbench-cc--colours ()
   "Get theme-aware colour palette."
@@ -31,29 +34,23 @@
         :yellow (workbench-cc--theme-colour 'warning :foreground)
         :red (workbench-cc--theme-colour 'error :foreground)))
 
+(defun workbench-cc--shade (colour target amount fallback)
+  "Mix a hex COLOUR toward TARGET by AMOUNT. Preserve named SVG colours."
+  (cond ((not (stringp colour)) fallback)
+        ((string-match-p (rx bos "#" (or (= 3 hex-digit) (= 6 hex-digit)) eos) colour)
+         (let* ((hex (substring colour 1))
+                (rgb (if (= (length hex) 3) (replace-regexp-in-string "." "\\&\\&" hex) hex))
+                (pixel (workbench-canvas-mix (string-to-number rgb 16) target amount)))
+           (format "#%06x" (logand #xffffff pixel))))
+        (t colour)))
+
 (defun workbench-cc--darken (colour amount)
   "Darken COLOUR hex string by AMOUNT (0-1)."
-  (if (and colour (string-prefix-p "#" colour))
-      (let* ((r (string-to-number (substring colour 1 3) 16))
-             (g (string-to-number (substring colour 3 5) 16))
-             (b (string-to-number (substring colour 5 7) 16)))
-        (format "#%02x%02x%02x"
-                (round (* r (- 1 amount)))
-                (round (* g (- 1 amount)))
-                (round (* b (- 1 amount)))))
-    (or colour "#333333")))
+  (workbench-cc--shade colour 0 amount "#333333"))
 
 (defun workbench-cc--lighten (colour amount)
   "Lighten COLOUR hex string by AMOUNT (0-1)."
-  (if (and colour (string-prefix-p "#" colour))
-      (let* ((r (string-to-number (substring colour 1 3) 16))
-             (g (string-to-number (substring colour 3 5) 16))
-             (b (string-to-number (substring colour 5 7) 16)))
-        (format "#%02x%02x%02x"
-                (min 255 (round (+ r (* (- 255 r) amount))))
-                (min 255 (round (+ g (* (- 255 g) amount))))
-                (min 255 (round (+ b (* (- 255 b) amount))))))
-    (or colour "#444444")))
+  (workbench-cc--shade colour #xffffff amount "#444444"))
 
 ;;; ── SVG Drawing ────────────────────────────────────────────────────────────
 

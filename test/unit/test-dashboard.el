@@ -117,6 +117,13 @@
 (ert-deftest cc-darken/handles-invalid-non-hex-input ()
   (should (equal (workbench-cc--darken "not-a-colour" 0.5) "not-a-colour")))
 
+(ert-deftest cc-theme/short-hex-and-unset-faces-are-safe-on-the-svg-path ()
+  (should (equal (workbench-cc--darken "#fff" 0.5) "#808080"))
+  (should (equal (workbench-cc--lighten "#0af" 0.4) "#66ccff"))
+  (should (equal (workbench-cc--lighten "navy" 0.4) "navy"))
+  (cl-letf (((symbol-function 'face-attribute) (lambda (&rest _) 'unspecified)))
+    (should (equal "#ffffff" (workbench-cc--theme-colour 'shadow :foreground)))))
+
 ;;; ── workbench-cc--lighten ──────────────────────────────────────────────────
 
 (ert-deftest cc-lighten/lightens-black-by-half ()
