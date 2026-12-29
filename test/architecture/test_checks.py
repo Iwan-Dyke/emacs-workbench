@@ -33,7 +33,9 @@ class Boundaries(unittest.TestCase):
   (workbench-view-bind-keys map '((("RET" [return]) workbench-delivery-inspect)))
   (funcall 'workbench/open-knot)
   (setq workbench-cc--data (copy-tree workbench-repos--statuses))
-  (setf (workbench-knot--model session) nil))
+  (setf (workbench-knot--model session) nil
+        (workbench-knot--wheel session) nil)
+  (cl-incf (workbench-knot--zoom session)))
 """, encoding="utf-8")
             with (tree / "doom/modules/tools/canvas-png.el").open("a", encoding="utf-8") as stream:
                 stream.write('(load! "canvas-ui")\n')
@@ -100,6 +102,8 @@ class Boundaries(unittest.TestCase):
                          "home-canvas accesses workbench--workspace-destinations",
                          "home-art accesses workbench-cc--data",
                          "Unexpected writer of workbench--recent-projects",
+                         "Unexpected writer of workbench-knot--wheel",
+                         "Unexpected writer of workbench-knot--zoom",
                          "Unexpected writer of workbench-slide-library--query",
                          "Unexpected writer of workbench-slide-library--pages",
                          "Unexpected writer of workbench-slide-library--offset",

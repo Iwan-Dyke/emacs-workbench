@@ -7,6 +7,7 @@
 
 (declare-function workbench-knot--paint "knot-canvas")
 (declare-function workbench-knot--active-p "knot-data")
+(declare-function workbench-knot--resize-camera "knot-geometry")
 (declare-function workbench-knot--fit "knot-geometry")
 (declare-function workbench-knot--neighbours "knot-geometry")
 (declare-function workbench-knot--point "knot-geometry")
@@ -48,6 +49,21 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
           (cl-incf (car p) (car v)) (cl-incf (cdr p) (cdr v))
           (setq peak (max peak (abs (car v)) (abs (cdr v)))))))
     peak))
+
+(defun workbench-knot--schedule-motion (s delay fn &optional wheel)
+  "Schedule FN for S's next physics tick or WHEEL settle.
+An event already queued at cancellation must not retire a replacement."
+  (let (timer)
+    (setq timer
+          (run-at-time
+           delay nil
+           (lambda ()
+             (when (eq timer (if wheel (workbench-knot--wheel s) (workbench-knot--simulation s)))
+               (if wheel (setf (workbench-knot--wheel s) nil)
+                 (setf (workbench-knot--simulation s) nil))
+               (funcall fn)))))
+    (if wheel (setf (workbench-knot--wheel s) timer)
+      (setf (workbench-knot--simulation s) timer))))
 
 (defun workbench-knot--freeze (s)
   (when-let* ((timer (workbench-knot--wheel s)))
@@ -110,7 +126,6 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
           (when explicit (setcar (aref velocities 1) 14.0))
           (cl-labels
               ((tick ()
-                 (setf (workbench-knot--simulation s) nil)
                  (when (and (workbench-knot--active-p s) (window-live-p window)
                             (eq (buffer-local-value 'workbench-knot--owner (window-buffer window)) s)
                             (eq (buffer-local-value 'workbench-knot--role (window-buffer window)) 'graph)
@@ -120,15 +135,15 @@ matrix. Indices 0..FIXED are pinned. Leave more space for horizontal labels."
                           (speed (workbench-knot--relax positions links velocities fixed)))
                      (with-selected-window window
                        (let ((image workbench-knot--image))
-                         (setf (workbench-knot--width s) (plist-get (cdr image) :data-width)
-                               (workbench-knot--height s) (plist-get (cdr image) :data-height))
+                         (workbench-knot--resize-camera s (plist-get (cdr image) :data-width)
+                                                       (plist-get (cdr image) :data-height))
                          (workbench-knot--paint s (workbench-canvas-image-surface image))
                          (workbench-canvas-refresh image)))
                      (if (and (> (cl-decf remaining) 0) (> speed 0.16))
-                         (setf (workbench-knot--simulation s) (run-at-time (max .004 (- .020 (- (float-time) start))) nil #'tick))
+                         (workbench-knot--schedule-motion s (max .004 (- .020 (- (float-time) start))) #'tick)
                        (unless (or explicit arrivals) (workbench-knot--fit s))
                        (workbench-knot--redraw s))))))
-            (setf (workbench-knot--simulation s) (run-at-time 0.04 nil #'tick))
+            (workbench-knot--schedule-motion s 0.04 #'tick)
             (force-mode-line-update t))))))))
 
 (defun workbench-knot-physics ()

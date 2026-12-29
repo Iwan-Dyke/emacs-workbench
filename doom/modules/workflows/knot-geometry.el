@@ -77,11 +77,9 @@
           (when (> space best) (setq target (cons x y) best space))))
       target)))
 
-(defun workbench-knot--index (s)
-  "Keep old slots and return newly visible, connected arrivals for animation."
+(defun workbench-knot--reconcile-focus (s)
+  "Keep the selection, anchor and edge valid in S's current snapshot."
   (let* ((order (workbench-knot--get s "order"))
-         (positions (workbench-knot--positions s))
-         (first (zerop (hash-table-count positions)))
          (start (or (and (workbench-knot--node s) (workbench-knot--selected s))
                     (let ((degree -1) best)
                       (dolist (id order best)
@@ -92,13 +90,37 @@
       (setf (workbench-knot--anchor s) start))
     (unless (and start (member (workbench-knot--edge s) (gethash "edges" (workbench-knot--node s))))
       (setf (workbench-knot--edge s) nil))
-    (let* ((visible (workbench-knot--visible s))
-           (local (and (not first) (<= (length visible) 64))) arrivals)
-      (dolist (id (append visible order))
+    start))
+
+(defun workbench-knot--index (s)
+  "Retain only live positions and return connected arrivals for animation."
+  (let* ((start (workbench-knot--reconcile-focus s))
+         (nodes (workbench-knot--get s "nodes"))
+         (order (workbench-knot--get s "order"))
+         (positions (workbench-knot--positions s))
+         (visible (workbench-knot--visible s)))
+    (maphash (lambda (id _point)
+               (unless (gethash id nodes) (remhash id positions)))
+             positions)
+    (let* ((slot (hash-table-count positions))
+           (first (zerop slot))
+           (local (and (not first) (<= (length visible) 64)))
+           occupied arrivals)
+      ;; After a deletion, COUNT may be the slot of a surviving node.
+      ;; Build the lookup only on a refresh that actually adds records.
+      (when (and (not first) (< slot (hash-table-count nodes)))
+        (setq occupied (make-hash-table :test 'equal :size slot))
+        (maphash (lambda (_id point) (puthash point t occupied)) positions))
+      (dolist (id (if (eq visible order) order (append visible order)))
         (unless (gethash id positions)
-          (let ((seed (and local (member id visible) (workbench-knot--arrival s id visible))))
-            (when (and seed (not (equal id start))) (push id arrivals))
-            (puthash id (or seed (workbench-knot--slot (hash-table-count positions))) positions))))
+          (let ((point (and local (member id visible) (workbench-knot--arrival s id visible))))
+            (if point
+                (unless (equal id start) (push id arrivals))
+              (setq point (workbench-knot--slot slot))
+              (while (and occupied (gethash point occupied))
+                (setq point (workbench-knot--slot (cl-incf slot))))
+              (cl-incf slot))
+            (puthash id point positions))))
       (when first (workbench-knot--fit s))
       arrivals)))
 
@@ -127,6 +149,38 @@
         (workbench-knot--depth s) (workbench-knot--overview s) (workbench-knot--x s)
         (workbench-knot--y s) (workbench-knot--zoom s) (workbench-knot--inspector s)
         (workbench-knot--layer s)))
+
+(defun workbench-knot--restore-camera (s camera)
+  "Restore CAMERA without re-indexing the graph after every history step."
+  (cl-destructuring-bind (selected edge anchor depth overview x y zoom inspector layer) camera
+    (setf (workbench-knot--selected s) selected (workbench-knot--edge s) edge
+          (workbench-knot--anchor s) anchor (workbench-knot--depth s) depth
+          (workbench-knot--overview s) overview (workbench-knot--x s) x
+          (workbench-knot--y s) y (workbench-knot--zoom s) zoom
+          (workbench-knot--inspector s) inspector (workbench-knot--layer s) layer))
+  (workbench-knot--reconcile-focus s))
+
+(cl-defun workbench-knot--pan (s dx dy &optional (x (workbench-knot--x s))
+                                (y (workbench-knot--y s)) (zoom (workbench-knot--zoom s)))
+  "Pan S by DX and DY screen pixels relative to X, Y and ZOOM at gesture start."
+  (setf (workbench-knot--x s) (+ x (/ dx zoom))
+        (workbench-knot--y s) (+ y (/ dy zoom))))
+
+(defun workbench-knot--resize-camera (s width height &optional dragging)
+  "Update S for WIDTH and HEIGHT, holding the top left fixed while DRAGGING."
+  (when dragging
+    (workbench-knot--pan s (- (/ width 2) (/ (workbench-knot--width s) 2))
+                           (- (/ height 2) (/ (workbench-knot--height s) 2))))
+  (setf (workbench-knot--width s) width (workbench-knot--height s) height))
+
+(defun workbench-knot--scale-camera (s scale &optional xy)
+  "Zoom S to SCALE around pixel XY, defaulting to the viewport centre."
+  (let ((after (min 5.0 (max 0.001 scale))))
+    (when xy
+      (let ((delta (- (/ 1.0 (workbench-knot--zoom s)) (/ 1.0 after))))
+        (cl-incf (workbench-knot--x s) (* delta (- (car xy) (/ (workbench-knot--width s) 2))))
+        (cl-incf (workbench-knot--y s) (* delta (- (cdr xy) (/ (workbench-knot--height s) 2))))))
+    (setf (workbench-knot--zoom s) after)))
 
 (defun workbench-knot--screen (s id &optional units)
   "Project ID with the same world units per pixel used by moving geometry."

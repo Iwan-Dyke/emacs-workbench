@@ -241,15 +241,7 @@
   (let ((width (max 1 (- (window-body-width window t) 5)))
         (height (max 1 (- (window-body-height window t)
                           (* 4 (frame-char-height (window-frame window))) 6))))
-    ;; A popup can shrink the image between mouse-down and release. Keep
-    ;; the top-left world coordinate stable until the pointer lets go.
-    (when (eq window workbench-knot--drag-window)
-      (let ((zoom (workbench-knot--zoom s)))
-        (unless (= width (workbench-knot--width s))
-          (cl-incf (workbench-knot--x s) (/ (- (/ width 2) (/ (workbench-knot--width s) 2)) zoom)))
-        (unless (= height (workbench-knot--height s))
-          (cl-incf (workbench-knot--y s) (/ (- (/ height 2) (/ (workbench-knot--height s) 2)) zoom)))))
-    (setf (workbench-knot--width s) width (workbench-knot--height s) height)))
+    (workbench-knot--resize-camera s width height (eq window workbench-knot--drag-window))))
 
 (defun workbench-knot--graph-text (s window)
   (workbench-knot--measure s window)

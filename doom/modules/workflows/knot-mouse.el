@@ -154,8 +154,8 @@ No external solver is required for this fast path."
                      (if p
                          (setf (car p) (+ x (/ dx zoom)) (cdr p) (+ y (/ dy zoom)))
                        ;; The origin stays put if a popup reduces the canvas.
-                       (setf (workbench-knot--x s) (+ x (/ (- (/ (workbench-knot--width s) 2) cx dx) zoom))
-                             (workbench-knot--y s) (+ y (/ (- (/ (workbench-knot--height s) 2) cy dy) zoom))))
+                       (workbench-knot--pan s (- (/ (workbench-knot--width s) 2) cx dx)
+                                               (- (/ (workbench-knot--height s) 2) cy dy) x y zoom))
                      (when (> (- (float-time) last) (if scene 0.016 0.025))
                        (setq last (float-time))
                        (if (and scene (eq workbench-knot--image (workbench-knot--scene-image scene)))
@@ -200,24 +200,19 @@ No external solver is required for this fast path."
                 (> (- (float-time) workbench-knot--last-zoom-paint) 0.016))
         (setq workbench-knot--last-zoom-paint (float-time))
         (workbench-knot--live-apply s scene nil))
-      (setf (workbench-knot--wheel s)
-            (run-at-time
-             0.10 nil
-             (lambda ()
-               (setf (workbench-knot--wheel s) nil)
-               (when (and (workbench-knot--active-p s) (eq model (workbench-knot--model s))
-                          (window-live-p window) (eq buffer (window-buffer window))
-                          (eq image (buffer-local-value 'workbench-knot--image buffer)))
-                 (workbench-knot--redraw s))))))))
+      (workbench-knot--schedule-motion
+       s 0.10
+       (lambda ()
+         (when (and (workbench-knot--active-p s) (eq model (workbench-knot--model s))
+                    (window-live-p window) (eq buffer (window-buffer window))
+                    (eq image (buffer-local-value 'workbench-knot--image buffer)))
+           (workbench-knot--redraw s)))
+       'wheel))))
 
 (defun workbench-knot--zoom-at (s xy scale &optional gesture)
-  (let* ((before (workbench-knot--zoom s)) (after (min 5.0 (max 0.001 scale)))
-         (delta (- (/ 1.0 before) (/ 1.0 after))))
-    (workbench-knot--freeze s)
-    (cl-incf (workbench-knot--x s) (* delta (- (car xy) (/ (workbench-knot--width s) 2))))
-    (cl-incf (workbench-knot--y s) (* delta (- (cdr xy) (/ (workbench-knot--height s) 2))))
-    (setf (workbench-knot--zoom s) after)
-    (if gesture (workbench-knot--zoom-preview s) (workbench-knot--redraw s))))
+  (workbench-knot--freeze s)
+  (workbench-knot--scale-camera s scale xy)
+  (if gesture (workbench-knot--zoom-preview s) (workbench-knot--redraw s)))
 
 (defun workbench-knot-map-wheel (event)
   (interactive "e")

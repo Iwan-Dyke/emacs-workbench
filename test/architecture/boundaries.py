@@ -129,6 +129,10 @@ for slot in ("model", "reader", "signature", "generation", "pending", "writer"):
     writers["workbench-knot--" + slot] = {workflow("knot-data")}
 writers["workbench-knot--writer"].add(workflow("knot-reader"))
 writers["workbench-knot--current"] = {workflow("knot-workspace")}
+for slot in ("x", "y", "zoom", "width", "height"):
+    writers["workbench-knot--" + slot] = {workflow("knot-geometry")}
+writers["workbench-knot--wheel"] = {workflow("knot-physics")}
+writers["workbench-knot--simulation"] = {workflow("knot-physics"), workflow("knot-live")}
 for symbol in sorted(writers.keys() - owners.keys()):
     issues.append("Missing state declaration for " + symbol)
 for row in rows("state.csv"):
