@@ -17,6 +17,31 @@
 ;; Load the module under test — use a temp org-directory
 (workbench-test-load-module "modules/workflows/org")
 
+(ert-deftest org-workspace/finishing-the-last-note-retires-its-indent-agent ()
+  ;; A second note can open before Org's next idle tick.  Use the actual
+  ;; agent, isolated from any notes the test runner might have open.
+  (require 'org-indent)
+  (let ((org-indent-agentized-buffers nil)
+        (org-indent-agent-timer nil)
+        (org-indent-agent-resume-timer nil)
+        (org-startup-indented nil)
+        (existing (copy-sequence timer-idle-list)))
+    (unwind-protect
+        (with-temp-buffer
+          (org-mode)
+          (org-indent-mode 1)
+          (with-temp-buffer
+            (org-mode)
+            (org-indent-mode 1)
+            (org-indent-initialize-agent)
+            (should (memq org-indent-agent-timer timer-idle-list)))
+          (org-indent-initialize-agent)
+          (should-not org-indent-agentized-buffers)
+          (should-not (memq org-indent-agent-timer timer-idle-list)))
+      (dolist (timer (seq-difference timer-idle-list existing #'eq))
+        (when (eq (timer--function timer) #'org-indent-initialize-agent)
+          (cancel-timer timer))))))
+
 (ert-deftest org-jira/loads-its-settings-without-requesting-a-refresh ()
   (workbench-test-fresh-emacs
    '(progn

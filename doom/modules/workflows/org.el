@@ -13,6 +13,8 @@
 (defvar org-agenda-files)
 (defvar org-capture-templates)
 (defvar org-directory)
+(defvar org-indent-agent-timer)
+(defvar org-indent-agentized-buffers)
 (defvar workbench/profile)
 (defvar workbench-knot-profiles)
 (declare-function workbench-agenda-cached-status "agenda")
@@ -23,6 +25,7 @@
 (declare-function org-roam-db-sync "ext:org-roam-db")
 (declare-function org-end-of-subtree "org")
 (declare-function org-entry-get "org")
+(declare-function org-indent-initialize-agent "org-indent")
 (declare-function workbench-view-release "../tools/display")
 
 (defvar org-agenda-buffer-name)
@@ -304,6 +307,18 @@ Keep unparseable dates visible so the user can investigate."
 
 (after! org
   (setq org-agenda-custom-commands (workbench-org--agenda-commands)))
+
+(defun workbench-org--finish-indent (_buffer)
+  "Retire Org's idle agent when it has finished the last queued buffer.
+Waiting one more idle tick lets a fast reopen replace the timer handle,
+leaving its predecessor running indefinitely."
+  (when (and (boundp 'org-indent-agentized-buffers)
+             (null org-indent-agentized-buffers)
+             (timerp (bound-and-true-p org-indent-agent-timer))
+             (eq (timer--function org-indent-agent-timer) #'org-indent-initialize-agent))
+    (cancel-timer org-indent-agent-timer)))
+
+(add-hook 'org-indent-post-buffer-init-functions #'workbench-org--finish-indent)
 
 (defun workbench-org/open-weeknote ()
   "Open the current ISO week's weeknote file."
