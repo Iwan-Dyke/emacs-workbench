@@ -18,12 +18,10 @@
   "Saved layouts for terminal popups. The terminal itself is named by workspace.")
 (defvar workbench--popup-magit-configs (make-hash-table :test 'equal)
   "Saved layouts for Magit popups, independent of nested terminal layouts.")
-(defvar workbench--popup-magit-buffers (make-hash-table :test 'equal)
-  "Last Magit status buffer for each frame and workspace, even after dismissal.")
 
 (defun workbench-popup--tables ()
   "Return all tables indexed by frame and workspace."
-  (list workbench--popup-terminal-configs workbench--popup-magit-configs workbench--popup-magit-buffers))
+  (list workbench--popup-terminal-configs workbench--popup-magit-configs))
 
 (defun workbench-popup-key (&optional workspace frame)
   "Identify the popup belonging to WORKSPACE on FRAME.
@@ -105,18 +103,14 @@ A successful SHOW keeps the saved configuration for the next toggle."
 
 ;;; ── Cleanup Hooks ──────────────────────────────────────────────────────────
 
-(defun workbench-popup-clear-stale (configs showing-p &optional buffers)
-  "Forget hidden layouts in CONFIGS and dead references in BUFFERS.
-SHOWING-P checks visibility only when a saved layout exists. A buffer
-can be killed after its layout was restored."
+(defun workbench-popup-clear-stale (configs showing-p)
+  "Forget the current layout in CONFIGS if SHOWING-P reports a hidden popup."
   (let ((key (workbench-popup-key)))
     (when (and (gethash key configs) (not (funcall showing-p)))
-      (remhash key configs))
-    (when (and buffers (not (buffer-live-p (gethash key buffers))))
-      (remhash key buffers))))
+      (remhash key configs))))
 
 (defun workbench-popup-clear-frame (frame)
-  "Forget FRAME's layouts and cached buffers, including dismissed popups."
+  "Forget FRAME's saved popup layouts."
   (dolist (table (workbench-popup--tables))
     (maphash (lambda (key _value)
                (when (eq (car-safe key) frame) (remhash key table)))

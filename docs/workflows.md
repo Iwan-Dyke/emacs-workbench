@@ -264,9 +264,11 @@ need an explicit `:file`. Rendering a diagram requires `mmdc`.
 
 Use `SPC w T` or `SPC t t` for a terminal workspace. `C-t` and `SPC g g` toggle a
 full-frame terminal and Magit respectively. Each frame remembers its own
-previous layout, even when two clients share a workspace. Hiding a terminal
-leaves its process running. A terminated session can remain available as a
-transcript while a new session starts.
+previous layout, even when two clients share a workspace. Magit reuses
+the status buffer for the selected checkout. Declining repository creation
+restores the editor layout. Hiding a terminal leaves its process running.
+A terminated session can remain available as a transcript while a new
+session starts.
 
 Press `SPC a` and pause to see the profile’s default agent. Use `SPC a p`
 for its project pane. `SPC w a` resumes the AI workspace with its layout.

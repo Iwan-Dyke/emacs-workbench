@@ -184,11 +184,19 @@ test_popup_magit() {
            (workbench--popup-magit-showing-p))' \
         "nil"
 
+    assert_true "Reopening a checkout reuses the same live Magit status buffer" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (let* ((default-directory (file-name-as-directory (getenv "WORKBENCH_TEST_ROOT")))
+                  (existing (magit-get-mode-buffer (quote magit-status-mode))))
+             (workbench/toggle-popup-magit)
+             (prog1 (and (buffer-live-p existing) (eq existing (workbench--popup-magit-showing-p)))
+               (workbench/toggle-popup-magit))))'
+
     assert_true "Magit can still be dismissed after its layout is lost" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (let ((default-directory (file-name-as-directory (getenv "WORKBENCH_TEST_ROOT"))))
              (workbench/toggle-popup-magit)
-             (let ((status (workbench--popup-magit-buffer)))
+             (let ((status (workbench--popup-magit-showing-p)))
                (remhash (workbench-popup-key) workbench--popup-magit-configs)
                (workbench/toggle-popup-magit)
                (and (buffer-live-p status) (not (get-buffer-window status))))))'
