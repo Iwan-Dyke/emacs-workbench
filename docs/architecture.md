@@ -6,6 +6,13 @@ or a hook at the point of composition when a shared mechanism needs a
 policy. Prefer a plain function or a buffer-local value when there is
 only one owner.
 
+Core detects the daemon profile. The configuration then registers the
+workspaces, applies the profile and local settings, and loads the hosts.
+Keep a host's commands out of modules it calls. Pass a command to a
+renderer, return an action from a hit test, or subscribe to a provider's
+completion hook. Give each outstanding request an owner and check it again
+before publishing. A replacement buffer can have the same name.
+
 For a required helper, use `require` with the provider's relative path
 resolved from `macroexp-file-name`. This lets a file compile and load in
 isolation. Keep optional renderers behind autoloads. A `declare-function`
@@ -25,12 +32,12 @@ describes a call to the compiler without loading its implementation.
 | One response from a child process | `tools/async-eval.el` | Keyed cancellation, input, byte limit, deadline, output and cleanup. Use `:started` to register the owner before sending input and `:private t` for private replies. Adapters decode their own schemas. |
 | Small local state | `tools/profile-state.el` | Profile path, bounded literal bytes, cooperative writer lock and same-directory atomic replacement. Callers validate the complete document. |
 | Return location | `tools/workspace-navigation.el` | Each frame records destinations and origins. Session notifies it on rename or deletion and supplies the Home command. |
-| Web | `tools/web.el`, `workflows/web-workspace.el` | The tool validates explicit input and checks profile consent before calling the display function. The workflow prepares a local start page, handles workspace return and keeps browser keys local to its pages. |
+| Web | `tools/web.el`, `workflows/web-workspace.el` | The tool validates explicit input and checks profile consent before calling the display function. The workspace supplies Home, Close and Return to `web-browser.el` when attaching a page. A page belongs to one profile. |
 | Local project context | `workflows/project-context.el` | Local checkout and editor eligibility. `tools/editor-context.el` reads an editor. `ai-context.el` alone handles agent consent. |
 | Files and projects | `tools/files.el`, `workflows/coding.el` | Files resolves the selected path. Coding owns workspace creation. `files-session.el` restores the listing in its client frame. |
 | Local Git snapshot | `workflows/repos-cache.el` | The owning generation publishes a scan or status result. Repos and visible Resume buffers receive notifications. A failed scan stays stale until successful discovery. |
-| Repository totals | `workflows/repos-data.el`, `workflows/repos-render.el` | Cards count all name matches. The text heading counts visible rows. Bulk pull always checks the full snapshot and rechecks each checkout before pulling. |
-| Remote Git scheduling | `workflows/repos-queue.el` | A paced queue enforces the minimum start interval, cooldown and pull policy. Stopping a batch lets active pulls finish. |
+| Repository totals | `workflows/repos-data.el`, `workflows/repos-render.el` | The view owns its filter, search, sort and buffer-local measurement. Each dashboard supplies its own actions. Cards count all name matches. The text heading counts visible rows. Bulk pull always checks the full snapshot and rechecks each checkout before pulling. |
+| Remote Git scheduling | `workflows/repos-queue.el` | A paced queue enforces the minimum start interval, cooldown and pull policy. Stopping a batch lets active pulls finish. Progress belongs to the original buffer, even when a new dashboard opens. |
 | Shared rendering | `tools/display.el`, `tools/canvas-*.el`, `workflows/dashboard-canvas.el` | Window recovery, logical coordinates, pixel scaling, theme colours, stable row identity and resize handling. Workflows choose labels and commands. |
 
 ### Session ownership
@@ -84,14 +91,23 @@ time, including the setters needed by individually compiled files.
 resize, theme changes and teardown. Desks and buffers belong to frames.
 The camera, graph navigation and underlying dataset remain shared.
 
-`knot-geometry.el` handles traversal and projection. `knot-canvas.el`
-draws points, relationship paths and labels. `knot-live.el` streams
-solver frames and hands final cleanup back to the motion controller.
-`knot-panels.el` builds the library and inspector with the controls from
-`knot-widgets.el`. Buttons carry an action for the controller to dispatch.
-`knot-ui.el` uses an atomic text change for one panel. A drawing failure
-keeps its previous text and exposes a retry with `r`. The verified model
-survives. A text transaction cannot roll back unrelated Canvas pixels.
+The entry point loads `knot-workspace.el` only after the grant check.
+`knot-commands.el` binds actions to keys and pointer events. A catalogue
+search returns its next action after closing the minibuffer and timer, so
+clicking Search again does not nest prompts. `knot-tabs.el` arranges the
+panes and `knot-context.el` coordinates reading and return.
+`knot-questions.el` owns requests and checks replies. `knot-question-view.el`
+formats the accepted answer without initiating another query.
+
+`knot-geometry.el` handles traversal and projection. `knot-canvas.el` draws
+points, relationship paths and labels. `knot-live.el` streams solver frames
+and hands final cleanup back to the motion controller. `knot-panels.el`
+builds the library and inspector with the controls from `knot-widgets.el`.
+Buttons carry an action for the controller to dispatch. `knot-ui.el` looks up
+existing buffers without creating them. It records a successful paint only
+after the panel's atomic text change completes. A drawing failure keeps its
+previous text and exposes a retry with `r`. The verified model survives. A
+text transaction cannot roll back unrelated Canvas pixels.
 
 `tools/knot_bridge.py` builds the node, source, relationship and index
 projection from [KNOT's editor contract](../design_decisions/0084-version-the-knot-editor-boundary.md).
@@ -113,21 +129,28 @@ can start a reader. See [ADR 0088](../design_decisions/0088-ground-work-agenda-i
 
 ### Slides
 
-`slides-library.el` owns one asynchronous scan and its in-memory index per
-library. `tools/slide_library.py` walks configured folders, returning deck
-metadata and opaque revision keys for reusable text format checks.
+`slides.el` connects the workspace, library and viewer. `slides-library.el`
+owns the asynchronous scan, its revision and its cancellation token.
+`tools/slide_library.py` walks configured folders, returning deck metadata
+and opaque revision keys for reusable text format checks.
 `slides-library-watch.el` coalesces filesystem events and schedules a
-fallback scan while visible. It has no dependency on the viewer.
-See [ADR 0090](../design_decisions/0090-refresh-the-local-slide-library.md).
+fallback scan while visible. It has no dependency on the viewer. See [ADR
+0090](../design_decisions/0090-refresh-the-local-slide-library.md).
 
 The Org and Markdown readers share `slides-content.el`. They can run
 without loading the presentation renderer. `slides-typeset.el` is shared
 by page layout and charts. `slides-powerpoint.el` owns a conversion stage
-and rejects an obsolete source before publication. The library borrows
-only the verified PDF for visible thumbnails. `slides-library-tree.el`
-invalidates its folder index when the sorted catalogue changes. The
-outline and folder picker share that index. `slides-library-view.el`
-owns layout and selection. `slides-library-preview.el` owns the open deck.
+and rejects an obsolete source before publication. An immediate raster
+is painted in the current pass. Only deferred completion asks the viewer
+to paint again. `slides-viewer.el` owns deck state and navigation.
+`slides-library-preview.el` subscribes to that viewer's buffer-local
+render hook while paired. A standalone viewer needs no library.
+
+`slides-library-tree.el` owns filters, sorted rows and the visible outline.
+Changing the sort invalidates the folder index. `slides-library-view.el`
+owns layout and selection and passes the current width and page positions
+to `slides-thumbnails.el`. Resetting the outline drops those positions and
+releases the preview cache. Only a verified PDF supplies thumbnails.
 
 `slides-export.el` stages native PNGs. The viewer supplies a check for
 the original buffer, deck and preview permission. The exporter runs it
@@ -137,8 +160,13 @@ buffers and lifetimes.
 
 ### PACE
 
-`command-centre.el` retains the refresh owner. Both that owner and the
-standalone Jira timer use `workbench-jira-refresh-consumer` to bind replies
+`command-centre.el` installs the dashboard mode and connects the board
+keymap to Delivery. `command-centre-session.el` owns the dashboard
+snapshot, refresh token and periodic timer. Killing the buffer or changing
+its major mode releases that ownership. `command-centre-refresh.el`
+coordinates both blocking and asynchronous reads. A superseded response
+cannot replace a newer dashboard. Both the dashboard and the standalone
+Jira timer use `workbench-jira-refresh-consumer` to bind replies
 to the daemon profile, project, user and team. The check runs before the
 shared cache and its Org export hook. Request numbers still determine which
 fields can supersede an earlier result. `delivery-data.el` passes
@@ -154,8 +182,11 @@ dates. An explicit resolution timestamp takes precedence over a day
 query, then verified account history, then a seven-day query. These
 indexes expire with the projection and never outlive a refresh.
 
-`delivery-selection.el` owns selection, visible ticket order and week disclosure.
-`delivery-input.el` translates keys, gestures and clicks into controller commands.
+`delivery-session.el` publishes the displayed model and owns plan and
+evidence reads. `delivery-selection.el` keeps the current projection,
+selection, visible ticket order and week disclosure in the buffer.
+Canvas hit tests return data. `delivery-input.el` translates keys,
+gestures and clicks into controller commands.
 `delivery-labels.el` formats evidence, capacity and unknown states for both views.
 `delivery-text-core.el` provides shared rows to the text, ticket, list and People views.
 `delivery-header.el` measures ticket text before allocating a Canvas image.
@@ -165,13 +196,16 @@ See [delivery rules](delivery.md) for metric definitions.
 
 ### Resume and local Feature links
 
-`project-links.el` registers settings and autoloads. `links-resume.el` and
-`links-feature.el` each supply a model and refresh function to
-`links-view.el`. `links-panel.el` redraws a snapshot without reading
-documents. `links-location.el` checks a destination both before switching
-workspaces and after visiting. `trace-view.el` delegates navigation to
-`trace.el` so path, buffer and window ownership can be rechecked at the
-last moment. See [setup and shortcuts](project-links.md).
+`project-links.el` declares settings. `doom/config.el` registers the lazy
+commands so the settings module never needs either consumer.
+`links-resume.el` and `links-feature.el` each supply a model and refresh
+function to `links-view.el`. `links-panel.el` redraws a snapshot without
+reading documents. `links-location.el` checks a destination both before
+switching workspaces and after visiting. `trace-view.el` keeps the displayed
+rows, watched buffers and selection together. A loading notice preserves the
+retry location. A failure clears obsolete results and watches. `trace.el`
+supplies a navigation callback that rechecks path, buffer and window
+ownership at the last moment. See [setup and shortcuts](project-links.md).
 
 ### Local code maps
 
@@ -240,9 +274,25 @@ python3 -I test/architecture/boundaries.py "$out"
 ```
 
 The map reads Lisp forms without starting Doom. `modules.csv` lists
-files and groups of mutually reachable modules. `edges.csv` counts
-cross-file calls. `calls.csv` gives the caller and the start line of
-its definition. `definitions.csv` lists size and distinct direct callers.
+files and groups of mutually reachable modules. Each nonempty group ID
+applies within its own column. The three columns cover successively more
+dependencies.
+
+| Column | Edges included |
+| --- | --- |
+| `cycle_group` | Direct calls across module files |
+| `control_cycle_group` | Direct calls plus callbacks, loads, deferred registrations, hook publications and subscriptions, and writes to another module's state |
+| `reference_cycle_group` | All of the above plus reads of named variables and record slots |
+
+One group can include several overlapping loops. The guard reports each
+distinct group once, at the first layer where it appears. Follow the
+caller and target columns in the evidence files to locate the return path.
+The composition file `doom/config.el` is inventoried separately and is
+outside these module groups.
+
+`edges.csv` counts cross-file calls. `calls.csv` gives the caller and the
+start line of its definition. `definitions.csv` lists size and distinct
+direct callers.
 
 `owners.csv` records initialized variables and struct slots. A bare
 `defvar` in a consumer declares an existing variable. `state.csv` records
@@ -250,17 +300,32 @@ references, recognized writes, subscriptions and publications. A reference
 can be the target of a write. `callbacks.csv` includes named function
 references and common quoted callbacks, including wiring in `doom/config.el`.
 `loads.csv` follows literal relative `load!` paths and named Workbench
-`require` dependencies to their providers. It includes conditional loads.
-Treat these as possible dependencies. They do not prove execution.
+`require` dependencies to their providers. It resolves `autoload` by
+command definition and `with-eval-after-load` by feature. These include
+conditional registrations. They do not prove that the provider ran at startup.
 
 The guard rejects duplicate owners, upward tool dependencies, extra
-publishers, unauthorized critical writers and new direct cycles. The three
-existing controller groups may shrink. Transitive layer checks include
-callbacks and loads. Canvas Draw and PNG export must work without loading
-the display lifecycle. Runtime aliases, computed paths, generated code,
-mutation through a local binding,
-and callbacks selected from data can escape this inventory. Use
-[behaviour tests](testing-strategy.md) to check those paths.
+publishers, unauthorized critical writers and multi-file cycles in any of the
+three columns. Transitive layer checks include callbacks and loads. Canvas
+Draw and PNG export must work without loading the display lifecycle. Runtime
+aliases, computed paths, generated code, mutation through a local binding and
+callbacks selected from data can escape this inventory. Use [behaviour
+tests](testing-strategy.md) to check those paths.
+
+For an independent view with [Chiasmus](code-maps.md), run `just setup-trace`
+once and then `just test-trace`. The following commands write local graph
+data to the same temporary directory.
+
+```sh
+bin/workbench trace --explore > "$out/checkout.json"
+(cd doom/modules && ../../bin/workbench trace --explore) > "$out/modules.json"
+```
+
+Use the module scope for Lisp comparisons. In each graph, `edges` indexes
+`nodes`, whose first element indexes `scope`. Ignore same-file pairs when
+checking file cycles. Keep `possible` separate. Inspect both definitions
+before acting on a match. A method such as `dict.update` can look like
+a call to a local function named `update`.
 
 The strict compiler runs one batch process per module using the test
 helper. This catches missing declarations and macros before a combined
