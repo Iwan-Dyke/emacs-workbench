@@ -15,6 +15,12 @@ import tempfile
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
+# -IS excludes both the deck and the installed script directory. Only the
+# latter owns code used by this worker.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from slide_pictures import Pictures, visible_picture
+
 MAX_PAGES = 1500
 MAX_XML = 64 * 1024 * 1024
 MAX_INPUT = 512 * 1024 * 1024
@@ -48,22 +54,35 @@ def paragraph_text(paragraph):
     return clean("".join(parts))
 
 
-def slide_text(slide, number):
+def slide_text(slide, number, picture=None):
     """Take text from visible shapes and tables, never from notes or comments."""
     title = ""
     lines = []
+    pictures = []
+    page = {}
 
     def visit(node):
         nonlocal title
-        for shape in node:
+        for index, shape in enumerate(node):
             name = shape.tag.rsplit("}", 1)[-1]
-            if name not in ("grpSp", "sp", "graphicFrame", "cxnSp"):
+            if name not in ("grpSp", "sp", "graphicFrame", "cxnSp", "pic"):
                 continue
             properties = shape.find("./*/{*}cNvPr")
             if properties is not None and properties.get("hidden", "").lower() in ("1", "true", "on"):
                 continue
             if name == "grpSp":
                 visit(shape)
+                continue
+            if name == "pic":
+                # Nested groups have their own transforms. Bound the cost of
+                # checking overlaps on complex slides, even for invalid media.
+                if picture:
+                    image = (node is tree and len(tree) <= 512 and len(pictures) < 4
+                             and picture(shape, tree[index+1:]))
+                    if image:
+                        pictures.append(image)
+                    else:
+                        page["picturesOmitted"] = True
                 continue
             parts = []
             for paragraph in shape.iterfind(".//{*}p"):
@@ -81,12 +100,16 @@ def slide_text(slide, number):
         visit(tree)
     if not title and lines and len(lines[0]) <= 100:
         title = lines.pop(0)
+    if pictures:
+        page["pictures"] = pictures
+        if not title and not lines:
+            page["pictureOnly"] = True
     if not title and not lines:
         lines.append("No readable slide text. Use a rendered preview for this page.")
-    return {"title": title or f"Slide {number}", "body": "\n".join(lines)}
+    return dict(page, title=title or f"Slide {number}", body="\n".join(lines))
 
 
-def read_package(path):
+def read_package(path, pictures=None):
     """Follow the presentation relationships in order, including re-ordered slides."""
     with ZipFile(path) as archive:
         entries = archive.infolist()
@@ -112,6 +135,7 @@ def read_package(path):
         # documents with active content or relationships to external media.
         safe = True
         targets = {}
+        assets = {}
         for name in archive.namelist():
             if name.lower().endswith("vbaproject.bin"):
                 safe = False
@@ -127,9 +151,13 @@ def read_package(path):
                 elif name == "ppt/_rels/presentation.xml.rels" and kind == "slide":
                     targets[rel.attrib["Id"]] = posixpath.normpath(
                         posixpath.join("/ppt", target)).lstrip("/")
+                elif pictures and kind == "image" and rel.get("Id"):
+                    assets[name, rel.get("Id")] = target
 
         pages = []
-        order = xml("ppt/presentation.xml").findall("./{*}sldIdLst/{*}sldId")
+        presentation = xml("ppt/presentation.xml")
+        bounds = presentation.find("./{*}sldSz")
+        order = presentation.findall("./{*}sldIdLst/{*}sldId")
         if not order or len(order) > MAX_PAGES:
             raise DeckError("limits" if order else "invalid")
         for entry in order:
@@ -141,7 +169,13 @@ def read_package(path):
             slide = xml(name)
             if slide.get("show", "1").lower() not in ("1", "true", "on"):
                 continue
-            pages.append(slide_text(slide, len(pages) + 1))
+            rels = "ppt/slides/_rels/" + posixpath.basename(name) + ".rels"
+
+            def picture(shape, above):
+                key = visible_picture(shape, bounds, above)
+                return pictures.copy(archive, assets.get((rels, key), ""))
+
+            pages.append(slide_text(slide, len(pages) + 1, picture if pictures else None))
         if not pages:
             raise DeckError("hidden")
         return pages, safe
@@ -191,7 +225,7 @@ def render(source, folder):
     return int(match[1]), pdf
 
 
-def prepare(file, output, graphics=False, approved=None):
+def prepare(file, output, graphics=False, approved=None, pictures=False):
     """Extract text by default. Only a one-open approval can launch Office."""
     path = Path(file)
     ext = path.suffix.lower()
@@ -218,7 +252,10 @@ def prepare(file, output, graphics=False, approved=None):
 
     pages, safe = None, True
     if ext in (".pptx", ".ppsx"):
-        pages, safe = read_package(path)
+        # A request for pictures never grants Office permissions. Full renders
+        # supply their own images and need no additional copies of the media.
+        previews = Pictures(output) if pictures is True and approved is None else None
+        pages, safe = read_package(path, previews)
     else:
         with path.open("rb") as source:
             if source.read(8) != bytes.fromhex("d0cf11e0a1b11ae1"):
@@ -251,13 +288,19 @@ def prepare(file, output, graphics=False, approved=None):
     if not pages:
         raise DeckError(fallback)
     verify_source()
+    if fallback and approved is not None and pictures is True:
+        # A failed upgrade must not turn a useful picture preview into titles.
+        # Only this exceptional path reads the package twice.
+        pages, _ = read_package(path, Pictures(output))
+        verify_source()
     return {"slides": pages, "fallback": fallback}
 
 
 if __name__ == "__main__":
     try:
         request = json.load(sys.stdin)
-        result = prepare(request["file"], Path.cwd(), request.get("graphics"), request.get("approved"))
+        result = prepare(request["file"], Path.cwd(), request.get("graphics"), request.get("approved"),
+                         request.get("pictures"))
     except DeckError as exc:
         result = {"error": str(exc)}
     except (BadZipFile, ET.ParseError, ValueError, TypeError, RuntimeError, LookupError, OSError):

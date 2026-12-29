@@ -1,6 +1,7 @@
 """Synthetic presentations for both isolated unit and live Doom tests."""
 import json
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -8,11 +9,13 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
+import zlib
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(TOOLS))
 import slide_library as library
+import slide_pictures as pictures
 import slide_powerpoint as powerpoint
 
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -22,7 +25,21 @@ DRAWING = "http://schemas.openxmlformats.org/drawingml/2006/main"
 OFFICE = "application/vnd.openxmlformats-officedocument.presentationml"
 
 
-def presentation(path, *, hidden=False, media=False, active=False, target="slides/slide1.xml"):
+def chart_png(width=480, height=270):
+    """A tiny synthetic bar chart. Use the same bytes in Emacs and the reader."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    raw = b"".join(b"\0" + b"\x12\x27\x39" * 24 +
+                   b"\x49\xcf\xb4" * span + b"\x12\x27\x39" * (456 - span)
+                   for span in (0, 210, 0, 410, 0, 305, 0, 130, 0) for _ in range(30))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def presentation(path, *, hidden=False, media=False, active=False, target="slides/slide1.xml",
+                 picture=None, picture_target="../media/plot.png", crop="", hidden_picture=False,
+                 overlay=""):
     """Create a synthetic OOXML deck for both the reader and real Impress."""
     path.parent.mkdir(exist_ok=True, parents=True)
     with ZipFile(path, "w") as deck:
@@ -32,6 +49,7 @@ def presentation(path, *, hidden=False, media=False, active=False, target="slide
             <Types xmlns="{PKG}/content-types">
               <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
               <Default Extension="xml" ContentType="application/xml"/>
+              <Default Extension="png" ContentType="image/png"/>
               <Override PartName="/ppt/presentation.xml" ContentType="{OFFICE}.presentation.main+xml"/>
               {pages}
             </Types>""")
@@ -49,8 +67,27 @@ def presentation(path, *, hidden=False, media=False, active=False, target="slide
               <Relationship Id="B" Target="/ppt/slides/slide2.xml" Type="{REL}/slide"/>
               <Relationship Id="C" Target="slides/slide3.xml" Type="{REL}/slide"/>
             </Relationships>""")
+        if picture is not None:
+            deck.writestr("ppt/media/plot.png", picture)
+            deck.writestr("ppt/media/unused.png", b"Never extract unrelated media")
         for i, label in enumerate(["Platform", "Station", "Private rehearsal"], start=1):
             show = "0" if hidden or i == 3 else "1"
+            art = ""
+            if picture is not None:
+                dest = picture_target if i != 3 else "../media/private.png"
+                deck.writestr(f"ppt/slides/_rels/slide{i}.xml.rels", f"""
+                    <Relationships xmlns="{PKG}/relationships">
+                      <Relationship Id="Img" Target="{dest}" Type="{REL}/image"/>
+                    </Relationships>""")
+                if i == 3:
+                    deck.writestr("ppt/media/private.png", chart_png())
+                art = f"""<p:pic xmlns:r="{REL}">
+                  <p:nvPicPr><p:cNvPr name="Chart" id="4" hidden="{int(hidden_picture)}"/>
+                    <p:cNvPicPr/><p:nvPr/></p:nvPicPr>
+                  <p:blipFill><a:blip r:embed="Img"/>{crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill>
+                  <p:spPr><a:xfrm><a:off x="5860000" y="1500000"/>
+                    <a:ext cx="5400000" cy="3037500"/></a:xfrm>
+                    <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"""
             deck.writestr(f"ppt/slides/slide{i}.xml", f"""
                 <p:sld xmlns:p="{PRESENTATION}" xmlns:a="{DRAWING}" show="{show}"><p:cSld><p:spTree>
                   <p:sp><p:nvSpPr><p:cNvPr name="Title" id="1"/><p:cNvSpPr/>
@@ -62,6 +99,7 @@ def presentation(path, *, hidden=False, media=False, active=False, target="slide
                     <a:r><a:t>{i}</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp>
                   <p:sp><p:nvSpPr><p:cNvPr hidden="1"/></p:nvSpPr>
                     <p:txBody><a:p><a:r><a:t>Private shape</a:t></a:r></a:p></p:txBody></p:sp>
+                  {art}{overlay}
                 </p:spTree></p:cSld></p:sld>""")
         deck.writestr("ppt/notesSlides/notesSlide2.xml", "<p><t>Speaker secret</t></p>")
         if media:
@@ -230,6 +268,73 @@ class Slides(unittest.TestCase):
                 with self.assertRaisesRegex(powerpoint.DeckError, "trust"):
                     powerpoint.prepare(legacy, self.output, True)
 
+    def test_embedded_preview_uses_only_visible_slide_pictures_without_office(self):
+        png = chart_png()
+        presentation(self.source, picture=png)
+        with patch.object(powerpoint, "render", side_effect=AssertionError):
+            deck = powerpoint.prepare(self.source, self.output, True, pictures=True)
+        self.assertEqual(deck["fallback"], "trust")
+        self.assertEqual([s["body"] for s in deck["slides"]], ["Line 2", "Line 1"])
+        self.assertEqual([s["pictures"] for s in deck["slides"]], [["art-1.png"], ["art-1.png"]])
+        self.assertEqual(list(self.output.iterdir()), [self.output / "art-1.png"])
+        self.assertEqual((self.output / "art-1.png").read_bytes(), png)
+
+    def test_unsupported_pictures_cannot_escape_or_replace_text(self):
+        for options in [dict(picture=b"<svg/>"), dict(picture=chart_png()[:-8]),
+                        dict(picture=chart_png(40000, 40000)),
+                        dict(crop='<a:srcRect l="1000"/>'), dict(hidden_picture=True),
+                        dict(picture_target="../media/missing.jpeg"),
+                        dict(overlay="<p:grpSp/>"),
+                        dict(overlay='<p:sp><p:spPr><a:xfrm><a:off x="6000000" y="1600000"/>'
+                                     '<a:ext cx="700000" cy="200000"/></a:xfrm></p:spPr></p:sp>'),
+                        dict(picture_target="../../ppt/media/plot.png"),
+                        dict(picture_target="https://example.invalid/plot.png"),
+                        dict(picture_target="file:///tmp/plot.png")]:
+            with self.subTest(options=list(options)):
+                presentation(self.source, **dict({"picture": chart_png()}, **options))
+                deck = powerpoint.prepare(self.source, self.output, True, pictures=True)
+                self.assertFalse(any(s.get("pictures") for s in deck["slides"]))
+                self.assertEqual(deck["slides"][0]["body"], "Line 2")
+                self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_picture_only_page_and_missing_art_have_distinct_results(self):
+        slide = powerpoint.ET.fromstring("<sld><cSld><spTree><pic/></spTree></cSld></sld>")
+        first = powerpoint.slide_text(slide, 1, lambda *_: "art-1.png")
+        self.assertTrue(first["pictureOnly"])
+        self.assertEqual(first["pictures"], ["art-1.png"])
+        self.assertNotIn("picturesOmitted", first)
+        self.assertTrue(powerpoint.slide_text(slide, 1, lambda *_: None)["picturesOmitted"])
+
+    def test_jpeg_header_and_total_picture_budget(self):
+        # APP0 and a progressive frame, with dimensions in height/width order.
+        header = bytes.fromhex("ffd8 ffe0 0004 0000 ffc2 000b 08 00c0 0140 01 011100 ffda 0008 010100003f00 00 ffd9")
+        self.assertEqual(pictures.dimensions(header, "jpg"), (320, 192))
+        self.assertEqual(pictures.dimensions(header[:-2], "jpeg"), (0, 0))
+        with ZipFile(self.root / "images.zip", "w") as archive:
+            archive.writestr("ppt/media/file.JPG", header)
+            archive.writestr("ppt/media/another.JPG", header)
+            store = pictures.Pictures(self.output)
+            store.remaining = len(header)
+            self.assertEqual(store.copy(archive, "/ppt/media/file.JPG"), "art-1.jpg")
+            self.assertEqual(store.copy(archive, "../media/file.JPG"), "art-1.jpg")
+            self.assertIsNone(store.copy(archive, "../media/another.JPG"))
+            self.assertEqual(store.remaining, 0)
+
+    def test_failed_trusted_upgrade_preserves_local_art_and_body(self):
+        presentation(self.source, picture=chart_png())
+        with patch.object(powerpoint, "render", side_effect=powerpoint.DeckError("render")):
+            deck = powerpoint.prepare(self.source, self.output, True, approval(self.source), True)
+        self.assertEqual(deck["fallback"], "render")
+        self.assertEqual(deck["slides"][0]["pictures"], ["art-1.png"])
+        self.assertEqual(deck["slides"][0]["body"], "Line 2")
+        self.assertEqual(list(self.output.iterdir()), [self.output / "art-1.png"])
+
+    def test_picture_reads_require_a_graphical_client(self):
+        presentation(self.source, picture=chart_png())
+        deck = powerpoint.prepare(self.source, self.output, True)
+        self.assertNotIn("pictures", deck["slides"][0])
+        self.assertEqual(list(self.output.iterdir()), [])
+
     def test_only_the_confirmed_revision_can_run_office(self):
         presentation(self.source)
         previous = approval(self.source)
@@ -340,6 +445,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--fixture":
         directory = Path(sys.argv[2]).resolve()
         for name in ("Planning", "Reviews"):
-            presentation(directory / name / "Evening service.pptx")
+            presentation(directory / name / "Evening service.pptx", picture=chart_png())
+        (directory / "chart.png").write_bytes(chart_png())
     else:
         unittest.main()
