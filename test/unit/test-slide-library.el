@@ -26,6 +26,22 @@
   (workbench-slide-library--receive workbench-slide-library--scan
                                     (list :rows (vconcat rows) :unavailable 0)))
 
+(ert-deftest slide-library/header-follows-the-current-library-keymap ()
+  (workbench-test-with-library
+    (let ((workbench-panel--hits nil) clicked)
+      (use-local-map (copy-keymap (current-local-map)))
+      (cl-letf (((symbol-function 'workbench-canvas-box) #'ignore)
+                ((symbol-function 'workbench-canvas-path) #'ignore)
+                ((symbol-function 'workbench-canvas-disc) #'ignore)
+                ((symbol-function 'workbench-canvas-label-at) #'ignore)
+                ((symbol-function 'workbench-slide-library-add)
+                 (lambda () (ert-fail "Called the stale binding"))))
+        (workbench-slide-library--paint nil 980 "Local")
+        (should (length= workbench-panel--hits 1))
+        (local-set-key "a" (lambda () (interactive) (setq clicked t)))
+        (funcall (nth 4 (car workbench-panel--hits)))
+        (should clicked)))))
+
 (ert-deftest slide-library/commands-cannot-erase-an-unrelated-editor ()
   (with-temp-buffer
     (insert "Unsaved work")

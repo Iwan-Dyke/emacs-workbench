@@ -34,10 +34,6 @@
 (defvar-local workbench-slide-library--offset 0)
 (defvar-local workbench-slide-library--total 0 "Number of navigable rows, including folders and pages.")
 
-(declare-function workbench-slide-library-add "slides-library")
-(declare-function workbench-slide-library-search "slides-library")
-(declare-function workbench-slide-library-filter "slides-library")
-
 (defun workbench-slide-library--check-buffer ()
   "Never replace an editor when a library command is invoked via M-x."
   (unless (derived-mode-p 'workbench-slide-library-mode)
@@ -46,19 +42,22 @@
 (defun workbench-slide-library--columns ()
   (max 12 (- (workbench-panel-columns (workbench-view-window (current-buffer)) 151) 3)))
 
+(defun workbench-slide-library--run-key (key)
+  "Follow the library's local KEY at click time, including local overrides."
+  (workbench-slide-library--check-buffer)
+  (let ((command (lookup-key (current-local-map) key)))
+    (when (commandp command) (call-interactively command))))
+
 (defun workbench-slide-library--paint (brush width summary)
   "Use the same responsive, theme-aware summary as the Repos workspace."
-  (let* ((actions (cond ((and (null workbench-slide-library--roots) (> width 475))
-                         '(("a  Add folder" . workbench-slide-library-add)))
-                        ((> width 900) `(("/  Search" . workbench-slide-library-search)
-                                         (,(if (workbench-slide-library--tree-p) "t  All files" "t  Tree")
-                                          . workbench-slide-library-toggle-list)
-                                         ("f  Folder" . workbench-slide-library-filter)
-                                         ("a  Add folder" . workbench-slide-library-add)))
-                        ((> width 745) '(("/  Search" . workbench-slide-library-search)
-                                         ("f  Folder" . workbench-slide-library-filter)
-                                         ("a  Add folder" . workbench-slide-library-add)))
-                        ((> width 475) '(("/  Search" . workbench-slide-library-search)))))
+  (let* ((actions (and (> width 475)
+                       (if (not workbench-slide-library--roots)
+                           '(("a" . "Add folder"))
+                         (append '(("/" . "Search"))
+                                 (when (> width 900)
+                                   (list (cons "t" (if (workbench-slide-library--tree-p)
+                                                      "All files" "Tree"))))
+                                 (when (> width 745) '(("f" . "Folder") ("a" . "Add folder")))))))
          (left (- width (* 127 (length actions)) 4)))
     ;; A stack of three slides.
     (workbench-canvas-box brush 5 27 47 35 :line 5)
@@ -68,10 +67,10 @@
     (workbench-canvas-disc brush 29 26 3 :bg)
     (workbench-canvas-label-at brush 2 "Slide library" 82 27 (- left 92) :fg)
     (workbench-canvas-label-at brush 1 summary 82 55 (- left 92) :muted)
-    (cl-loop for (text . action) in actions for x from left by 127
+    (cl-loop for (key . label) in actions for x from left by 127
              do (workbench-canvas-box brush x 20 117 40 :card 8 :line)
-             (workbench-canvas-label-at brush 3 text (+ x 4) 40 109 :fg 'centre)
-             (workbench-panel-hit x 20 117 40 action))
+             (workbench-canvas-label-at brush 3 (concat key "  " label) (+ x 4) 40 109 :fg 'centre)
+             (workbench-panel-hit x 20 117 40 (apply-partially #'workbench-slide-library--run-key key)))
     (workbench-canvas-box brush 4 82 (- width 8) 1 :line)))
 
 (defun workbench-slide-library--location (dir root)
