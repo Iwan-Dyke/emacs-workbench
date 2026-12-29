@@ -300,7 +300,7 @@ def delta(data, known):
                 data[table][key] = None
 
 
-def snapshot(root, request):
+def snapshot_reply(root, request):
     current = client.snapshot(root, request.get("signature"))
     if current is None:
         return {"state": "unchanged"}
@@ -345,7 +345,7 @@ def run(request):
                 sys.path.pop(0)
             return agenda(client, path, request)
         if request["op"] == "snapshot":
-            return snapshot(path, request)
+            return snapshot_reply(path, request)
         if request["op"] in ("create", "save"):
             return write(path, request)
         return {"error": "Unsupported operation"}

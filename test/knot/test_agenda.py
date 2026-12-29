@@ -39,7 +39,7 @@ class TestAgenda(unittest.TestCase):
         self.assertNotIn(str(self.root), result.stdout)
         return json.loads(result.stdout)
 
-    def update(self, response, item, command, **fields):
+    def send_decision(self, response, item, command, **fields):
         return self.send("agenda_update", **(dict(expected=response["expected"], id=item["id"],
                             revision=item["revision"], command=command) | fields))
 
@@ -61,16 +61,16 @@ class TestAgenda(unittest.TestCase):
         self.assertEqual((12, 3), (row["page"], row["line"]))
         self.assertTrue(row["quote"].startswith("I’ll"))
         self.assertNotIn("Other business", str(snapshot))
-        focus = self.update(snapshot, row, "focus")
-        self.assertEqual("conflict", self.update(snapshot, row, "complete")["state"])
-        self.assertEqual(focus["expected"], self.update(focus, row, "focus")["expected"])
-        done = self.update(focus, row, "complete")
+        focus = self.send_decision(snapshot, row, "focus")
+        self.assertEqual("conflict", self.send_decision(snapshot, row, "complete")["state"])
+        self.assertEqual(focus["expected"], self.send_decision(focus, row, "focus")["expected"])
+        done = self.send_decision(focus, row, "complete")
         self.assertEqual(done, self.send())
         body = read_note(self.root, CHECKLIST)["body"]
         self.assertIn("- [x] Done · Focus · Send the revised launch brief", body)
         self.assertNotIn("I’ll", body)
         self.assertEqual(2, len(note_history(self.root, CHECKLIST)))
-        reopened = self.update(done, row, "reopen")
+        reopened = self.send_decision(done, row, "reopen")
         self.assertEqual("open", next(r for r in reopened["items"] if r["id"] == row["id"])["status"])
         self.assertEqual(initial, {n["note"]: n["revision"] for n in list_notes(self.root)
                                    if n["note"] != CHECKLIST})
@@ -80,11 +80,11 @@ class TestAgenda(unittest.TestCase):
         current = self.send()
         row = next(r for r in current["items"] if r["status"] == "review")
         for command in ("complete", "focus", "invent"):
-            self.assertIn("error", self.update(current, row, command))
-        skipped = self.update(current, row, "dismiss")
-        restored = self.update(skipped, row, "reopen")
-        accepted = self.update(restored, row, "accept")
-        later = self.update(accepted, row, "later")
+            self.assertIn("error", self.send_decision(current, row, command))
+        skipped = self.send_decision(current, row, "dismiss")
+        restored = self.send_decision(skipped, row, "reopen")
+        accepted = self.send_decision(restored, row, "accept")
+        later = self.send_decision(accepted, row, "later")
         final = next(r for r in later["items"] if r["id"] == row["id"])
         self.assertEqual(("open", "later"), (final["status"], final["priority"]))
         self.assertEqual(later, self.send())
@@ -95,13 +95,13 @@ class TestAgenda(unittest.TestCase):
         page(self.root, 1, "Original", rows, page_id=pid)
         original = self.send()
         row, = original["items"]
-        done = self.update(original, row, "complete")
+        done = self.send_decision(original, row, "complete")
         page(self.root, 4, "Reordered", [("commitment", "Send checklist", row["quote"], row["why"])],
              page_id=pid, ink="edited")
         updated = self.send()
         changed, = updated["items"]
         self.assertEqual((row["id"], "done", 4), (changed["id"], changed["status"], changed["page"]))
-        self.assertEqual("conflict", self.update(done, row, "reopen")["state"])
+        self.assertEqual("conflict", self.send_decision(done, row, "reopen")["state"])
         self.assertEqual(updated, self.send())
 
     def test_malformed_source_marker_cannot_create_an_item(self):
@@ -135,7 +135,7 @@ class TestAgenda(unittest.TestCase):
         populate(self.root)
         initial = self.send()
         item = next(i for i in initial["items"] if i["status"] == "open")
-        confirmed = self.update(initial, item, "later")
+        confirmed = self.send_decision(initial, item, "later")
         real = text_client.save
 
         def race(root, note, body, **kwargs):

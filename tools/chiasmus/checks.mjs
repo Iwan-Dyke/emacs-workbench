@@ -41,15 +41,41 @@ test("cross-file paths use the real Chiasmus graph engine", async () => {
   const { paths } = await run("path", {from:"preview", to:"excerpt"});
   assert.deepEqual(paths, ["[preview,snapshot,excerpt]"]);
 });
-test("collection methods do not link the Workbench graph and KNOT Questions adapters", async () => {
-  const inputs = ["graph.mjs", "../knot_questions.cjs"].map(path => ({
+// Exercise the actual files with Chiasmus. A unique local helper name can
+// attract unrelated method calls in another file.
+async function workbenchLinks(paths) {
+  const inputs = paths.map(path => ({
     path, content: readFileSync(join(import.meta.dirname, path), "utf8")
   }));
   const graph = await extractGraph(inputs);
-  const {nodes, edges} = explore([graph], inputs.map(input => input.path));
-  for (const file of [0, 1]) assert.ok(edges.some(([a]) => nodes[a][0] === file));
-  for (const [a, b] of edges)
-    assert.equal(nodes[a][0], nodes[b][0], nodes[a][2] + " → " + nodes[b][2]);
+  const {nodes, edges} = explore([graph], paths);
+  for (const file of paths.keys())
+    assert.ok(edges.some(([a]) => nodes[a][0] === file), paths[file]);
+  return new Set(edges.map(([a, b]) => [nodes[a][0], nodes[b][0]])
+    .filter(([a, b]) => a !== b).map(([a, b]) => paths[a] + " → " + paths[b]));
+}
+test("collection methods do not link the Workbench graph and KNOT Questions adapters", async () => {
+  assert.deepEqual(await workbenchLinks(["graph.mjs", "../knot_questions.cjs"]), new Set());
+});
+test("KNOT bridge calls Agenda without linking back through dict.update or client.snapshot", async () => {
+  const bridge = "../knot_bridge.py", agenda = "../knot_agenda.py", fixture = "../../test/knot/test_agenda.py";
+  const links = await workbenchLinks([bridge, agenda, fixture]);
+  assert.ok(links.has(bridge + " → " + agenda));
+  for (const link of links) {
+    assert.ok(!link.endsWith(" → " + fixture), link);
+    assert.notEqual(link, agenda + " → " + bridge);
+  }
+});
+test("KNOT journeys never call back into the runner", async () => {
+  const files = ["e2e", "agenda-e2e", "mouse", "benchmark", "journey-helpers"]
+    .map(name => "../../test/knot/" + name + ".el");
+  const links = await workbenchLinks(files);
+  assert.ok(links.has(files[0] + " → " + files[1]));
+  for (const journey of files.slice(1, -1)) assert.ok(links.has(journey + " → " + files.at(-1)));
+  for (const link of links) {
+    assert.ok(!link.endsWith(" → " + files[0]), link);
+    assert.ok(!link.startsWith(files.at(-1) + " → "), link);
+  }
 });
 test("a hook is labelled separately from its installer", async () => {
   assert.deepEqual(await run("callers", {target:"revoke"}), ["hook/delete-frame-functions"]);
