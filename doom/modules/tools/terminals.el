@@ -100,11 +100,6 @@ Defer vterm initialization until after display for accurate dimensions."
     (and (workbench--terminal-buffer-p buf workbench--popup-terminal-role)
          (get-buffer-window buf (selected-frame)))))
 
-(defun workbench--popup-terminal-primary-window ()
-  "Return the best window to return focus to after dismissing the popup.
-Delegates to the shared popup infrastructure."
-  (workbench-popup-primary-window))
-
 (defun workbench/toggle-popup-terminal ()
   "Toggle a full-frame project shell scoped to the current workspace.
 Each workspace maintains its own terminal and layout state independently.

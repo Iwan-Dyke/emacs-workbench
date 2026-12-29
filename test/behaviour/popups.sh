@@ -74,6 +74,31 @@ test_popup_terminal() {
                                       (zerop (buffer-size))))))
                  (when (buffer-live-p editor) (kill-buffer editor))))))'
 
+    assert_true "Ctrl-t from a tool restores both panes and selects the editor at its saved point" \
+        '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+           (save-window-excursion
+             (let ((tool (generate-new-buffer " *popup tool*"))
+                   (editor (generate-new-buffer " *popup editor*")))
+               (unwind-protect
+                   (progn
+                     (delete-other-windows)
+                     (switch-to-buffer tool)
+                     (special-mode)
+                     (evil-normal-state)
+                     (with-current-buffer editor
+                       (emacs-lisp-mode)
+                       (insert ";; synthetic split")
+                       (goto-char 6))
+                     (set-window-buffer (split-window-below) editor)
+                     (execute-kbd-macro (kbd "C-t"))
+                     (and (derived-mode-p (quote vterm-mode))
+                          (progn (execute-kbd-macro (kbd "C-t"))
+                                 (and (eq (window-buffer) editor)
+                                      (= 6 (window-point))
+                                      (get-buffer-window tool) t))))
+                 (kill-buffer tool)
+                 (kill-buffer editor)))))'
+
     assert_true "a retained vterm transcript survives shell restart" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (let* ((vterm-kill-buffer-on-exit nil)

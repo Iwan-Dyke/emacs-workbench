@@ -616,44 +616,28 @@ saved window config and signals user-error so the user sees a clean message."
 
 ;;; ── Primary window selection ───────────────────────────────────────────────
 
-(ert-deftest popup-terminal/primary-window-prefers-non-dedicated ()
-  "Primary window finder skips dedicated windows (e.g. Treemacs)."
-  ;; In batch Emacs we only have one window, so we test the function's logic
-  ;; by checking it returns the selected window when it's not dedicated
-  (let ((win (selected-window)))
-    (set-window-dedicated-p win nil)
-    (with-current-buffer (get-buffer-create "*test-code*")
-      (set-window-buffer win (current-buffer))
-      (should (eq (workbench--popup-terminal-primary-window) win)))
-    (kill-buffer "*test-code*")))
-
-(ert-deftest popup-terminal/primary-window-skips-vterm-buffers ()
-  "Primary window finder skips windows showing vterm buffers (AI panes)."
-  (let ((win (selected-window))
-        (buf (get-buffer-create "*project-kiro:test*")))
-    (unwind-protect
-        (progn
-          (set-window-buffer win buf)
-          (set-window-dedicated-p win nil)
-          ;; Since this is the only window, primary-window falls back to selected
-          ;; but would not PREFER it. With one window there's no alternative.
-          (let ((result (workbench--popup-terminal-primary-window)))
-            ;; Should still return a window (fallback)
-            (should (window-live-p result))))
-      (kill-buffer buf))))
-
-(ert-deftest popup-terminal/primary-window-skips-popup-term-buffers ()
-  "Primary window finder skips windows showing the popup terminal itself."
-  (let ((win (selected-window))
-        (buf (get-buffer-create "*workbench-popup-term:test*")))
-    (unwind-protect
-        (progn
-          (set-window-buffer win buf)
-          (set-window-dedicated-p win nil)
-          (let ((result (workbench--popup-terminal-primary-window)))
-            ;; Falls back to selected window since there's no alternative
-            (should (window-live-p result))))
-      (kill-buffer buf))))
+(ert-deftest popup-terminal/primary-window-skips-tools-when-another-window-is-available ()
+  (save-window-excursion
+    (delete-other-windows)
+    (let* ((first (selected-window)) (other (split-window-below)))
+      (with-temp-buffer
+        (set-window-buffer other (current-buffer))
+        (with-temp-buffer
+          (set-window-buffer first (current-buffer))
+          (pcase-dolist (`(,name ,mode ,dedicated)
+                         '(("Dedicated" fundamental-mode t)
+                           (" *Treemacs test*" fundamental-mode nil)
+                           ("*project-kiro:test*" fundamental-mode nil)
+                           ("*workbench-popup-term:test*" fundamental-mode nil)
+                           ("renamed terminal" vterm-mode nil)))
+            (rename-buffer name t)
+            (setq major-mode mode)
+            (set-window-dedicated-p first dedicated)
+            (should (eq first (selected-window)))
+            (should (eq other (workbench-popup-primary-window))))
+          ;; With only the terminal left we must still return a live window.
+          (delete-window other)
+          (should (eq first (workbench-popup-primary-window))))))))
 
 (ert-deftest popup-terminal/toggle-on-from-dedicated-window-works ()
   "Toggle-on handles dedicated windows (Treemacs) by selecting a non-dedicated
@@ -687,18 +671,28 @@ window first, then clearing dedication after delete-other-windows."
         (kill-buffer buf)))))
 
 (ert-deftest popup-terminal/toggle-off-selects-primary-window ()
-  "After restoring layout, toggle-off selects the primary editing window
-rather than landing on whichever window was focused when popup was opened."
-  (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
-        (workbench-test--current-workspace "test")
-        (primary-called nil))
-    (puthash (workbench-popup-key "test") (current-window-configuration) workbench--popup-terminal-configs)
-    (cl-letf (((symbol-function 'workbench--popup-terminal-showing-p) (lambda () t))
-              ((symbol-function 'workbench-popup-primary-window)
-               (lambda () (setq primary-called t) (selected-window))))
-      (workbench/toggle-popup-terminal)
-      ;; Should have called primary-window selection after restore
-      (should primary-called))))
+  "Dismiss the real saved layout from a tool and resume editing, including point."
+  (save-window-excursion
+    (delete-other-windows)
+    (let ((workbench--popup-terminal-configs (make-hash-table :test 'equal))
+          (workbench-test--current-workspace "test"))
+      (with-temp-buffer
+        (setq major-mode 'help-mode)
+        (set-window-buffer (selected-window) (current-buffer))
+        (with-temp-buffer
+          (setq major-mode 'emacs-lisp-mode)
+          (insert "saved editing position")
+          (let ((editor (current-buffer)) (pane (split-window-below)))
+            (set-window-buffer pane editor)
+            (set-window-point pane 6)
+            (puthash (workbench-popup-key) (current-window-configuration)
+                     workbench--popup-terminal-configs)
+            (delete-other-windows)
+            (workbench/toggle-popup-terminal)
+            (should (eq editor (window-buffer (selected-window))))
+            (should (= 6 (window-point (selected-window))))
+            (should (= 2 (length (window-list))))
+            (should (zerop (hash-table-count workbench--popup-terminal-configs)))))))))
 
 ;;; ── sensible-root fallback chain ───────────────────────────────────────────
 

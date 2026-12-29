@@ -23,18 +23,21 @@ Both arguments default to the current selection."
 
 (defun workbench-popup-primary-window ()
   "Return the best window to return focus to after dismissing a popup.
-Prefers a window showing a file-visiting or code buffer."
-  (or (seq-find (lambda (win)
-                  (let ((buf (window-buffer win)))
-                    (and (not (window-dedicated-p win))
-                         (not (minibufferp buf))
-                         (with-current-buffer buf
-                           (and (not (derived-mode-p 'vterm-mode))
-                                (not (string-prefix-p "*project-" (buffer-name)))
-                                (not (string-prefix-p " *Treemacs" (buffer-name)))
-                                (not (string-prefix-p "*workbench-popup-term" (buffer-name))))))))
-                (window-list))
-      (selected-window)))
+Prefer a file, code or text editor, including unsaved work."
+  (let ((candidates
+         (seq-remove (lambda (win)
+                       (or (window-dedicated-p win)
+                           (with-current-buffer (window-buffer win)
+                             (or (derived-mode-p 'vterm-mode)
+                                 (string-prefix-p "*project-" (buffer-name))
+                                 (string-prefix-p " *Treemacs" (buffer-name))
+                                 (string-prefix-p "*workbench-popup-term" (buffer-name))))))
+                     (window-list nil 'no-minibuf))))
+    (or (seq-find (lambda (win)
+                    (with-current-buffer (window-buffer win)
+                      (or buffer-file-name (derived-mode-p 'prog-mode 'text-mode))))
+                  candidates)
+        (car candidates) (selected-window))))
 
 ;;; ── Hide (restore layout) ──────────────────────────────────────────────────
 
