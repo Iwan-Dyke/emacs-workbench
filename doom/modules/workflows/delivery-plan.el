@@ -164,6 +164,8 @@ Emacs may prepend a new plist key. Edits to a nested record must therefore
 either update a known slot or replace the record in its parent as well."
   (let ((plan (copy-tree original)))
     (dolist (field '(:flows :people))
+      ;; Compact plans also omit entire collections until their first edit.
+      (unless (plist-member plan field) (setf (plist-get plan field) nil))
       (dolist (record (plist-get plan field))
         (dolist (key (if (eq field :flows)
                          '(:intent :lead :feature :items :outcome :next :exception :archived)
@@ -172,53 +174,19 @@ either update a known slot or replace the record in its parent as well."
             (nconc record (list key nil))))))
     plan))
 
-(defun workbench-delivery--change (original action &rest args)
-  "Apply local ACTION with ARGS to a copy of ORIGINAL. Return the valid plan.
-On start, the caller supplies completed keys and may supply a live capacity
-projection as the fifth argument.  Never save that projection in the plan."
-  (let* ((plan (workbench-delivery--editable-copy original))
-         (id (car args)) (value (cadr args))
-         (flow (unless (memq action '(create register move support connect forget))
-                 (workbench-delivery--flow plan id))))
+(defun workbench-delivery--add-person (plan id name)
+  "Append a new ID and NAME to the editable PLAN and return the record."
+  (let ((person (list :id id :name name :home nil :support nil)))
+    (setf (plist-get plan :people) (append (plist-get plan :people) (list person)))
+    person))
+
+(defun workbench-delivery--edit-flow (plan action id value details)
+  "Apply ACTION to a live workflow ID in the editable PLAN.
+VALUE is the new setting or ticket.  For a start, DETAILS begins with
+completed keys.  Both start and limit then accept an exception reason and
+a live capacity projection, which is never stored in the plan."
+  (let ((flow (workbench-delivery--flow plan id)))
     (pcase action
-      ('create
-       (setf (plist-get plan :flows)
-             (append (plist-get plan :flows)
-                     (list (list :id id :name value :limit workbench-delivery-default-limit
-                                 :intent (nth 2 args))))))
-      ('register
-       (setf (plist-get plan :people)
-             (append (plist-get plan :people) (list (list :id id :name value)))))
-      ('connect
-       (let ((person (workbench-delivery--person plan id)))
-         (unless (and (string-prefix-p "local:" id)
-                      (stringp value) (string-prefix-p "jira:" value) (> (length value) 5)
-                      (not (workbench-delivery--by-id (plist-get plan :people) value)))
-           (user-error "Choose an unregistered Jira account and a name-only person"))
-         (setf (plist-get person :id) value (plist-get person :name) (nth 2 args))
-         (dolist (old (plist-get plan :flows))
-           (when (equal (plist-get old :lead) id) (setf (plist-get old :lead) value)))))
-      ('forget
-       (let ((person (workbench-delivery--person plan id)))
-         (when (or (plist-get person :home) (plist-get person :support))
-           (user-error "Clear this person's home and support before forgetting them"))
-         (setf (plist-get plan :people) (remq person (plist-get plan :people)))))
-      ((or 'move 'support)
-       ;; A directory choice remains a preview until the destination is
-       ;; confirmed. Registration and allocation are one validated revision.
-       (when (nth 2 args)
-         (setf (plist-get plan :people)
-               (append (plist-get plan :people)
-                       (list (list :id id :name (nth 2 args) :home nil :support nil)))))
-       (let ((person (workbench-delivery--person plan id)))
-         (if (eq action 'support)
-             (setf (plist-get person :support) value)
-           (dolist (old (workbench-delivery--flows plan))
-             (when (and (equal (plist-get old :lead) id) (not (equal (plist-get old :id) value)))
-               (setf (plist-get old :lead) nil)))
-           (setf (plist-get person :home) value)
-           (when (equal value (plist-get person :support))
-             (setf (plist-get person :support) nil)))))
       ('archive
        (setf (plist-get flow :archived) t (plist-get flow :lead) nil)
        (dolist (person (plist-get plan :people))
@@ -236,32 +204,71 @@ projection as the fifth argument.  Never save that projection in the plan."
       ('feature (setf (plist-get flow :feature) value))
       ('next (setf (plist-get flow :next) value))
       ('exception (setf (plist-get flow :exception) value))
-      ('limit (setf (plist-get flow :limit) value (plist-get flow :exception) (nth 2 args)))
       ('release
        (if value
            (setf (plist-get flow :items) (remove value (plist-get flow :items)))
-         (setf (plist-get flow :outcome) nil)))
+         (setf (plist-get flow :outcome) nil))
+       (when (<= (workbench-delivery--planned-count flow) (plist-get flow :limit))
+         (setf (plist-get flow :exception) nil)))
       ('outcome
        (when (and value (plist-get flow :items))
          (user-error "Release the current ticket before planning a local outcome"))
        (setf (plist-get flow :outcome) value))
+      ('limit (setf (plist-get flow :limit) value))
       ('start
-       (let* ((finished (nth 2 args)) (reason (nth 3 args))
+       (let* ((finished (pop details))
               (kept (seq-remove (lambda (key) (member key finished)) (plist-get flow :items))))
-         (setf (plist-get flow :items) (append kept (list value))
-               (plist-get flow :exception) reason)
+         (setf (plist-get flow :items) (append kept (list value)))
          (when (equal value (plist-get flow :next)) (setf (plist-get flow :next) nil))))
       (_ (user-error "Unknown planning action")))
-    (when (and (memq action '(start limit)) (not (plist-get flow :exception)))
-      (let* ((capacity (nth (if (eq action 'start) 4 3) args))
-             (count (or (plist-get capacity :wip) (workbench-delivery--planned-count flow))))
-        (when (or (> count (plist-get flow :limit))
-                  (and (eq action 'start)
-                       (or (plist-get capacity :story-excess) (plist-get capacity :task-excess))))
-          (user-error "Capacity reached. Record a reason to make an exception"))))
-    (when (and (eq action 'release) (integerp (plist-get flow :limit))
-               (<= (workbench-delivery--planned-count flow) (plist-get flow :limit)))
-      (setf (plist-get flow :exception) nil))
+    (when (memq action '(start limit))
+      (let* ((reason (car details)) (capacity (cadr details))
+             (count (or (plist-get capacity :wip) (workbench-delivery--planned-count flow)))
+             (excess (or (plist-get capacity :story-excess) (plist-get capacity :task-excess))))
+        (when (and (not reason)
+                   (or (> count (plist-get flow :limit)) (and (eq action 'start) excess)))
+          (user-error "Capacity reached. Record a reason to make an exception"))
+        ;; Raising the Feature limit cannot resolve a Story or Task exception.
+        (setf (plist-get flow :exception) (or reason (and excess (plist-get flow :exception))))))))
+
+(defun workbench-delivery--change (original action id &optional value &rest details)
+  "Apply ACTION to ID with VALUE and DETAILS.  Validate a copy of ORIGINAL."
+  (let ((plan (workbench-delivery--editable-copy original)))
+    (pcase action
+      ('create
+       (setf (plist-get plan :flows)
+             (append (plist-get plan :flows)
+                     (list (list :id id :name value :limit workbench-delivery-default-limit)))))
+      ('register (workbench-delivery--add-person plan id value))
+      ('connect
+       (let ((person (workbench-delivery--person plan id)))
+         (unless (and (string-prefix-p "local:" id)
+                      (stringp value) (string-prefix-p "jira:" value) (> (length value) 5)
+                      (not (workbench-delivery--by-id (plist-get plan :people) value)))
+           (user-error "Choose an unregistered Jira account and a name-only person"))
+         (setf (plist-get person :id) value (plist-get person :name) (car details))
+         (dolist (old (plist-get plan :flows))
+           (when (equal (plist-get old :lead) id) (setf (plist-get old :lead) value)))))
+      ('forget
+       (let ((person (workbench-delivery--person plan id)))
+         (when (or (plist-get person :home) (plist-get person :support))
+           (user-error "Clear this person's home and support before forgetting them"))
+         (setf (plist-get plan :people) (remq person (plist-get plan :people)))))
+      ((or 'move 'support)
+       ;; A directory choice remains a preview until the destination is
+       ;; confirmed. Registration and allocation are one validated revision.
+       (let ((person (if (car details)
+                         (workbench-delivery--add-person plan id (car details))
+                       (workbench-delivery--person plan id))))
+         (if (eq action 'support)
+             (setf (plist-get person :support) value)
+           (dolist (old (workbench-delivery--flows plan))
+             (when (and (equal (plist-get old :lead) id) (not (equal (plist-get old :id) value)))
+               (setf (plist-get old :lead) nil)))
+           (setf (plist-get person :home) value)
+           (when (equal value (plist-get person :support))
+             (setf (plist-get person :support) nil)))))
+      (_ (workbench-delivery--edit-flow plan action id value details)))
     (workbench-delivery--validate plan)))
 
 (provide 'workbench-delivery-plan)

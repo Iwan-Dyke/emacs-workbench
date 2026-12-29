@@ -263,10 +263,8 @@ Release only Jira-verified completions. Never pull another Story automatically."
            (when (eq (plist-get row :state) 'unknown)
              (user-error "Refresh before changing the WIP limit"))
            (workbench-delivery--save 'limit id limit
-                                     (cond ((> (plist-get row :wip) limit)
-                                            (workbench-delivery--exception))
-                                           ((plist-get row :story-excess)
-                                            (plist-get flow :exception)))
+                                     (when (> (plist-get row :wip) limit)
+                                       (workbench-delivery--exception))
                                      row)))
         ('release
          (let ((key (unless (plist-get flow :outcome)

@@ -321,6 +321,14 @@
         (should (plist-get (workbench-delivery--row) :task-excess))
         (should (equal 1 (plist-get (workbench-delivery--row) :wip)))
         (should (equal "Controlled handover" (plist-get (workbench-delivery--current-flow) :exception)))
+        ;; Raising Feature capacity doesn't resolve the independent Task exception.
+        (cl-letf (((symbol-function 'workbench-delivery--choose) (lambda (&rest _) 'limit))
+                  ((symbol-function 'read-number) (lambda (&rest _) 2))
+                  ((symbol-function 'workbench-delivery-render) #'refresh-model))
+          (workbench-delivery-organise))
+        (should (= 2 (plist-get (workbench-delivery--current-flow) :limit)))
+        (should (plist-get (workbench-delivery--row) :task-excess))
+        (should (equal reason (plist-get (workbench-delivery--current-flow) :exception)))
         (should (equal "In Progress" (plist-get two :status)))
         (should (equal "Mina" (plist-get two :assignee)))))))
 
