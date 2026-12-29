@@ -28,7 +28,7 @@
 
 (defun workbench-delivery--approved-ticket-types ()
   "Return the issue types allowed below a workflow heading."
-  (seq-uniq (append workbench-delivery-story-types '("Task")
+  (seq-uniq (append workbench-delivery-story-types '("Task" "Bug")
                     workbench-delivery-extra-ticket-types)))
 
 (defun workbench-delivery--type-violation-p (ticket)

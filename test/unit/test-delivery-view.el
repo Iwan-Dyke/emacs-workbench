@@ -13,7 +13,8 @@
         (workbench-delivery--help-text)
         (should (string-search "Delivery keys" (buffer-string)))
         (should (equal "B" (plist-get (workbench-delivery--row) :id))))
-      (should (workbench-delivery--type-violation-p '(:type "Bug")))
+      (should (workbench-delivery--type-violation-p '(:type "Spike")))
+      (should-not (workbench-delivery--type-violation-p '(:type "Bug")))
       (should-not (workbench-delivery--type-violation-p '(:type "Story")))
       (dolist (feature '(workbench-delivery-session workbench-delivery-data workbench-jira
                          workbench-delivery-report

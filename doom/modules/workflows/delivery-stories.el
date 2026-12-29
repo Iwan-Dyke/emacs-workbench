@@ -22,8 +22,8 @@
 
 (defcustom workbench-delivery-extra-ticket-types nil
   "Additional Jira issue type names approved in a workflow.
-The configured Story types and exact Task are already approved. Extra
-types are visible without a type warning and have no inferred time limit.
+The configured Story types and exact Task and Bug types are already
+approved. Bugs and extra types have no time limit by default.
 Features always stay on the workflow heading."
   :type '(repeat string) :group 'workbench)
 

@@ -100,12 +100,14 @@ Feature WIP. A Jira link or a place in the general team queue alone
 cannot add a ticket. Backlog stays in `u`.
 
 **Type violation** means Jira returned a type outside the workflow rules.
-The defaults allow `Story` and the exact type `Task` below a Feature.
-A Bug, Spike or Sub-task stays visible and flagged. Missing type data
-shows **Type unknown**. To permit another type without giving it a Story
-or Task clock, set `workbench-delivery-extra-ticket-types` in the work
-profile. Use `workbench-delivery-story-types` only for types that really
-follow the Story rules.
+PACE accepts `Story`, `Task` and `Bug` below a Feature. A Bug keeps its
+Jira status, update age and comments without starting a Story or Task
+clock or taking a Story or Task slot. A Spike or Sub-task stays visible
+with a type warning. Missing type data shows **Type unknown**.
+
+Use `workbench-delivery-extra-ticket-types` in the work profile to allow
+additional types without a clock. Use `workbench-delivery-story-types`
+only for types that follow the Story rules.
 
 A Story belongs under its direct Jira Feature parent.
 A current local Story is reserved in the plan while still showing its real

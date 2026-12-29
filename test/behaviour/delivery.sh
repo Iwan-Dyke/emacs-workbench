@@ -45,7 +45,7 @@ test_delivery() {
         '(wb-delivery-parallel)'
     delivery_check "Task limits span the workflow and T i q returns to the selected Story" \
         '(wb-delivery-tasks)'
-    delivery_check "a workflow without Stories opens all non-Features in place and flags unapproved types" \
+    delivery_check "a workflow without Stories flags the Spike, accepts the Bug and keeps both in the report" \
         '(wb-delivery-mixed-work)'
     delivery_check "a failed Task search is incomplete until a verified refresh" \
         '(wb-delivery-tasks-failure)'
