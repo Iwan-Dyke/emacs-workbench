@@ -11,7 +11,8 @@ Keep the data and controls in the workflow that owns the view.
 
 This example inserts a progress bar with a readable text equivalent.
 Call it from a render function after clearing the old view in a writable
-buffer. Give each independent image its own buffer-local variable.
+buffer. Each buffer publishes one private Canvas, shared by its windows.
+Keep the reusable image in a buffer-local variable.
 
 ```elisp
 (defvar-local workbench-example--image nil)
@@ -28,6 +29,8 @@ buffer. Give each independent image its own buffer-local variable.
           (workbench-example--paint
            (workbench-canvas-image-surface workbench-example--image #xff2b405b))
           (workbench-canvas-insert workbench-example--image text))
+      (workbench-canvas-release)
+      (setq workbench-example--image nil)
       (insert text))))
 ```
 
@@ -49,6 +52,13 @@ buffer. Give each independent image its own buffer-local variable.
   the alternate text. Extra arguments are text properties such as `keymap`
   and `pointer`. For an in-place update of an already displayed image, paint
   its surface and call `(workbench-canvas-refresh image)` once.
+- Replacing an image, killing the buffer or changing major mode evicts
+  that private image. When switching to native text or a file image in
+  the same buffer, call `workbench-canvas-release` and drop the old spec.
+  Erasing the display property alone leaves backing pixels in the Emacs
+  image cache. Keep shared artwork and thumbnail caches separate.
+- Use `workbench-panel-clear` when a dashboard changes to a native detail
+  view. It releases the image, margins and click targets together.
 - Register `(workbench-canvas-watch redraw changed-p)` in the view's mode.
   The check takes a live window. The redraw function takes no arguments and
   uses cached data. `workbench-canvas-redraw` requests an immediate repaint.

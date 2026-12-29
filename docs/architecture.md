@@ -61,6 +61,13 @@ after pending-write guards. User buffers stay live. A frame being destroyed
 releases its Home buffer and its own view state. This differs from explicitly
 closing the workspace for the daemon. See [ADR 0087](../design_decisions/0087-open-workspaces-from-home.md).
 
+On activation, `session.el` removes dead buffer keys from older versions
+of persp-mode's strong property cache. Weak caches, live drafts and
+non-buffer keys are left alone. Org owns indentation across notes. Its
+last completion retires the idle agent only when the queue is empty.
+When a popup closes, `tools/popup.el` restores its frame's layout and
+prefers a file, code or text editor among the eligible windows.
+
 ### Local state
 
 Resolve a fixed name with `workbench-state-file`. Enclose a read, validation
@@ -99,7 +106,11 @@ panes and `knot-context.el` coordinates reading and return.
 `knot-questions.el` owns requests and checks replies. `knot-question-view.el`
 formats the accepted answer without initiating another query.
 
-`knot-geometry.el` handles traversal and projection. `knot-canvas.el` draws
+`knot-geometry.el` owns the camera for keyboard, pointer and history
+navigation. An accepted snapshot retires positions for deleted nodes.
+History restores the camera and validates focus against the current model
+without rebuilding the position index. Motion callbacks check their timer
+identity before touching the next gesture. `knot-canvas.el` draws
 points, relationship paths and labels. `knot-live.el` streams solver frames
 and hands final cleanup back to the motion controller. `knot-panels.el`
 builds the library and inspector with the controls from `knot-widgets.el`.
@@ -182,9 +193,20 @@ dates. An explicit resolution timestamp takes precedence over a day
 query, then verified account history, then a seven-day query. These
 indexes expire with the projection and never outlive a refresh.
 
+`delivery-api.el` scopes history and assigned-work searches to one
+project and up to 30 exact Jira account IDs. A full page of 100 issues
+without final-page confirmation is incomplete. History marks the limit.
+Assigned work reports incomplete data. When Cloud access is unconfigured,
+the legacy CLI can supply a missing ID through an exact single-account
+query. A contradictory ID, project or category invalidates the result.
+Permission failures and rate limits never trigger a CLI retry.
+
 `delivery-session.el` publishes the displayed model and owns plan and
 evidence reads. `delivery-selection.el` keeps the current projection,
-selection, visible ticket order and week disclosure in the buffer.
+selection, visible ticket order, pinned branches, week disclosure and
+scroll offsets in the buffer. Keyboard, wheel, click and native point
+motion share this selection. Refresh reconciles by workflow and ticket
+identity so a missing Story cannot redirect an action to the next one.
 Canvas hit tests return data. `delivery-input.el` translates keys,
 gestures and clicks into controller commands.
 `delivery-labels.el` formats evidence, capacity and unknown states for both views.
@@ -214,6 +236,9 @@ private subprocesses, cancellation and verified jumps. `tools/chiasmus/graph.mjs
 resolves edges once per language family. The explorer adds bounded
 dispatch alternatives, parser spans and saved source hashes. `chiasmus-evidence.el`
 indexes distinct definition pairs, grouping by file, folder and kind.
+Each snapshot owns its grouped evidence. Filters reuse those groups and
+rank both directions by the visible counts. Adding or clearing observed
+calls creates a new snapshot. Canvas and terminal views share flow labels.
 `chiasmus-model.el` builds the shared navigation and impact pages.
 The impact walk is reused while the target stays the same.
 

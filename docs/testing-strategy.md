@@ -213,6 +213,10 @@ The graphical checks exercise the profile home and workspace order,
 weeknote return, the visible Treemacs root, project and Repos controls,
 Canvas zoom and text fallback. Delivery tests exercise the weekly fold
 using synthetic Jira data, including an old ticket edited today.
+The Home suite opens Slides before any idle resize and checks that moving
+to page two reuses the first image. The popup test drives `C-t` twice
+from a tool next to an editor, then checks both panes and the editor's
+saved point. A single window would exercise only the fallback.
 
 The interface suite inspects Doom's live short menus in Normal and Insert
 mode. Each advertised command in a project file must be searchable under
