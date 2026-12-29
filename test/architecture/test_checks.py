@@ -24,6 +24,9 @@ class Boundaries(unittest.TestCase):
 (defvar workbench-cc--data)
 (load! "../workflows/example")
 (require 'workbench-example-view)
+(autoload 'workbench-example-view "../workflows/example")
+(with-eval-after-load 'workbench-example-view
+  (workbench-example-cycle))
 (defun workbench-example (session)
   (ignore '(workbench-delivery-render) 'workbench/open-slides)
   (add-hook 'after-save-hook #'workbench-delivery-render)
@@ -90,6 +93,8 @@ class Boundaries(unittest.TestCase):
                          "workbench-async--processes", "workbench-knot-snapshot-installed-hook",
                          "Upward load! from tools/example.el to workflows/example.el",
                          "Upward require from tools/example.el to workflows/example.el",
+                         "Upward autoload from tools/example.el to workflows/example.el",
+                         "Upward with-eval-after-load from tools/example.el to workflows/example.el",
                          "tools/canvas-png.el reaches tools/canvas-ui.el",
                          "home-canvas reaches", "workflows/repos.el",
                          "home-canvas accesses workbench--workspace-destinations",
@@ -113,6 +118,10 @@ class Boundaries(unittest.TestCase):
             self.assertTrue(fourth["reference_cycle_group"])
             self.assertEqual(second["reference_cycle_group"], fourth["reference_cycle_group"])
             self.assertNotIn("workbench/open-slides", check.stderr)
+            with (tree / "out/loads.csv").open(encoding="utf-8") as stream:
+                lazy = {row["callee_module"] for row in csv.DictReader(stream)
+                        if row["kind"] == "autoload" and row["caller_module"] == "config.el"}
+                self.assertTrue({"workflows/links-feature.el", "workflows/links-resume.el"} <= lazy)
             with (tree / "out/callbacks.csv").open(encoding="utf-8") as stream:
                 self.assertTrue(any(row["caller_module"] == "config.el" and
                                     row["callee"] == "workbench-web-display-in-workspace"

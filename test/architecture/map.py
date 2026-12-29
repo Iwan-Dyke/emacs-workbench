@@ -65,10 +65,13 @@ features = {target: mod(f) for f, _, _, target, kind in refs if kind == "provide
 for f, caller, start, target, kind in refs:
     source, dest = mod(f), defs.get(target)
     origin = "config.el" if f.endswith("/doom/config.el") else source
-    if origin and kind in ("load!", "require"):
+    if origin and kind in ("load!", "require", "autoload", "with-eval-after-load"):
         if kind == "load!":
             path = (Path(f).parent / target).with_suffix(".el")
             module = mod(os.path.normpath(path))
+        elif kind == "autoload":
+            # Resolve the command, even when the directory is computed.
+            module = dest
         else:
             module = features.get(target)
         if module not in stats:
