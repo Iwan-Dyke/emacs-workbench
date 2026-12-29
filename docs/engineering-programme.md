@@ -265,9 +265,8 @@ implemented it, and the independent reviewer challenged and approved the diff.
   agent made the change and regression; principal inspected the resulting form.
 - Reproduced: a configured seven-day stale threshold reverted to fourteen days
   inside CC's child collector, changing actual team attention classification.
-- Implemented: CC reuses `workbench-jira--config-form` instead of duplicating its
-  variable list; that helper now forwards stale days. Runtime ownership and
-  timer state stay in the parent.
+- The team collector now gets the stale threshold from
+  `workbench-jira-queue-settings`. The parent owns runtime and timer state.
 - Validation: a real fresh child loads production modules and invokes the real
   team collector with only external data providers stubbed. Its classification
   assertion fails before the change and passes after it. All 66 targeted Jira/CC

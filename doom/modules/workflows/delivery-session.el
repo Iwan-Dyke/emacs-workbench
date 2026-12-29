@@ -19,7 +19,7 @@
          (expand-file-name "delivery-model" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-stories
          (expand-file-name "delivery-stories" (file-name-directory (macroexp-file-name))))
-(declare-function workbench-jira--config-form "../tools/jira")
+(declare-function workbench-jira-worker-form "../tools/jira")
 (declare-function workbench-async-eval "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
 (defvar workbench/profile)
@@ -73,26 +73,26 @@ Not the page return stack, which is `workbench-delivery--history'.")
             features (workbench-delivery--history-accounts)))))
 
 (defun workbench-delivery--worker-setup ()
-  "Set up only the read path in a clean asynchronous child."
+  "Load the shared issue parser and the profile's evidence mappings."
   `(progn
+     (load ,(expand-file-name "modules/workflows/delivery-evidence.el" doom-user-dir) nil t)
+     (load ,(expand-file-name "modules/workflows/delivery-data.el" doom-user-dir) nil t)
+     (setq workbench-delivery-fields ',workbench-delivery-fields
+           workbench-delivery-headings ',workbench-delivery-headings)))
+
+(defun workbench-delivery--collect-form ()
+  "Add the queue readers and plan inputs only for a full delivery refresh."
+  `(progn
+     ,(workbench-delivery--worker-setup)
      (load ,(expand-file-name "modules/tools/async-eval.el" doom-user-dir) nil t)
-     ,@(mapcar (lambda (file) `(load ,(expand-file-name
-                                       (concat "modules/workflows/delivery-" file ".el")
-                                       doom-user-dir) nil t))
-               '("evidence" "api" "stories" "data"))
+     (load ,(expand-file-name "modules/workflows/delivery-stories.el" doom-user-dir) nil t)
      (setq workbench/profile ,workbench/profile
-           workbench-delivery-fields ',workbench-delivery-fields
-           workbench-delivery-headings ',workbench-delivery-headings
            workbench-delivery-feature-types ',workbench-delivery-feature-types
            workbench-delivery-story-types ',workbench-delivery-story-types
            workbench-delivery-todo-statuses ',workbench-delivery-todo-statuses
            workbench-delivery-queue-order ,workbench-delivery-queue-order
-           workbench-delivery-ready-depth ,workbench-delivery-ready-depth)))
-
-(defun workbench-delivery--collect-form ()
-  "Build the delivery branch of the existing Command Centre collection."
-  `(progn ,(workbench-delivery--worker-setup)
-          (apply #'workbench-delivery--collect ',(workbench-delivery--arguments))))
+           workbench-delivery-ready-depth ,workbench-delivery-ready-depth)
+     (apply #'workbench-delivery--collect ',(workbench-delivery--arguments))))
 
 (defun workbench-delivery--sync (request)
   "Collect and merge synchronously for the developer command with REQUEST."
@@ -159,12 +159,8 @@ request just the first page. With MORE, extend that issue by one page."
     (if more (comments more (plist-get more :comment-offset))
       (workbench-async-eval
        'delivery-issue
-       `(progn
-          (load ,(expand-file-name "modules/tools/shell.el" doom-user-dir) nil t)
-          ,(workbench-jira--config-form)
-          (load ,(expand-file-name "modules/tools/jira.el" doom-user-dir) nil t)
-          ,(workbench-delivery--worker-setup)
-          (workbench-delivery--read-issue ,key))
+       (workbench-jira-worker-form (workbench-delivery--worker-setup)
+                                   `(workbench-delivery--read-issue ,key))
        (lambda (result)
          (if (and (equal (plist-get result :key) key)
                   (memq (plist-get result :comment-state) '(partial unavailable)))

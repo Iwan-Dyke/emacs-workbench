@@ -341,23 +341,31 @@ Pass the token from `workbench-jira-begin-refresh' for deferred results."
       (lambda (result) (workbench-jira-merge-cache result request)))
      (workbench-jira-personal-queues))))
 
-(defun workbench-jira--config-form ()
-  "Return a form that sets Jira collection configuration in a child Emacs."
+(defun workbench-jira-worker-form (&rest body)
+  "Load the Jira adapter and shell in a clean child before evaluating BODY."
+  `(progn
+     (load ,(expand-file-name "modules/tools/shell.el" doom-user-dir) nil t)
+     (load ,(expand-file-name "modules/tools/jira.el" doom-user-dir) nil t)
+     ,@body))
+
+(defun workbench-jira-queue-settings (&optional context)
+  "Return the queue settings for a child Emacs.
+Add only the fields needed for a board or checkout CONTEXT. The roster,
+team label and WIP limits belong to the parent display."
   `(setq workbench-jira-project ,workbench-jira-project
          workbench-jira-user ,workbench-jira-user
-         workbench-jira-git-author ,workbench-jira-git-author
-         workbench-jira-code-root ,workbench-jira-code-root
-         workbench-jira-spark-url ,workbench-jira-spark-url
-         workbench-jira-team-name ,workbench-jira-team-name
-         workbench-jira-team-id ,workbench-jira-team-id
-         workbench-jira-team-wip-limit ,workbench-jira-team-wip-limit
-         workbench-jira-team-members ',workbench-jira-team-members
-         workbench-jira-stale-days ,workbench-jira-stale-days
-         workbench-jira-status-backlog ,workbench-jira-status-backlog
          workbench-jira-status-next ,workbench-jira-status-next
-         workbench-jira-status-review ,workbench-jira-status-review
          workbench-jira-status-wip ,workbench-jira-status-wip
-         workbench-jira-status-done ,workbench-jira-status-done))
+         workbench-jira-status-done ,workbench-jira-status-done
+         ,@(pcase context
+             ('board `(workbench-jira-team-id ,workbench-jira-team-id
+                       workbench-jira-stale-days ,workbench-jira-stale-days
+                       workbench-jira-status-backlog ,workbench-jira-status-backlog
+                       workbench-jira-status-review ,workbench-jira-status-review
+                       workbench-jira-spark-url ,workbench-jira-spark-url))
+             ('checkout `(workbench-jira-git-author ,workbench-jira-git-author
+                          workbench-jira-code-root ,workbench-jira-code-root
+                          workbench-jira-spark-url ,workbench-jira-spark-url)))))
 
 (defun workbench-jira-refresh (&optional automatic)
   "Refresh the Jira cache asynchronously and run hooks when done.
@@ -365,17 +373,10 @@ AUTOMATIC marks a job owned by the timer, not a user's manual refresh.
 Spawns a child Emacs (batch) via `workbench-async-eval' that runs the
 three fetch calls and returns the result as a plist."
   (interactive)
-  (let* ((request (workbench-jira-begin-refresh))
-         (shell-file (expand-file-name "modules/tools/shell.el" doom-user-dir))
-         (jira-file (expand-file-name "modules/tools/jira.el" doom-user-dir))
-         (form `(progn
-                  (load ,shell-file nil t)
-                  ,(workbench-jira--config-form)
-                  (load ,jira-file nil t)
-                  (workbench-jira-personal-queues))))
+  (let ((request (workbench-jira-begin-refresh)))
     (setq workbench-jira--timer-request (and automatic request))
     (workbench-async-eval
-     'jira form
+     'jira (workbench-jira-worker-form (workbench-jira-queue-settings) '(workbench-jira-personal-queues))
      (workbench-jira-refresh-consumer
       (lambda (data)
         (when (or (not automatic) (eql workbench-jira--timer-request request))

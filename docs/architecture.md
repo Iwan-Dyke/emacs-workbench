@@ -180,8 +180,16 @@ cannot replace a newer dashboard. Both the dashboard and the standalone
 Jira timer use `workbench-jira-refresh-consumer` to bind replies
 to the daemon profile, project, user and team. The check runs before the
 shared cache and its Org export hook. Request numbers still determine which
-fields can supersede an earlier result. `delivery-data.el` passes
-a page reader to `delivery-stories.el`. A partial window keeps verified
+fields can supersede an earlier result.
+
+`workbench-jira-worker-form` loads the Jira adapter in a clean child.
+Use `workbench-jira-queue-settings` for personal queues. The board adds its
+team filter, statuses and stale threshold. Only the individual dashboard
+loads the repository scanner. A ticket read needs the issue key and field
+and heading mappings. The team roster and display settings stay in Emacs.
+
+`delivery-data.el` passes a page reader to `delivery-stories.el`.
+A partial window keeps verified
 children without claiming completeness. `delivery-facts.el` normalises
 issue evidence and ages. `delivery-ownership.el` indexes direct plans,
 Features, parents and verified home accounts once. `delivery-tasks.el`

@@ -18,7 +18,8 @@
 (require 'workbench-delivery
          (expand-file-name "delivery" (file-name-directory (macroexp-file-name))))
 (declare-function workbench-async-eval "../tools/async-eval")
-(declare-function workbench-jira--config-form "../tools/jira")
+(declare-function workbench-jira-worker-form "../tools/jira")
+(declare-function workbench-jira-queue-settings "../tools/jira")
 (declare-function workbench-jira-refresh-consumer "../tools/jira")
 
 (defun workbench-cc--viewport (window)
@@ -71,29 +72,19 @@ The canvas board needs a graphical frame and Emacs with the `canvas' image type.
         (_ (workbench-cc--render workbench-cc--data)))))))
 
 (defun workbench-cc--async-collect (callback)
-  "Run data collection asynchronously, calling CALLBACK with the result plist.
-Spawns a child Emacs via `workbench-async-eval' that loads the data module
-and runs the appropriate collect function. CALLBACK receives the parsed
-plist on success, or nil on failure."
-  (let* ((shell-file (expand-file-name "modules/tools/shell.el" doom-user-dir))
-         (jira-file (expand-file-name "modules/tools/jira.el" doom-user-dir))
-         (repos-data-file (expand-file-name "modules/workflows/repos-data.el" doom-user-dir))
-         (data-file (expand-file-name "modules/workflows/command-centre-data.el"
-                                      doom-user-dir))
-         (view (workbench-cc--effective-view))
-         (form `(progn
-                  (require 'seq)
-                  (load ,shell-file nil t)
-                  ,(workbench-jira--config-form)
-                  (load ,jira-file nil t)
-                  (load ,repos-data-file nil t)
-                  (load ,data-file nil t)
-                  (let ((result ,(pcase view
-                                   ('delivery (workbench-delivery--collect-form))
-                                   ('jira-canvas '(workbench-cc--collect-jira-canvas))
-                                   ('team-lead '(workbench-cc--collect-team-lead))
-                                   (_ '(workbench-cc--collect-all)))))
-                    result))))
+  "Collect the selected view in a fresh child. Pass its result or nil to CALLBACK."
+  (let* ((view (workbench-cc--effective-view))
+         (board (pcase view
+                  ('delivery (workbench-delivery--collect-form))
+                  ('jira-canvas '(workbench-cc--collect-jira-canvas))
+                  ('team-lead '(workbench-cc--collect-team-lead))))
+         (form (workbench-jira-worker-form
+                (workbench-jira-queue-settings (if board 'board 'checkout))
+                `(load ,(expand-file-name "modules/workflows/command-centre-data.el" doom-user-dir) nil t)
+                (or board
+                    `(progn
+                       (load ,(expand-file-name "modules/workflows/repos-data.el" doom-user-dir) nil t)
+                       (workbench-cc--collect-all))))))
     (workbench-async-eval 'cc form (workbench-jira-refresh-consumer callback)
                           60 "Command centre")))
 
