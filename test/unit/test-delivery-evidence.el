@@ -78,6 +78,65 @@
               ((symbol-function 'workbench-delivery--raw) (lambda (&rest _) nil)))
       (should (workbench-jira-error-p (workbench-delivery--assigned '("acc-1")))))))
 
+(ert-deftest delivery/assigned-cli-never-relabels-conflicting-jira-evidence ()
+  (let* ((workbench/profile "work") (workbench-jira-project "WB")
+         (workbench-jira-status-wip "In Progress")
+         (row '(:key "WB-1" :status "In Progress" :type "Story"))
+         (page (vector row)))
+    (cl-letf (((symbol-function 'workbench-delivery--worker-search) (lambda (&rest _) 'configuration))
+              ((symbol-function 'workbench-delivery--raw) (lambda (&rest _) page)))
+      ;; A legacy projection may omit the id. Only its exact, single-account
+      ;; query can supply the missing evidence, without changing the source.
+      (should (equal "one" (plist-get (car (workbench-delivery--assigned '("one"))) :account-id)))
+      (should-not (plist-member row :account-id))
+      (dolist (conflict '((:account-id "two") (:key "OTHER-1") (:category "done")
+                          (:status "Done") (:type nil)))
+        (setq page (vector row (append conflict row)))
+        (should (workbench-jira-error-p (workbench-delivery--assigned '("one"))))))))
+
+(ert-deftest delivery/assigned-fallback-cannot-bypass-profile-project-or-request-limits ()
+  (let ((workbench/profile "work") (workbench-jira-project "WB"))
+    (cl-letf (((symbol-function 'workbench-delivery--worker-search)
+               (lambda (&rest _) (ert-fail "Unexpected worker query")))
+              ((symbol-function 'workbench-delivery--raw)
+               (lambda (&rest _) (ert-fail "Unexpected CLI fallback"))))
+      (let ((workbench/profile "personal"))
+        (with-temp-buffer
+          (setq-local workbench/profile "work")
+          (should-not (workbench-delivery--assigned '("one")))
+          (should-not (workbench-delivery--open-tasks nil '("WB-1") nil))))
+      (let ((workbench-jira-project "WB&other"))
+        (should (workbench-jira-error-p (workbench-delivery--assigned '("one")))))
+      (should (workbench-jira-error-p
+               (workbench-delivery--assigned (mapcar #'number-to-string (number-sequence 1 31))))))))
+
+(ert-deftest delivery/assigned-distinguishes-full-unconfirmed-pages-and-never-retries-denials ()
+  (let* ((workbench/profile "work") (workbench-jira-project "WB")
+         (page (make-hash-table :test 'equal))
+         (ids '("one" "one")) (reply page))
+    (puthash "issues"
+             (vconcat (cl-loop for n from 1 to 100 collect
+                               (test-delivery--read
+                                (format (concat "{\"key\":\"WB-%s\",\"fields\":{"
+                                                "\"issuetype\":{\"name\":\"Story\"},"
+                                                "\"assignee\":{\"accountId\":\"one\"},"
+                                                "\"status\":{\"statusCategory\":{\"key\":\"indeterminate\"}}}}")
+                                        n))))
+             page)
+    (cl-letf (((symbol-function 'workbench-delivery--worker-search)
+               (lambda (_reader accounts) (should (equal accounts '("one"))) reply))
+              ((symbol-function 'workbench-delivery--raw)
+               (lambda (&rest _) (ert-fail "Unexpected CLI retry"))))
+      (should (workbench-jira-error-p (workbench-delivery--assigned ids)))
+      (puthash "isLast" t page)
+      (should (= 100 (length (workbench-delivery--assigned ids))))
+      (puthash "nextPageToken" "more" page)
+      (should (workbench-jira-error-p (workbench-delivery--assigned ids)))
+      (dolist (failure '(rate permission credentials network))
+        (setq reply failure)
+        (should (workbench-jira-error-p (workbench-delivery--assigned ids))))
+      (should (equal ids '("one" "one"))))))
+
 (ert-deftest delivery/verified-status-and-creation-age-are-separate ()
   (let ((json "{\"changelog\":{\"total\":1,\"histories\":[{\"created\":\"2025-02-01T12:00:00Z\",
                   \"items\":[{\"field\":\"status\",\"toString\":\"In Progress\"}]}]}}"))

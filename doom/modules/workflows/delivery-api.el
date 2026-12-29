@@ -14,6 +14,7 @@
 
 (defconst workbench-delivery--people-page-size 100)
 (defconst workbench-delivery--comment-page-size 50)
+(defconst workbench-delivery--account-page-size 100)
 
 (defun workbench-delivery--jira-config ()
   "Read only simple top-level connection settings from the local CLI config.
@@ -111,10 +112,20 @@ Do not load .curlrc, accept redirects, invoke a shell or write response files."
          :input (concat (cdr connection) "url = \"" (car connection) "/rest/api/3/" resource "\"\n")
          :timeout 15 :limit 4194320 :label "Jira read" :private t)))))
 
+(defun workbench-delivery--project-p ()
+  "Accept only a simple project key for scoped Jira requests."
+  (let ((case-fold-search nil))
+    (and (stringp workbench-jira-project)
+         (string-match-p "\\`[A-Za-z][A-Za-z0-9_]*\\'" workbench-jira-project))))
+
+(defun workbench-delivery--in-project-p (key)
+  "Require a configured project and an exact issue KEY in it."
+  (and (workbench-delivery--project-p) (workbench-jira-valid-key-p key)
+       (string-prefix-p (concat workbench-jira-project "-") key)))
+
 (defun workbench-delivery--api-people (query offset callback)
   "Find assignable people for one project. Send QUERY at OFFSET to CALLBACK."
-  (if (not (and (stringp workbench-jira-project)
-                (string-match-p "\\`[A-Za-z][A-Za-z0-9_]*\\'" workbench-jira-project)
+  (if (not (and (workbench-delivery--project-p)
                 (natnump offset) (< offset 1000) (stringp query) (<= (length query) 100)))
       (funcall callback 'configuration)
     (workbench-delivery--api-get
@@ -127,50 +138,56 @@ Do not load .curlrc, accept redirects, invoke a shell or write response files."
 (defconst workbench-delivery--history-days 28
   "How many days of resolutions to read for the delivery counter.")
 
-(defun workbench-delivery--api-history (accounts callback)
-  "Read what the Jira ACCOUNTS resolved recently, in one request, for CALLBACK.
-Exact account IDs only. Jira's own resolution date is the only source of a date."
-  (let ((ids (seq-filter (lambda (id) (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
-                         (delete-dups (copy-sequence accounts)))))
-    (if (not (and ids (<= (length ids) 30) (stringp workbench-jira-project)
-                  (string-match-p "\\`[A-Za-z][A-Za-z0-9_]*\\'" workbench-jira-project)))
+(defun workbench-delivery--account-ids (accounts)
+  "Return distinct exact Jira IDs in ACCOUNTS, preserving the plan."
+  (let ((case-fold-search nil))
+    (delete-dups (seq-filter (lambda (id)
+                               (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
+                             accounts))))
+
+(defun workbench-delivery--account-scope-p (ids)
+  "Limit both Cloud and legacy CLI reads to one configured project and 30 IDS."
+  (and ids (<= (length ids) 30) (workbench-delivery--project-p)))
+
+(defun workbench-delivery--account-page-limited-p (reply)
+  "Treat a full REPLY with no final-page confirmation as incomplete."
+  (let ((last (gethash "isLast" reply)))
+    (or (eq last :false) (gethash "nextPageToken" reply)
+        (and (not (eq last t))
+             (>= (length (gethash "issues" reply)) workbench-delivery--account-page-size)))))
+
+(defun workbench-delivery--account-search (job accounts clause fields callback)
+  "Read one bounded page for JOB. CLAUSE and FIELDS are fixed by the caller."
+  (let ((ids (workbench-delivery--account-ids accounts)))
+    (if (not (workbench-delivery--account-scope-p ids))
         (funcall callback 'configuration)
       (workbench-delivery--api-get
-       'delivery-history
-       (format "search/jql?jql=%s&fields=resolutiondate,assignee,summary,issuetype&maxResults=100"
+       job
+       (format "search/jql?jql=%s&fields=%s&maxResults=%d"
                (url-hexify-string
-                (format "project = %s AND assignee in (%s) AND resolved >= startOfDay(\"-%dd\") ORDER BY resolved DESC"
-                        workbench-jira-project (mapconcat #'prin1-to-string ids ",")
-                        workbench-delivery--history-days)))
+                (format "project = %s AND assignee in (%s) AND %s"
+                        workbench-jira-project (mapconcat #'prin1-to-string ids ",") clause))
+               fields workbench-delivery--account-page-size)
        callback))))
 
+(defun workbench-delivery--api-history (accounts callback)
+  "Read recent resolutions for ACCOUNTS, dated only by Jira's resolution date."
+  (workbench-delivery--account-search
+   'delivery-history accounts
+   (format "resolved >= startOfDay(\"-%dd\") ORDER BY resolved DESC" workbench-delivery--history-days)
+   "resolutiondate,assignee,summary,issuetype" callback))
+
 (defun workbench-delivery--api-assigned (accounts callback)
-  "Read active tickets and child references for exact ACCOUNTS in one project.
-Use Jira IDs from this reply, never match on the returned display name."
-  (let ((ids (seq-filter (lambda (id)
-                           (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
-                         (delete-dups (copy-sequence accounts)))))
-    (if (not (and ids (<= (length ids) 30) (stringp workbench-jira-project)
-                  (string-match-p "\\`[A-Za-z][A-Za-z0-9_]*\\'" workbench-jira-project)))
-        (funcall callback 'configuration)
-      (workbench-delivery--api-get
-       'delivery-assigned
-       (format (concat "search/jql?jql=%s&fields=summary,status,assignee,issuetype,parent,"
-                       "updated,statuscategorychangedate,subtasks&maxResults=100")
-               (url-hexify-string
-                (format "project = %s AND assignee in (%s) AND statusCategory = \"In Progress\" ORDER BY updated DESC"
-                        workbench-jira-project (mapconcat #'prin1-to-string ids ","))))
-       callback))))
+  "Read active tickets and child references for exact ACCOUNTS in one project."
+  (workbench-delivery--account-search
+   'delivery-assigned accounts "statusCategory = \"In Progress\" ORDER BY updated DESC"
+   "summary,status,assignee,issuetype,parent,updated,statuscategorychangedate,subtasks" callback))
 
 (defun workbench-delivery--api-starts (keys callback)
   "Read only the status, category change and version of active KEYS.
 CALLBACK receives a single bounded page, never one request per ticket."
-  (if (not (and keys (<= (length keys) 100) (stringp workbench-jira-project)
-                (string-match-p "\\`[A-Za-z][A-Za-z0-9_]*\\'" workbench-jira-project)
-                (cl-every (lambda (key)
-                            (and (workbench-jira-valid-key-p key)
-                                 (string-prefix-p (concat workbench-jira-project "-") key)))
-                          keys)))
+  (if (not (and keys (<= (length keys) 100)
+                (cl-every #'workbench-delivery--in-project-p keys)))
       (funcall callback 'configuration)
     (workbench-delivery--api-get
      'delivery-starts

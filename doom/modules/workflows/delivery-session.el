@@ -35,7 +35,6 @@
 Not the page return stack, which is `workbench-delivery--history'.")
 (defvar-local workbench-delivery--resolutions-pending nil)
 (defvar workbench-jira-refresh-interval)
-(defvar workbench-jira-project)
 
 (defun workbench-delivery--install (pair)
   "Publish a validated, durable plan and revision token from PAIR."
@@ -263,12 +262,10 @@ Call NOTIFY only after committing a reply for the same owner, scope and request.
                          (if (and (vectorp issues) (= (length rows) (length issues))
                                   (cl-every (lambda (r)
                                               (and (member (plist-get r :account-id) accounts)
-                                                   (string-prefix-p (concat workbench-jira-project "-")
-                                                                    (plist-get r :key))))
+                                                   (workbench-delivery--in-project-p (plist-get r :key))))
                                             rows))
                              (list :rows rows :accounts accounts :scope scope :fetched (float-time)
-                                   :limited (or (eq (gethash "isLast" reply) :false)
-                                                (gethash "nextPageToken" reply)))
+                                   :limited (workbench-delivery--account-page-limited-p reply))
                            (list :error 'unavailable :accounts accounts :scope scope))))
                  (funcall notify)))))))))))
 

@@ -6,13 +6,12 @@
 (require 'json)
 (require 'seq)
 
+(require 'workbench-delivery-api
+         (expand-file-name "delivery-api" (file-name-directory (macroexp-file-name))))
+
 (defvar workbench-jira-project)
-(defvar workbench/profile)
 (defvar workbench-delivery-story-types)
 (defvar workbench-delivery-feature-types)
-(declare-function workbench-delivery--worker-search "delivery-api")
-(declare-function workbench-delivery--api-assigned "delivery-api")
-(declare-function workbench-delivery--api-starts "delivery-api")
 (defvar workbench-jira-status-wip)
 (defvar workbench-jira-status-backlog)
 (defvar workbench-jira-status-done)
@@ -127,32 +126,35 @@ Keep a verified empty page distinct from a failed read."
                   ((vectorp json) (delq nil (mapcar #'workbench-delivery--parse-issue json)))))
         (error nil)))))
 
+(defun workbench-delivery--assigned-row-p (issue ids &optional legacy)
+  "Verify ISSUE against IDS.
+Only a single-account LEGACY query can fill a missing ID."
+  (let ((id (plist-get issue :account-id))
+        (category (plist-get issue :category)))
+    (and (workbench-delivery--in-project-p (plist-get issue :key))
+         (plist-get issue :type)
+         (or (member id ids) (and legacy (null id)))
+         (or (equal category "indeterminate")
+             (and legacy (null category)
+                  (equal (plist-get issue :status) workbench-jira-status-wip))))))
+
 (defun workbench-delivery--assigned (accounts)
   "Read active work once for exact ACCOUNTS. Retain CLI-only installations."
-  (let ((ids (seq-filter (lambda (id)
-                           (and (stringp id) (string-match-p "\\`[A-Za-z0-9:_-]+\\'" id)))
-                         (delete-dups (copy-sequence accounts)))))
-    (when (and ids (equal workbench/profile "work"))
-      (let* ((reply (and (<= (length ids) 30)
+  (let ((ids (workbench-delivery--account-ids accounts)))
+    (when (and ids (workbench-delivery--work-profile-p))
+      (let* ((reply (and (workbench-delivery--account-scope-p ids)
                          (workbench-delivery--worker-search #'workbench-delivery--api-assigned ids)))
              (issues (and (hash-table-p reply) (gethash "issues" reply))))
         (cond
-         ;; The legacy CLI cannot project accountId. Only use its per-account
-         ;; queries when the Cloud client is not configured, never after denial.
-         ((eq reply 'configuration)
+         ;; Only missing Cloud configuration permits an exact CLI read. Never
+         ;; retry a denial, rate limit, invalid scope or changed profile.
+         ((and (eq reply 'configuration) (workbench-delivery--work-profile-p))
           (workbench-delivery--assigned-cli ids))
-         ((or (not (vectorp issues)) (eq :false (gethash "isLast" reply))
-              (gethash "nextPageToken" reply))
+         ((or (not (vectorp issues)) (workbench-delivery--account-page-limited-p reply))
           '(:error "Assigned work unavailable or incomplete"))
          (t
           (let ((rows (mapcar #'workbench-delivery--parse-issue issues)))
-            (if (cl-every (lambda (issue)
-                            (and (member (plist-get issue :account-id) ids)
-                                 (string-prefix-p (concat workbench-jira-project "-")
-                                                  (plist-get issue :key))
-                                 (plist-get issue :type)
-                                 (equal "indeterminate" (plist-get issue :category))))
-                          rows)
+            (if (cl-every (lambda (issue) (workbench-delivery--assigned-row-p issue ids)) rows)
                 rows
               '(:error "Assigned work could not be verified")))))))))
 
@@ -161,26 +163,24 @@ Keep a verified empty page distinct from a failed read."
   (let (rows failed)
     (dolist (id ids)
       (unless failed
-        (let ((page (and workbench-jira-project
-                         (workbench-delivery--raw
-                          (list "issue" "list" "-p" workbench-jira-project "--raw" "--jql"
-                                (format "assignee = %s AND statusCategory = \"In Progress\""
-                                        (prin1-to-string id)))
-                          'page))))
-          (if (and page (< (length page) 100) (cl-every #'identity page))
-              (dolist (story (append page nil))
+        (let* ((scope (list id))
+               (page (workbench-delivery--raw
+                      (list "issue" "list" "-p" workbench-jira-project "--raw" "--jql"
+                            (format "assignee = %s AND statusCategory = \"In Progress\""
+                                    (prin1-to-string id)))
+                      'page)))
+          (if (and (vectorp page) (< (length page) workbench-delivery--account-page-size)
+                   (cl-every (lambda (row) (workbench-delivery--assigned-row-p row scope t)) page))
+              (seq-doseq (story page)
                 (push (plist-put (copy-sequence story) :account-id id) rows))
             (setq failed t)))))
-    (cond (failed '(:error "Assigned tickets unavailable"))
-          (ids (nreverse rows)))))
+    (if failed '(:error "Assigned tickets unavailable") (nreverse rows))))
 
 (defun workbench-delivery--open-tasks (families current assigned)
   "Read only open Tasks in scope, oldest first, in one bounded query.
 Include team work, children of FAMILIES (including Stories), CURRENT
 planning keys and active Tasks from ASSIGNED. Never use a display name."
-  (let* ((valid (lambda (key)
-                  (and (workbench-jira-valid-key-p key)
-                       (string-prefix-p (concat workbench-jira-project "-") key))))
+  (let* ((valid #'workbench-delivery--in-project-p)
          (parents (seq-filter valid
                               (mapcar (lambda (i) (plist-get i :key))
                                       (plist-get families :rows))))
@@ -197,8 +197,8 @@ planning keys and active Tasks from ASSIGNED. Never use a display name."
                             (when parents (format "parent in (%s)" (string-join parents ",")))
                             (when keys (format "key in (%s)" (string-join keys ",")))))))
     (cond
-     ((not (equal workbench/profile "work")) nil)
-     ((not (and scope workbench-jira-project)) '(:error "No Task scope available"))
+     ((not (workbench-delivery--work-profile-p)) nil)
+     ((not (and scope (workbench-delivery--project-p))) '(:error "No Task scope available"))
      (t
       (let* ((query (format "issuetype = \"Task\" AND statusCategory != Done AND (%s)"
                             (string-join scope " OR ")))
