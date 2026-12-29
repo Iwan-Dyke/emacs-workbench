@@ -34,6 +34,7 @@
   (workbench-delivery--by-id (plist-get workbench-delivery--model :rows)
                              workbench-delivery--selected))
 
+(declare-function workbench-delivery--keys "delivery-facts")
 (defvar workbench-cc-canvas--state)
 
 (defun workbench-delivery--current-flow ()
@@ -131,14 +132,24 @@
         workbench-delivery--selected)
     workbench-delivery--target))
 
+(defun workbench-delivery--forget-branch (id)
+  "Drop pinned, week and scroll state together when ID folds."
+  (setq workbench-delivery--open-flows (remove id workbench-delivery--open-flows)
+        workbench-delivery--week-flows (remove id workbench-delivery--week-flows)
+        workbench-delivery--ticket-offsets (assoc-delete-all id workbench-delivery--ticket-offsets)))
+
+(defun workbench-delivery--fold-all ()
+  "Return to workflow level, preserving the selected workflow."
+  (setq workbench-delivery--target nil workbench-delivery--expanded nil
+        workbench-delivery--week-flows nil workbench-delivery--open-flows nil
+        workbench-delivery--ticket-offsets nil))
+
 (defun workbench-delivery--select (id)
   "Choose ID by stable identity so it survives a redraw."
   (when (and (workbench-delivery--inside-p)
              (not (equal workbench-delivery--selected (car-safe id)))
              (not (member workbench-delivery--selected workbench-delivery--open-flows)))
-    ;; Leaving a temporary branch by k, by mouse or by h has one effect.
-    (setq workbench-delivery--week-flows (remove workbench-delivery--selected
-                                                  workbench-delivery--week-flows)))
+    (workbench-delivery--forget-branch workbench-delivery--selected))
   (if (eq workbench-delivery--page 'overview)
       (setq workbench-delivery--selected (if (consp id) (car id) id)
             workbench-delivery--target (and (consp id) id))
@@ -152,6 +163,72 @@
   "Return stable (WORKFLOW . KEY) selections for this ticket level."
   (mapcar (lambda (ticket) (cons workbench-delivery--selected (plist-get ticket :key)))
           (workbench-delivery--visible-tickets (workbench-delivery--row))))
+
+(defun workbench-delivery--reconcile-selection ()
+  "Reconcile disclosure and selection against the refreshed model."
+  (let* ((rows (plist-get workbench-delivery--model :rows))
+         (live (mapcar (lambda (r) (plist-get r :id)) rows)))
+    (setq workbench-delivery--open-flows (seq-intersection workbench-delivery--open-flows live #'equal)
+          workbench-delivery--week-flows
+          (cl-loop for row in rows for id = (plist-get row :id)
+                   when (and (member id workbench-delivery--week-flows)
+                             (plist-get (plist-get row :report) :earlier))
+                   collect id)
+          workbench-delivery--ticket-offsets
+          (seq-filter (lambda (pair) (member (car pair) live)) workbench-delivery--ticket-offsets)))
+  (unless (workbench-delivery--row)
+    (setq workbench-delivery--selected
+          (plist-get (car (plist-get workbench-delivery--model :rows)) :id)))
+  ;; A ticket that moved to Backlog or another workflow during refresh
+  ;; must not redirect the next keystroke to an unrelated ticket.
+  (when (and (workbench-delivery--inside-p)
+             (not (member workbench-delivery--target (workbench-delivery--children))))
+    (workbench-delivery--select workbench-delivery--selected)))
+
+(defun workbench-delivery--remember-canvas (layout)
+  "Keep each open workflow's scroll position when LAYOUT changes."
+  (setq workbench-delivery--canvas layout)
+  (pcase-dolist (`(,id . ,table) (plist-get layout :tables))
+    (setf (alist-get id workbench-delivery--ticket-offsets nil nil #'equal) (plist-get table :first))))
+
+(defun workbench-delivery--enter-branch ()
+  "Focus the first real ticket. Pin an empty branch on its heading."
+  (unless (workbench-delivery--row) (user-error "Press W to create a workflow first"))
+  (if-let* ((first (car (workbench-delivery--children))))
+      (workbench-delivery--select first)
+    (cl-pushnew workbench-delivery--selected workbench-delivery--open-flows :test #'equal)))
+
+(defun workbench-delivery--toggle-branch (id)
+  "Select ID and toggle its branch, resetting its scroll position."
+  (when-let* ((row (workbench-delivery--by-id (plist-get workbench-delivery--model :rows) id)))
+    (let ((open (workbench-delivery--open-p row)))
+      (workbench-delivery--select id)
+      (workbench-delivery--forget-branch id)
+      (unless open (push id workbench-delivery--open-flows)))))
+
+(defun workbench-delivery--toggle-earlier ()
+  "Return non-nil if there is completed work to show or hide."
+  (let* ((row (workbench-delivery--row)) (id (plist-get row :id))
+         (earlier (plist-get (plist-get row :report) :earlier)))
+    (cond
+     ((member id workbench-delivery--week-flows)
+      (setq workbench-delivery--week-flows (remove id workbench-delivery--week-flows))
+      (when (member (cdr-safe workbench-delivery--target) (workbench-delivery--keys earlier))
+        (workbench-delivery--select id)
+        (cl-pushnew id workbench-delivery--open-flows :test #'equal))
+      t)
+     (earlier
+      (push id workbench-delivery--week-flows)
+      (workbench-delivery--select (cons id (plist-get (car earlier) :key)))
+      t))))
+
+(defun workbench-delivery--toggle-report ()
+  "Pin every workflow, or reset the report if already fully open."
+  (let ((ids (cl-loop for row in (plist-get workbench-delivery--model :rows)
+                      collect (plist-get row :id))))
+    (if (seq-difference ids workbench-delivery--open-flows #'equal)
+        (setq workbench-delivery--open-flows ids)
+      (workbench-delivery--fold-all))))
 
 (provide 'workbench-delivery-selection)
 ;;; delivery-selection.el ends here

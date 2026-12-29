@@ -72,10 +72,8 @@ even at one card per page when it fits."
 (defun workbench-delivery--follow-point ()
   "Keep the logical selection in sync with other native and Evil motions."
   (when (and workbench-delivery--active workbench-delivery--positions)
-    (when-let* ((id (get-text-property (point) 'delivery-row))
-                ((not (equal id (workbench-delivery--selection)))))
-      (workbench-delivery--select id)
-      (save-excursion (workbench-delivery--highlight)))))
+    (when-let* ((id (get-text-property (point) 'delivery-row)))
+      (workbench-delivery--focus id t))))
 
 (defun workbench-delivery--leave ()
   "Release delivery overrides before returning to a legacy dashboard."
@@ -86,10 +84,8 @@ even at one card per page when it fits."
     (setq workbench-delivery--canvas nil
           workbench-delivery--allocation nil
           workbench-delivery--history nil workbench-delivery--page 'overview
-          workbench-delivery--open-flows nil workbench-delivery--week-flows nil
-          workbench-delivery--ticket-offsets nil
-          workbench-delivery--target nil workbench-delivery--ticket nil
-          workbench-cc-canvas--image nil)
+          workbench-delivery--ticket nil workbench-cc-canvas--image nil)
+    (workbench-delivery--fold-all)
     (kill-local-variable 'evil-normal-state-cursor)
     (kill-local-variable 'cursor-in-non-selected-windows)
     (kill-local-variable 'line-spacing)
@@ -106,24 +102,7 @@ even at one card per page when it fits."
               workbench-delivery--expanded (eq workbench-delivery-initial-layout 'expanded)
               workbench-delivery--zoom workbench-delivery-initial-zoom))
       (workbench-delivery--update-model)
-      (let* ((rows (plist-get workbench-delivery--model :rows))
-             (live (mapcar (lambda (r) (plist-get r :id)) rows)))
-        (setq workbench-delivery--open-flows (seq-intersection workbench-delivery--open-flows live #'equal)
-              workbench-delivery--week-flows
-              (cl-loop for row in rows for id = (plist-get row :id)
-                       when (and (member id workbench-delivery--week-flows)
-                                 (plist-get (plist-get row :report) :earlier))
-                       collect id)
-              workbench-delivery--ticket-offsets
-              (seq-filter (lambda (pair) (member (car pair) live)) workbench-delivery--ticket-offsets)))
-      (unless (workbench-delivery--row)
-        (setq workbench-delivery--selected
-              (plist-get (car (plist-get workbench-delivery--model :rows)) :id)))
-      ;; A ticket that moved to Backlog or another workflow during refresh
-      ;; must not redirect the next keystroke to an unrelated ticket.
-      (when (and (workbench-delivery--inside-p)
-                 (not (member workbench-delivery--target (workbench-delivery--children))))
-        (setq workbench-delivery--target nil))
+      (workbench-delivery--reconcile-selection)
       (let* ((inhibit-read-only t)
              (viewport (workbench-delivery--viewport window))
              (graphic (nth 2 viewport))
@@ -276,101 +255,67 @@ general ready queue is never evidence of ownership."
   "Enter the selected workflow's inline tickets. Never change pages."
   (interactive)
   (when (and (eq workbench-delivery--page 'overview) (not (workbench-delivery--inside-p)))
-    (unless (workbench-delivery--row) (user-error "Press W to create a workflow first"))
-    (if-let* ((first (car (workbench-delivery--children))))
-        (workbench-delivery--select first)
-      ;; Even a workflow with no tickets can expand. Keep the heading
-      ;; selected so no synthetic ticket can receive an action.
-      (cl-pushnew workbench-delivery--selected workbench-delivery--open-flows :test #'equal))
+    (workbench-delivery--enter-branch)
     (workbench-delivery-render)))
 
+(defun workbench-delivery--focus (id &optional follow)
+  "Select ID and update only the affected rows. FOLLOW keeps native point."
+  (let ((before (workbench-delivery--selection))
+        (old workbench-delivery--selected))
+    (unless (equal id before)
+      (workbench-delivery--select id)
+      (cond
+       (workbench-delivery--canvas
+        (unless (cond ((workbench-delivery--inside-p)
+                       (and (equal (car-safe before) (car id)) (workbench-delivery--repaint-ticket)))
+                      ((not (consp before)) (workbench-delivery--repaint-focus old)))
+          (workbench-delivery-render)))
+       ((and (eq workbench-delivery--page 'overview)
+             (or workbench-delivery--expanded (not (assoc id workbench-delivery--positions))
+                 (and (consp before) (not (equal old (car-safe id)))
+                      (not (member old workbench-delivery--open-flows)))))
+        (workbench-delivery-render))
+       (follow (save-excursion (workbench-delivery--highlight)))
+       (t (workbench-delivery--highlight))))))
+
 (defun workbench-delivery--move (step)
-  "Move STEP rows or workflows. Ordinary detail pages use line motions.
-The overview follows the report order, through each open workflow's
-tickets, and stops at both ends."
+  "Move STEP rows by keyboard or wheel. Stop at both ends of the report."
   (let* ((overview (eq workbench-delivery--page 'overview))
          (options (if overview (workbench-delivery--report-targets)
-                    (mapcar #'car workbench-delivery--positions)))
-         (index (seq-position options (workbench-delivery--selection) #'equal)))
-    (cond
-     (options
-      (let* ((n (length options)) (i (+ (or index 0) step))
-             (id (nth (if overview (max 0 (min (1- n) i)) (mod i n)) options))
-             (old workbench-delivery--selected)
-             (before (workbench-delivery--selection)))
-        (workbench-delivery--select id)
-        (cond ((equal id before))
-              ((and overview (not workbench-delivery--canvas))
-               (if (and (not workbench-delivery--expanded) (assoc id workbench-delivery--positions)
-                        (or (not (consp before)) (equal old (car-safe id))
-                            (member old workbench-delivery--open-flows)))
-                   (workbench-delivery--highlight)
-                 (workbench-delivery-render)))
-              ((workbench-delivery--inside-p)
-               (unless (and (equal (car-safe before) (car id)) (workbench-delivery--repaint-ticket))
-                 (workbench-delivery-render)))
-              ((and workbench-delivery--canvas (not (consp before)))
-               (unless (workbench-delivery--repaint-focus old) (workbench-delivery-render)))
-              ((or workbench-delivery--canvas
-                   (and overview workbench-delivery--expanded))
-               (workbench-delivery-render))
-              (t (workbench-delivery--highlight)))))
-     ((not workbench-delivery--canvas) (vertical-motion step)))))
+                    (mapcar #'car workbench-delivery--positions))))
+    (if options
+        (let* ((n (length options))
+               (i (+ step (or (seq-position options (workbench-delivery--selection) #'equal) 0))))
+          (workbench-delivery--focus (nth (if overview (max 0 (min (1- n) i)) (mod i n)) options)))
+      (unless workbench-delivery--canvas (vertical-motion step)))))
 
 (defun workbench-delivery-down () "Move to the next item." (interactive) (workbench-delivery--move 1))
 (defun workbench-delivery-up () "Move to the previous item." (interactive) (workbench-delivery--move -1))
 
 (defun workbench-delivery--fold-dashboard ()
   "Fold the report in place, preserving the selected workflow."
-  (setq workbench-delivery--target nil workbench-delivery--expanded nil
-        workbench-delivery--week-flows nil
-        workbench-delivery--open-flows nil workbench-delivery--ticket-offsets nil)
+  (workbench-delivery--fold-all)
   (workbench-delivery-render))
 
 (defun workbench-delivery--toggle-row (id)
   "Pin or fold the workflow with ID independently of the current view."
-  (let* ((row (workbench-delivery--by-id (plist-get workbench-delivery--model :rows) id))
-         (open (workbench-delivery--open-p row)))
-    (workbench-delivery--select id)
-    (setq workbench-delivery--ticket-offsets
-          (assoc-delete-all id workbench-delivery--ticket-offsets))
-    (if open
-        (setq workbench-delivery--open-flows (remove id workbench-delivery--open-flows)
-              workbench-delivery--week-flows (remove id workbench-delivery--week-flows))
-      (when row (push id workbench-delivery--open-flows)))
-    (workbench-delivery-render)))
+  (workbench-delivery--toggle-branch id)
+  (workbench-delivery-render))
 
 (defun workbench-delivery-toggle-week ()
   "Reveal earlier completions in this workflow or fold them in place."
   (interactive)
   (when (eq workbench-delivery--page 'overview)
-    (let* ((row (workbench-delivery--row))
-           (id (plist-get row :id))
-           (earlier (plist-get (plist-get row :report) :earlier)))
-      (cond
-       ((member id workbench-delivery--week-flows)
-        (setq workbench-delivery--week-flows (remove id workbench-delivery--week-flows))
-        (when (member (cdr-safe workbench-delivery--target) (workbench-delivery--keys earlier))
-          (workbench-delivery--select id)
-          (cl-pushnew id workbench-delivery--open-flows :test #'equal))
-        (workbench-delivery-render))
-       (earlier
-        (push id workbench-delivery--week-flows)
-        (workbench-delivery--select (cons id (plist-get (car earlier) :key)))
-        (workbench-delivery-render))
-       (t (message "No other verified completions in the past 7 days"))))))
+    (if (workbench-delivery--toggle-earlier)
+        (workbench-delivery-render)
+      (message "No other verified completions in the past 7 days"))))
 
 (defun workbench-delivery-report ()
   "Expand every ticket group or fold the entire report. Else move up."
   (interactive)
   (if (not (eq workbench-delivery--page 'overview)) (workbench-delivery-up)
-    (let ((ids (cl-loop for r in (plist-get workbench-delivery--model :rows)
-                        collect (plist-get r :id))))
-      (if (seq-difference ids workbench-delivery--open-flows #'equal)
-          (progn
-            (setq workbench-delivery--open-flows ids)
-            (workbench-delivery-render))
-        (workbench-delivery--fold-dashboard)))))
+    (workbench-delivery--toggle-report)
+    (workbench-delivery-render)))
 
 (defun workbench-delivery-expand ()
   "Expand tickets, cycle through related Jira keys or move through a list."
@@ -389,10 +334,8 @@ tickets, and stops at both ends."
 (defun workbench-delivery-tree (&optional auto)
   "Cycle rows, cards and tree. With prefix AUTO resume automatic layout."
   (interactive "P")
-  (setq workbench-delivery--open-flows nil workbench-delivery--week-flows nil
-        workbench-delivery--ticket-offsets nil
-        workbench-delivery--expanded nil
-        workbench-delivery--layout-mode
+  (workbench-delivery--fold-all)
+  (setq workbench-delivery--layout-mode
         (cond (auto 'auto)
               (t (pcase workbench-delivery--layout-mode ('rows 'cards) ('cards 'tree) (_ 'rows)))))
   (workbench-delivery-overview))

@@ -100,25 +100,13 @@
   (interactive "e")
   (workbench-cc-canvas--pinch event #'workbench-delivery--current-zoom #'workbench-delivery--set-zoom))
 
-(defun workbench-delivery--scroll-report (step)
-  "Scroll STEP rows through the open report without wrapping at the ends."
-  (let* ((targets (workbench-delivery--report-targets))
-         (current (workbench-delivery--selection))
-         (pos (or (cl-position current targets :test #'equal) 0))
-         (next (nth (max 0 (min (1- (length targets)) (+ pos step))) targets)))
-    (when (and next (not (equal current next)))
-      (workbench-delivery--select next)
-      (unless (and (consp next) (equal (car-safe current) (car next))
-                   (workbench-delivery--repaint-ticket))
-        (workbench-delivery-render)))))
-
 (defun workbench-delivery--scroll-page (direction)
   "Move through one screen in DIRECTION in the report or the native buffer."
   (cond
    ((eq (plist-get workbench-delivery--canvas :mode) 'rows)
     (let ((n (cl-loop for (_ . table) in (plist-get workbench-delivery--canvas :tables)
                       sum (1+ (plist-get table :count)))))
-      (workbench-delivery--scroll-report (* direction (max 1 (1- n))))))
+      (workbench-delivery--move (* direction (max 1 (1- n))))))
    (workbench-delivery--canvas (workbench-delivery--move direction))
    ((> direction 0) (scroll-up-command))
    (t (scroll-down-command))))
@@ -140,10 +128,8 @@
     (when (window-live-p window)
       (with-selected-window window
         (let ((step (if (memq (event-basic-type event) '(wheel-up mouse-4)) -1 1)))
-          (cond ((not workbench-delivery--canvas) (mwheel-scroll event))
-                ((eq (plist-get workbench-delivery--canvas :mode) 'rows)
-                 (workbench-delivery--scroll-report step))
-                (t (workbench-delivery--move step))))))))
+          (if workbench-delivery--canvas (workbench-delivery--move step)
+            (mwheel-scroll event)))))))
 
 (defun workbench-delivery-click (event)
   "Select a text row or activate a Canvas target at mouse EVENT."
@@ -170,8 +156,8 @@
             ((eq (car hit) :signals) (workbench-delivery-signals))
             ((car hit)
              (if (equal (car hit) (workbench-delivery--selection)) (workbench-delivery-enter)
-               (workbench-delivery--select (car hit)) (workbench-delivery-render)))
-            (id (workbench-delivery--select id) (workbench-delivery--highlight))
+               (workbench-delivery--focus (car hit))))
+            (id (workbench-delivery--focus id))
             (t (mouse-set-point event))))))
 
 (workbench-view-bind-keys

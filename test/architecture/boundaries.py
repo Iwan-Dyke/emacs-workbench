@@ -92,6 +92,8 @@ exclusive = {
     "workbench-cc--data", "workbench-cc--latest-refresh", "workbench-cc--timer",
     "workbench-cc--fetch-failure-count", "workbench-context--share",
     "workbench-delivery--active", "workbench-delivery--resolutions",
+    "workbench-delivery--open-flows", "workbench-delivery--week-flows",
+    "workbench-delivery--ticket-offsets",
     "workbench-knot--panel-key", "workbench-knot--size",
     "workbench-trace--scope", "workbench-trace-source--request",
     "workbench-trace--data", "workbench-trace--watched", "workbench-trace--selection",

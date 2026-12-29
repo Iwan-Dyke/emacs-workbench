@@ -21,6 +21,7 @@
 (defvar workbench-delivery--open-flows)
 (defvar workbench-delivery--ticket-offsets)
 (defvar evil-normal-state-cursor)
+(declare-function workbench-delivery--remember-canvas "delivery-selection")
 (declare-function workbench-delivery--row "delivery-selection")
 (declare-function workbench-delivery--visible-tickets "delivery-selection")
 
@@ -223,12 +224,6 @@ if they are still in the same viewport."
           ((plist-get layout :expanded)
            (workbench-delivery--paint-branch brush (workbench-delivery--row) bottom w area))
           ((not old) (workbench-delivery--paint-signals brush model bottom w area)))))
-
-(defun workbench-delivery--remember-canvas (layout)
-  "Keep each open workflow's scroll position when LAYOUT changes."
-  (setq workbench-delivery--canvas layout)
-  (pcase-dolist (`(,id . ,table) (plist-get layout :tables))
-    (setf (alist-get id workbench-delivery--ticket-offsets nil nil #'equal) (plist-get table :first))))
 
 (defun workbench-delivery--repaint-ticket ()
   "Update just the active ticket table, its hit targets and focus outline.
