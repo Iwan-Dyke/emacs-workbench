@@ -143,10 +143,7 @@
   "Draw a node at screen coordinates. At distance reduce detail before overlap."
   (let* ((group (eq (plist-get item :kind) 'folder))
          (selected (eq item (plist-get page :target)))
-         (link (plist-get page :relation))
-         (side (if link (and (eq item (cadr link)) (car link))
-                 (cond ((assq item (plist-get page :left)) :left)
-                       ((assq item (plist-get page :right)) :right))))
+         (side (workbench-graph-peer-side page item))
          (ink (cond (selected :active) ((eq side :left) :purple) (side :green) (t :ink)))
          (fill (cond (selected :on) ((eq side :left) :violetbox) (side :mintbox) (t :card)))
          (cy (+ y (/ h 2)))

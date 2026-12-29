@@ -170,6 +170,13 @@ Require the actual identities of both endpoints from this exact graph."
         (when-let* ((group (assq kind groups))) (list group))
       groups)))
 
+(defun workbench-graph-peer-side (page item)
+  "Return the side of ITEM on PAGE, isolating the inspected link when present."
+  (if-let* ((link (plist-get page :relation)))
+      (and (eq item (cadr link)) (car link))
+    (cond ((assq item (plist-get page :left)) :left)
+          ((assq item (plist-get page :right)) :right))))
+
 (defun workbench-graph-peer-groups (page side peer)
   (let ((graph (plist-get page :graph)) (target (plist-get page :target)))
     (if (eq side :left) (workbench-graph-between graph peer target)

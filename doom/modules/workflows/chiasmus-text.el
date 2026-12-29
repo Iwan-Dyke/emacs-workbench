@@ -92,9 +92,7 @@
                   (chain (plist-get page :chain))
                   (size (- (col (+ (car box) (nth 2 box))) x))
                   (on (eq item target))
-                  (side (if link (and (eq item (cadr link)) (car link))
-                          (cond ((assq item (plist-get page :left)) :left)
-                                ((assq item (plist-get page :right)) :right))))
+                  (side (workbench-graph-peer-side page item))
                   (face (cond (on '(bold highlight)) ((eq side :left) 'font-lock-constant-face)
                               (side 'success)
                               ((and chain (not (workbench-graph-on-chain-p chain item))) 'shadow)
@@ -309,6 +307,15 @@
         (workbench-graph-text--code page (- room rows) #'line 'preview)))
     view))
 
+(defun workbench-graph-text--location (item width &optional prefix)
+  "Fit ITEM's source in WIDTH. Give the filename and line priority over PREFIX."
+  (let* ((short (workbench-graph-at item))
+         (prefix (if (and prefix (<= (+ (string-width prefix) (min 18 (string-width short))) width))
+                     prefix ""))
+         (room (- width (string-width prefix)))
+         (path (workbench-graph-fit-label (workbench-graph-at item t) room #'string-width)))
+    (concat prefix (if (or (string-suffix-p short path) (> (string-width short) room)) path short))))
+
 (defun workbench-graph-text--reader (page window)
   "Use the whole terminal for the definition, preserving the underlying list."
   (let* ((width (max 1 (- (window-body-width window) 3)))
@@ -318,7 +325,7 @@
                   (insert "  " (propertize (truncate-string-to-width label width nil nil "…")
                                            'face face 'workbench-graph-item action) "\n")))
       (line (concat "Code   " (plist-get item :name)) 'bold)
-      (line (workbench-graph-at item t) 'font-lock-function-name-face 'source)
+      (line (workbench-graph-text--location item width) 'font-lock-function-name-face 'source)
       (line (string-join (delq nil (list (workbench-graph-code-label page)
                                          (and fact (workbench-graph-fact-label fact))
                                          (plist-get page :status))) "   ") 'shadow)
@@ -485,15 +492,12 @@
                   (cond (selected 'highlight) ((eq kind 'observed) '(bold font-lock-keyword-face))
                         ((eq item target) 'bold) (t 'default)) item)))
         (when choice
-          (let* ((path (workbench-graph-at choice t)) (path-width (string-width path))
-                 (fact (workbench-graph-step-fact page choice))
+          (let* ((fact (workbench-graph-step-fact page choice))
                  (prefix (cond ((plist-get page :excerpt) "Excerpt   ")
                                ((not fact) "Saved source   ")
                                ((eq level 'impact) "First hop   ")
-                               (narrow "") (t (concat (workbench-graph-fact-label fact) "   "))))
-                 (space (- width (length prefix))))
-            (line (concat prefix (if (<= path-width space) path
-                                   (concat "…" (truncate-string-to-width path path-width (1+ (- path-width space))))))
+                               ((not narrow) (concat (workbench-graph-fact-label fact) "   ")))))
+            (line (workbench-graph-text--location choice width prefix)
                   'font-lock-function-name-face 'preview))
           (workbench-graph-text--code page preview #'line 'preview))
         (if compact
