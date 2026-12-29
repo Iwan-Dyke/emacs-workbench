@@ -72,9 +72,14 @@ For large text replacements over 2 MiB, reopen the file explicitly.
 
 ### Local PowerPoints
 
-For graphics and thumbnails, press `r` in the viewer and approve that
-conversion only if you trust the file. Click a **title or thumbnail**
-to jump to a slide. Org and Slidev use the native viewer and numbered titles.
+Press **`RET`** to read a modern PowerPoint immediately. In graphical Emacs
+the preview includes text, tables and supported embedded pictures. Workbench
+fits them to the pane. A slide made from one picture can fill the viewer.
+
+For the **full layout and thumbnails** of a deck you trust, press **`g`**
+on its name, on a slide in the tree or in the viewer. Confirm the file
+before LibreOffice opens it. Click a **title or thumbnail** to jump to
+a slide. Use `?` to check the display mode and any limitations.
 
 | Browse the expanded deck | Click a thumbnail to preview that slide |
 | --- | --- |
@@ -111,6 +116,7 @@ use the index in memory. Keep synced files locally available for offline use.
 | `j`, `k`, `[`, `]` | Move by row or page. Search covers every page |
 | `l` or right, `h` or left | Expand or enter a branch, fold or move to its parent |
 | `TAB`, `RET` | Toggle the branch in place, open the selected folder, deck or slide |
+| `g` | Request the selected PowerPoint's full layout and thumbnails |
 | `T` | Show or hide thumbnails for this library session |
 | `t`, `o` | Switch between the tree and all files, open any supported deck directly |
 | `s`, `i`, `r` | Sort files by date, name or folder. Inspect a row. Rescan |
@@ -121,11 +127,16 @@ use the index in memory. Keep synced files locally available for offline use.
 
 ### Viewing options
 
-Opening or expanding a modern PowerPoint uses the local text reader. For graphics
-on a trusted deck, press `RET` on its name, press `r` in the viewer and confirm
-the file name. Declining keeps a modern deck in text mode. Legacy decks
-require approval because they have no local text reader. Approval applies
-to one conversion of the selected revision. A reload asks again.
+| Viewer label | What you see |
+| --- | --- |
+| **PPT preview** | Workbench's arrangement of local text and embedded images. No Office process runs. |
+| **PPT text** | Extracted words in slide order. Press `?` for the reason or `v` to leave a manual text view. |
+| **PPT** | A static page from an approved LibreOffice conversion. The same PDF supplies thumbnails. |
+
+Declining conversion keeps the local preview of a modern deck. Approval
+covers one conversion of that file revision. Pressing `g` again can reuse
+the open, unchanged result. Use `r` to reload the file and request a new
+conversion. A changed file never inherits earlier approval.
 
 The scanner and text reader use Python 3.8+ and its standard library.
 For a static preview with the original graphics, install **LibreOffice**
@@ -140,10 +151,11 @@ is ready, Workbench fills visible rows in batches of up to eight as you
 scroll. You can select a title while its image loads. If thumbnail rendering
 fails, keep browsing by title or fold and reopen the deck to retry.
 
-- `.pptx` and `.ppsx` have a local text reader. **PPT text** means the
-  viewer is showing extracted words in slide order. It skips hidden slides,
-  speaker notes and comments. It cannot reconstruct visuals, arrangements
-  or text embedded in pictures. Press `?` for the fallback reason.
+- For `.pptx` and `.ppsx` the reader skips hidden slides, hidden shapes,
+  speaker notes and comments. It reads up to four simple embedded PNGs or
+  JPEGs per slide. It skips cropped, masked, grouped, linked, off-slide or
+  potentially covered images. It does no OCR. Use `g` for complex diagrams,
+  native Office charts, slide masters and the original placement of objects.
 - Older `.ppt` and `.pps` files require the graphics tools. Use graphical
   Emacs with PNG support. Slides are static. Fonts, diagrams and spacing
   can differ from Microsoft PowerPoint. Check the deck before presenting.
@@ -185,15 +197,20 @@ can still miss a newer file. The warning stays visible. Use `R` to rescan
 one configured source, or add a smaller branch with `a`. `c` restores the
 full scope. The PowerPoint reader limits input
 to 512 MiB and 1,500 slides, with separate XML and process output limits.
+The local picture preview allows up to 128 distinct images and 64 MiB per
+deck. Each image is limited to 12 MiB, 8,192 pixels per edge and 16,777,216
+pixels overall. Repeated pictures share one private file. The library scan
+never extracts media.
 
 LibreOffice runs with your account's [file and network permissions](../design_decisions/0085-require-trust-before-office-conversion.md). The
 temporary profile keeps conversions separate from ordinary Office sessions
 and disables macros. It provides no process isolation. Detected active
 content or external media in modern files still prevent conversion even
-after approval. For untrusted files stay in text mode. To disable Office, set
-`(setq workbench-slides-powerpoint-graphics nil)` in your profile.
-No cloud account or upload is required. The current preview keeps a
-private temporary PDF and up to six page images for quick navigation.
+after approval. To avoid both Office and embedded picture decoding, set
+`(setq workbench-slides-powerpoint-graphics nil)` in your profile before
+opening the file. `v` changes the view of an already opened deck.
+No cloud account or upload is required. A converted deck keeps a private
+temporary PDF and up to six page images for quick navigation.
 The tree separately keeps up to 48 small thumbnails in memory. Folding
 the deck releases them. Temporary thumbnail files are removed after each
 batch. Searching folders never requests previews of unopened decks.
@@ -237,7 +254,8 @@ revision before publishing the folder. A preview ends with its reader.
 | `?` | Show the shortcuts and current rendering size |
 | `v` or `C-c v` | Switch between public source text and automatic display |
 | `L`, `o`, `d` | Browse the slide library, open a file or image folder, choose an example |
-| `e`, `r` (also `g`) | Visit the source, or reload the saved deck at the same slide |
+| `e`, `r` | Visit the source, or reload the saved deck at the same slide |
+| `g` | Full layout for a trusted PowerPoint. Reload for other formats |
 | `E` | Export the loaded Canvas deck to a new full HD or 4K PNG folder |
 | `q` | Dismiss the guide or blank screen, then return to the library or previous workspace |
 
@@ -345,7 +363,8 @@ Press the corresponding number to jump, then `/` to return to the menu.
 
 ## Present Slidev Markdown
 
-Open `slides.md` directly. Workbench uses its own typography and colours
+Press **`RET`** on `slides.md`. You can read and present it without first
+exporting PNGs. Workbench uses its own typography and colours
 for a static subset of [Slidev syntax](https://sli.dev/guide/syntax).
 It does not start a browser, install Node packages, fetch assets or run Vue.
 The [technical example](../doom/examples/pipeline.md) works in both viewers.
@@ -388,17 +407,30 @@ workbenchLayout: trend
   Leading YAML fences are also supported. The first heading is the
   displayed title. An initial `title` option labels the deck.
 - Static layouts include `cover`, `intro`, `section`, `center`, `statement`,
-  `end`, `default`, `two-cols` and single local images. For `two-cols` use a
+  `end`, `default`, `fact`, `quote` and `two-cols`. For `two-cols` use a
   heading on each side of `::right::`. Use `workbenchLayout` for `timeline`
   and `trend`. `workbenchArt` selects the same illustrations as Org.
 - Plain paragraphs, short lists, simple bold or inline code delimiters,
   numeric tables and one fenced code block per slide work directly. A
   static line range such as `{3-4}` after the language highlights code.
-  `![Chart](./chart.png)` on its own displays a local image.
+  Simple reveal lists such as `<v-clicks>` display their public items at once.
+- Put `![Chart](./chart.png)` on its own for a full picture, or add text
+  on the same slide. The viewer also recognises literal `<img src="…">`,
+  `image` and `background` fields, including `image-left` and `image-right`.
+  Up to four local PNG or JPEG images can share a page. A relative path
+  starts beside the deck. `/chart.png` resolves to `public/chart.png` there.
+  Images outside the deck folder and remote resources are skipped.
 - HTML comments outside code are omitted. `hide: true` and `disabled: true`
   skip a slide. Code fences keep literal comments and dividers as source.
   Use simple metadata and check the public text with `v` before presenting.
   The reader is not a general YAML, Markdown or Slidev runtime.
+
+**If a row has `!` or the viewer says Simplified**, press `i` on the row or
+`?` in the viewer for the reason. Missing images, web components, diagrams
+and imports can leave a partial slide. The surrounding slides remain
+available. Ambiguous visibility settings, unclosed notes and unfinished
+code fences still stop the read. Fileless KNOT previews cannot load pictures
+from disk and reject unsupported content.
 
 For custom themes, diagrams rendered by web components, imports, complex
 YAML, animations or click steps, use [Slidev's exporter](https://sli.dev/guide/exporting)
@@ -430,8 +462,9 @@ Use `E` to choose 1920 × 1080 or 3840 × 2160 independently of the window.
 Give it a **new local folder**. The optional exporter uses Python 3 and
 its standard library locally. It renders the loaded public pages from
 scratch and publishes the numbered PNGs together. Press `r` first if
-the saved deck changed. A text-only page stops the export with its page
-number. For image decks or mixed decks, keep the originals or use the
+the saved deck changed. Workbench stops at a text-only, simplified or
+picture page and identifies it by number. It never publishes a partial
+deck. For image decks or mixed decks, keep the originals or use the
 upstream exporter. Org, Markdown and image folders work without Python.
 
 Small splits, terminals, very dense content and missing glyphs use normal

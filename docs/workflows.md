@@ -37,7 +37,9 @@ Use `SPC w l` to focus the library. Press `a` to add an existing folder to this 
 PowerPoint, Org and Slidev decks appear throughout its subfolders. The visible
 library [picks up changes automatically](slides.md#automatic-updates).
 Click a folder, a deck and then a slide thumbnail or title. The preview opens beside
-the tree when space allows. `T` toggles thumbnails for rendered PowerPoints.
+the tree when space allows. Open Slidev directly or preview modern PowerPoint
+text and embedded pictures with `RET`. For a trusted PowerPoint, `g` requests
+full layout and `T` toggles the resulting thumbnails.
 Use `j/k` to move, `h/l` to navigate the tree,
 `TAB` to fold or expand and `RET` to open. Search paths with `/` or
 use `t` for all files. From the viewer, `TAB` focuses the tree and `f`

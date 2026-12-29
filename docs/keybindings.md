@@ -193,8 +193,8 @@ back. `?` opens local help or action search in Workbench views.
 | [Personal Resume](project-links.md#personal-home) | `RET`, `D`, `r`, `q` | Resume a file, remove saved step, reread, return |
 | [Feature links](project-links.md#work-feature-links) | `C-c e` on PACE, `RET`, `t`, `q` | Inspect code, decisions and tests, follow the selection, trace a symbol, return |
 | [Web](project-links.md#web-search) | `/`, `o`, `b`, `q` | Search, enter address, choose page, go back |
-| [Slides library](slides.md#slide-library) | `a`, `h l`, `TAB`, `T`, `/`, `RET`, `r` | Add folder, navigate, fold, toggle PowerPoint thumbnails, find deck, open, rescan |
-| [Presenter](slides.md) | `j k`, `/`, `f`, `r`, `q` | Move, jump, toggle controls, reload, return |
+| [Slides library](slides.md#slide-library) | `a`, `h l`, `TAB`, `/`, `RET`, `g`, `T`, `r` | Add folder, navigate, fold, search, preview, request full PowerPoint layout, toggle thumbnails, rescan |
+| [Presenter](slides.md) | `j k`, `/`, `f`, `v`, `g`, `?`, `q` | Move, jump, present, switch text view, show full PowerPoint layout, inspect preview limits, return |
 | [Chiasmus](code-maps.md#keyboard-reference) | `SPC c g`, `h j k l` or arrows, `RET`, `Backspace` | Toggle map, move left/down/up/right, enter a level, go back |
 | [Chiasmus file flow](code-maps.md#follow-a-file-from-left-to-right) | `d`, `^` or Home, `$` or End, `a`, `f` | Open flow or list, jump to a start or end, focus on connected paths, find within the file |
 | [Chiasmus across files](code-maps.md#follow-a-call-across-files) | `x`, `RET`, `f`, `a`, `^` or Home | Open or close a flow, expand or fold, find an endpoint, isolate the path, return to the start |

@@ -149,11 +149,24 @@ fallback scan while visible. It has no dependency on the viewer. See [ADR
 0090](../design_decisions/0090-refresh-the-local-slide-library.md).
 
 The Org and Markdown readers share `slides-content.el`. They can run
-without loading the presentation renderer. `slides-typeset.el` is shared
-by page layout and charts. `slides-powerpoint.el` owns a conversion stage
-and rejects an obsolete source before publication. An immediate raster
-is painted in the current pass. Only deferred completion asks the viewer
-to paint again. `slides-viewer.el` owns deck state and navigation.
+without loading the presentation renderer. `slides-markdown.el` checks
+visibility, speaker notes and code fences. `slides-markdown-page.el` reads
+the resulting public slide, resolves local artwork and records omissions.
+Unsupported content on one page can leave the rest of the deck usable.
+
+`slides-powerpoint.el` owns the private files for a single open. It
+rejects an obsolete source before publication. `tools/slide_powerpoint.py`
+reads the ordered package and gates Office conversion. `tools/slide_pictures.py`
+checks picture geometry and size before copying a named asset. A passive
+picture folder never participates in PDF rasterisation or thumbnail jobs.
+See [ADR 0092](../design_decisions/0092-preview-slides-without-running-projects.md).
+
+`slides-viewer.el` owns deck state, window measurements and navigation.
+A ready raster is painted in the current pass. Only deferred completion
+asks the viewer to paint again. The lazy `slides-stage.el` fits images and
+Canvas pages to that geometry. It releases native picture cells when a
+page leaves the screen. `slides-typeset.el` supplies common text measurement,
+wrapping and colours for captions, native layouts and charts.
 `slides-library-preview.el` subscribes to that viewer's buffer-local
 render hook while paired. A standalone viewer needs no library.
 
