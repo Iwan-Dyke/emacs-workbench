@@ -657,7 +657,7 @@ This test verifies both are present and data appears after the footer."
                          (lambda (_delay _repeat fn)
                            (setq redraw fn)
                            (timer-create))))
-                (workbench-repos--on-resize (selected-frame)))
+                (run-hook-with-args 'window-buffer-change-functions (selected-frame)))
               (should redraw)
               (funcall redraw)
               (should (= workbench-repos--rendered-width (window-body-width))))))

@@ -41,8 +41,6 @@
        (or (/= workbench-repos--rendered-width (workbench-repos--width window))
            (workbench-panel--changed window))))
 
-(defalias 'workbench-repos--on-resize #'workbench-canvas--resize)
-
 (defun workbench-repos-info ()
   "Show the full path, branch, sync counts and last commit of the current row."
   (interactive)

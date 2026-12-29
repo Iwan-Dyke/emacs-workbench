@@ -108,7 +108,7 @@
       (workbench-delivery--store nil nil t)
       (should-not (plist-get (workbench-delivery--person (car (workbench-delivery--load))
                                                           "jira:six") :support))
-      (should (equal (workbench-delivery--read-bytes (concat path ".replaced")) "{broken"))
+      (should (equal (workbench-state-read-bytes (concat path ".replaced")) "{broken"))
       (delete-file path)
       (should-error (workbench-delivery--load) :type 'user-error)
       (should (workbench-delivery--store nil nil t)))))

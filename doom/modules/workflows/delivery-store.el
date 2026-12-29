@@ -20,8 +20,6 @@
                        (:items (vconcat value))
                        (_ value)))))
 
-(defalias 'workbench-delivery--read-bytes #'workbench-state-read-bytes)
-
 (defun workbench-delivery--decode (bytes)
   "Read and validate BYTES as data. Never evaluate the plan as Lisp."
   (condition-case nil
@@ -33,13 +31,11 @@
 (defun workbench-delivery--load ()
   "Return (PLAN . TOKEN) for the current work profile."
   (let* ((path (workbench-delivery--path))
-         (bytes (workbench-delivery--read-bytes path)))
+         (bytes (workbench-state-read-bytes path)))
     (when (and (not bytes) (file-exists-p (concat path ".bak")))
       (user-error "Missing plan. Use M-x workbench-delivery-recover"))
     (if bytes (cons (workbench-delivery--decode bytes) (secure-hash 'sha256 bytes))
       (cons (workbench-delivery--empty-plan) nil))))
-
-(defalias 'workbench-delivery--atomic-write #'workbench-state-write-bytes)
 
 (defun workbench-delivery--store (plan token &optional recover)
   "Commit validated PLAN only if TOKEN still matches. Return (PLAN . TOKEN).
@@ -53,11 +49,11 @@ RECOVER replaces damaged state from the backup and retains the damaged copy."
     (workbench-state-call-with-lock
       path
       (lambda ()
-        (let* ((old (workbench-delivery--read-bytes path))
+        (let* ((old (workbench-state-read-bytes path))
                (actual (and old (secure-hash 'sha256 old)))
                (new (if recover
                         (workbench-delivery--decode
-                         (or (workbench-delivery--read-bytes backup)
+                         (or (workbench-state-read-bytes backup)
                              (user-error "No delivery backup available")))
                       (copy-tree (workbench-delivery--validate plan)))))
           (unless (or recover (and (equal actual token)
@@ -72,8 +68,8 @@ RECOVER replaces damaged state from the backup and retains the damaged copy."
               (user-error "Delivery plan exceeds 1 MiB"))
             (setq new (workbench-delivery--decode bytes))
             (when old
-              (workbench-delivery--atomic-write (if recover (concat path ".replaced") backup) old))
-            (workbench-delivery--atomic-write path bytes)
+              (workbench-state-write-bytes (if recover (concat path ".replaced") backup) old))
+            (workbench-state-write-bytes path bytes)
             (cons new (secure-hash 'sha256 bytes))))))))
 
 (provide 'workbench-delivery-store)
