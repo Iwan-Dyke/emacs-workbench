@@ -281,9 +281,6 @@ DIRECTION is `next', `prev', `left', `right', `up' or `down'."
     (workbench-cc-canvas-select
      (workbench-cc-canvas--move (plist-get state :model) (plist-get state :selected) direction))))
 
-(defun workbench-cc-canvas-next () "Highlight the next card." (interactive) (workbench-cc-canvas-move 'next))
-(defun workbench-cc-canvas-prev () "Highlight the previous card." (interactive) (workbench-cc-canvas-move 'prev))
-
 (defun workbench-cc-canvas-left ()
   "Move the board highlight left; elsewhere run `evil-backward-char'."
   (interactive)

@@ -248,7 +248,9 @@
     (user-error "Wait for a map or press r to refresh"))
   workbench-chiasmus--page)
 
-(defun workbench-chiasmus--move (count)
+(defun workbench/chiasmus-next (count)
+  "Move COUNT places in list order, wrapping at the ends of this level."
+  (interactive "p")
   (let* ((page (workbench-chiasmus--require-page))
          (relation (plist-get page :relation))
          (view (workbench-flow-visible page))
@@ -262,6 +264,11 @@
             ((memq level '(function impact))
              (workbench-chiasmus--select level (plist-get page :focus) choice))
             (t (workbench-chiasmus--select level (workbench-graph-focus (plist-get page :graph) choice)))))))
+
+(defun workbench/chiasmus-previous (count)
+  "Move COUNT places back in list order at this level."
+  (interactive "p")
+  (workbench/chiasmus-next (- count)))
 
 (defun workbench-chiasmus--inspect (link &optional index)
   (setq workbench-chiasmus--page (workbench-graph-inspect (workbench-chiasmus--require-page) link index))
@@ -300,9 +307,6 @@
          (kind (if type (unless (eq current type) type)
                  (cadr (memq current '(nil possible observed static))))))
     (workbench-chiasmus--reproject page (workbench-graph-project graph kind))))
-
-(defun workbench/chiasmus-next (count) (interactive "p") (workbench-chiasmus--move count))
-(defun workbench/chiasmus-previous (count) (interactive "p") (workbench-chiasmus--move (- count)))
 
 (defun workbench-chiasmus--show-flow (page)
   (setq workbench-chiasmus--page page)
@@ -396,7 +400,7 @@ With SELECTION use the keyboard selection even during a pointer preview."
       (let ((next (workbench-flow-move page direction (plist-get workbench-graph--display :image))))
         (unless (eq next page) (workbench-chiasmus--show-flow next))))
      ((plist-get page :relation)
-      (if vertical (workbench-chiasmus--move step) (workbench/chiasmus-example step)))
+      (if vertical (workbench/chiasmus-next step) (workbench/chiasmus-example step)))
      ((or (memq level '(repo folder)) (workbench-graph-file-map-p page))
       (when-let* ((layout (plist-get workbench-graph--display :layout))
                   (next (workbench-graph-neighbour layout (plist-get page :items)
@@ -405,7 +409,7 @@ With SELECTION use the keyboard selection even during a pointer preview."
      ((and (eq level 'function) (or (not vertical) (plist-get workbench-graph--display :image)))
       (when-let* ((next (workbench-graph-function-step page direction)))
         (workbench-chiasmus--select level (plist-get page :focus) (car next) nil (cadr next))))
-     (vertical (workbench-chiasmus--move step)))))
+     (vertical (workbench/chiasmus-next step)))))
 
 (defun workbench-chiasmus--level (to)
   (let* ((page (workbench-chiasmus--require-page))
@@ -753,7 +757,7 @@ With SELECTION use the keyboard selection even during a pointer preview."
     (unless (eq (event-basic-type event) 'pinch)
       (let ((step (if (memq (event-basic-type event) '(mouse-4 wheel-up)) -1 1)))
         (if workbench-chiasmus--reader (workbench-chiasmus--scroll (* step 3))
-          (workbench-chiasmus--move step))))))
+          (workbench/chiasmus-next step))))))
 
 (defun workbench/chiasmus-hover (event)
   "Preview a function under the pointer without selecting or following it."

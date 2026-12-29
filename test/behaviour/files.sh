@@ -39,7 +39,7 @@ test_files_workspace() {
         '(with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
            (with-current-buffer (window-buffer (selected-window))
              (derived-mode-p (quote dired-mode))))'
-    assert_true "Files passes the selected Dirvish entry to the project opener" \
+    assert_true "SPC P O opens the selected Dirvish entry without prompting" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (with-current-buffer (window-buffer)
              (let (result)
@@ -48,7 +48,7 @@ test_files_workspace() {
                                 (when (and (file-directory-p path) (dired-goto-file path))
                                   (cl-letf (((symbol-function (quote workbench/open-project-workspace))
                                              (lambda (dir) (setq result dir))))
-                                    (workbench/open-selected-path-as-project-workspace))
+                                    (call-interactively (key-binding (kbd "SPC P O"))))
                                   (file-equal-p path result)))
                               (directory-files default-directory t "^[[:alnum:]]"))))))'
 }

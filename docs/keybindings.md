@@ -172,6 +172,15 @@ Common existing shortcuts such as `SPC p o`, `SPC p f`, `SPC w 2`,
 `SPC w 3`, `SPC a g` and `SPC a t` still work. The short menus show
 the preferred paths. Local workspace letters take priority over aliases.
 
+If you bound older commands in your local configuration, these routes
+now handle both the graphical and text views.
+
+| Retired command | Current command | Shortcut |
+| --- | --- | --- |
+| `workbench/open-selected-path-as-project-workspace` | `workbench/open-project-workspace-dwim` | `SPC P O` in Files or Repos |
+| `workbench-cc-canvas-next` | `workbench-cc-next-ticket` | `TAB` on the Jira board |
+| `workbench-cc-canvas-prev` | `workbench-cc-previous-ticket` | `Shift-TAB` on the Jira board |
+
 ## Dashboard controls
 
 Try `j` and `k` to move, `RET` to open, `i` to inspect and `q` to go

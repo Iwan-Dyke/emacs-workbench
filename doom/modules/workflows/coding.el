@@ -38,11 +38,6 @@
 
 (add-hook 'persp-activated-functions #'workbench--remember-open-project)
 
-(defun workbench/open-selected-path-as-project-workspace ()
-  "Open the selected Dired or Dirvish path as a project workspace."
-  (interactive)
-  (workbench/open-project-workspace (workbench-files-selected-directory)))
-
 (defvar workbench--suppress-initial-dashboard nil
   "When non-nil, `open-project-workspace' skips the initial dashboard.
 Set by `open-project-workspace-full-layout' which renders its own layout.")
@@ -99,7 +94,7 @@ directory registry (for when the buffer has been killed)."
         (t (read-directory-name "Project directory: " nil nil t))))
 
 (defun workbench/open-project-workspace-dwim ()
-  "Open a project workspace from the selected path, or by prompting."
+  "Open the selected Dired, Dirvish or Repos checkout. Else prompt for a directory."
   (interactive)
   (workbench/open-project-workspace (workbench--project-choice)))
 
