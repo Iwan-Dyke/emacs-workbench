@@ -21,6 +21,21 @@
 
 (workbench-test-load-module "modules/workflows/command-centre")
 
+(ert-deftest cc-view/delivery-maps-load-before-the-host-and-inherit-its-board-keys ()
+  (workbench-test-fresh-emacs
+   '(progn
+      (workbench-test-load-module "modules/tools/jira")
+      (workbench-test-load-module "modules/workflows/delivery-input")
+      (should-not (boundp 'workbench-cc-mode-map))
+      (should (eq #'workbench-delivery-inspect (lookup-key workbench-delivery-board-map (kbd "RET"))))))
+  (should (eq workbench-cc-mode-map (keymap-parent workbench-delivery-board-map)))
+  (should (eq #'workbench-cc-refresh (lookup-key workbench-delivery-board-map "R")))
+  (with-temp-buffer
+    (use-local-map workbench-delivery-mode-map)
+    (setq-local workbench-delivery--active t)
+    (workbench-delivery--leave)
+    (should (eq workbench-cc-mode-map (current-local-map)))))
+
 (ert-deftest cc-view/evil-snipe-remaps-follow-the-active-view ()
   (dolist (key '("f" "F" "s" "S" "t" "T"))
     (let ((command (lookup-key workbench-delivery-mode-map key))

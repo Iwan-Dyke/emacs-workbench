@@ -36,10 +36,12 @@
          (expand-file-name "command-centre-surface" (file-name-directory (macroexp-file-name))))
 (require 'workbench-command-centre-canvas
          (expand-file-name "command-centre-canvas" (file-name-directory (macroexp-file-name))))
-(defvar workbench-cc-mode-map)
-(defvar workbench-delivery-mode-map)
-(defvar workbench-delivery-board-map)
-(defvar workbench-delivery-directory-map)
+
+;; The view selects the maps. Input installs commands and the host supplies
+;; the inherited Jira board bindings when it assembles the workspace.
+(defvar workbench-delivery-mode-map (make-sparse-keymap))
+(defvar workbench-delivery-board-map (make-sparse-keymap))
+(defvar workbench-delivery-directory-map (make-sparse-keymap))
 
 (defcustom workbench-delivery-initial-layout 'rows
   "Initial work presentation. Rows stack every workflow in one column.
@@ -91,7 +93,7 @@ even at one card per page when it fits."
     (kill-local-variable 'evil-normal-state-cursor)
     (kill-local-variable 'cursor-in-non-selected-windows)
     (kill-local-variable 'line-spacing)
-    (workbench-delivery--use-map workbench-cc-mode-map)))
+    (workbench-delivery--use-map (keymap-parent workbench-delivery-board-map))))
 
 (defun workbench-delivery-render ()
   "Refresh the visible page from local state and the shared Jira snapshot."

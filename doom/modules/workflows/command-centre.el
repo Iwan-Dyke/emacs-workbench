@@ -235,6 +235,7 @@ This older view does not own a delivery plan or its evidence cache."
     (add-hook 'kill-buffer-hook #'workbench-cc--cancel-timer-on-kill nil t)))
 
 (load! "delivery-input")
+(set-keymap-parent workbench-delivery-board-map workbench-cc-mode-map)
 
 (defun workbench-cc-open ()
   "Open the command centre dashboard."

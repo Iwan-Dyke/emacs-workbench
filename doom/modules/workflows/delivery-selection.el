@@ -5,7 +5,9 @@
 (require 'subr-x)
 (require 'workbench-delivery-plan
          (expand-file-name "delivery-plan" (file-name-directory (macroexp-file-name))))
-(defvar workbench-delivery--model)
+
+(defvar-local workbench-delivery--model nil
+  "Displayed workflow rows and evidence. Only the session publishes this model.")
 
 (defvar-local workbench-delivery--page 'overview)
 (defvar-local workbench-delivery--selected nil "Selected workflow ID.")

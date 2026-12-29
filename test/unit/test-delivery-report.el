@@ -309,7 +309,7 @@
                      (should (string-match-p "parent in (WB-10)" query))
                      (should-not (string-match-p "issuetype" query)))
                    (vconcat rows))))
-        (setq family (workbench-delivery--families '("WB-10") #'workbench-delivery--raw)))
+        (setq family (workbench-delivery--families '("WB-10") "Rank" #'workbench-delivery--raw)))
       (should (= 1 calls))
       (should (eq 'complete (plist-get family :state)))
       (setf (plist-get (workbench-delivery--flow workbench-delivery--plan "A") :items) nil)
@@ -587,9 +587,10 @@
     (dolist (second (list '(:error "Page unavailable") first))
       (let* (offsets
              (family (workbench-delivery--families
-                      '("WB-10")
+                      '("WB-10") "customfield_123"
                       (lambda (args kind)
                         (should (eq kind 'page))
+                        (should (equal "customfield_123" (cadr (member "--order-by" args))))
                         (push (car (last args)) offsets)
                         (if (cdr offsets) second first)))))
         (should (equal offsets '("100:100" "0:100")))

@@ -15,7 +15,6 @@
 (require 'workbench-delivery-selection
          (expand-file-name "delivery-selection" (file-name-directory (macroexp-file-name))))
 (autoload 'mwheel-scroll "mwheel" nil t)
-(defvar workbench-cc-mode-map)
 (declare-function workbench-cc-canvas--inside-p "command-centre-canvas-model")
 (declare-function workbench-cc-canvas--step-zoom "command-centre-canvas-model")
 
@@ -175,7 +174,6 @@
             (id (workbench-delivery--select id) (workbench-delivery--highlight))
             (t (mouse-set-point event))))))
 
-(defvar workbench-delivery-mode-map (make-sparse-keymap))
 (workbench-view-bind-keys
  workbench-delivery-mode-map
  '((("k" "<up>") workbench-delivery-up)
@@ -230,15 +228,12 @@
    (([wheel-up] [wheel-down] [mouse-4] [mouse-5]) workbench-delivery-wheel)
    ("?" workbench-delivery-help)))
 
-(defvar workbench-delivery-board-map (make-sparse-keymap))
-(set-keymap-parent workbench-delivery-board-map workbench-cc-mode-map)
 (workbench-view-bind-keys
  workbench-delivery-board-map
  '((("RET" [return]) workbench-delivery-inspect)
    ("J" workbench-delivery-open-jira)
    (("q" "o" "b") workbench-delivery-overview)))
 
-(defvar workbench-delivery-directory-map (make-sparse-keymap))
 (set-keymap-parent workbench-delivery-directory-map workbench-delivery-mode-map)
 (workbench-view-bind-keys
  workbench-delivery-directory-map

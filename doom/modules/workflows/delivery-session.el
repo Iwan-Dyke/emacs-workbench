@@ -30,7 +30,6 @@
 (defvar-local workbench-delivery--plan nil)
 (defvar-local workbench-delivery--token nil)
 (defvar-local workbench-delivery--plan-error nil)
-(defvar-local workbench-delivery--model nil)
 (defvar-local workbench-delivery--resolutions nil
   "Recent Jira resolutions for the linked people.
 Not the page return stack, which is `workbench-delivery--history'.")

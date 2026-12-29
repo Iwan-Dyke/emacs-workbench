@@ -10,7 +10,6 @@
 (defvar workbench-jira-status-next)
 (defvar workbench-jira-status-backlog)
 (defvar workbench-jira-status-done)
-(defvar workbench-delivery-queue-order)
 (declare-function workbench-jira-valid-key-p "../tools/jira")
 
 (defcustom workbench-delivery-feature-types '("Feature")
@@ -71,9 +70,9 @@ Standard board status names are also used."
      (when latest (list :latest (list :author (plist-get latest :author)
                                       :created (plist-get latest :created)))))))
 
-(defun workbench-delivery--families (keys loader)
+(defun workbench-delivery--families (keys order loader)
   "Use LOADER to read KEYS and their direct children, regardless of membership.
-Preserve Jira rank. Some Cloud versions ignore a numeric offset.
+Preserve Jira ORDER. Some Cloud versions ignore a numeric offset.
 Never equate a missing parent, failed page or a hard cap with completion."
   (when keys
     (let* ((valid (seq-filter #'workbench-jira-valid-key-p keys))
@@ -83,13 +82,13 @@ Never equate a missing parent, failed page or a hard cap with completion."
            (query (format "(key in (%s) OR parent in (%s))" ids ids))
            (seen (make-hash-table :test 'equal))
            (state (when (and workbench-jira-project (equal valid keys)
-                             (stringp workbench-delivery-queue-order)
-                             (string-match-p "\\`[[:alnum:]_.-]+\\'" workbench-delivery-queue-order)) 'reading))
+                             (stringp order)
+                             (string-match-p "\\`[[:alnum:]_.-]+\\'" order)) 'reading))
            (pages 0) rows)
       (while (eq state 'reading)
         (let ((page (funcall loader
                              (list "issue" "list" "-p" workbench-jira-project "--raw"
-                                   "--jql" query "--order-by" workbench-delivery-queue-order
+                                   "--jql" query "--order-by" order
                                    "--reverse" "--paginate" (format "%s:100" (* 100 pages)))
                              'page)))
           (cl-incf pages)

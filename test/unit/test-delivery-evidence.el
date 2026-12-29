@@ -93,6 +93,31 @@
     (should-not (workbench-delivery--age "unavailable"))
     (should-not (workbench-delivery--age "2027-01-01T00:00:00Z"))))
 
+(ert-deftest delivery/collector-uses-one-feature-scope-and-the-configured-rank ()
+  (test-delivery--work
+    (let ((workbench-delivery-queue-order "customfield_123") calls)
+      (cl-letf (((symbol-function 'workbench-delivery--assigned)
+                 (lambda (_) '((:key "WB-1" :type "Feature") (:key "WB-2" :type "Feature"))))
+                ((symbol-function 'workbench-cc--collect-jira-canvas)
+                 (lambda (next _) (list :next (funcall next))))
+                ((symbol-function 'workbench-jira--list)
+                 (lambda (_fields args) (push args calls) nil))
+                ((symbol-function 'workbench-delivery--raw)
+                 (lambda (args &optional _kind)
+                   (push args calls)
+                   (if (member "customfield_123" args)
+                       [(:key "WB-1" :type "Feature") (:key "WB-2" :type "Feature")]
+                     []))))
+        (workbench-delivery--collect nil nil nil '("WB-1"))
+        (should (= 2 (cl-count "customfield_123" calls :test #'equal
+                               :key (lambda (args) (cadr (member "--order-by" args))))))
+        (let ((queries (mapcar (lambda (args) (cadr (member "--jql" args))) calls)))
+          (should (member "(key in (WB-1,WB-2) OR parent in (WB-1,WB-2))" queries))
+          (should (seq-some (lambda (query)
+                              (and (string-search "resolved >= startOfDay" query)
+                                   (string-search "parent in (WB-1,WB-2)" query)))
+                            queries)))))))
+
 (ert-deftest delivery/collection-batches-changes-and-skips-verified-unchanged-fields ()
   (test-delivery--work
     (let* ((stamp "2025-01-01 12:00:02")
@@ -223,7 +248,7 @@
           (calls 0) result)
       (cl-letf (((symbol-function 'workbench-delivery--raw)
                  (lambda (_args _kind) (cl-incf calls) page)))
-        (setq result (workbench-delivery--families '("WB-1") #'workbench-delivery--raw)))
+        (setq result (workbench-delivery--families '("WB-1") "Rank" #'workbench-delivery--raw)))
       (should (= 2 calls))
       (should (= 100 (length (plist-get result :rows))))
       (should (eq 'partial (plist-get result :state)))

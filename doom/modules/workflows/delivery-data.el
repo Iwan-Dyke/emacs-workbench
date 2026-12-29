@@ -397,7 +397,8 @@ ACCOUNTS are the linked Jira account IDs whose active tickets are listed."
                     (cl-loop for story in assigned
                              when (member (plist-get story :type) workbench-delivery-feature-types)
                              collect (plist-get story :key))))
-         (families (workbench-delivery--families (delete-dups (append features held))
+         (feature-keys (delete-dups (append features held)))
+         (families (workbench-delivery--families feature-keys workbench-delivery-queue-order
                                                  #'workbench-delivery--raw))
          (tasks (workbench-delivery--open-tasks families current assigned))
          (base (append (workbench-cc--collect-jira-canvas #'workbench-delivery--next-queue t)
@@ -423,8 +424,7 @@ ACCOUNTS are the linked Jira account IDs whose active tickets are listed."
     (unless (workbench-jira-error-p tasks)
       (setf (plist-get base :tasks) (mapcar #'workbench-delivery--outline tasks)))
     (append base batch (list :due due :recent recent :assigned assigned)
-            (workbench-delivery--completion-windows current (delete-dups (append features held))
-                                                    families recent)
+            (workbench-delivery--completion-windows current feature-keys families recent)
             (list :checked (float-time)))))
 
 (defun workbench-delivery--known (data &optional current)
