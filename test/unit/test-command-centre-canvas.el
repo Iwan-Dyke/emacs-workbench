@@ -38,6 +38,18 @@
          (workbench-jira-team-name "Sample Team"))
      ,@body))
 
+(ert-deftest cc-canvas/clear-retires-board-pixels-once-before-text ()
+  (with-temp-buffer
+    (let* ((image '(image :type canvas :data [1]))
+           (workbench-cc-canvas--state (list :image image))
+           (workbench-cc-canvas--image image) (workbench-canvas--displayed image) flushed)
+      (cl-letf (((symbol-function 'image-flush) (lambda (spec _frame) (push spec flushed))))
+        (workbench-cc-canvas-clear)
+        (workbench-cc-canvas-clear)
+        (should (equal flushed (list image)))
+        (should-not (or workbench-cc-canvas--image workbench-cc-canvas--state
+                        workbench-canvas--displayed))))))
+
 (ert-deftest cc-canvas/wip-state-follows-the-limit ()
   (should (eq (workbench-cc-canvas--wip-state nil 2) 'unknown))
   (should (eq (workbench-cc-canvas--wip-state 1 2) 'ok))

@@ -220,6 +220,8 @@ Ignore windows repurposed by the user, even if a marker survived."
       (setq workbench-slides--image (workbench-slides--show (plist-get (workbench-slides--page) :image) text)
             truncate-lines (and workbench-slides--image t))
       (unless workbench-slides--image (insert text))))
+    (unless (eq 'canvas (plist-get (cdr-safe workbench-slides--image) :type))
+      (workbench-canvas-release))
     (goto-char (point-min))
     (dolist (window (get-buffer-window-list nil nil 'visible))
       (set-window-start window (point-min))

@@ -56,6 +56,11 @@ The setting controls card dimensions and type, never the canvas size."
   "The canvas spec shown in the board buffer, reused between repaints.
 Do not print it: the spec holds the whole pixel vector.")
 
+(defun workbench-cc-canvas-release-image ()
+  "Retire the board or PACE image before switching to native content."
+  (workbench-canvas-release)
+  (setq workbench-cc-canvas--image nil))
+
 (defun workbench-cc-canvas--image (width height k)
   "Return a canvas image of WIDTH by HEIGHT pixels displayed at 1/K that size.
 Reuse the existing spec when the size matches."

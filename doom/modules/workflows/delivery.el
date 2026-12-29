@@ -84,7 +84,8 @@ even at one card per page when it fits."
     (setq workbench-delivery--canvas nil
           workbench-delivery--allocation nil
           workbench-delivery--history nil workbench-delivery--page 'overview
-          workbench-delivery--ticket nil workbench-cc-canvas--image nil)
+          workbench-delivery--ticket nil)
+    (workbench-cc-canvas-release-image)
     (workbench-delivery--fold-all)
     (kill-local-variable 'evil-normal-state-cursor)
     (kill-local-variable 'cursor-in-non-selected-windows)
@@ -132,8 +133,7 @@ even at one card per page when it fits."
          (canvas
           (workbench-delivery--render-canvas canvas))
          (t
-          (workbench-canvas-release)
-          (setq workbench-cc-canvas--image nil)
+          (workbench-cc-canvas-release-image)
           (kill-local-variable 'evil-normal-state-cursor)
           (kill-local-variable 'cursor-in-non-selected-windows)
           (workbench-delivery--render-text window)))

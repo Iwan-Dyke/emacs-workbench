@@ -35,8 +35,6 @@
 (defvar workbench--recent-projects)
 (defvar workbench-resume-projects)
 (defvar workbench-panel-keys)
-(defvar workbench-panel--image)
-(defvar workbench-panel--hits)
 (defvar workbench-home--entering nil)
 (defvar-local workbench-home--tiles nil)
 (defvar-local workbench-home--projects nil)
@@ -154,7 +152,7 @@ Personal Home also includes the existing Resume pins."
 
 (defun workbench-home--text ()
   "Use native text, fixed columns and the same actions on a TTY or a desktop."
-  (setq workbench-home--columns 1 workbench-panel--image nil workbench-panel--hits nil)
+  (setq workbench-home--columns 1)
   (let* ((columns (workbench-panel-columns))
          (width (max 1 (min 104 (- columns 2))))
          (margin (make-string (max 0 (/ (- columns width) 2)) ?\s))

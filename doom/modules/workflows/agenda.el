@@ -133,8 +133,7 @@
           (unless workbench-agenda--detail (workbench-agenda-canvas model dispatch)))
     (cond
      (workbench-agenda--detail
-      (workbench-panel--set-margins)
-      (setq workbench-panel--image nil workbench-panel--hits nil workbench-panel--layout nil)
+      (workbench-panel-clear)
       (workbench-agenda-evidence model dispatch))
      (workbench-agenda--layout
       (setq workbench-agenda--start (plist-get workbench-agenda--layout :start))

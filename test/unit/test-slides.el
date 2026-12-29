@@ -503,6 +503,20 @@
     (should (eq existing workbench-slides-mode-map))
     (should (eq (lookup-key existing "2") #'workbench-slides-choose))))
 
+(ert-deftest slides/retire-canvas-when-switching-to-text-or-a-file-in-the-same-deck ()
+  (with-temp-buffer
+    (workbench-slides-mode)
+    (setq workbench-slides--deck (workbench-slides--read workbench-slides--example))
+    (dolist (next '(nil (image :type png :file "fixture.png")))
+      (let ((prior '(image :type canvas :data [1])) flushed)
+        (setq workbench-canvas--displayed prior workbench-slides--image prior)
+        (cl-letf (((symbol-function 'image-flush) (lambda (spec _frame) (push spec flushed)))
+                  ((symbol-function 'workbench-slides--show) (lambda (&rest _) next)))
+          (workbench-slides--render)
+          (should (eq next workbench-slides--image))
+          (should (equal flushed (list prior)))
+          (should-not workbench-canvas--displayed))))))
+
 (ert-deftest slides/failed-canvas-refresh-leaves-only-readable-text ()
   (with-temp-buffer
     (workbench-slides-mode)

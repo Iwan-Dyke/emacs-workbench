@@ -86,6 +86,8 @@ home_drawing = canvas_tools | {workflow("dashboard-canvas"), workflow("dashboard
 # Controllers share some view state by design. Restrict the lifecycle and
 # cache writers that control privacy, freshness and cancellation.
 exclusive = {
+    "workbench-canvas--displayed", "workbench-cc-canvas--image", "workbench-slides--image",
+    "workbench-panel--image", "workbench-panel--layout", "workbench-panel--hits",
     "workbench-async--processes", "workbench-jira--cache", "workbench-jira--cache-time",
     "workbench-agenda--snapshot", "workbench-agenda--grant", "workbench-agenda--job",
     "workbench-agenda--saving",

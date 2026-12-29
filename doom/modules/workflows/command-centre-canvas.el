@@ -21,6 +21,7 @@
 (declare-function workbench-canvas-refresh "../tools/canvas-ui")
 (declare-function workbench-canvas-insert "../tools/canvas-ui")
 (declare-function workbench-cc-canvas--image "command-centre-surface")
+(declare-function workbench-cc-canvas-release-image "command-centre-surface")
 (declare-function workbench-cc-canvas--pixel-scale "command-centre-surface")
 (declare-function workbench-cc-canvas--windows "command-centre-surface")
 (declare-function workbench-cc--prepare-text "command-centre-surface")
@@ -33,7 +34,6 @@
 (declare-function workbench-cc-canvas--paint "command-centre-canvas-paint")
 
 (defvar workbench-cc-canvas-zoom)
-(defvar workbench-cc-canvas--image)
 (defvar evil-normal-state-cursor)
 (defvar workbench-cc--last-viewport)
 (defvar workbench-jira-stale-days)
@@ -196,8 +196,8 @@ taller than another copy, so compute the available height independently."
 (defun workbench-cc-canvas-clear ()
   "Release the pixel buffer and restore cursor settings for a text view."
   (when workbench-cc-canvas--state
-    (setq workbench-cc-canvas--state nil workbench-cc-canvas--image nil
-          workbench-cc-canvas--pinch-start nil)
+    (workbench-cc-canvas-release-image)
+    (setq workbench-cc-canvas--state nil workbench-cc-canvas--pinch-start nil)
     (kill-local-variable 'evil-normal-state-cursor)
     (kill-local-variable 'cursor-in-non-selected-windows)))
 

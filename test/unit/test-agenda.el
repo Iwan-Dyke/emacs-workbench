@@ -27,6 +27,17 @@
      (workbench-agenda--project)
      ,@body))
 
+(ert-deftest agenda/native-evidence-drops-the-panel-but-keeps-the-selection ()
+  (wb-with-agenda
+    (let ((workbench-panel--hits '(one)) (workbench-panel--layout '(100))
+          (workbench-panel--image '(image :type canvas :data [1]))
+          (workbench-canvas--displayed '(image :type canvas :data [1])))
+      (cl-letf (((symbol-function 'image-flush) #'ignore))
+        (workbench-agenda-details)
+        (should (and workbench-agenda--detail (zerop workbench-agenda--index)))
+        (should-not (or workbench-canvas--displayed workbench-panel--image
+                        workbench-panel--layout workbench-panel--hits))))))
+
 (ert-deftest agenda/decode-rejects-the-whole-malformed-projection ()
   (let ((first (wb-agenda-row ?a)))
     (should (equal (workbench-agenda--decode (wb-agenda-response first))

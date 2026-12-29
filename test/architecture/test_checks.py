@@ -53,6 +53,8 @@ class Boundaries(unittest.TestCase):
 (defun workbench-example-view ()
   (workbench-example-cycle)
   (push "A" workbench-delivery--open-flows)
+  (setq workbench-panel--image nil workbench-cc-canvas--image nil
+        workbench-canvas--displayed nil)
   (run-hooks 'workbench-knot-snapshot-installed-hook)
   (setf (plist-get workbench-jira--cache :tickets) nil)
   (setq workbench-slide-library--query "" workbench-slide-library--pages nil
@@ -105,6 +107,9 @@ class Boundaries(unittest.TestCase):
                          "Unexpected writer of workbench--recent-projects",
                          "Unexpected writer of workbench-knot--wheel",
                          "Unexpected writer of workbench-delivery--open-flows",
+                         "Unexpected writer of workbench-panel--image",
+                         "Unexpected writer of workbench-cc-canvas--image",
+                         "Unexpected writer of workbench-canvas--displayed",
                          "Unexpected writer of workbench-knot--zoom",
                          "Unexpected writer of workbench-slide-library--query",
                          "Unexpected writer of workbench-slide-library--pages",

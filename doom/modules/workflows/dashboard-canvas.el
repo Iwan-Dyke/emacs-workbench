@@ -248,6 +248,14 @@ Return nil if a full render is needed instead."
           t)
       (error nil))))
 
+(defun workbench-panel-clear (&optional failed-layout)
+  "Release this panel before displaying text.
+Remember FAILED-LAYOUT after a paint error to avoid a redraw loop."
+  (workbench-canvas-release)
+  (workbench-panel--set-margins)
+  (setq workbench-panel--layout failed-layout
+        workbench-panel--hits nil workbench-panel--image nil))
+
 (defun workbench-panel-insert (height paint alternate &optional rows)
   "Insert a Canvas overview or return nil to request a native rendering.
 HEIGHT maps design width to logical height.  PAINT receives the brush
@@ -258,10 +266,7 @@ insertion so the header, buttons and row highlights share the same edges."
         workbench-panel--layout (workbench-panel--geometry)
         workbench-panel--hits nil)
   (if (not workbench-panel--layout)
-      (progn
-        (workbench-canvas-release)
-        (workbench-panel--set-margins)
-        (setq workbench-panel--image nil))
+      (workbench-panel-clear)
     (condition-case nil
         (pcase-let* ((`(,w ,zoom ,k . ,_) workbench-panel--layout)
                      (unit (/ zoom 100.0))
@@ -276,9 +281,7 @@ insertion so the header, buttons and row highlights share the same edges."
           (insert "\n")
           t)
       (error
-       (workbench-canvas-release)
-       (workbench-panel--set-margins)
-       (setq workbench-panel--image nil workbench-panel--hits nil)
+       (workbench-panel-clear workbench-panel--layout)
        (message "Workbench: Canvas unavailable, using text")
        nil))))
 
