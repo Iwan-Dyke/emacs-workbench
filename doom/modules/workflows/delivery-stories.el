@@ -20,6 +20,13 @@
   "Direct child issue types to include in Feature progress."
   :type '(repeat string) :group 'workbench)
 
+(defcustom workbench-delivery-extra-ticket-types nil
+  "Additional Jira issue type names approved in a workflow.
+The configured Story types and exact Task are already approved. Extra
+types are visible without a type warning and have no inferred time limit.
+Features always stay on the workflow heading."
+  :type '(repeat string) :group 'workbench)
+
 (defcustom workbench-delivery-todo-statuses
   '("To Do" "Todo" "Next for development" "Selected for Development")
   "Additional Story statuses in each Feature's ranked Next queue.

@@ -17,8 +17,6 @@
 (declare-function workbench-delivery--hero-image "delivery-header")
 (declare-function workbench-canvas-insert "../tools/canvas-ui")
 (declare-function workbench-delivery--feature "delivery-stories")
-(declare-function workbench-delivery--type-violation-p "delivery-report")
-(declare-function workbench-delivery--approved-ticket-types "delivery-report")
 (declare-function workbench-delivery--time "delivery-evidence")
 (declare-function workbench-delivery--pace-label "delivery-pace")
 (declare-function workbench-delivery--pace-tone "delivery-pace")

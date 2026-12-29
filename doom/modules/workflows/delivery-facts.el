@@ -3,9 +3,10 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'workbench-delivery-stories
+         (expand-file-name "delivery-stories" (file-name-directory (macroexp-file-name))))
 (defvar workbench-jira-status-wip)
 (defvar workbench-jira-status-backlog)
-(defvar workbench-delivery-story-types)
 (defvar workbench-jira-project)
 (declare-function workbench-jira-valid-key-p "../tools/jira")
 (defvar workbench-jira-status-done)
@@ -16,8 +17,6 @@
 (declare-function workbench-delivery--index "delivery-data")
 (declare-function workbench-jira-error-p "../tools/jira")
 
-(declare-function workbench-delivery--story-group "delivery-stories")
-(declare-function workbench-delivery--todo-p "delivery-stories")
 (declare-function workbench-delivery--pace "delivery-pace")
 (defvar workbench-delivery-time-zone)
 
@@ -26,6 +25,18 @@
   (and (workbench-jira-valid-key-p key)
        (or (not workbench-jira-project)
            (string-prefix-p (concat workbench-jira-project "-") key))))
+
+(defun workbench-delivery--approved-ticket-types ()
+  "Return the issue types allowed below a workflow heading."
+  (seq-uniq (append workbench-delivery-story-types '("Task")
+                    workbench-delivery-extra-ticket-types)))
+
+(defun workbench-delivery--type-violation-p (ticket)
+  "Return non-nil only for a known, unapproved Jira type on TICKET."
+  (let ((type (plist-get ticket :type)))
+    (and (stringp type) (not (string-blank-p type))
+         (not (member type workbench-delivery-feature-types))
+         (not (member type (workbench-delivery--approved-ticket-types))))))
 
 (defun workbench-delivery--feature-active-p (feature)
   "Use only Jira's In Progress status or category on FEATURE."

@@ -17,8 +17,6 @@
          (expand-file-name "delivery-lists" (file-name-directory (macroexp-file-name))))
 (require 'workbench-delivery-ticket
          (expand-file-name "delivery-ticket" (file-name-directory (macroexp-file-name))))
-(require 'workbench-delivery-report
-         (expand-file-name "delivery-report" (file-name-directory (macroexp-file-name))))
 (defvar workbench-cc--data)
 (defvar workbench-delivery--model)
 (defvar workbench-delivery--plan-error)
@@ -124,13 +122,19 @@
     '("j/k" "workflows" "Tab" "toggle" "S-Tab" "all" "l/RET" "tickets" "i" "Feature"
       "T" "Tasks" "SPC ?" "actions")))
 
+(defun workbench-delivery--next-text (row)
+  "Highlight an uncertain queue or displaced nomination in ROW."
+  (workbench-delivery--ink (workbench-delivery--next-preview row)
+                           (when (or (not (plist-get row :queue-known)) (plist-get row :previous-choice))
+                             'warning)))
+
 (defun workbench-delivery--tree-row (row)
   "Insert ROW and its expandable children."
   (let* ((id (plist-get row :id)) (flow (plist-get row :flow))
          (selected (equal workbench-delivery--selected id))
          (open (workbench-delivery--open-p row))
          (feature (plist-get row :feature))
-         (focus (workbench-delivery--headline row))
+         (focus (plist-get row :focus))
          (marker (workbench-delivery--marker focus t))
          (over (> (plist-get row :wip) (plist-get flow :limit))))
     (insert "\n")
@@ -139,8 +143,10 @@
      (workbench-delivery--ink (format "     %s     " (workbench-delivery--wip-label row))
                               (if over 'warning 'shadow))
      (workbench-delivery--ink (workbench-delivery--row-label row)
-                              (pcase (plist-get row :state) ('done 'success) ('unknown 'warning)
-                                     (_ 'font-lock-keyword-face)))
+                              (cond ((workbench-delivery--allocation-warning row) 'warning)
+                                    ((eq (plist-get row :state) 'done) 'success)
+                                    ((eq (plist-get row :state) 'unknown) 'warning)
+                                    (t 'font-lock-keyword-face)))
      "     " (workbench-delivery--people-label row))
     (cond
      ((plist-get feature :multiple)
@@ -171,10 +177,9 @@
                (if (or (workbench-delivery--stale-p focus)
                        (memq (plist-get focus :comment-state) '(nil unavailable partial)))
                    'warning 'shadow)) "\n"))
-    (insert "     " (workbench-delivery--muted "Next        ") (workbench-delivery--next-preview row)
+    (insert "     " (workbench-delivery--muted "Next        ") (workbench-delivery--next-text row)
             (workbench-delivery--muted (format "    (%s queued)"
-                                                (if (plist-get row :queue-known)
-                                                    (length (plist-get row :candidates)) "—"))) "\n")
+                                                (workbench-delivery--queue-count row))) "\n")
     (when-let* ((selected) (workbench-delivery--expanded)
                 (summary (workbench-delivery--assigned-summary row)))
       (insert "     " (workbench-delivery--muted "Assigned    ") summary "\n"))
@@ -183,9 +188,6 @@
       (insert "     " (workbench-delivery--muted "Resolved    ") summary "\n"))
     (when-let* ((reason (plist-get flow :exception)))
       (insert (workbench-delivery--ink (concat "     WIP exception    " reason "\n") 'warning)))
-    (when-let* ((previous (plist-get row :previous-choice)))
-      (insert (workbench-delivery--ink (concat "     Check previous choice    " previous "\n")
-                                       'warning)))
     (insert "     " (workbench-delivery--ink (workbench-delivery--story-total row)
                                              (if (plist-get row :story-excess) 'warning 'shadow))
             "\n")
@@ -207,7 +209,7 @@
   (let* ((flow (plist-get row :flow)) (feature (plist-get row :feature))
          (state (plist-get row :state)) (id (plist-get row :id))
          (open (workbench-delivery--open-p row))
-         (today (workbench-delivery--headline row))
+         (today (plist-get row :focus))
          (room (max 6 (- workbench-delivery--text-width 6)))
          (over (or (eq state 'unknown) (> (plist-get row :wip) (plist-get flow :limit))))
          (marker (workbench-delivery--marker today t)))
@@ -229,6 +231,8 @@
                   (or (workbench-delivery--ticket-age feature) "") "\n")
         (insert "     " (short (workbench-delivery--outcome row))
                 (or (workbench-delivery--ticket-age (plist-get row :focus)) "") "\n"))
+      (when-let* ((warning (workbench-delivery--allocation-warning row)))
+        (insert "     " (workbench-delivery--ink (short warning) 'warning) "\n"))
       (when (and feature today (not (eq (plist-get today :state) 'done)))
         (insert "     " (short (concat (plist-get today :key) "  " (plist-get today :summary)))
                 "\n     " (or (workbench-delivery--ticket-age today) "")
@@ -242,9 +246,8 @@
       (insert "     " (short (concat (workbench-delivery--muted "Yesterday  ")
                                        (workbench-delivery--delivery-day row))) "\n"
               "     " (short (concat (workbench-delivery--muted
-                                         (format "Next %-3s   " (if (plist-get row :queue-known)
-                                                                    (length (plist-get row :candidates)) "—")))
-                                       (workbench-delivery--next-preview row))) "\n")
+                                         (format "Next %-3s   " (workbench-delivery--queue-count row)))
+                                       (workbench-delivery--next-text row))) "\n")
       (when-let* ((workbench-delivery--expanded) ((equal workbench-delivery--selected id))
                   (summary (workbench-delivery--assigned-summary row)))
         (insert "     " (workbench-delivery--muted "Assigned   ") summary "\n"))
@@ -363,7 +366,7 @@
       (workbench-delivery--section "Workflow plan")
       (workbench-delivery--field "Yesterday" (workbench-delivery--delivery-day row))
       (workbench-delivery--field (if (plist-get row :next) "Agreed next" "First candidate")
-                                 (workbench-delivery--next-preview row))
+                                 (workbench-delivery--next-text row))
       (workbench-delivery--keys-label '("n" "choose next" "S" "start agreed" "p" "people")))
     (insert "\n")))
 

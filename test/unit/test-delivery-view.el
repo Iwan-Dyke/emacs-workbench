@@ -13,7 +13,10 @@
         (workbench-delivery--help-text)
         (should (string-search "Delivery keys" (buffer-string)))
         (should (equal "B" (plist-get (workbench-delivery--row) :id))))
+      (should (workbench-delivery--type-violation-p '(:type "Bug")))
+      (should-not (workbench-delivery--type-violation-p '(:type "Story")))
       (dolist (feature '(workbench-delivery-session workbench-delivery-data workbench-jira
+                         workbench-delivery-report
                          workbench-delivery-canvas workbench-canvas-draw))
         (should-not (featurep feature))))))
 
@@ -269,5 +272,50 @@
     (should (workbench-delivery--layout small model "B" nil nil))
     (should (workbench-delivery--layout small '(:rows ((:id "B"))) "B" nil nil t))
     (should (workbench-delivery--layout '(1276 760 2 138) model "B" nil nil t))))
+
+(defun test-delivery--row-views (row)
+  "Read ROW through both native layouts and the Canvas drawing commands."
+  (let (labels)
+    (cl-letf (((symbol-function 'workbench-canvas-box) #'ignore)
+              ((symbol-function 'workbench-canvas-label-at)
+               (lambda (_brush _font text &rest _) (push text labels))))
+      (workbench-delivery--paint-row nil row nil '(0 0 1080 150) nil nil))
+    (cons (string-join (nreverse labels) "\n")
+          (mapcar (lambda (width)
+                    (with-temp-buffer
+                      (let ((workbench-delivery--text-width width)
+                            (workbench-delivery--positions nil))
+                        (if (< width 80) (workbench-delivery--compact-row row)
+                          (workbench-delivery--tree-row row))
+                        (buffer-string))))
+                  '(48 124)))))
+
+(ert-deftest delivery/all-overviews-flag-a-changed-parent-and-displaced-choice ()
+  (test-flow--scenario
+    (setq workbench-delivery--plan (workbench-delivery--change workbench-delivery--plan 'next "A" "WB-199")
+          workbench-cc--data (test-flow--data (test-flow--story "WB-101" "In Progress" "WB-20")
+                                             (test-flow--story "WB-110" "To Do")))
+    (refresh-model)
+    (let ((row (workbench-delivery--row)))
+      (should (plist-get row :mismatch))
+      (should (equal "WB-110" (workbench-delivery--next-label row)))
+      (dolist (view (test-delivery--row-views row))
+        (should (string-match-p "Check choice +WB-199" view))
+        (should (string-search "Check Feature link" view))))))
+
+(ert-deftest delivery/urgent-story-summary-and-comment-refer-to-the-same-ticket ()
+  (test-flow--scenario
+    (setq workbench-cc--data
+          (test-flow--data
+           (test-flow--story "WB-101" "In Progress")
+           (append '(:summary "Resolve drift" :progress-since "2020-01-01T10:00:00Z"
+                     :comment-state verified :latest (:author "Alex" :created "2020-01-03T14:00:00Z"))
+                   (test-flow--story "WB-112" "In Progress"))))
+    (refresh-model)
+    (let ((row (workbench-delivery--row)))
+      (should (equal "WB-112" (plist-get (car (plist-get row :tickets)) :key)))
+      (dolist (view (test-delivery--row-views row))
+        (should (string-search "Alex" view))
+        (should (string-search "Resolve drift" view))))))
 
 ;;; test-delivery-view.el ends here

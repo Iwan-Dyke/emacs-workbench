@@ -166,18 +166,70 @@
           ((= count 1) (if (> limit 1) (format "1 active Story · up to %d" limit) "1 active Story"))
           (t (format "%d active Stories · up to %d" count limit)))))
 
-(defun workbench-delivery--headline (row)
-  "Use the most urgent active Story in ROW, then the planned outcome."
-  (or (seq-find (lambda (ticket)
-                  (and (or (eq (plist-get ticket :state) 'active) (plist-get ticket :local))
-                       (not (plist-get ticket :also-assigned))))
-                (plist-get row :tickets))
-      (plist-get row :focus)))
+(defun workbench-delivery--type-alert (row)
+  "Summarise the distinct type violations visible under ROW."
+  (when-let* ((issues (plist-get row :type-violations)))
+    (let ((count (length issues)))
+      (format "%d type violation%s   ·   %s" count (if (= count 1) "" "s")
+              (string-join (delete-dups (mapcar (lambda (i) (plist-get i :type)) issues))
+                           ", ")))))
+
+(defun workbench-delivery--ticket-stage (issue row)
+  "Use the same Jira and local stage labels in every rendering of ROW."
+  (cond ((plist-get issue :local) "Local start")
+        ((eq (plist-get issue :state) 'active) "In progress")
+        ((eq (plist-get issue :state) 'next)
+         (if (equal (plist-get issue :key) (plist-get (plist-get row :next) :key))
+             "Next · Chosen" "Next"))
+        ((eq (plist-get issue :state) 'done) "Done")
+        (t (or (plist-get issue :status) "Unknown"))))
+
+(defun workbench-delivery--delivery-day (row)
+  "Return the recorded previous-day result for ROW without inferring activity."
+  (let ((items (plist-get row :yesterday)) (event (car (plist-get row :events))))
+    (cond ((not (plist-get row :yesterday-known)) "Resolutions unavailable")
+          (items (concat (or (plist-get (car items) :summary) (plist-get (car items) :key))
+                         (when (cdr items) (format "  +%d" (1- (length items))))))
+          (event
+           (if-let* ((text (plist-get (cdr event) :body)))
+               (format "%s commented    %s" (or (plist-get (cdr event) :author) "Unknown author") text)
+             (format "%s updated in Jira" (car event))))
+          (t "No resolution recorded"))))
+
+(defun workbench-delivery--queue-count (row)
+  "Distinguish a known empty queue in ROW from a failed read."
+  (if (plist-get row :queue-known) (length (plist-get row :candidates)) "—"))
+
+(defun workbench-delivery--next-label (row)
+  "Identify an agreed pull or the first Jira candidate from ROW."
+  (let ((issue (or (plist-get row :next) (car (plist-get row :candidates)))))
+    (cond ((not (plist-get row :queue-known)) "Next unavailable")
+          (issue (or (plist-get issue :summary) (plist-get issue :key)))
+          (t "Nothing queued"))))
+
+(defun workbench-delivery--choice-warning (row)
+  "Flag a nomination that left the verified queue in ROW."
+  (when-let* ((key (plist-get row :previous-choice)))
+    (concat "Check choice " key)))
+
+(defun workbench-delivery--next-preview (row)
+  "Lead with a displaced choice in ROW, then qualify a team suggestion."
+  (concat (when-let* ((warning (workbench-delivery--choice-warning row)))
+            (concat warning " · "))
+          (when (and (plist-get row :queue-known) (plist-get row :candidates)
+                     (not (or (plist-get row :feature) (plist-get row :next))))
+            "Team queue · ")
+          (workbench-delivery--next-label row)))
+
+(defun workbench-delivery--allocation-warning (row)
+  "Explain conflicting local planning or Jira parent evidence in ROW."
+  (cond ((plist-get row :conflict) "Check allocation")
+        ((plist-get row :mismatch) "Check Feature link")))
 
 (defun workbench-delivery--row-label (row)
   "Distinguish work started in the plan from a change of Jira status in ROW."
   (let ((item (plist-get row :focus)) (flow (plist-get row :flow)))
-    (cond ((plist-get row :conflict) "Check allocation")
+    (cond ((workbench-delivery--allocation-warning row))
           ((and (plist-get row :pull-ready) (not (eq (plist-get row :state) 'unknown))) "Ready to pull")
           ((and (eq (plist-get row :state) 'empty)
                 (seq-some (lambda (i) (and (plist-get i :also-assigned)

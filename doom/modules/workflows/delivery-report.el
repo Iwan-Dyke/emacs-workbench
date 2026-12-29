@@ -15,43 +15,6 @@
 (declare-function workbench-delivery--time "delivery-evidence")
 (declare-function workbench-delivery--claim "delivery-ownership")
 
-(defcustom workbench-delivery-extra-ticket-types nil
-  "Additional Jira issue type names approved in a workflow.
-The configured Story types and exact Task are already approved. Extra
-types are visible without a type warning and have no inferred time limit.
-Features always stay on the workflow heading."
-  :type '(repeat string) :group 'workbench)
-
-(defun workbench-delivery--approved-ticket-types ()
-  "Return the issue types allowed below a workflow heading."
-  (seq-uniq (append workbench-delivery-story-types '("Task")
-                    workbench-delivery-extra-ticket-types)))
-
-(defun workbench-delivery--type-violation-p (ticket)
-  "Return non-nil only for a known, unapproved Jira type on TICKET."
-  (let ((type (plist-get ticket :type)))
-    (and (stringp type) (not (string-blank-p type))
-         (not (member type workbench-delivery-feature-types))
-         (not (member type (workbench-delivery--approved-ticket-types))))))
-
-(defun workbench-delivery--type-alert (row)
-  "Summarise the distinct type violations visible under ROW."
-  (when-let* ((issues (plist-get row :type-violations)))
-    (let ((count (length issues)))
-      (format "%d type violation%s   ·   %s" count (if (= count 1) "" "s")
-              (string-join (delete-dups (mapcar (lambda (i) (plist-get i :type)) issues))
-                           ", ")))))
-
-(defun workbench-delivery--ticket-stage (issue row)
-  "Use the same Jira and local stage labels in every rendering of ROW."
-  (cond ((plist-get issue :local) "Local start")
-        ((eq (plist-get issue :state) 'active) "In progress")
-        ((eq (plist-get issue :state) 'next)
-         (if (equal (plist-get issue :key) (plist-get (plist-get row :next) :key))
-             "Next · Chosen" "Next"))
-        ((eq (plist-get issue :state) 'done) "Done")
-        (t (or (plist-get issue :status) "Unknown"))))
-
 (defun workbench-delivery--report-order (ticket)
   "Sort TICKET by stage. Preserve Jira order within equal ranks.
 Keep today's Stories first, then other active work, then Next and Done."
@@ -144,16 +107,16 @@ DATA and RESOLUTIONS describe one snapshot. An open Task can still need
 attention after the last Story closed, without creating a Feature slot."
   (let* ((tickets (workbench-delivery--report-sort (nreverse (plist-get row :tickets))))
          (report (workbench-delivery--report-slice tickets data resolutions))
-         (focus (plist-get row :focus))
          (current (seq-find (lambda (ticket)
                               (and (not (plist-get ticket :also-assigned))
                                    (or (plist-get ticket :local)
                                        (eq (plist-get ticket :state) 'active))))
                             tickets)))
     (when current
-      (setf (plist-get row :pull-ready) nil)
-      (when (or (not focus) (eq (plist-get focus :state) 'done))
-        (setf (plist-get row :focus) current))
+      ;; Use the report's urgency order for the summary and its evidence.
+      ;; The order of the local plan and the Jira assignee stay untouched.
+      (setf (plist-get row :pull-ready) nil
+            (plist-get row :focus) current)
       (when (memq (plist-get row :state) '(empty done))
         (setf (plist-get row :state) 'active)))
     (setf (plist-get row :tickets) tickets
@@ -239,35 +202,6 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
           (add issue row)))
       (dolist (row rows rows)
         (workbench-delivery--finish-report row data resolutions)))))
-
-(defun workbench-delivery--delivery-day (row)
-  "Return the recorded previous-day result for ROW without inferring activity."
-  (let ((items (plist-get row :yesterday)) (event (car (plist-get row :events))))
-    (cond ((not (plist-get row :yesterday-known)) "Resolutions unavailable")
-          (items (concat (or (plist-get (car items) :summary) (plist-get (car items) :key))
-                         (when (cdr items) (format "  +%d" (1- (length items))))))
-          (event
-           (if-let* ((text (plist-get (cdr event) :body)))
-               (format "%s commented    %s" (or (plist-get (cdr event) :author) "Unknown author") text)
-             (format "%s updated in Jira" (car event))))
-          (t "No resolution recorded"))))
-
-(defun workbench-delivery--next-label (row)
-  "Identify an agreed pull or the first Jira candidate from ROW."
-  (let* ((choice (plist-get row :next))
-         (items (plist-get row :candidates))
-         (issue (or choice (car items))))
-    (cond ((not (plist-get row :queue-known)) "Next unavailable")
-          (issue (or (plist-get issue :summary) (plist-get issue :key)))
-          (t "Nothing queued"))))
-
-(defun workbench-delivery--next-preview (row)
-  "Label a team-wide suggestion distinctly from a plan or Feature child."
-  (let ((label (workbench-delivery--next-label row)))
-    (if (and (plist-get row :queue-known) (plist-get row :candidates)
-             (not (or (plist-get row :feature) (plist-get row :next))))
-        (concat "Team queue · " label)
-      label)))
 
 (provide 'workbench-delivery-report)
 ;;; delivery-report.el ends here
