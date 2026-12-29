@@ -349,11 +349,8 @@
   "Fit one occurrence of CARD including its evidence and file into WIDTH."
   (let* ((item (plist-get card :item)) (depth (plist-get card :depth))
          (kind (workbench-graph-step-kind page item card)) (narrow (< width 65))
-         (count (workbench-flow-count page card))
          (solo (plist-get page :solo))
-         (flag (cond (solo (format "%02d" (1+ (cl-position card (plist-get page :route)))))
-                     ((plist-get card :cycle) "loop") ((zerop count) "")
-                     (t (format "%s%d" (if (workbench-flow-children page card) "-" "+") count))))
+         (flag (or (workbench-flow-badge page card 'compact) ""))
          (marker (if (eq card (plist-get page :column)) "›" " "))
          (side (cond ((< depth 0) "In") ((> depth 0) "Out") (t "")))
          (indent (cond (solo 0) (narrow (min 2 (abs depth))) (t (* 2 (min 8 (abs depth))))))

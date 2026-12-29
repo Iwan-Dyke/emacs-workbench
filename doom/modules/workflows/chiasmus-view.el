@@ -76,6 +76,7 @@ Do not accumulate invisible steps beyond the fit limit."
 (defun workbench-graph-clear ()
   "Release any backing image, hit map and source preview."
   (workbench-graph-track-cards nil)
+  (workbench-canvas-release)
   (let ((inhibit-read-only t))
     (erase-buffer)
     (setq workbench-graph--display nil workbench-graph--size nil)
@@ -96,7 +97,7 @@ Do not accumulate invisible steps beyond the fit limit."
          (map (memq (plist-get page :level) '(repo folder)))
          (flow (eq (plist-get page :level) 'flow))
          (local (workbench-graph-file-map-p page))
-         (fit (and page (not text) (workbench-graph-fit geometry (or map flow local))))
+         (fit (and page (not text) (not notice) (workbench-graph-fit geometry (or map flow local))))
          (graph (plist-get page :graph)))
     (setq workbench-graph--size geometry)
     (unless graph (workbench-graph-reset-views))
@@ -124,6 +125,7 @@ Do not accumulate invisible steps beyond the fit limit."
                                (t #'workbench-graph-paint))
                          page fit (plist-get workbench-graph--display :image))
               (error nil))))
+    (unless workbench-graph--display (workbench-canvas-release))
     (cond
      (notice (insert "\n  " (propertize "Chiasmus" 'face 'bold) "\n\n  " notice
                      "\n\n  r refresh    q return to editor\n"))

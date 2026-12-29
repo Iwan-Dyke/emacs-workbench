@@ -5,6 +5,28 @@
 (workbench-test-load-module "modules/workflows/chiasmus-text")
 (workbench-test-load-module "modules/workflows/chiasmus-canvas")
 
+(ert-deftest chiasmus-evidence/hide-and-text-retire-pixels-without-dropping-navigation ()
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (let* ((graph (workbench-test-evidence-map))
+             (page (workbench-graph-page (list :graph graph)
+                                         (workbench-graph-focus graph nil) 'repo nil nil))
+             (image (list 'image :type 'canvas :data [0]))
+             flushed)
+        (cl-letf (((symbol-function 'canvas-refresh) #'ignore)
+                  ((symbol-function 'image-flush) (lambda (spec _frame) (push spec flushed))))
+          (workbench-canvas-insert image "Graph")
+          (workbench-graph-display (selected-window) t nil page)
+          (should (equal (list image) flushed))
+          (let ((state (alist-get 'repo workbench-graph--views)))
+            (should state)
+            (workbench-canvas-insert image "Graph")
+            (workbench-graph-clear)
+            (should (equal (list image image) flushed))
+            (should (eq state (alist-get 'repo workbench-graph--views)))
+            (should-not workbench-graph--display)))))))
+
 (ert-deftest chiasmus-evidence/monochrome-terminal-lines-keep-their-kind-in-both-directions ()
   (pcase-dolist (`(,kind ,horizontal ,vertical)
                  '((static "-" "|") (possible "." ":") (observed "=" "#")))

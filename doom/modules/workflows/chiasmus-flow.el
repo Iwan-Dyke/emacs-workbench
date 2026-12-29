@@ -49,6 +49,17 @@
                          (length (gethash item (workbench-graph-outgoing graph)))))
           (t (length (workbench-flow--links graph item side))))))
 
+(defun workbench-flow-badge (page card &optional compact)
+  "Describe CARD's step, loop or branch count. COMPACT keeps terminal labels short."
+  (cond ((plist-get page :solo)
+         (format "%02d" (1+ (cl-position card (plist-get page :route)))))
+        ((plist-get card :cycle) (if compact "loop" "Loop"))
+        (t
+         (let ((count (workbench-flow-count page card)))
+           (when (> count 0)
+             (format (if compact "%s%d" "%s %d")
+                     (if (workbench-flow-children page card) (if compact "-" "−") "+") count))))))
+
 (defun workbench-flow-action (page)
   "Return the action of Enter on the current flow card."
   (let ((card (plist-get page :column)))
