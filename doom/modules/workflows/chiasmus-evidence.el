@@ -2,6 +2,7 @@
 
 (require 'cl-lib)
 (require 'seq)
+(require 'subr-x)
 
 ;; A snapshot owns the identity of its items. Locations are immutable plists.
 ;; Keep the links in separate eq tables, so cycles never make a location
@@ -60,22 +61,22 @@
         ((workbench-graph-fact-static fact) 'static)
         (t 'possible)))
 
+(defun workbench-graph--stronger-link-p (a b)
+  "Rank the heaviest link first, breaking ties in source order."
+  (if (= (cdr a) (cdr b))
+      (workbench-graph--earlier (car a) (car b))
+    (> (cdr a) (cdr b))))
+
 (defun workbench-graph--rank (table)
-  (maphash
-   (lambda (item pairs)
-     (puthash item (sort pairs (lambda (a b)
-                                 (if (= (cdr a) (cdr b))
-                                     (workbench-graph--earlier (car a) (car b))
-                                   (> (cdr a) (cdr b))))) table))
-   table)
+  (maphash (lambda (item pairs)
+             (when (cdr pairs)
+               (puthash item (sort pairs #'workbench-graph--stronger-link-p) table)))
+           table)
   table)
 
-(defun workbench-graph--build (graph filter)
-  "Index the same locations for FILTER, or all evidence when nil.
-Group only after deduplicating definition pairs. A mixed folder arrow
-can be inspected once for each kind with the correct example each time."
-  (let ((view (copy-workbench-graph graph)) (paths (workbench-graph-paths graph))
-        (incoming (make-hash-table :test 'eq)) (outgoing (make-hash-table :test 'eq))
+(defun workbench-graph--group-facts (graph)
+  "Group a fresh GRAPH's distinct facts by definition, file and folder."
+  (let ((paths (workbench-graph-paths graph))
         (groups (make-hash-table :test 'eq)) totals)
     (cl-labels
         ((add (a b kind fact)
@@ -90,38 +91,51 @@ can be inspected once for each kind with the correct example each time."
                   (from (plist-get a :file)) (to (plist-get b :file)))
              (unless (eq a b)
                (cl-incf (alist-get kind totals 0))
-               (when (or (null filter) (eq kind filter))
-                 (add a b kind fact)
-                 (unless (equal from to)
-                   (add (gethash from paths) (gethash to paths) kind fact)
-                   (add (gethash (workbench-graph-folder from) paths)
-                        (gethash (workbench-graph-folder to) paths) kind fact)))))))
+               (add a b kind fact)
+               (unless (equal from to)
+                 (add (gethash from paths) (gethash to paths) kind fact)
+                 (add (gethash (workbench-graph-folder from) paths)
+                      (gethash (workbench-graph-folder to) paths) kind fact))))))
       (maphash #'project (workbench-graph-facts graph)))
+    (setf (workbench-graph-totals graph) totals)
+    groups))
+
+(defun workbench-graph--build (graph filter)
+  "Index links once per snapshot. A filter only projects the existing groups."
+  (let* ((view (copy-workbench-graph graph))
+         (incoming (make-hash-table :test 'eq)) (outgoing (make-hash-table :test 'eq))
+         (groups (if filter (workbench-graph-groups graph)
+                   (workbench-graph--group-facts view))))
     (maphash
      (lambda (a row)
-       (maphash
-        (lambda (b kinds)
-          (let ((n 0) ordered)
-            (dolist (kind '(static possible observed))
-              (when-let* ((facts (alist-get kind kinds)))
-                (cl-incf n (length facts))
-                (push (cons kind (nreverse facts)) ordered)))
-            (puthash b ordered row)
-            (push (cons b n) (gethash a outgoing))
-            (push (cons a n) (gethash b incoming)))) row))
+       ;; Keep the inner loop free of per-definition callback allocation.
+       (dolist (b (hash-table-keys row))
+         (let ((kinds (gethash b row)) (n 0) ordered)
+           (if filter
+               (setq n (length (alist-get filter kinds)))
+             ;; Only the fresh snapshot may reorder the example lists.
+             (dolist (kind '(static possible observed))
+               (when-let* ((facts (alist-get kind kinds)))
+                 (cl-incf n (length facts))
+                 (push (cons kind (nreverse facts)) ordered)))
+             (puthash b ordered row))
+           (when (> n 0)
+             (push (cons b n) (gethash a outgoing))
+             (push (cons a n) (gethash b incoming))))))
      groups)
     (setf (workbench-graph-incoming view) (workbench-graph--rank incoming)
           (workbench-graph-outgoing view) (workbench-graph--rank outgoing)
-          (workbench-graph-groups view) groups (workbench-graph-totals view) totals
+          (workbench-graph-groups view) groups
           (workbench-graph-filter view) filter
           (workbench-graph-unfiltered view) (and filter graph))
     view))
 
 (defun workbench-graph-project (graph filter)
   "Project FILTER from the complete GRAPH, retaining only one base snapshot."
-  (let ((base (or (workbench-graph-unfiltered graph) graph)))
-    (if (and (not filter) (workbench-graph-groups base)) base
-      (workbench-graph--build base filter))))
+  (let* ((snapshot (or (workbench-graph-unfiltered graph) graph))
+         (base (if (workbench-graph-groups snapshot) snapshot
+                 (workbench-graph--build snapshot nil))))
+    (if filter (workbench-graph--build base filter) base)))
 
 (defun workbench-graph-observed (graph pairs origin)
   "Add observed PAIRS from ORIGIN to a new view. Nil ORIGIN clears the run.
@@ -150,7 +164,11 @@ Require the actual identities of both endpoints from this exact graph."
 
 (defun workbench-graph-between (graph a b)
   "Return groups of facts for A → B, most informative first."
-  (when-let* ((row (gethash a (workbench-graph-groups graph)))) (gethash b row)))
+  (when-let* ((row (gethash a (workbench-graph-groups graph)))
+              (groups (gethash b row)))
+    (if-let* ((kind (workbench-graph-filter graph)))
+        (when-let* ((group (assq kind groups))) (list group))
+      groups)))
 
 (defun workbench-graph-peer-groups (page side peer)
   (let ((graph (plist-get page :graph)) (target (plist-get page :target)))
@@ -163,11 +181,6 @@ Require the actual identities of both endpoints from this exact graph."
            (cl-loop for (peer . _) in (plist-get page side) append
                     (cl-loop for (kind . facts) in (workbench-graph-peer-groups page side peer)
                              collect (list side peer (length facts) kind)))))
-
-(defun workbench-graph-example (graph from to)
-  "Return one concrete pair behind FROM → TO, or nil if there is none."
-  (when-let* ((fact (cadar (workbench-graph-between graph from to))))
-    (cons (workbench-graph-fact-from fact) (workbench-graph-fact-to fact))))
 
 (defun workbench-graph-inspect (page relation &optional index)
   "Isolate one directed RELATION and its INDEXth supporting example."
