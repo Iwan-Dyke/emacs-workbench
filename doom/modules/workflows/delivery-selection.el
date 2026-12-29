@@ -56,6 +56,32 @@
          (answer (completing-read prompt entries nil t nil t)))
     (cdr (or (assoc answer entries) (user-error "Select an entry")))))
 
+(defun workbench-delivery--owner (key &optional parent)
+  "Find the workflow for KEY. Never use a Jira assignee or queue rank.
+Explicit plans take priority over a changed PARENT. A detail read can
+supply a parent even when the family list was incomplete."
+  (when key
+    (let ((rows (plist-get workbench-delivery--model :rows)))
+      (or (cl-loop for row in rows for flow = (plist-get row :flow)
+                   when (or (member key (plist-get flow :items))
+                            (equal key (plist-get flow :next))
+                            (member key (workbench-delivery--keys (plist-get row :tasks)))
+                            (member key (plist-get row :feature-keys)))
+                   return (plist-get row :id))
+          (cl-loop for row in rows
+                   when (seq-some (lambda (ticket)
+                                    (and (equal (plist-get ticket :key) key)
+                                         (not (plist-get ticket :also-assigned))))
+                                  (plist-get row :tickets))
+                   return (plist-get row :id))
+          (cl-loop for row in rows for feature = (plist-get row :feature)
+                   when (or (and parent (member parent (plist-get row :feature-keys)))
+                            (seq-some (lambda (group)
+                                        (seq-some (lambda (story) (equal key (plist-get story :key)))
+                                                  (plist-get feature group)))
+                                      '(:doing :left :done :unknown)))
+                   return (plist-get row :id))))))
+
 (defun workbench-delivery--key ()
   "Return the key in focus, independently of the Jira assignee."
   (pcase workbench-delivery--page

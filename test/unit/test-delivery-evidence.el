@@ -498,13 +498,26 @@
 
 (ert-deftest delivery/ticket-context-uses-explicit-keys-then-parent-and-never-rank-alone ()
   (let ((workbench-delivery--model
-         '(:rows ((:id "A" :candidates ((:key "WB-5"))
+         '(:rows ((:id "A" :feature-keys ("WB-1") :candidates ((:key "WB-5"))
                     :feature (:left ((:key "WB-2")) :doing ((:key "WB-3"))))
                    (:id "B" :flow (:items ("WB-3") :next "WB-4"))))))
     (should (equal "A" (workbench-delivery--owner "WB-2")))
-    (should (equal "B" (workbench-delivery--owner "WB-3")))
+    (should (equal "A" (workbench-delivery--owner "WB-6" "WB-1")))
+    (should (equal "B" (workbench-delivery--owner "WB-3" "WB-1")))
     (should (equal "B" (workbench-delivery--owner "WB-4")))
     (should-not (workbench-delivery--owner "WB-5"))))
+
+(ert-deftest delivery/evidence-keeps-the-previous-workflows-purpose-out-of-unowned-tickets ()
+  (with-temp-buffer
+    (test-delivery--work
+      (let* ((row '(:id "A" :flow (:name "Selected" :intent "Selected purpose")
+                    :tickets ((:key "WB-5" :also-assigned t))))
+             (workbench-delivery--ticket "WB-5")
+             (workbench-delivery--model (list :rows (list row) :freshness "Offline")))
+        (workbench-delivery--detail-text row)
+        (should (string-match-p "ISSUE EVIDENCE" (buffer-string)))
+        (should (string-match-p "Summary unavailable" (buffer-string)))
+        (should-not (string-match-p "Selected purpose" (buffer-string)))))))
 
 (ert-deftest delivery/partial-search-retains-verified-original-at-the-same-revision ()
   (let* ((time "2026-01-01T01:00:00Z")

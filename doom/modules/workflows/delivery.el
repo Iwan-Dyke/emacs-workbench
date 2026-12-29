@@ -213,31 +213,6 @@ even at one card per page when it fits."
           ((eq workbench-delivery--page 'overview) (workbench-workspace-leave-view 'pace))
           (t (workbench-delivery-overview)))))
 
-(defun workbench-delivery--owner (key)
-  "Find the local workflow for KEY without using its Jira assignee.
-Explicit plans take priority over a changed parent. A position in the
-general ready queue is never evidence of ownership."
-  (when key
-    (let ((rows (plist-get workbench-delivery--model :rows)))
-      (or (cl-loop for row in rows for flow = (plist-get row :flow)
-                   when (or (member key (plist-get flow :items))
-                            (equal key (plist-get flow :next))
-                            (member key (workbench-delivery--keys (plist-get row :tasks)))
-                            (member key (plist-get row :feature-keys)))
-                   return (plist-get row :id))
-          (cl-loop for row in rows
-                   when (seq-some (lambda (ticket)
-                                    (and (equal (plist-get ticket :key) key)
-                                         (not (plist-get ticket :also-assigned))))
-                                  (plist-get row :tickets))
-                   return (plist-get row :id))
-          (cl-loop for row in rows for feature = (plist-get row :feature)
-                   when (seq-some (lambda (group)
-                                    (seq-some (lambda (story) (equal key (plist-get story :key)))
-                                              (plist-get feature group)))
-                                  '(:doing :left :done :unknown))
-                   return (plist-get row :id))))))
-
 (defun workbench-delivery--open-detail (key)
   "Open evidence for KEY with its workflow, even from the team lists."
   (workbench-delivery--goto 'detail nil key (workbench-delivery--owner key)))
