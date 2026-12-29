@@ -23,6 +23,7 @@
 (declare-function persp-set-frame-buffer-predicate "ext:persp-mode")
 (defvar persp-emacsclient-init-frame-behaviour-override)
 (defvar persp-init-frame-behaviour)
+(defvar persp-buffer-props-hash)
 (defvar workbench--workspace-destinations)
 (declare-function workbench-workspace-notify "../system/workspace-registry")
 (defvar workbench/profile)
@@ -95,11 +96,24 @@ names without killing those buffers or their terminal processes."
           (setq workbench--workspace-buffer-role nil)
           (rename-buffer (concat (buffer-name) " (closed)") t))))))
 
+(defun workbench--workspace-prune-dead-buffers (_scope)
+  "Drop only dead buffer keys from persp-mode's property cache.
+Dirvish rebuilds its listing and previews on reentry.  Older persp-mode
+releases use a strong table and keep even the killed buffers in it."
+  (when-let* ((cache (bound-and-true-p persp-buffer-props-hash))
+              ((hash-table-p cache))
+              ((not (hash-table-weakness cache))))
+    (maphash (lambda (buffer _props)
+               (when (and (bufferp buffer) (not (buffer-live-p buffer)))
+                 (remhash buffer cache)))
+             cache)))
+
 (defun workbench--workspace-before-kill (persp)
   "Release the state for PERSP before Doom reuses its name."
   (workbench--workspace-state-change persp (safe-persp-name persp)))
 
 (add-hook 'persp-renamed-functions #'workbench--workspace-state-change)
+(add-hook 'persp-activated-functions #'workbench--workspace-prune-dead-buffers 90)
 ;; Run after owner guards, including KNOT's pending-write check.
 (add-hook 'persp-before-kill-functions #'workbench--workspace-before-kill 80)
 

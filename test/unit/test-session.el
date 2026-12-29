@@ -20,6 +20,20 @@
 (workbench-test-load-module "modules/workflows/session")
 (workbench-test-load-module "modules/workflows/home")
 
+(defvar persp-buffer-props-hash)
+
+(ert-deftest session/switch-retires-only-dead-buffer-metadata ()
+  (let ((persp-buffer-props-hash (make-hash-table :test #'eq)))
+    (puthash (current-buffer) 'draft persp-buffer-props-hash)
+    (puthash 'other 'metadata persp-buffer-props-hash)
+    (dotimes (_ 14)
+      (with-temp-buffer
+        (puthash (current-buffer) 'preview persp-buffer-props-hash)))
+    (run-hook-with-args 'persp-activated-functions 'frame)
+    (should (= (hash-table-count persp-buffer-props-hash) 2))
+    (should (eq (gethash (current-buffer) persp-buffer-props-hash) 'draft))
+    (should (eq (gethash 'other persp-buffer-props-hash) 'metadata))))
+
 (ert-deftest session/rename-and-delete-release-owned-names-across-frames ()
   (let* ((workbench--workspace-directories (make-hash-table :test 'equal))
          (workbench--popup-terminal-configs (make-hash-table :test 'equal))
