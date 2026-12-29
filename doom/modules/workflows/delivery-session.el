@@ -226,15 +226,15 @@ Reject a late response even if the user has since selected the same key."
     (setq workbench-delivery--resolutions-pending nil)
     (workbench-async-cancel 'delivery-history)))
 
-(defun workbench-delivery--load-history (notify &optional force)
-  "Read recent resolutions once for the plan. FORCE skips a fresh answer.
+(defun workbench-delivery--load-history (notify)
+  "Read recent resolutions when the current plan has no fresh answer.
 Call NOTIFY only after committing a reply for the same owner, scope and request."
   (let* ((accounts (and (workbench-delivery--work-profile-p) (workbench-delivery--history-accounts)))
          (scope (and accounts (workbench-delivery--scope)))
          (request (list workbench-cc--latest-refresh scope accounts))
          (owner (current-buffer))
          (history workbench-delivery--resolutions)
-         (fresh (and (not force) (plist-get history :fetched)
+         (fresh (and (plist-get history :fetched)
                      (equal accounts (plist-get history :accounts))
                      (equal scope (plist-get history :scope))
                      (< (- (float-time) (plist-get history :fetched)) workbench-jira-refresh-interval))))

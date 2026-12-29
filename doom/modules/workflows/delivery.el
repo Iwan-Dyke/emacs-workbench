@@ -149,10 +149,6 @@ even at one card per page when it fits."
   "Refresh the current page when the requested evidence is available."
   (workbench-delivery--load-detail #'workbench-delivery-render force more))
 
-(defun workbench-delivery--request-history (&optional force)
-  "Redraw after accepting the latest history for this plan."
-  (workbench-delivery--load-history #'workbench-delivery-render force))
-
 (defun workbench-delivery-more-comments ()
   "Load one earlier page of the current ticket's comments."
   (interactive)
@@ -168,7 +164,7 @@ even at one card per page when it fits."
   (unless (plist-get workbench-cc--data :refresh-failed)
     (workbench-delivery--request-detail (equal workbench-delivery--detail-error
                                                 workbench-delivery--ticket)))
-  (workbench-delivery--request-history)
+  (workbench-delivery--load-history #'workbench-delivery-render)
   (message "%s" (plist-get workbench-delivery--model :freshness)))
 
 (defun workbench-delivery--goto (page &optional target ticket workflow)
