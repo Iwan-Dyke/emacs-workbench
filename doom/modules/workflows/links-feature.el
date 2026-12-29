@@ -1,15 +1,13 @@
 ;;; links-feature.el --- Local links for the selected PACE Feature -*- lexical-binding: t; -*-
-(unless (featurep 'workbench-links-view) (load! "links-view"))
+(require 'workbench-links-location
+         (expand-file-name "links-location" (file-name-directory (macroexp-file-name))))
+(require 'workbench-links-view
+         (expand-file-name "links-view" (file-name-directory (macroexp-file-name))))
+(require 'workbench-project-links
+         (expand-file-name "project-links" (file-name-directory (macroexp-file-name))))
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
-(declare-function workbench-links--file "links-location")
-(declare-function workbench-links--label "links-location")
-(declare-function workbench-links--persona "links-location")
-(declare-function workbench-links--plain-p "links-location")
-(declare-function workbench-links--positive "links-location")
-(declare-function workbench-links--root "links-location")
-(declare-function workbench-links-show "links-view")
 (declare-function workbench-context--excluded-p "project-context")
 (defvar workbench-jira-project)
 (defvar workbench-jira-team-id)
@@ -22,8 +20,6 @@
 (declare-function workbench-jira-valid-key-p "../tools/jira")
 (declare-function workbench-org--adr-title "../workflows/org")
 (declare-function workbench-org--adr-files "../workflows/org")
-
-(defvar workbench-feature-links)
 
 (defun workbench-links--selected-feature ()
   "Resolve the selected workflow or a verified direct child, with no API call."

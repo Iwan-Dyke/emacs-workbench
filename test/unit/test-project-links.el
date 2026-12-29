@@ -12,6 +12,25 @@
                 "workflows/org" "workflows/links-resume" "workflows/links-feature" "workflows/command-centre"))
   (workbench-test-load-module (concat "modules/" name)))
 
+(ert-deftest project-links/settings-and-lazy-consumers-load-independently ()
+  (workbench-test-fresh-emacs
+   '(progn
+      (workbench-test-load-module "modules/workflows/project-links")
+      (should (boundp 'workbench-resume-projects))
+      (should (boundp 'workbench-feature-links))
+      (should-not (fboundp 'workbench/resume))
+      (should-not (fboundp 'workbench/feature-links))))
+  (workbench-test-fresh-emacs
+   '(progn
+      (workbench-test-load-module "modules/workflows/links-resume")
+      (should (boundp 'workbench-resume-projects))
+      (should-not (featurep 'workbench-links-feature))))
+  (workbench-test-fresh-emacs
+   '(progn
+      (workbench-test-load-module "modules/workflows/links-feature")
+      (should (boundp 'workbench-feature-links))
+      (should-not (featurep 'workbench-links-resume)))))
+
 (defmacro wb-links-in-project (&rest body)
   (declare (indent 0))
   `(workbench-test-with-temp-dir base

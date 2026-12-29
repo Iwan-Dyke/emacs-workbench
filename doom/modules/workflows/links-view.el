@@ -5,17 +5,14 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
-(unless (featurep 'workbench-workspace-navigation) (load! "../tools/workspace-navigation"))
-(unless (featurep 'workbench-links-location) (load! "links-location"))
-(unless (featurep 'workbench-links-panel) (load! "links-panel"))
-(declare-function workbench-links--open "links-location")
-(declare-function workbench-links--highlight "links-panel")
-(declare-function workbench-links--id "links-panel")
-(declare-function workbench-links--render "links-panel")
-(declare-function workbench-links--resize-p "links-panel")
-(defvar workbench-panel-keys)
-(defvar workbench-links--positions)
-(defvar workbench-links--data)
+(require 'workbench-workspace-navigation
+         (expand-file-name "../tools/workspace-navigation" (file-name-directory (macroexp-file-name))))
+(require 'workbench-links-location
+         (expand-file-name "links-location" (file-name-directory (macroexp-file-name))))
+(require 'workbench-links-panel
+         (expand-file-name "links-panel" (file-name-directory (macroexp-file-name))))
+(require 'workbench-dashboard-canvas
+         (expand-file-name "dashboard-canvas" (file-name-directory (macroexp-file-name))))
 (defvar workbench-action-local-entries)
 (defvar-local workbench-links--origin nil)
 (defvar-local workbench-links--rebuild nil)
@@ -25,9 +22,7 @@
 (defvar-local workbench-links--name nil)
 (defvar-local workbench-links--workspace nil)
 (declare-function +workspace-current "ext:workspaces")
-(declare-function workbench-workspace-leave-view "../tools/workspace-navigation")
 (defvar evil-normal-state-cursor)
-(declare-function workbench-canvas-watch "../tools/canvas-ui")
 (declare-function workbench/trace "../workflows/trace")
 
 (defun workbench-links--model ()
