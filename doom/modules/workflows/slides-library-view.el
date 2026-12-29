@@ -12,24 +12,17 @@
 ;; The library header uses paths even before any slide has been drawn.
 (require 'workbench-canvas-path
          (expand-file-name "../tools/canvas-path" (file-name-directory (macroexp-file-name))))
-(defvar workbench-slide-library--notice)
-(defvar workbench-slide-library--playing)
-(defvar workbench-slide-library--pages)
-(defvar workbench-slide-library--deck)
-(defvar workbench-slide-library--sort)
-(defvar workbench-slide-library--folder)
-(defvar workbench-slide-library--query)
-(defvar workbench-slide-library--roots)
 (defvar workbench/profile)
-(defvar workbench-slide-library--scan)
-(defvar workbench-slide-library--status)
-(defvar workbench-slide-library--limited)
-(defvar workbench-slide-library--scan-root)
-(defvar workbench-slide-library--help)
-(defvar workbench-slide-library--page-size)
+(defvar-local workbench-slide-library--limited nil)
+(defvar-local workbench-slide-library--status nil
+  "The symbol `scanning' during a foreground scan, a visible warning, or nil.")
+(defvar-local workbench-slide-library--help nil)
+(defconst workbench-slide-library--page-size 200)
+
 (defvar nerd-icons-font-family)
 (defvar workbench-slide-library--icons nil)
 (declare-function find-font "ext:font.c" (font-spec &optional frame) t)
+(defvar-local workbench-slide-library--page-starts nil)
 (defvar-local workbench-slide-library--width nil)
 (defvar-local workbench-slide-library--offset 0)
 (defvar-local workbench-slide-library--total 0 "Number of navigable rows, including folders and pages.")
@@ -93,8 +86,8 @@
              (lambda (brush w) (workbench-slide-library--paint brush w label))
              (concat "Slide library   " label) t)
       (insert "  " (propertize "Slide library" 'face 'bold) "\n  " label "\n"))
-    (setq workbench-slide-library--width (workbench-slide-library--columns)
-          workbench-slide-thumbnails--size (workbench-slide-thumbnails--layout))
+    (setq workbench-slide-library--width (workbench-slide-library--columns))
+    (workbench-slide-thumbnails--attach workbench-slide-library--width workbench-slide-library--page-starts)
     (when (or workbench-slide-library--folder (not (string-empty-p workbench-slide-library--query)))
       (insert "  " (propertize
                     (string-join
@@ -113,7 +106,7 @@
     (when workbench-slide-library--limited
       (insert (propertize "  First 20,000 only   R scan one source   Newer files may be missing\n"
                           'face 'warning)))
-    (cond ((eq (car-safe workbench-slide-library--scan) 'scan) (insert "  Scanning local folders…\n"))
+    (cond ((eq workbench-slide-library--status 'scanning) (insert "  Scanning local folders…\n"))
           (workbench-slide-library--status
            (insert "  " (propertize workbench-slide-library--status 'face 'warning) "\n")))
     (when workbench-slide-library--help
@@ -210,7 +203,6 @@
                                   nil text)
           text)))))
 
-(defvar-local workbench-slide-library--page-starts nil)
 (defvar-local workbench-slide-library--current-line nil)
 (defvar-local workbench-slide-library--current-arrow nil)
 
@@ -317,7 +309,7 @@
     (insert "\n  " (propertize "Where do you keep your slides?" 'face 'bold)
             "\n\n  a  Add a local folder to this profile.\n  o  Open a deck without adding its folder.\n"
             "\n  Find PowerPoint, Org and Slidev decks in this folder and its subfolders.\n"))
-   ((eq (car-safe workbench-slide-library--scan) 'scan) nil)
+   ((eq workbench-slide-library--status 'scanning) nil)
    (workbench-slide-library--rows (insert "\n  No matches. Press c to clear the search and folder.\n"))
    (workbench-slide-library--status (insert "\n  Check folder access and press r to retry.\n"))
    (t (insert "\n  No presentations found. Use a to add a folder or r to rescan.\n"

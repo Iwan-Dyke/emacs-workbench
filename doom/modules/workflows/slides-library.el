@@ -34,21 +34,9 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
   :type 'boolean :group 'workbench :risky t)
 
 (defvar workbench-slide-library--name "*Slide Library*")
-(defvar-local workbench-slide-library--roots nil)
-(defvar-local workbench-slide-library--query "")
-(defvar-local workbench-slide-library--folder nil)
-(defvar-local workbench-slide-library--flat nil "Show all files even without a search.")
-(defvar-local workbench-slide-library--sort 'modified)
-(defvar-local workbench-slide-library--scan-root nil
-  "One configured root selected for a temporary rescan, or nil for all.")
-(defvar-local workbench-slide-library--limited nil)
 (defvar-local workbench-slide-library--scan nil)
 (defvar-local workbench-slide-library--signature nil)
 (defvar-local workbench-slide-library--probes nil "Opaque text detection results, for this scan scope only.")
-(defvar-local workbench-slide-library--status nil)
-(defvar-local workbench-slide-library--help nil)
-(defconst workbench-slide-library--page-size 200)
-
 (defun workbench-slide-library--settings ()
   "Store only folder paths and keep work out of the personal profile."
   (workbench-state-file "slide-folders.json"))
@@ -123,6 +111,8 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
 (defun workbench-slide-library--cancel ()
   (when workbench-slide-library--scan
     (setq workbench-slide-library--scan nil)
+    (when (eq workbench-slide-library--status 'scanning)
+      (setq workbench-slide-library--status nil))
     (workbench-async-cancel 'slides-scan)))
 
 (defun workbench-slide-library--stop ()
@@ -197,7 +187,9 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
             workbench-slide-library--folder nil automatic nil))
     (setq workbench-slide-library--roots roots
           workbench-slide-library--scan (and roots token))
-    (unless automatic (workbench-slide-library--render))
+    (unless automatic
+      (setq workbench-slide-library--status (and roots 'scanning))
+      (workbench-slide-library--render))
     (when roots
       (workbench-slides--worker
        'slides-scan "slide_library.py"
@@ -397,14 +389,14 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
   (setq-local cursor-type nil cursor-in-non-selected-windows nil line-spacing 0.36
               evil-normal-state-cursor '(nil) truncate-lines t mode-line-format nil
               header-line-format '(:eval (workbench-slide-library--strip)))
-  (setq workbench-slide-library--expanded (make-hash-table :test 'equal))
+  (workbench-slide-library--set-rows nil)
   (workbench-view-highlight-rows #'workbench-slide-library--selection)
   (workbench-canvas-watch
    #'workbench-slide-library--render
    (lambda (win) (or (not (equal workbench-slide-library--width
                                   (workbench-slide-library--columns)))
                      (not (equal workbench-slide-thumbnails--size
-                                 (workbench-slide-thumbnails--layout)))
+                                 (workbench-slide-thumbnails--layout workbench-slide-library--width)))
                      (workbench-panel--changed win))))
   (add-hook 'window-scroll-functions #'workbench-slide-thumbnails--schedule nil t)
   (add-hook 'window-size-change-functions #'workbench-slide-thumbnails--schedule nil t)

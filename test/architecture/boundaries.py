@@ -95,15 +95,14 @@ exclusive = {
     "workbench-graph--views", "workbench-graph--pinch",
     "workbench-web--tabs", "workbench-slides--deck",
     "workbench-slide-library--rows", "workbench-slide-library--children",
-    "workbench-slide-library--query", "workbench-slide-library--folder",
-    "workbench-slide-library--roots", "workbench-slide-library--sort",
     "workbench-slide-library--scan", "workbench-slide-library--signature",
     "workbench-slide-library--probes", "workbench-slide-watch--directories",
     "workbench-slide-watch--timer", "workbench-slide-watch--pending",
-    "workbench-slide-library--flat", "workbench-slide-library--width",
+    "workbench-slide-library--width", "workbench-slide-library--page-starts",
+    "workbench-slide-thumbnails--cells", "workbench-slide-thumbnails--size",
+    "workbench-slide-thumbnails--source", "workbench-slide-thumbnails--job",
+    "workbench-slide-thumbnails--timer", "workbench-slide-thumbnails--cache",
     "workbench-slide-library--offset", "workbench-slide-library--total",
-    "workbench-slide-library--deck", "workbench-slide-library--pages",
-    "workbench-slide-library--playing", "workbench-slide-library--notice",
     "workbench-slides--opening", "workbench-slides--cache", "workbench-slides--rendering",
     "workbench-slides--failure", "workbench-repos--statuses", "workbench-repos--scan-time",
     "workbench-repos--rendered-width", "workbench-repos--stale-reason",
@@ -113,6 +112,12 @@ exclusive = {
     "workbench--agent-workspace-buffer", "workbench--ai-launch-timer",
 }
 writers = {symbol: {owners.get(symbol)} for symbol in exclusive}
+# Shared view models declare buffer-local defaults. Each input still has
+# a single publisher, independent of which module declares those defaults.
+for field in ("query", "folder", "roots", "sort", "flat", "scan-root", "limited", "status", "help"):
+    writers["workbench-slide-library--" + field] = {workflow("slides-library")}
+for field in ("deck", "pages", "playing", "notice"):
+    writers["workbench-slide-library--" + field] = {workflow("slides-library-preview")}
 writers["workbench-delivery--model"] = {workflow("delivery-session")}
 for slot in ("model", "reader", "signature", "generation", "pending", "writer"):
     writers["workbench-knot--" + slot] = {workflow("knot-data")}

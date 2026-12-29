@@ -8,8 +8,6 @@
          (expand-file-name "../tools/canvas-ui" (file-name-directory (macroexp-file-name))))
 (declare-function image-size "ext:image.c" (spec &optional pixels frame) t)
 (declare-function image-flush "ext:image.c" (spec &optional frame) t)
-(defvar workbench-slide-library--page-starts)
-(defvar workbench-slide-library--width)
 (declare-function workbench-async-run "../tools/async-eval")
 (declare-function workbench-async-cancel "../tools/async-eval")
 
@@ -19,6 +17,8 @@
 
 (defvar-local workbench-slide-thumbnails--source nil "Directory of the viewer's verified PDF.")
 (defvar-local workbench-slide-thumbnails--size nil "Reserved columns, pixel width and height.")
+(defvar-local workbench-slide-thumbnails--cells nil
+  "Borrowed page positions for the current outline, or nil without thumbnails.")
 (defvar-local workbench-slide-thumbnails--timer nil)
 (defvar-local workbench-slide-thumbnails--job nil "Private output folder of the current batch.")
 (defvar-local workbench-slide-thumbnails--cache nil "Recent page numbers and small PNGs.")
@@ -44,20 +44,25 @@
   (dolist (entry workbench-slide-thumbnails--cache)
     (workbench-slide-thumbnails--flush (cdr entry)))
   (setq workbench-slide-thumbnails--cache nil workbench-slide-thumbnails--source source
-        workbench-slide-thumbnails--size nil))
+        workbench-slide-thumbnails--size nil workbench-slide-thumbnails--cells nil))
 
-(defun workbench-slide-thumbnails--layout ()
-  "Reserve a title and slide number even in the preview sidebar."
+(defun workbench-slide-thumbnails--layout (columns)
+  "Reserve a title and slide number within COLUMNS, even in a sidebar."
   (when-let* ((workbench-slide-library-thumbnails)
               (workbench-slide-thumbnails--source)
-              ((>= workbench-slide-library--width 28))
+              ((and (natnump columns) (>= columns 28)))
               (windows (get-buffer-window-list (current-buffer) nil 'visible))
               ((cl-every (lambda (win) (workbench-view-graphics-p (window-frame win))) windows))
               ((image-type-available-p 'png)))
-    (let* ((cols (max 8 (min 16 (/ workbench-slide-library--width 4))))
+    (let* ((cols (max 8 (min 16 (/ columns 4))))
            (unit (cl-loop for win in windows minimize (window-font-width win)))
            (width (min 176 (* cols unit))))
       (list cols width (round (* 9 width) 16)))))
+
+(defun workbench-slide-thumbnails--attach (columns positions)
+  "Use COLUMNS and the outline's POSITIONS until the next render or reset."
+  (setq workbench-slide-thumbnails--size (workbench-slide-thumbnails--layout columns)
+        workbench-slide-thumbnails--cells (and workbench-slide-thumbnails--size positions)))
 
 (defun workbench-slide-thumbnails--image (data)
   "Scale DATA to the current cell, centring portrait and 4:3 pages."
@@ -92,7 +97,7 @@
 (defun workbench-slide-thumbnails--put (index)
   "Update one thumbnail in place, without moving any cursor or window."
   (when-let* ((workbench-slide-thumbnails--size)
-              (start (gethash index workbench-slide-library--page-starts))
+              (start (gethash index workbench-slide-thumbnails--cells))
               (pos (text-property-any start (save-excursion (goto-char start) (line-end-position))
                                       'slide-library-thumbnail t)))
     (with-silent-modifications
@@ -107,7 +112,7 @@
     (maphash (lambda (index pos)
                (when (seq-some (lambda (range) (and (<= (car range) pos) (< pos (cdr range)))) ranges)
                  (push index pages)))
-             workbench-slide-library--page-starts)
+             workbench-slide-thumbnails--cells)
     (seq-take (sort pages #'<) workbench-slide-thumbnails--limit)))
 
 (defun workbench-slide-thumbnails--read (file)
@@ -195,8 +200,8 @@
   "Coalesce scroll and resize notifications.  Never run Poppler in redisplay."
   (cond
    ((not (and (not (workbench-view-text-only-p))
-              workbench-slide-thumbnails--size workbench-slide-library--page-starts
-              (> (hash-table-count workbench-slide-library--page-starts) 0)))
+              workbench-slide-thumbnails--size workbench-slide-thumbnails--cells
+              (> (hash-table-count workbench-slide-thumbnails--cells) 0)))
     (workbench-slide-thumbnails--stop))
    ((not (or workbench-slide-thumbnails--timer workbench-slide-thumbnails--job))
     (let ((owner (current-buffer)))

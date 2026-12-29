@@ -12,10 +12,6 @@
 (require 'workbench-slides-viewer
          (expand-file-name "slides-viewer" (file-name-directory (macroexp-file-name))))
 (declare-function hl-line-unhighlight "hl-line")
-(defvar-local workbench-slide-library--deck nil "Path of the one unfolded presentation.")
-(defvar-local workbench-slide-library--pages nil "Visible pages borrowed from the current viewer.")
-(defvar-local workbench-slide-library--playing nil "Zero-based page marked in the outline.")
-(defvar-local workbench-slide-library--notice nil "Pending or failed preview status.")
 (defvar-local workbench-slides--library nil "Library observing this viewer, if any.")
 ;; Doom saves/restores writable window states when switching workspaces.
 ;; Only the boolean marker travels with the window, never a file path.

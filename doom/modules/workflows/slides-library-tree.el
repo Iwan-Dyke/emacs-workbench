@@ -3,13 +3,20 @@
 (require 'cl-lib)
 (require 'subr-x)
 
-(defvar workbench-slide-library--pages)
-(defvar workbench-slide-library--deck)
-(defvar workbench-slide-library--sort)
-(defvar workbench-slide-library--flat)
-(defvar workbench-slide-library--folder)
-(defvar workbench-slide-library--query)
-(defvar workbench-slide-library--roots)
+;; The catalogue exists before a scan, viewer or window. The library owns
+;; the filters and roots. Its paired preview publishes the visible outline.
+(defvar-local workbench-slide-library--roots nil)
+(defvar-local workbench-slide-library--query "")
+(defvar-local workbench-slide-library--folder nil)
+(defvar-local workbench-slide-library--flat nil "Show all files even without a search.")
+(defvar-local workbench-slide-library--sort 'modified)
+(defvar-local workbench-slide-library--scan-root nil
+  "One configured root selected for a temporary rescan, or nil for all.")
+
+(defvar-local workbench-slide-library--deck nil "Path of the one unfolded presentation.")
+(defvar-local workbench-slide-library--pages nil "Visible pages borrowed from the current viewer.")
+(defvar-local workbench-slide-library--playing nil "Zero-based page marked in the outline.")
+(defvar-local workbench-slide-library--notice nil "Pending or failed preview status.")
 
 (defvar-local workbench-slide-library--rows nil)
 (defvar-local workbench-slide-library--matches 0)
@@ -29,6 +36,8 @@
 
 (defun workbench-slide-library--set-rows (rows)
   "Replace the sorted catalogue and invalidate the folder index together."
+  (unless workbench-slide-library--expanded
+    (setq workbench-slide-library--expanded (make-hash-table :test 'equal)))
   (setq workbench-slide-library--rows (workbench-slide-library--order rows)
         workbench-slide-library--children nil))
 

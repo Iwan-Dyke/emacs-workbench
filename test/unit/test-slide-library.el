@@ -26,6 +26,21 @@
   (workbench-slide-library--receive workbench-slide-library--scan
                                     (list :rows (vconcat rows) :unavailable 0)))
 
+(ert-deftest slide-library/catalogue-has-defaults-before-scan-or-preview-loads ()
+  (workbench-test-fresh-emacs
+   '(progn
+      (workbench-test-load-module "modules/workflows/slides-library-tree")
+      (with-temp-buffer
+        (should (workbench-slide-library--tree-p))
+        (workbench-slide-library--set-rows
+         (list '(:path "/demo/A.pptx" :root "/demo" :modified 1)
+               '(:path "/demo/B.pptx" :root "/demo" :modified 2)))
+        (should (equal '("/demo/B.pptx" "/demo/A.pptx")
+                       (mapcar #'workbench-slide-library--key (workbench-slide-library--items)))))
+      (with-temp-buffer (should-not (workbench-slide-library--items)))
+      (should-not (featurep 'workbench-slides-library-preview))
+      (should-not (featurep 'workbench-slides-library)))))
+
 (ert-deftest slide-library/header-follows-the-current-library-keymap ()
   (workbench-test-with-library
     (let ((workbench-panel--hits nil) clicked)
@@ -340,9 +355,10 @@
                 ((symbol-function 'display-graphic-p) (lambda (frame) (not (eq frame 'tty))))
                 ((symbol-function 'window-font-width) (lambda (win) (if (eq win 'small) 9 14)))
                 ((symbol-function 'image-type-available-p) (lambda (type) (eq type 'png))))
+        (should-not (workbench-slide-thumbnails--layout nil))
         (dolist (width '(12 27 28 41 48 50 68 95 148 290 376))
           (let* ((workbench-slide-library--width width)
-                 (workbench-slide-thumbnails--size (workbench-slide-thumbnails--layout))
+                 (workbench-slide-thumbnails--size (workbench-slide-thumbnails--layout width))
                  (row '(:page 0 :kind slide :title "Long title with line\nbreaks and 東京" :depth 120))
                  (line (workbench-slide-library--outline-line row)))
             (should (eq (>= width 28) (and (text-property-any 0 (length line) 'slide-library-thumbnail t line) t)))
@@ -352,17 +368,17 @@
             (when (= width 41) (should (equal '(10 90 51) workbench-slide-thumbnails--size)))))
         (setq workbench-slide-library--width 80)
         (push 'tty windows)
-        (should-not (workbench-slide-thumbnails--layout))
+        (should-not (workbench-slide-thumbnails--layout workbench-slide-library--width))
         (setq windows nil)
-        (should-not (workbench-slide-thumbnails--layout))))))
+        (should-not (workbench-slide-thumbnails--layout workbench-slide-library--width))))))
 
 (ert-deftest slide-library/thumbnail-batches-follow-only-visible-ranges-and-evict-old-pages ()
   (workbench-test-with-library
     (let ((workbench-slide-thumbnails--size '(10 90 51))
           (workbench-slide-thumbnails--limit 12)
-          (workbench-slide-library--page-starts (make-hash-table :test 'eql))
+          (workbench-slide-thumbnails--cells (make-hash-table :test 'eql))
           (ranges '((101 . 111) (150 . 152))) calls)
-      (dotimes (n 200) (puthash n (1+ n) workbench-slide-library--page-starts))
+      (dotimes (n 200) (puthash n (1+ n) workbench-slide-thumbnails--cells))
       (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) ranges))
                 ((symbol-function 'window-start) #'car)
                 ((symbol-function 'window-end) (lambda (window update) (should update) (cdr window)))
@@ -391,7 +407,7 @@
     (workbench-slide-thumbnails--reset state)
     (let ((key '("/library/A.pptx" . 1)) requests retired)
       (cl-letf (((symbol-function 'workbench-slide-thumbnails--layout)
-                 (lambda () (and workbench-slide-library-thumbnails '(10 90 51))))
+                 (lambda (_columns) (and workbench-slide-library-thumbnails '(10 90 51))))
                 ((symbol-function 'workbench-slide-thumbnails--visible) (lambda () '(0 1 2)))
                 ((symbol-function 'workbench-slide-thumbnails--image)
                  (lambda (bytes) (list 'image :type 'png :data bytes :max-width 90)))
@@ -404,6 +420,7 @@
                    (should (equal (directory-file-name default-directory) state))
                    (push callback requests))))
         (workbench-slide-library--render key)
+        (should (eq workbench-slide-thumbnails--cells workbench-slide-library--page-starts))
         (workbench-slide-thumbnails--stop)
         (workbench-slide-thumbnails--update)
         (workbench-slide-thumbnails--update)
@@ -427,6 +444,7 @@
           (should-not (alist-get 2 workbench-slide-thumbnails--cache))
           (call-interactively (key-binding "T"))
           (should-not (text-property-any (point-min) (point-max) 'slide-library-thumbnail t))
+          (should-not workbench-slide-thumbnails--cells)
           (should-not workbench-slide-thumbnails--timer)
           (call-interactively (key-binding "T"))
           (should (equal key (workbench-slide-library--selection)))
@@ -434,6 +452,7 @@
           (should (length= requests 1))
           (workbench-slide-library--forget-outline)
           (should (length= retired 1))
+          (should-not workbench-slide-thumbnails--cells)
           (should-not workbench-slide-thumbnails--cache)
           (should-not workbench-slide-thumbnails--timer))))))
 
@@ -444,7 +463,7 @@
           workbench-slide-library--pages [(:title "First") (:title "Second")])
     (workbench-slide-thumbnails--reset state)
     (cl-letf (((symbol-function 'workbench-slide-thumbnails--layout)
-               (lambda () (and workbench-slide-thumbnails--source '(10 90 51)))))
+               (lambda (_columns) (and workbench-slide-thumbnails--source '(10 90 51)))))
       (workbench-slide-library--render '("/library/A.pptx" . 1))
       (should (text-property-any (point) (line-end-position) 'slide-library-thumbnail t))
       (let ((job (make-temp-file (expand-file-name "batch-" state) t)))

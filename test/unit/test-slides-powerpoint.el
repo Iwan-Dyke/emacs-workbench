@@ -28,7 +28,7 @@
           (let ((workbench-slide-library-thumbnails t)
                 (workbench-slide-library--width 58)
                 (workbench-slide-thumbnails--source temporary-file-directory))
-            (should-not (workbench-slide-thumbnails--layout))
+            (should-not (workbench-slide-thumbnails--layout workbench-slide-library--width))
             (should-error (workbench-slide-library-toggle-thumbnails) :type 'user-error)
             (should workbench-slide-library-thumbnails)))))))
 
