@@ -7,12 +7,10 @@
 (require 'cl-lib)
 
 (declare-function workbench-jira--comment-age "../tools/jira")
-(declare-function workbench-jira--fetch-done "../tools/jira")
-(declare-function workbench-jira--fetch-next "../tools/jira")
+(declare-function workbench-jira-personal-queues "../tools/jira")
 (declare-function workbench-jira--fetch-team-by-status "../tools/jira")
 (declare-function workbench-jira--fetch-board-by-status "../tools/jira")
 (declare-function workbench-jira--fetch-tickets "../tools/jira")
-(declare-function workbench-jira--team-ticket-last-comment "../tools/jira")
 (declare-function workbench-jira--ticket-details "../tools/jira")
 (declare-function workbench-jira-stale-p "../tools/jira")
 (declare-function workbench-jira-days-since-update "../tools/jira")
@@ -31,16 +29,6 @@
 
 (declare-function workbench-repos--checkout-p "repos-data")
 (declare-function workbench-repos--repo-status "repos-data")
-
-;;; ── Jira (delegated to shared module) ──────────────────────────────────────
-
-(defun workbench-cc--jira-tickets ()
-  "Fetch In Progress tickets via shared Jira module."
-  (workbench-jira--fetch-tickets))
-
-(defun workbench-cc--ticket-details (key)
-  "Get extra details for KEY via shared Jira module."
-  (workbench-jira--ticket-details key))
 
 ;;; ── Git / Repos ────────────────────────────────────────────────────────────
 
@@ -104,57 +92,31 @@
           :containers (when (eq (car docker) :ok) (split-string (cadr docker) "\n" t))
           :spark (workbench-cc--probe-state spark))))
 
-;;; ── Jira Done / Next (delegated) ────────────────────────────────────────────
-
-(defun workbench-cc--jira-done ()
-  "Fetch recently Done tickets via shared Jira module."
-  (workbench-jira--fetch-done))
-
-(defun workbench-cc--jira-next ()
-  "Fetch Next queue tickets via shared Jira module."
-  (workbench-jira--fetch-next))
-
-;;; ── Collect All (IC view) ──────────────────────────────────────────────────
+(defun workbench-cc--personal-ticket (ticket)
+  "Attach the evidence used by the individual dashboard to TICKET."
+  (let* ((details (workbench-jira--ticket-details (plist-get ticket :key)))
+         (date (plist-get details :date))
+         (comment (plist-get details :comment))
+         (days (workbench-jira--comment-age date)))
+    (append ticket
+            (list :logged-today (eq days 0)
+                  :comment-unavailable (or (null details) (and (or date comment) (null days)))
+                  :days-stale days :parent (plist-get details :parent) :comment comment))))
 
 (defun workbench-cc--collect-all ()
-  "Collect all dashboard data. Returns plist.
-Jira fields may contain (:error REASON) instead of a list when fetch fails."
-  (let* ((tickets-raw (workbench-cc--jira-tickets))
-         (tickets (if (workbench-jira-error-p tickets-raw)
-                      tickets-raw
-                    (mapcar (lambda (tkt)
-                              (let* ((key (plist-get tkt :key))
-                                     (details (workbench-cc--ticket-details key))
-                                     (date (plist-get details :date))
-                                     (days (workbench-jira--comment-age date)))
-                                (append tkt
-                                        (list :logged-today (eq days 0)
-                                              :comment-unavailable
-                                              (or (null details)
-                                                  (and (or date (plist-get details :comment))
-                                                       (null days)))
-                                              :days-stale days
-                                              :parent (plist-get details :parent)
-                                              :comment (plist-get details :comment)))))
-                            tickets-raw)))
+  "Collect the individual dashboard, retaining independent Jira errors."
+  (let* ((queues (workbench-jira-personal-queues))
+         (tickets (plist-get queues :tickets))
          (dirs (workbench-cc--recent-repos)))
-    (list :tickets tickets
-          :done (workbench-cc--jira-done)
-          :next (workbench-cc--jira-next)
-          :repos (mapcar #'workbench-repos--repo-status dirs)
-          :commits (workbench-cc--recent-commits dirs)
-          :infra (workbench-cc--infra-status)
-          :time (format-time-string "%A %d %B, %H:%M"))))
+    (unless (workbench-jira-error-p tickets)
+      (setf (plist-get queues :tickets) (mapcar #'workbench-cc--personal-ticket tickets)))
+    (append queues
+            (list :repos (mapcar #'workbench-repos--repo-status dirs)
+                  :commits (workbench-cc--recent-commits dirs)
+                  :infra (workbench-cc--infra-status)
+                  :time (format-time-string "%A %d %B, %H:%M")))))
 
 ;;; ── Team Lead Data Collection ───────────────────────────────────────────────
-
-(defun workbench-cc--team-tickets-by-status (status)
-  "Fetch team tickets in STATUS via shared Jira module."
-  (workbench-jira--fetch-team-by-status status))
-
-(defun workbench-cc--team-ticket-last-comment (key)
-  "Get last comment snippet and author for KEY."
-  (workbench-jira--team-ticket-last-comment key))
 
 (defun workbench-cc--team-attention-items (tickets)
   "Rank active TICKETS by time since update, including those without owners."
@@ -186,24 +148,22 @@ Jira fields may contain (:error REASON) instead of a list when fetch fails."
 Ticket fields may contain (:error REASON) instead of a list when fetch fails.
 Also fetches personal In Progress tickets (via :tickets) so the shared Jira
 cache can be populated for org agenda sync."
-  (let* ((wip-raw (workbench-cc--team-tickets-by-status workbench-jira-status-wip))
+  (let* ((wip-raw (workbench-jira--fetch-team-by-status workbench-jira-status-wip))
          (wip (if (workbench-jira-error-p wip-raw)
                   wip-raw
-                (mapcar (lambda (tkt)
-                          (let* ((key (plist-get tkt :key))
-                                 (comment (workbench-cc--team-ticket-last-comment key)))
-                            (append tkt
-                                    (list :comment-author (plist-get comment :author)
-                                          :comment-snippet (plist-get comment :snippet)))))
+                (mapcar (lambda (ticket)
+                          (let ((details (workbench-jira--ticket-details (plist-get ticket :key))))
+                            (append ticket (list :comment-author (plist-get details :author)
+                                                 :comment-snippet (plist-get details :comment)))))
                         wip-raw)))
-         (next (workbench-cc--team-tickets-by-status workbench-jira-status-next))
-         (done-raw (workbench-cc--team-tickets-by-status workbench-jira-status-done))
+         (next (workbench-jira--fetch-team-by-status workbench-jira-status-next))
+         (done-raw (workbench-jira--fetch-team-by-status workbench-jira-status-done))
          (done (if (workbench-jira-error-p done-raw) done-raw (seq-take done-raw 5)))
          (attention (if (workbench-jira-error-p wip)
                         nil
                       (workbench-cc--team-attention-items wip)))
          ;; Also fetch personal tickets for the shared Jira cache (org agenda)
-         (personal-tickets (workbench-cc--jira-tickets)))
+         (personal-tickets (workbench-jira--fetch-tickets)))
     (list :wip wip
           :next next
           :done done
@@ -216,7 +176,7 @@ cache can be populated for org agenda sync."
   "Fetch the tickets in STATUS for one board column.
 Use the team's tickets, or the whole project board when no team is set."
   (if workbench-jira-team-id
-      (workbench-cc--team-tickets-by-status status)
+      (workbench-jira--fetch-team-by-status status)
     (workbench-jira--fetch-board-by-status status)))
 
 (defun workbench-cc--collect-jira-canvas (&optional next-reader skip-review)
@@ -236,7 +196,7 @@ team set, one more query counts every In Progress ticket on the project board
           :done (workbench-cc--canvas-tickets workbench-jira-status-done)
           :board-wip-count (and workbench-jira-team-id
                                 (not (workbench-jira-error-p board)) (length board))
-          :tickets (workbench-cc--jira-tickets)
+          :tickets (workbench-jira--fetch-tickets)
           :infra (workbench-cc--infra-status)
           :time (format-time-string "%A %d %B, %H:%M"))))
 

@@ -214,11 +214,6 @@ calendar date with no time of day, including on daylight-saving changes."
           (when (>= days 0) days))
       (error nil))))
 
-(defun workbench-jira--team-ticket-last-comment (key)
-  "Get the last comment snippet and author for KEY."
-  (when-let* ((details (workbench-jira--ticket-details key)))
-    (list :author (plist-get details :author) :snippet (plist-get details :comment))))
-
 (defun workbench-jira-days-since-update (updated-str)
   "Return days since UPDATED-STR, or nil if unparseable.
 jira-cli plain lists normally contain YYYY-MM-DD HH:MM:SS timestamps.
@@ -331,6 +326,12 @@ Pass the token from `workbench-jira-begin-refresh' for deferred results."
   "Update the shared Jira cache with TICKETS, DONE, and NEXT data."
   (workbench-jira-merge-cache (list :tickets tickets :done done :next next)))
 
+(defun workbench-jira-personal-queues ()
+  "Read one personal snapshot. Each of the three queues can fail independently."
+  (list :tickets (workbench-jira--fetch-tickets)
+        :done (workbench-jira--fetch-done)
+        :next (workbench-jira--fetch-next)))
+
 (defun workbench-jira-refresh-sync ()
   "Refresh the Jira cache synchronously, publishing only successful queues."
   (interactive)
@@ -338,9 +339,7 @@ Pass the token from `workbench-jira-begin-refresh' for deferred results."
     (funcall
      (workbench-jira-refresh-consumer
       (lambda (result) (workbench-jira-merge-cache result request)))
-     (list :tickets (workbench-jira--fetch-tickets)
-           :done (workbench-jira--fetch-done)
-           :next (workbench-jira--fetch-next)))))
+     (workbench-jira-personal-queues))))
 
 (defun workbench-jira--config-form ()
   "Return a form that sets Jira collection configuration in a child Emacs."
@@ -373,10 +372,7 @@ three fetch calls and returns the result as a plist."
                   (load ,shell-file nil t)
                   ,(workbench-jira--config-form)
                   (load ,jira-file nil t)
-                  (let ((result (list :tickets (workbench-jira--fetch-tickets)
-                                      :done (workbench-jira--fetch-done)
-                                      :next (workbench-jira--fetch-next))))
-                    result))))
+                  (workbench-jira-personal-queues))))
     (setq workbench-jira--timer-request (and automatic request))
     (workbench-async-eval
      'jira form

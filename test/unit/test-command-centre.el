@@ -93,13 +93,13 @@
        (last form)
        `(progn
           (require 'cl-lib)
-          (cl-letf (((symbol-function 'workbench-cc--team-tickets-by-status)
+          (cl-letf (((symbol-function 'workbench-jira--fetch-team-by-status)
                      (lambda (status)
                        (when (equal status workbench-jira-status-wip)
                          (list (list :key "TEST-1" :assignee "Tester"
                                      :updated ,updated)))))
-                    ((symbol-function 'workbench-cc--team-ticket-last-comment) #'ignore)
-                    ((symbol-function 'workbench-cc--jira-tickets) #'ignore)
+                    ((symbol-function 'workbench-jira--ticket-details) #'ignore)
+                    ((symbol-function 'workbench-jira--fetch-tickets) #'ignore)
                     ((symbol-function 'workbench-cc--infra-status) #'ignore))
             ,collection))))
     (let (data)
