@@ -62,6 +62,28 @@
           :buffers (length (buffer-list)) :processes (length (process-list))
           :idle (length timer-idle-list) :dead-keys (length dead))))
 
+(defun wb-home-first-slide ()
+  "Check the synchronous first paint from Home, before any idle resize."
+  (wb-home-empty)
+  (redisplay t)
+  (let ((canvas (workbench-canvas-available-p)))
+    (unwind-protect
+        (progn
+          (wb-home-keys "SPC w v")
+          (should (derived-mode-p 'workbench-slides-mode))
+          (should (zerop workbench-slides--index))
+          (let ((first workbench-slides--image))
+            (should (eq (not (null first)) (not (null canvas))))
+            (redisplay t)
+            (wb-home-keys "n")
+            (should (= 1 workbench-slides--index))
+            ;; Keep a failed assertion from printing two backing vectors.
+            (let ((same-image (eq first workbench-slides--image)))
+              (should same-image)))
+          (wb-home-keys "q")
+          (wb-home-check))
+      (when (+workspace-exists-p "slides") (workbench-workspace-close 'slides)))))
+
 (defun wb-home-tool (id key)
   "Exercise the actual launchers one by one. Keep the other tools closed."
   (wb-home-empty)

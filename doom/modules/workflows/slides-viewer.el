@@ -65,6 +65,19 @@ Ignore windows repurposed by the user, even if a marker survived."
   (when (or workbench-slides--opening workbench-slides--failure (not workbench-slides--deck))
     (user-error "Wait for the presentation or press q to return")))
 
+(defun workbench-slides--body-height (window)
+  "Measure WINDOW without counting Home's last image as the slide header.
+Before the first redisplay Emacs can report the previous buffer's first
+glyph row as the header.  Slides has one line of text.  Allow for borders
+and theme padding, and use its actual face height for an oversized row."
+  (let ((body (window-body-height window t)))
+    (if-let* ((header-line-format)
+              (header (window-header-line-height window))
+              (line (window-font-height window 'header-line))
+              ((> header (* 2 line))))
+        (+ body (- header line))
+      body)))
+
 (defun workbench-slides--fit ()
   "Return common logical width, height and safe backing density, or nil."
   (when-let* ((workbench-slides--deck)
@@ -77,7 +90,7 @@ Ignore windows repurposed by the user, even if a marker survived."
                            #'workbench-canvas-available-p))
               ((cl-every (lambda (w) (funcall supported (window-frame w))) windows)))
     (list (cl-loop for w in windows minimize (- (window-body-width w t) 8))
-          (cl-loop for w in windows minimize (- (window-body-height w t) 4))
+          (cl-loop for w in windows minimize (- (workbench-slides--body-height w) 4))
           (workbench-canvas-common-scale windows))))
 
 (defun workbench-slides--canvas (width height &optional density)

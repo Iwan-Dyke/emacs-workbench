@@ -38,6 +38,8 @@ test_home() {
         '(wb-home-step (function wb-home-themes))'
     assert_true "Wayne Tech, Imperial, TARDIS and Professional preserve Home focus, controls and tabs" \
         '(wb-home-step (function wb-home-consoles))'
+    assert_true "SPC w v paints the first slide from Home before idle resize" \
+        '(wb-home-step (function wb-home-first-slide))'
     # Return control to the server before asking it to inspect the new client.
     eval_or_fail "Attach a terminal" '(wb-home-step (function wb-home-tty-start))'
     for _ in {1..40}; do

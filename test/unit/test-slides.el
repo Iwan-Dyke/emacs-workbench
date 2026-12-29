@@ -169,6 +169,22 @@
     (should (equal '(3840 2160 nil) (workbench-slides--canvas 5120 3200 2)))
     (should-not (workbench-slides--canvas 630 580 2))))
 
+(ert-deftest slides/first-fit-discounts-the-previous-views-tall-image-row ()
+  (with-temp-buffer
+    (workbench-slides-mode)
+    (setq workbench-slides--deck (workbench-slides--read workbench-slides--example))
+    (let ((header 758))
+      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list (selected-window))))
+                ((symbol-function 'workbench-canvas-available-p) #'always)
+                ((symbol-function 'window-body-height) (lambda (&rest _) 24))
+                ((symbol-function 'window-header-line-height) (lambda (_) header))
+                ((symbol-function 'window-font-height) (lambda (_ _) 17)))
+        ;; Before redisplay, the header measurement includes Home's entire image.
+        (should (= 761 (cadr (workbench-slides--fit))))
+        ;; A real header with borders in a short split still counts in full.
+        (setq header 23)
+        (should (= 20 (cadr (workbench-slides--fit))))))))
+
 (ert-deftest slides/mixed-frames-use-common-bounds-and-safe-density ()
   (with-temp-buffer
     (setq workbench-slides--deck (workbench-slides--read workbench-slides--example))
