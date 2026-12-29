@@ -6,6 +6,8 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'workbench-jira
+         (expand-file-name "../tools/jira" (file-name-directory (macroexp-file-name))))
 
 (defvar org-agenda-custom-commands)
 (defvar org-agenda-files)
@@ -21,21 +23,8 @@
 (declare-function org-roam-db-sync "ext:org-roam-db")
 (declare-function org-end-of-subtree "org")
 (declare-function org-entry-get "org")
-(declare-function workbench-jira-ensure-cache "../tools/jira")
-(declare-function workbench-jira-cache "../tools/jira")
-(declare-function workbench-jira-cache-tickets "../tools/jira")
-(declare-function workbench-jira-error-p "../tools/jira")
-(declare-function workbench-jira-days-since-update "../tools/jira")
-(declare-function workbench-jira-start-timer "../tools/jira")
-(declare-function workbench-jira-stop-timer "../tools/jira")
 (declare-function workbench-view-release "../tools/display")
 
-(declare-function workbench-jira-stale-p "../tools/jira")
-(defvar workbench-jira-status-wip)
-(defvar workbench-jira-stale-days)
-(defvar workbench-jira-after-refresh-hook)
-(defvar workbench-jira-project)
-(defvar workbench-jira-user)
 (defvar org-agenda-buffer-name)
 (defvar org-agenda-window-setup)
 (declare-function org-agenda-redo "org-agenda")

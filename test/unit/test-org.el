@@ -12,11 +12,22 @@
 (unless (fboundp 'org-roam-db-sync)
   (defun org-roam-db-sync () nil))
 
-(workbench-test-load-module "modules/tools/jira")
 (workbench-test-load-module "modules/workflows/knot-config")
 
 ;; Load the module under test — use a temp org-directory
 (workbench-test-load-module "modules/workflows/org")
+
+(ert-deftest org-jira/loads-its-settings-without-requesting-a-refresh ()
+  (workbench-test-fresh-emacs
+   '(progn
+      (require 'org)
+      (fset 'org-roam-db-sync #'ignore)
+      (should-not (featurep 'workbench-jira))
+      (workbench-test-load-module "modules/workflows/org")
+      (should (featurep 'workbench-jira))
+      (should-not (workbench-org--jira-enabled-p))
+      (should-not workbench-jira--timer)
+      (should-not workbench-jira--timer-clients))))
 
 ;;; ── workbench-org--format-ticket ───────────────────────────────────────────
 
