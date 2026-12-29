@@ -9,7 +9,6 @@
 
 (declare-function workbench-view-graphics-p "../tools/display")
 (declare-function workbench-insert-groups "../tools/display")
-(declare-function workbench--dashboard-preview "project-dashboard-data")
 (declare-function workbench-panel-columns "dashboard-canvas")
 (declare-function workbench-panel-heading "dashboard-canvas")
 (declare-function workbench-view-window "../tools/display")
@@ -321,9 +320,8 @@
                      nil :type 'workbench-dashboard-action
                      'button-data command 'help-echo (symbol-name command)))))
 
-(cl-defun workbench--dashboard-render-readme
-    (directory &optional (preview (workbench--dashboard-preview directory)))
-  "Render the cached README PREVIEW for DIRECTORY."
+(defun workbench--dashboard-render-readme (preview)
+  "Render the cached README PREVIEW without consulting the filesystem."
   (let ((readme (car preview)))
     (when readme
       (workbench--dashboard-separator ?═)

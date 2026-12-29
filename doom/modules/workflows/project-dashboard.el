@@ -205,7 +205,7 @@
                                                (plist-get data :recent)
                                                (and graphic (plist-get overview :contributors)))
           (workbench--dashboard-render-section #'workbench--dashboard-render-readme
-                                               directory (plist-get data :readme))))
+                                               (plist-get data :readme))))
       (workbench-view-restore-selections selection #'workbench--dashboard-goto)
       (workbench-view-restore-starts starts (lambda (anchor) (workbench--dashboard-goto anchor t))))))
 

@@ -7,25 +7,26 @@
 (workbench-test-load-module "modules/workflows/project-dashboard")
 (workbench-test-load-module "modules/workflows/command-centre-svg")
 
-;;; ── workbench--dashboard-description ───────────────────────────────────────
+(defun test-dashboard--description (directory)
+  (plist-get (plist-get (workbench--dashboard-snapshot directory) :overview) :description))
 
 (ert-deftest dashboard-description/extracts-from-pyproject-toml ()
   (workbench-test-with-temp-dir dir
     (with-temp-file (expand-file-name "pyproject.toml" dir)
       (insert "[project]\nname = \"myapp\"\ndescription = \"A fast build tool\"\nversion = \"1.0\"\n"))
-    (should (equal (workbench--dashboard-description dir) "A fast build tool"))))
+    (should (equal (test-dashboard--description dir) "A fast build tool"))))
 
 (ert-deftest dashboard-description/extracts-from-package-json ()
   (workbench-test-with-temp-dir dir
     (with-temp-file (expand-file-name "package.json" dir)
       (insert "{\n  \"name\": \"mylib\",\n  \"description\": \"Utility library for Node\",\n  \"version\": \"2.0.0\"\n}\n"))
-    (should (equal (workbench--dashboard-description dir) "Utility library for Node"))))
+    (should (equal (test-dashboard--description dir) "Utility library for Node"))))
 
 (ert-deftest dashboard-description/extracts-from-readme-first-non-heading ()
   (workbench-test-with-temp-dir dir
     (with-temp-file (expand-file-name "README.md" dir)
       (insert "# My Project\n\nA powerful framework for building web apps.\n\n## Installation\n"))
-    (should (equal (workbench--dashboard-description dir)
+    (should (equal (test-dashboard--description dir)
                    "A powerful framework for building web apps."))))
 
 (ert-deftest dashboard-description/joins-a-wrapped-first-paragraph ()
@@ -34,11 +35,11 @@
       (with-temp-file file
         (insert "# Dashboard\n\n[![Build](status.png)](ci)\n\n"
                 "A project for editing,\nfiles and terminals.\n\nMore text.\n"))
-      (should (equal (workbench--dashboard-description dir)
+      (should (equal (test-dashboard--description dir)
                      "A project for editing, files and terminals."))
       (with-temp-file file
         (insert (make-string 240 ?x) "\n"))
-      (let ((description (workbench--dashboard-description dir)))
+      (let ((description (test-dashboard--description dir)))
         (should (string-suffix-p "…" description))
         (should (<= (string-width description) 160))))))
 
@@ -48,11 +49,11 @@
       (insert "[project]\ndescription = \"From pyproject\"\n"))
     (with-temp-file (expand-file-name "README.md" dir)
       (insert "# Title\n\nFrom README.\n"))
-    (should (equal (workbench--dashboard-description dir) "From pyproject"))))
+    (should (equal (test-dashboard--description dir) "From pyproject"))))
 
 (ert-deftest dashboard-description/returns-nil-when-no-sources ()
   (workbench-test-with-temp-dir dir
-    (should-not (workbench--dashboard-description dir))))
+    (should-not (test-dashboard--description dir))))
 
 ;;; ── workbench--dashboard-languages ─────────────────────────────────────────
 
@@ -69,7 +70,7 @@
           (insert "content")))
       (call-process "git" nil nil nil "add" ".")
       (call-process "git" nil nil nil "commit" "-m" "init" "-q"))
-    (let ((result (workbench--dashboard-languages dir)))
+    (let ((result (workbench--dashboard-languages (workbench--dashboard-files dir))))
       (should result)
       ;; py should be first (3 files), js second (2), el third (1)
       (should (equal (car (nth 0 result)) "py"))
@@ -160,19 +161,47 @@
     (with-temp-file (expand-file-name "two\nlines" dir) (insert "one\ntwo\n"))
     (with-temp-file (expand-file-name "binary" dir) (insert "\0\n"))
     (should (eq 0 (call-process "git" nil nil nil "-C" dir "add" ".")))
-    (should (equal (workbench--dashboard-size dir) '(:files 3 :lines 4)))))
+    (should (equal (workbench--dashboard-size dir (workbench--dashboard-files dir)) '(:files 3 :lines 4)))))
 
 (ert-deftest dashboard/readme-action-agrees-with-preview ()
   (workbench-test-with-temp-dir dir
     (let ((readme (expand-file-name "README" dir))
           (default-directory (file-name-as-directory dir)))
       (with-temp-file readme (insert "A plain README.\n"))
-      (should (equal (workbench--dashboard-description dir) "A plain README."))
+      (should (equal (test-dashboard--description dir) "A plain README."))
       (cl-letf (((symbol-function 'find-file) #'identity))
         (should (equal (workbench--dashboard-open-readme) readme)))
       (with-temp-buffer
-        (workbench--dashboard-render-readme dir)
+        (workbench--dashboard-render-readme (workbench--dashboard-preview dir))
         (should (string-match-p "A plain README" (buffer-string)))))))
+
+(ert-deftest dashboard/description-action-and-preview-use-one-read ()
+  (workbench-test-with-temp-dir dir
+    (let ((readme (expand-file-name "README.md" dir))
+          (insert-file (symbol-function 'insert-file-contents)) (reads 0))
+      (with-temp-file readme (insert "# Title\n\nFirst revision.\n"))
+      (cl-letf (((symbol-function 'insert-file-contents)
+                 (lambda (file &rest args)
+                   (prog1 (apply insert-file file args)
+                     (when (equal file readme)
+                       (cl-incf reads)
+                       (with-temp-file readme (insert "# Title\n\nNew revision.\n")))))))
+        (let* ((data (workbench--dashboard-snapshot dir))
+               (overview (plist-get data :overview)))
+          (should (equal "First revision." (plist-get overview :description)))
+          (should (plist-get overview :has-readme))
+          (should (string-search "First revision." (cdr (plist-get data :readme))))
+          (should (= 1 reads)))))))
+
+(ert-deftest dashboard/a-readme-removed-during-collection-does-not-discard-the-project ()
+  (workbench-test-with-temp-dir dir
+    (cl-letf (((symbol-function 'workbench--dashboard-readme)
+               (lambda (root) (expand-file-name "gone.md" root))))
+      (let* ((data (workbench--dashboard-snapshot dir))
+             (overview (plist-get data :overview)))
+        (should (plist-get overview :name))
+        (should-not (plist-get data :readme))
+        (should-not (plist-get overview :has-readme))))))
 
 (ert-deftest dashboard/cache-canonicalizes-paths-and-includes-commands ()
   (workbench-test-with-temp-dir dir
@@ -192,7 +221,7 @@
   (workbench-test-with-temp-dir dir
     (with-temp-file (expand-file-name "package.json" dir)
       (insert "{\"nested\":{\"description\":\"wrong\"},\"description\":\"A \\\"small\\\" app\"}"))
-    (should (equal (workbench--dashboard-description dir) "A \"small\" app"))))
+    (should (equal (test-dashboard--description dir) "A \"small\" app"))))
 
 (ert-deftest dashboard/extension-mix-includes-other-files-and-unquoted-names ()
   (workbench-test-with-temp-dir dir
@@ -201,7 +230,7 @@
                     "a.go" "a.ts" "a.cpp" "a.json" "README"))
       (with-temp-file (expand-file-name name dir) (insert "x\n")))
     (should (zerop (call-process "git" nil nil nil "-C" dir "add" ".")))
-    (let ((languages (workbench--dashboard-languages dir)))
+    (let ((languages (workbench--dashboard-languages (workbench--dashboard-files dir))))
       (should (equal (seq-take languages 2) '(("py" . 3) ("el" . 2))))
       (should (equal (cdr (assoc "Other" languages)) 2))
       (should (= (apply #'+ (mapcar #'cdr languages)) 10))

@@ -29,14 +29,17 @@
 (defun workbench--dashboard-preview (directory)
   "Read a bounded README excerpt once per snapshot of DIRECTORY."
   (when-let* ((file (workbench--dashboard-readme directory)))
-    (cons file (with-temp-buffer
-                 (insert-file-contents file nil 0 4000)
-                 (buffer-string)))))
+    (condition-case nil
+        (with-temp-buffer
+          (insert-file-contents file nil 0 4000)
+          (cons file (buffer-string)))
+      (file-error nil))))
 
 (defun workbench--dashboard-readme-description (readme)
   "Join the first prose paragraph of README, allowing for hard-wrapped text."
   (with-temp-buffer
-    (insert-file-contents readme nil 0 2000)
+    (insert readme)
+    (goto-char (point-min))
     (let (lines finished)
       (while (not (or finished (eobp)))
         (let ((line (string-trim (buffer-substring-no-properties
@@ -50,8 +53,8 @@
       (when lines
         (truncate-string-to-width (string-join (nreverse lines) " ") 160 nil nil "…")))))
 
-(defun workbench--dashboard-description (directory)
-  "Extract a one-line description from README or project config in DIRECTORY."
+(defun workbench--dashboard-description (directory preview)
+  "Prefer project configuration in DIRECTORY, then the cached README PREVIEW."
   (or
    ;; pyproject.toml description
    (let ((pyproject (expand-file-name "pyproject.toml" directory)))
@@ -71,15 +74,14 @@
                (when (and (stringp description) (not (string-empty-p description)))
                  (string-trim (replace-regexp-in-string "[\n\r]+" " " description))))
            (json-error nil)))))
-   (when-let* ((readme (workbench--dashboard-readme directory)))
-     (workbench--dashboard-readme-description readme))))
+   (when preview (workbench--dashboard-readme-description (cdr preview)))))
 
 (defun workbench--dashboard-files (directory)
   "Return unquoted tracked names, preserving whitespace and non-ASCII paths."
   (pcase (workbench-shell-run directory '("git" "ls-files" "-z") nil t)
     (`(:ok ,records) (split-string records "\0" t))))
 
-(cl-defun workbench--dashboard-size (directory &optional (files (workbench--dashboard-files directory)))
+(defun workbench--dashboard-size (directory files)
   "Count tracked FILES and working-tree text lines in DIRECTORY."
   (when files
     (let ((counts (workbench-shell directory "git" "grep" "-I" "-c" "-z" "-e" "^" "--"))
@@ -91,8 +93,8 @@
         (setq start (match-end 0)))
       (list :files (length files) :lines lines))))
 
-(defun workbench--dashboard-overview (directory snapshot)
-  "Collect project overview for DIRECTORY using its Git SNAPSHOT."
+(defun workbench--dashboard-overview (directory snapshot preview)
+  "Collect the overview for DIRECTORY from the Git SNAPSHOT and README PREVIEW."
   (let ((type (cond
                ((file-exists-p (expand-file-name "justfile" directory)) "justfile")
                ((file-exists-p (expand-file-name "pyproject.toml" directory)) "python (pyproject)")
@@ -105,10 +107,10 @@
     (list :name (file-name-nondirectory (directory-file-name directory))
           :path (abbreviate-file-name directory)
           :type type
-          :description (workbench--dashboard-description directory)
+          :description (workbench--dashboard-description directory preview)
           :size (plist-get snapshot :size)
           :contributors (plist-get snapshot :contributors)
-          :has-readme (and (workbench--dashboard-readme directory) t))))
+          :has-readme (and preview t))))
 
 ;;; ── Git ────────────────────────────────────────────────────────────────────
 
@@ -122,7 +124,7 @@
            (state (workbench-repos--working-state directory)))
       (list :git (append state (list :last-commit (car commits)))
             :size (workbench--dashboard-size directory files)
-            :languages (workbench--dashboard-languages directory files)
+            :languages (workbench--dashboard-languages files)
             :contributors (seq-take (workbench-shell-lines directory "git" "shortlog"
                                                           "-sn" "--no-merges" "HEAD") 3)
             :recent (list :commits commits
@@ -131,9 +133,8 @@
 
 ;;; ── Languages ──────────────────────────────────────────────────────────────
 
-(cl-defun workbench--dashboard-languages
-    (directory &optional (files (workbench--dashboard-files directory)))
-  "Group tracked FILES in DIRECTORY by extension.
+(defun workbench--dashboard-languages (files)
+  "Group tracked FILES by extension.
 Keep the five most common types and include the rest in the denominator."
   (let ((counts (make-hash-table :test 'equal))
         pairs)
@@ -268,15 +269,16 @@ On a Just error, return (NAME :error REASON) to distinguish empty results."
     (let* ((process-environment (append '("GIT_NO_LAZY_FETCH=1" "GIT_TERMINAL_PROMPT=0"
                                           "GIT_OPTIONAL_LOCKS=0")
                                         process-environment))
-           (snapshot (workbench--dashboard-git-snapshot directory)))
-      (list :overview (workbench--dashboard-overview directory snapshot)
+           (snapshot (workbench--dashboard-git-snapshot directory))
+           (preview (workbench--dashboard-preview directory)))
+      (list :overview (workbench--dashboard-overview directory snapshot preview)
             :git (plist-get snapshot :git)
             :languages (plist-get snapshot :languages)
             :commands (workbench--dashboard-detect-task-runner directory)
             :deps (workbench--dashboard-dependencies directory)
             :cicd (workbench--dashboard-cicd directory)
             :recent (plist-get snapshot :recent)
-            :readme (workbench--dashboard-preview directory)
+            :readme preview
             :collected-at (current-time)))))
 
 (provide 'workbench-project-dashboard-data)
