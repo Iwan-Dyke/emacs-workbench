@@ -132,9 +132,7 @@ test_delivery() {
         '(wb-delivery-directory-denied)'
 
     info "Restarting the isolated daemon against the same private plan"
-    timeout 3 emacsclient --socket-name "$SOCKET" --eval "(kill-emacs)" >/dev/null 2>&1 || true
-    stop_test_process "$CLIENT_PID"
-    stop_test_process "$DAEMON_PID"
+    stop_test_daemon || die "Test daemon failed to stop before reload"
     start_daemon
     trigger_startup
     assert_true "fresh daemon loads its work profile" \

@@ -66,30 +66,38 @@ assert_true() {
 # ── Lifecycle ────────────────────────────────────────────────────────────────
 
 stop_test_process() {
-    local pid=$1
+    local pid=$1 socket=${2:-}
     [[ -n "$pid" ]] || return 0
-    if kill "$pid" 2>/dev/null; then
-        # A shutdown hook can hang after the socket has disappeared. Only
-        # signal the child we started, and never wait indefinitely on it.
-        local deadline=$((SECONDS + 5))
-        while kill -0 "$pid" 2>/dev/null; do
-            if (( SECONDS >= deadline )); then
-                info "Stopping unresponsive test child $pid"
-                kill -KILL "$pid" 2>/dev/null || true
-                break
-            fi
-            sleep 0.1
-        done
+    if [[ -S "$socket" ]]; then
+        # The server disconnects before exit hooks finish. Sending TERM too
+        # would re-enter kill-emacs while it is still shutting down.
+        timeout 3 emacsclient --socket-name "$socket" --eval "(kill-emacs)" >/dev/null 2>&1 || true
+    else
+        kill "$pid" 2>/dev/null || true
     fi
-    wait "$pid" 2>/dev/null || true
+    local deadline=$((SECONDS + 5))
+    while kill -0 "$pid" 2>/dev/null; do
+        if (( SECONDS >= deadline )); then
+            info "Stopping unresponsive test child $pid"
+            kill -KILL "$pid" 2>/dev/null || true
+            break
+        fi
+        sleep 0.1
+    done
+    wait "$pid" 2>/dev/null
+}
+
+stop_test_daemon() {
+    local status=0
+    stop_test_process "$DAEMON_PID" "${SOCKET:-}" || status=$?
+    stop_test_process "$CLIENT_PID" || true
+    DAEMON_PID=
+    CLIENT_PID=
+    return "$status"
 }
 
 cleanup() {
-    if [[ -n "$DAEMON_PID" && -S "$SOCKET" ]]; then
-        timeout 3 emacsclient --socket-name "$SOCKET" --eval "(kill-emacs)" >/dev/null 2>&1 || true
-    fi
-    stop_test_process "$CLIENT_PID"
-    stop_test_process "$DAEMON_PID"
+    stop_test_daemon || true
     if [[ -n "$RUN_DIR" ]]; then
         rm -rf -- "$RUN_DIR"
     fi

@@ -178,6 +178,9 @@ else
     test_local_links
 fi
 
+# Count a forced daemon shutdown as a failure, even if all views passed.
+stop_test_daemon || fail "Test daemon did not exit cleanly"
+
 # ── Summary ──────────────────────────────────────────────────────────────────
 
 printf '\n── Summary ──\n'

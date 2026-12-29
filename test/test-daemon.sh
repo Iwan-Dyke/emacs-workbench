@@ -5,7 +5,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 root=$(mktemp -d "${TMPDIR:-/tmp}/wb-launch.XXXXXXXX")
 pid=
-cleanup() {
+cleanup_launcher() {
     if [[ -n "$pid" ]]; then
         kill -CONT "$pid" 2>/dev/null || true
         kill -KILL "$pid" 2>/dev/null || true
@@ -13,7 +13,7 @@ cleanup() {
     fi
     rm -rf -- "$root"
 }
-trap cleanup EXIT
+trap cleanup_launcher EXIT
 export HOME="$root" XDG_RUNTIME_DIR="$root"
 unset ALTERNATE_EDITOR EMACS_SERVER_FILE
 export TEST_SOCKET="$root/socket"
@@ -49,17 +49,21 @@ expect_refusal() {
     kill -0 "$pid"
 }
 
+start_server() {
+    emacs -Q --fg-daemon="$TEST_SOCKET" >"$root/server.log" 2>&1 &
+    pid=$!
+    local deadline=$((SECONDS + 15))
+    until [[ -S "$TEST_SOCKET" ]] && request t >/dev/null 2>&1; do
+        if (( SECONDS > deadline )) || ! kill -0 "$pid" 2>/dev/null; then
+            cat "$root/server.log" >&2
+            exit 1
+        fi
+        sleep 0.1
+    done
+}
+
 "$root/bin/workbench" stop personal
-emacs -Q --fg-daemon="$TEST_SOCKET" >"$root/server.log" 2>&1 &
-pid=$!
-deadline=$((SECONDS + 15))
-until [[ -S "$TEST_SOCKET" ]] && request t >/dev/null 2>&1; do
-    if (( SECONDS > deadline )) || ! kill -0 "$pid" 2>/dev/null; then
-        cat "$root/server.log" >&2
-        exit 1
-    fi
-    sleep 0.1
-done
+start_server
 
 request '(with-current-buffer (get-buffer-create "draft")
            (setq buffer-file-name (expand-file-name "~/draft.txt"))
@@ -89,4 +93,27 @@ while kill -0 "$pid" 2>/dev/null; do
 done
 wait "$pid"
 pid=
+
+# The server disconnects clients before the last hooks have finished.
+# A second shutdown signal can re-enter the hook and interrupt the first run.
+# shellcheck source=test/behaviour/harness.sh
+source "$repo/test/behaviour/harness.sh"
+export PATH="${TEST_CLIENT%/*}:$PATH"
+start_server
+request '(add-hook (quote kill-emacs-hook)
+            (lambda ()
+              (write-region "begin\n" nil "~/exit-log" t 0)
+              (sleep-for 0.25)
+              (write-region "end\n" nil "~/exit-log" t 0)) 99)' >/dev/null
+DAEMON_PID=$pid
+CLIENT_PID=
+SOCKET=$TEST_SOCKET
+result=0
+stop_test_daemon || result=$?
+pid=
+if [[ $result != 0 || $(<"$root/exit-log") != $'begin\nend' ]]; then
+    echo "Expected one complete shutdown hook and a normal exit, got $result" >&2
+    cat "$root/exit-log" >&2
+    exit 1
+fi
 printf 'Real daemon lifecycle checks passed\n'
