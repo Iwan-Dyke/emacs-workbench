@@ -209,10 +209,10 @@ No external solver is required for this fast path."
            (workbench-knot--redraw s)))
        'wheel))))
 
-(defun workbench-knot--zoom-at (s xy scale &optional gesture)
+(defun workbench-knot--zoom-at (s xy scale)
   (workbench-knot--freeze s)
   (workbench-knot--scale-camera s scale xy)
-  (if gesture (workbench-knot--zoom-preview s) (workbench-knot--redraw s)))
+  (workbench-knot--zoom-preview s))
 
 (defun workbench-knot-map-wheel (event)
   (interactive "e")
@@ -230,7 +230,7 @@ No external solver is required for this fast path."
                     (setq workbench-knot--pinch-start z))
                   (* workbench-knot--pinch-start (nth 4 event)))
                  ((or 'mouse-4 'wheel-up) (* z 1.16))
-                 (_ (/ z 1.16))) t))
+                 (_ (/ z 1.16)))))
           (unless (eq (event-basic-type event) 'pinch) (mwheel-scroll event)))))))
 
 (provide 'workbench-knot-mouse)

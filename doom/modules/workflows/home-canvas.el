@@ -33,7 +33,7 @@ frame requires another page. All measurements are logical Canvas pixels."
          (bottom (+ header (* rows (+ card gap)) (- gap))))
     (list :width width :height (+ bottom shelf foot) :pad pad :area area :count count
           :top header :columns columns :gap gap :card card
-          :cells cells :tile-width (cdar cells) :inset (if (>= card 128) 18 14)
+          :cells cells :inset (if (>= card 128) 18 14)
           :rows rows :start start :end end :size size :bottom bottom :shelf shelf)))
 
 (defun workbench-home--ink (brush icon focus)

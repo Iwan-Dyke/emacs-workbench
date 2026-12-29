@@ -44,8 +44,8 @@
   (let ((label (workbench-graph-fit-label text (- width 2) (lambda (s) (workbench-map--width font s)))))
     (workbench-map--label x y label font ink width)))
 
-(defun workbench-map--centre (x y str face col &optional width)
-  (let ((w (or width (+ (workbench-map--width face str) 2))))
+(defun workbench-map--centre (x y str face col)
+  (let ((w (+ (workbench-map--width face str) 2)))
     (workbench-map--label (- x (/ w 2)) y str face col w 'centre)))
 
 (defun workbench-map--dot (x y r col) (workbench-canvas-disc workbench-map--brush x y r col))
@@ -91,10 +91,10 @@
          (line '(4 9) '(14 9)) (line '(13 13) '(19 19)) (line '(13 19) '(19 13)))
         ('chev (line '(8 5) '(14 11) '(8 17)))))))
 
-(defun workbench-map--keycap (x y txt &optional colour)
+(defun workbench-map--keycap (x y txt)
   (let ((w (max 27 (+ 16 (workbench-map--width 0 txt)))))
     (workbench-map--box x (- y 14) w 28 :blue 5 :edge)
-    (workbench-map--label x y txt 0 (or colour :active) w 'centre)
+    (workbench-map--label x y txt 0 :active w 'centre)
     (+ x w)))
 
 (defun workbench-map--button (x y width text action &optional on)
