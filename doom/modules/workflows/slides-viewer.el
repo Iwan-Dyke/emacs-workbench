@@ -72,7 +72,7 @@ and theme padding, and use its actual face height for an oversized row."
   (let ((body (window-body-height window t)))
     (if-let* ((header-line-format)
               (header (window-header-line-height window))
-              (line (window-font-height window 'header-line))
+              (line (save-excursion (window-font-height window 'header-line)))
               ((> header (* 2 line))))
         (+ body (- header line))
       body)))

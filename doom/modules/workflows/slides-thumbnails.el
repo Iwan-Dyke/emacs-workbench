@@ -55,7 +55,7 @@
               ((cl-every (lambda (win) (workbench-view-graphics-p (window-frame win))) windows))
               ((image-type-available-p 'png)))
     (let* ((cols (max 8 (min 16 (/ columns 4))))
-           (unit (cl-loop for win in windows minimize (window-font-width win)))
+           (unit (cl-loop for win in windows minimize (workbench-view-font-width win)))
            (width (min 176 (* cols unit))))
       (list cols width (round (* 9 width) 16)))))
 

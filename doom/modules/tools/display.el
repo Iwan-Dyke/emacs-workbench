@@ -56,6 +56,12 @@ By default consult the enabled themes, independent of startup preferences."
 Frame ownership, geometry and explicit file exports are independent of this."
   (and (not (workbench-view-text-only-p)) (display-graphic-p frame)))
 
+(defun workbench-view-font-width (window)
+  "Measure a column in WINDOW without moving point during a background redraw.
+Emacs temporarily selects WINDOW to measure its remapped font. That
+can replace the insertion point with the nonselected pane's window point."
+  (save-excursion (max 1 (window-font-width window))))
+
 (defun workbench-view-font-zoom (frame &optional text-scale)
   "Choose a supported UI percentage for FRAME and optional buffer TEXT-SCALE.
 The native row height already accounts for desktop and monitor font sizing.

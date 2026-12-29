@@ -311,6 +311,7 @@ test_slides() {
                            (redisplay t)
                            (cl-assert (workbench-slide-library--pair))
                            (cl-assert (= (hash-table-count workbench-slide-library--page-starts) 2))
+                           (cl-assert (string-prefix-p "Slide library" (string-trim-left (buffer-string))))
                            (cl-assert (not (string-search "Private" (buffer-string))))
                            (let ((library (current-buffer)) (path (workbench-slide-library--selection))
                                  (viewer (get-buffer "*Workbench Slides*")))

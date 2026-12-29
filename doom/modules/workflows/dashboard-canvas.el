@@ -64,7 +64,7 @@
   "Return usable text columns in WINDOW, including native text scaling."
   (if (and (bound-and-true-p text-scale-mode) (display-graphic-p (window-frame window)))
       ;; A bare string-pixel-width ignores the buffer's face remapping.
-      (max 1 (floor (window-body-width window t) (max 1 (window-font-width window))))
+      (max 1 (floor (window-body-width window t) (workbench-view-font-width window)))
     (window-body-width window)))
 
 (defun workbench-panel-columns (&optional window text-limit)
@@ -104,7 +104,7 @@ before our own margins so repeated resize checks cannot shrink the view."
   (let (target width panes margins)
     (dolist (w windows)
       (let* ((unit (frame-char-width (window-frame w)))
-             (font (if (bound-and-true-p text-scale-mode) (max 1 (window-font-width w)) unit))
+             (font (if (bound-and-true-p text-scale-mode) (workbench-view-font-width w) unit))
              (saved (workbench-panel--gutters w))
              (original (if saved (nth 1 saved) (window-margins w)))
              (pixels (+ (window-body-width w t) (if saved (* 2 unit (nth 3 saved)) 0)))

@@ -510,6 +510,26 @@
           (should-not workbench-slide-thumbnails--cache)
           (should (equal '(slides-thumbnails slides-thumbnails) cancelled)))))))
 
+(ert-deftest slide-library/measure-thumbnails-without-moving-the-insertion-point ()
+  (with-temp-buffer
+    (insert "Slide library\n")
+    (let ((workbench-slide-thumbnails--source "preview")
+          (workbench-slide-library-thumbnails t)
+          (text-scale-mode t))
+      (cl-letf (((symbol-function 'window-font-width)
+                 ;; Selecting a sidebar for font metrics can restore its
+                 ;; window point in the middle of painting the summary.
+                 (lambda (&rest _) (goto-char (point-min)) 8))
+                ((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list (selected-window))))
+                ((symbol-function 'display-graphic-p) #'always)
+                ((symbol-function 'image-type-available-p) #'always))
+        (should (equal (workbench-slide-thumbnails--layout 40) '(10 80 45)))
+        (should (eobp))
+        (workbench-panel--columns (selected-window))
+        (should (eobp))
+        (workbench-panel--fit (list (selected-window)))
+        (should (eobp))))))
+
 (ert-deftest slide-library/narrow-tree-click-and-return-preserves-duplicate-slide-and-file ()
   (workbench-test-with-slide-tree
     (cl-letf (((symbol-function 'workbench-slide-library--preview-window) (lambda (_) nil)))
