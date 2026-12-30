@@ -154,12 +154,16 @@ visibility, speaker notes and code fences. `slides-markdown-page.el` reads
 the resulting public slide, resolves local artwork and records omissions.
 Unsupported content on one page can leave the rest of the deck usable.
 
-`slides-powerpoint.el` owns the private files for a single open. It
-rejects an obsolete source before publication. `tools/slide_powerpoint.py`
-reads the ordered package and gates Office conversion. `tools/slide_pictures.py`
-checks picture geometry and size before copying a named asset. A passive
-picture folder never participates in PDF rasterisation or thumbnail jobs.
-See [ADR 0092](../design_decisions/0092-preview-slides-without-running-projects.md).
+`slides-import.el` owns the private staging directory, active job, revision
+checks, cancellation, page rasters and cleanup shared by all layout readers.
+`slides-powerpoint.el` and `tools/slide_powerpoint.py` read ordered Office
+pages and gate LibreOffice conversion. `tools/slide_pictures.py` checks
+picture geometry and size before copying a named asset.
+`slides-original.el` pairs public outlines with exports. `tools/slide_render.py`
+validates a PDF or a complete PNG set. Only a separate one-use approval
+can invoke the installed Slidev CLI. The scan worker checks the selected
+PNG folder's metadata for in-place replacements. No scan runs a renderer.
+See [ADR 0093](../design_decisions/0093-prefer-saved-slide-layouts.md).
 
 `slides-viewer.el` owns deck state, window measurements and navigation.
 A ready raster is painted in the current pass. Only deferred completion

@@ -4,7 +4,12 @@ On [Home](home.md), press **`s`** to open the Slides library or resume
 your existing session. The library scans only your configured folders
 after you open it. Presentations stay closed until you choose one.
 Use **`SPC w s`** to open or resume Slides. Press **`SPC w l`** to
-[browse PowerPoint, Org and Slidev together](#slide-library).
+[browse PowerPoint, Org, Slidev and PDF together](#slide-library).
+
+**Missing a deck?** Press `u` in the library, then `/` to search all local
+Org, Markdown and PDF names. **Missing the design?** Press `g` on a trusted
+Slidev project or PowerPoint. If you already have an export, just open the
+source with `RET`. You can keep using your normal authoring tools.
 
 Press **`SPC f v`** on a PowerPoint in Dired or in a saved Org or Slidev
 Markdown file to present from the slide at point.
@@ -45,14 +50,42 @@ These are full HD exports from the same Canvas painter used in Emacs.
 | --- | --- |
 | PowerPoint | `.pptx`, `.ppsx`, `.ppt` and `.pps` |
 | Org | `slides.org`, `Talk.slides.org` or a slide directive such as `#+slides_art: rail`, `#+slide_layout: cover` or `#+slides: true` |
-| Slidev | `slides.md`, `Talk.slidev.md` or `.md` / `.markdown` with Slidev settings such as `theme: default` in the opening metadata, or top-level titles separated by a `---` slide break |
+| Slidev | `slides.md`, `Talk.slidev.md` or `.md` / `.markdown` with slide settings such as `theme`, `colorSchema` or `src`, or peer headings separated by a `---` break |
+| PDF | `Talk.slides.pdf`, `slides-export.pdf` and similar presentation names. A matching fresh PDF normally appears under its source. |
 
-Ordinary Org headings and Markdown titles alone are ambiguous. If a deck
-is missing, add `#+slides: true` near the top of an Org file or use a
-presentation filename. You can always open a saved file directly with `o`.
+Ordinary Org headings and Markdown titles alone are ambiguous. `u` includes
+unmarked documents by name for this session, without reading their contents.
+Press it again to return to decks. For permanent discovery, an Org file
+can use `#+slides: true` near the top. `o` opens a file or image folder directly.
 Detection checks the name and, if needed, up to 16 KiB of an Org or Markdown
 file. Search itself matches names and paths. The viewer parses a deck only
 when you select it. See [Slidev support](#present-slidev-markdown) for rendering limits.
+
+### Keep the original layout
+
+In a graphical frame, `RET` first looks for a matching local export. For
+`Talk.md`, `Talk.org`, `Talk.pptx` or `Talk.ppsx`, these names work beside the file.
+
+| Saved layout | Example |
+| --- | --- |
+| PDF from the original application | `Talk.pdf` or `Talk-export.pdf` |
+| PDF for one specific source, even if names clash | `Talk.md.pdf` |
+| Folder containing consecutive, numbered PNGs | `Talk-export/1.png`, `Talk-export/2.png` and so on |
+
+The newest candidate must be at least as recent as the source and match
+its visible page count. For a PNG folder, every page must be current.
+Keep notes, hidden pages and incremental click steps out of exports. Names,
+timestamps and counts cannot verify what an image depicts or whether a
+dependency changed. Check the exported content before presenting.
+When several sources share a stem, use the full filename plus `.pdf`.
+An older, incomplete or unreadable export falls back to the local preview.
+Press `?` to see why. `o` works for other filenames, imports with extra pages
+and standalone PDF or PNG presentations.
+
+PDF support needs Poppler (`pdfinfo` and `pdftoppm`) on the Emacs PATH.
+Use `brew install poppler` on macOS or `sudo apt install poppler-utils` on
+Ubuntu or WSL where permitted. Numbered PNGs work without Poppler.
+Saved layouts are static. Opening them does not run Office or project code.
 
 ### Automatic updates
 
@@ -65,9 +98,10 @@ An expanded text preview follows saved changes and tries to keep the same
 slide by title. If a sync client leaves an incomplete PowerPoint, the text
 reader retries when the file changes again.
 
-A full-width presentation, blank screen or approved Office
-render stays on the version you opened. Press `r` in the viewer when ready
-to reload. Workbench never grants Office approval to a new file revision.
+A full-width presentation, blank screen or explicitly rendered deck
+stays on the version you opened. Press `r` in the viewer when ready to
+reload. Reloading Markdown returns to a saved export or the local preview.
+It never reruns Slidev. Use `g` to approve another render.
 For large text replacements over 2 MiB, reopen the file explicitly.
 
 ### Local PowerPoints
@@ -116,7 +150,8 @@ use the index in memory. Keep synced files locally available for offline use.
 | `j`, `k`, `[`, `]` | Move by row or page. Search covers every page |
 | `l` or right, `h` or left | Expand or enter a branch, fold or move to its parent |
 | `TAB`, `RET` | Toggle the branch in place, open the selected folder, deck or slide |
-| `g` | Request the selected PowerPoint's full layout and thumbnails |
+| `g` | Request full layout for the selected Slidev or PowerPoint deck |
+| `u` | Toggle unmarked Org, Markdown and PDF files |
 | `T` | Show or hide thumbnails for this library session |
 | `t`, `o` | Switch between the tree and all files, open any supported deck directly |
 | `s`, `i`, `r` | Sort files by date, name or folder. Inspect a row. Rescan |
@@ -132,6 +167,10 @@ use the index in memory. Keep synced files locally available for offline use.
 | **PPT preview** | Workbench's arrangement of local text and embedded images. No Office process runs. |
 | **PPT text** | Extracted words in slide order. Press `?` for the reason or `v` to leave a manual text view. |
 | **PPT** | A static page from an approved LibreOffice conversion. The same PDF supplies thumbnails. |
+| **Markdown preview** or **Simplified** | Workbench reads public content locally. `?` explains omitted elements. |
+| **PDF layout** or **PNG layout** | Pages from a saved export. PDFs also supply tree thumbnails. |
+| **Slidev layout** | The approved project rendered the pages using its own theme. |
+| **Export skipped** | The preview is still usable. Check `?` for the reason. |
 
 Declining conversion keeps the local preview of a modern deck. Approval
 covers one conversion of that file revision. Pressing `g` again can reuse
@@ -257,7 +296,7 @@ revision before publishing the folder. A preview ends with its reader.
 | `v` or `C-c v` | Switch between public source text and automatic display |
 | `L`, `o`, `d` | Browse the slide library, open a file or image folder, choose an example |
 | `e`, `r` | Visit the source, or reload the saved deck at the same slide |
-| `g` | Full layout for a trusted PowerPoint. Reload for other formats |
+| `g` | Full layout for a trusted PowerPoint or Slidev project |
 | `E` | Export the loaded Canvas deck to a new full HD or 4K PNG folder |
 | `q` | Dismiss the guide or blank screen, then return to the library or previous workspace |
 
@@ -307,10 +346,13 @@ Ask the audience when they think the shift finishes.
 Count riders for four Fridays.
 ```
 
-A short opening or closing paragraph gets an illustrated layout. Choose
-`rail`, `layers`, `lake` (the default) or `none` for full-width text.
+A short opening or closing paragraph uses the available width by default.
+Choose `rail`, `layers` or `lake` in `#+slides_art` for an illustration.
 `#+slide_art` within a heading changes just that illustration.
 `#+slide_layout: cover` forces a cover on an interior slide.
+Use `#+slide_background: #fef4df` within a slide for a solid colour.
+Literal Reveal background colours work too. Put `[[file:chart.png]]`
+on a separate paragraph line beside your words to include a local picture.
 
 ### Let the content choose the layout
 
@@ -366,9 +408,9 @@ Press the corresponding number to jump, then `/` to return to the menu.
 ## Present Slidev Markdown
 
 Press **`RET`** on `slides.md`. You can read and present it without first
-exporting PNGs. Workbench uses its own typography and colours
-for a static subset of [Slidev syntax](https://sli.dev/guide/syntax).
-It does not start a browser, install Node packages, fetch assets or run Vue.
+exporting PNGs. With no [matching export](#keep-the-original-layout),
+Workbench previews a static subset of [Slidev syntax](https://sli.dev/guide/syntax).
+This preview never starts a browser, installs packages, fetches assets or runs Vue.
 The [technical example](../doom/examples/pipeline.md) works in both viewers.
 
 ```markdown
@@ -412,8 +454,9 @@ workbenchLayout: trend
   `end`, `default`, `fact`, `quote` and `two-cols`. For `two-cols` use a
   heading on each side of `::right::`. Use `workbenchLayout` for `timeline`
   and `trend`. `workbenchArt` selects the same illustrations as Org.
-- Plain paragraphs, short lists, simple bold or inline code delimiters,
-  numeric tables and one fenced code block per slide work directly. A
+- Paragraphs, lists, headings, link labels, bold text, numeric tables and
+  fenced code beside prose work directly. Literal solid backgrounds and
+  `colorSchema: light` or `dark` can change the preview per page. A
   static line range such as `{3-4}` after the language highlights code.
   Simple reveal lists such as `<v-clicks>` display their public items at once.
 - Put `![Chart](./chart.png)` on its own for a full picture, or add text
@@ -422,7 +465,7 @@ workbenchLayout: trend
   Up to four local PNG or JPEG images can share a page. A relative path
   starts beside the deck. `/chart.png` resolves to `public/chart.png` there.
   Images outside the deck folder and remote resources are skipped.
-- HTML comments outside code are omitted. `hide: true` and `disabled: true`
+- HTML comments outside code are omitted. `hide: true`, `disabled: true` and `export: false`
   skip a slide. Code fences keep literal comments and dividers as source.
   Use simple metadata and check the public text with `v` before presenting.
   The reader is not a general YAML, Markdown or Slidev runtime.
@@ -434,16 +477,38 @@ available. Ambiguous visibility settings, unclosed notes and unfinished
 code fences still stop the read. Fileless KNOT previews cannot load pictures
 from disk and reject unsupported content.
 
-For custom themes, diagrams rendered by web components, imports, complex
-YAML, animations or click steps, use [Slidev's exporter](https://sli.dev/guide/exporting)
-in a trusted Slidev project. For example, with the CLI and its browser
-already installed, run this in the project directory.
+### Render a trusted Slidev project
+
+For custom themes, diagrams, imports and components, press **`g`** in
+the tree or preview. Confirm the path to use [Slidev's own exporter](https://sli.dev/guide/exporting).
+If complex metadata prevents a local preview, use `g` directly on the file
+in the tree. When imports change the page count, the viewer uses slide
+numbers instead of guessing which source heading belongs to a page.
+
+**Only confirm projects you trust.** Slidev runs project code, including
+dependencies, with your account's file and network access. A private
+output folder provides no process isolation. Approval covers this saved
+revision and this render only. Scanning, opening a file and switching
+slides never grant approval. KNOT note previews cannot run the exporter.
+
+Workbench needs Node on the daemon's PATH, an installed Slidev CLI, the
+project's theme and a browser supported by Playwright. It looks for
+`node_modules/.bin/slidev` up to the repository or package root, then
+`slidev` on PATH. It uses the project's existing setup and never calls
+`npx` or installs missing packages. The tested project used
+`@slidev/cli` 53.5.2, `@slidev/theme-default` and `playwright-chromium`.
+The renderer prefers PDF and uses numbered PNGs without Poppler.
+The temporary render is released when the deck is replaced or closed.
+
+To keep a reusable export, run one of these commands in a trusted,
+already installed project. The next ordinary open can use it directly.
 
 ```sh
-./node_modules/.bin/slidev export slides.md --format png --scale 2 --output presentation
+./node_modules/.bin/slidev export slides.md --format pdf --output slides-export.pdf
+./node_modules/.bin/slidev export slides.md --format png --scale 2 --output slides-export
 ```
 
-Press `o` and select `presentation/`. `r` reloads all updated pictures.
+Press `o` and select `slides-export/` to open the pictures on their own.
 Images preserve the exported appearance as static pages. Use the actual
 Slidev runtime for interactive components or motion. A folder of PNGs
 or JPEGs also works for PowerPoint, Keynote and PDF exports. Names are
