@@ -4,6 +4,9 @@
 (require 'cl-lib)
 (require 'subr-x)
 
+(defconst workbench-slides--minimum-page-width 640
+  "Minimum logical width of a Canvas page, shared with library split sizing.")
+
 (defun workbench-slides--solid (value)
   "Accept only literal, opaque colours. Never interpret CSS or URLs."
   (when (stringp value)

@@ -87,6 +87,10 @@ and theme padding, and use its actual face height for an oversized row."
         (+ body (- header line))
       body)))
 
+(defun workbench-slides--body-width (window)
+  "Usable width of WINDOW in pixels after allowing for the page gutters."
+  (- (window-body-width window t) 8))
+
 (defun workbench-slides--fit ()
   "Return common logical width, height and safe backing density, or nil."
   (when-let* ((workbench-slides--deck)
@@ -98,7 +102,7 @@ and theme padding, and use its actual face height for an oversized row."
                              #'workbench-view-graphics-p
                            #'workbench-canvas-available-p))
               ((cl-every (lambda (w) (funcall supported (window-frame w))) windows)))
-    (list (cl-loop for w in windows minimize (- (window-body-width w t) 8))
+    (list (cl-loop for w in windows minimize (workbench-slides--body-width w))
           (cl-loop for w in windows minimize (- (workbench-slides--body-height w) 4))
           (workbench-canvas-common-scale windows))))
 

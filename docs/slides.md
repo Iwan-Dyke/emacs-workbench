@@ -146,7 +146,9 @@ loads that file locally and folds the previous deck. Reopening the same
 unchanged deck resumes the last page. `Home` goes to the start.
 
 At 106 columns or wider, Workbench opens a preview on the right when the
-window can split. In smaller windows, press `TAB` on a deck to browse its
+window can split. In graphical mode, it narrows the tree to leave at least
+640 pixels for the slide. If the tree would have fewer than 28 columns,
+`RET` uses the full window. In smaller windows, press `TAB` on a deck to browse its
 slides in place, then `RET` on a slide to use the full window.
 During a presentation, `f` hides the tree and controls. `q` restores the
 library. These actions only close the preview split created by Slides.

@@ -95,9 +95,17 @@ Never show the last good deck underneath a pending or failed file."
 (defun workbench-slide-library--preview-window (viewer)
   "Reuse our preview, or split only if both panes will be usable."
   (or (cdr (workbench-slide-library--pair))
-      (let ((width (window-body-width)))
-        (when (and (>= width 106) (not (window-dedicated-p)) (not (window-parameter nil 'window-side)))
-          (when-let* ((right (ignore-errors (split-window nil (min 46 (floor (* 0.32 width))) 'right))))
+      (let* ((width (window-body-width))
+             (tree (min 46 (floor (* 0.32 width)))))
+        ;; A fixed column split can lose Canvas at small font sizes. Reserve
+        ;; the viewer's actual pixel budget before spending columns on the tree.
+        (when (workbench-view-graphics-p)
+          (setq tree (min tree (/ (- (workbench-slides--body-width (selected-window))
+                                     workbench-slides--minimum-page-width)
+                                  (frame-char-width)))))
+        (when (and (>= width 106) (>= tree 28)
+                   (not (window-dedicated-p)) (not (window-parameter nil 'window-side)))
+          (when-let* ((right (ignore-errors (split-window nil tree 'right))))
             (set-window-buffer right viewer)
             (set-window-parameter right 'workbench-slide-preview t)
             right)))))

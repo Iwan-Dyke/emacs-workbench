@@ -5,6 +5,8 @@
 (require 'cl-lib)
 (require 'face-remap)
 (require 'image)
+(require 'workbench-slides-content
+         (expand-file-name "slides-content" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-typeset
          (expand-file-name "slides-typeset" (file-name-directory (macroexp-file-name))))
 (require 'workbench-canvas-type
@@ -144,7 +146,7 @@ Use columns for a single image with prose and a grid for several pictures."
          (height (plist-get layout :caption-height))
          (total (plist-get layout :width))
          (k (if (and (eql density 2) (<= total 1920) (<= height 1080)) 2 1)))
-    (when (and (> height 0) (>= total 640)
+    (when (and (> height 0) (>= total workbench-slides--minimum-page-width)
                (cl-every (lambda (win) (workbench-canvas-available-p (window-frame win)))
                          (get-buffer-window-list (current-buffer) nil 'visible)))
       (let* ((image (workbench-canvas-image previous width height k (= k 2)))
@@ -212,7 +214,7 @@ Return the displayed Canvas or native image. Reuse PREVIOUS on resize."
   "Fit a private Canvas in WIDTH and HEIGHT. Default to a 16:9 page."
   (let* ((unit (workbench-slides--unit width height page-height))
          (w (* unit 16)) (h (/ (* unit (or page-height 720)) 80)))
-    (when (>= unit 40)
+    (when (>= w workbench-slides--minimum-page-width)
       (if (and (eql density 2) (<= w 1920) (<= h 1080))
           (workbench-canvas-image previous w h 2 t)
         (workbench-canvas-image previous w h)))))

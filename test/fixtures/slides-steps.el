@@ -172,7 +172,9 @@
     (unwind-protect
         (cl-letf (((symbol-function 'workbench-slides--office-tools-p) #'ignore)
                   ((symbol-function 'yes-or-no-p) (lambda (&rest _) (error "Unexpected prompt"))))
-          (set-frame-width nil 160)
+          ;; In the test font a fixed 32% library used to leave just 608
+          ;; pixels for the slide here, losing Canvas as the frame grew.
+          (set-frame-width nil 110)
           (with-temp-file md
             (insert "---\ntheme: default\nbackground: https://example.invalid/hero.png\n---\n"
                     "<div>Southbound</div>\n# Services\n<v-clicks>\n- Choose a route\n</v-clicks>\n"
@@ -194,6 +196,12 @@
                           (not (string-search "slidev-layout" (buffer-string)))
                           (string-search "Choose a route" (buffer-string))
                           (not (string-search "Rehearsal" (buffer-string)))))
+          (execute-kbd-macro "q")
+          (set-frame-width nil 160)
+          (redisplay t)
+          (execute-kbd-macro (kbd "RET"))
+          (cl-assert (and (workbench-slide-library--pair)
+                          (eq (image-property workbench-slides--image :type) 'canvas)))
           (execute-kbd-macro "j")
           (cl-assert (and (wb-slides-picture-visible) (string-search "Run later" (buffer-string))
                           (get-text-property (point-min) 'line-prefix)
