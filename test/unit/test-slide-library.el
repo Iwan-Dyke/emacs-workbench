@@ -42,6 +42,10 @@
                                        (car (workbench-slide-library--items)))))
         (should (workbench-slide-library--set-filters :root "/demo" :query "B"))
         (should-not (workbench-slide-library--set-filters :folder "/demo/"))
+        (should (workbench-slide-library--set-filters :unmarked t))
+        (should (equal workbench-slide-library--folder "/demo/"))
+        (should (equal workbench-slide-library--query "B"))
+        (should (workbench-slide-library--set-filters :unmarked nil))
         (should (equal '("/demo/B.pptx")
                        (mapcar #'workbench-slide-library--key (workbench-slide-library--items))))
         (workbench-slide-library--reset-catalogue '("/other"))
@@ -133,6 +137,7 @@
         (should (equal selected (workbench-slide-library--selection))))
       (workbench-slide-library-search "missing")
       (should (string-search "No matches" (buffer-string)))
+      (should (string-search "u  Include unmarked" (buffer-string)))
       (should-error (workbench-slide-library-open) :type 'user-error))))
 
 (ert-deftest slide-library/folders-reuse-the-tree-and-replace-its-counts-on-rescan ()

@@ -86,7 +86,10 @@
          (label (format "%s    %s %s    %d %s"
                         (capitalize workbench/profile)
                         (if (= n total) n (format "%d of %d" n total))
-                        (if (= total 1) "deck" "decks") roots (if (= roots 1) "source" "sources"))))
+                        (if workbench-slide-library--unmarked
+                            (if (= total 1) "file" "files")
+                          (if (= total 1) "deck" "decks"))
+                        roots (if (= roots 1) "source" "sources"))))
     (unless (workbench-panel-insert
              (lambda (_) 89)
              (lambda (brush w) (workbench-slide-library--paint brush w label))
@@ -107,7 +110,7 @@
                      "     ")
                     'face 'font-lock-keyword-face) "\n"))
     (when workbench-slide-library--unmarked
-      (insert "  Including unmarked Org, Markdown and PDF files    u  Decks only\n"))
+      (insert "  All files    u  Decks only\n"))
     (when workbench-slide-library--scan-root
       (insert "  c all sources   "
               (propertize (abbreviate-file-name workbench-slide-library--scan-root) 'face 'bold) "\n"))
@@ -316,12 +319,15 @@
    ((null workbench-slide-library--roots)
     (insert "\n  " (propertize "Where do you keep your slides?" 'face 'bold)
             "\n\n  a  Add a local folder to this profile.\n  o  Open a deck without adding its folder.\n"
-            "\n  Find PowerPoint, Org and Slidev decks in this folder and its subfolders.\n"))
+            "\n  Find PowerPoint, Org, Slidev and PDF decks in this folder and its subfolders.\n"))
    ((eq workbench-slide-library--status 'scanning) nil)
-   (workbench-slide-library--rows (insert "\n  No matches. Press c to clear the search and folder.\n"))
-   (workbench-slide-library--status (insert "\n  Check folder access and press r to retry.\n"))
-   (t (insert "\n  No presentations found. Use a to add a folder or r to rescan.\n"
-              "  u  Include unmarked Org, Markdown and PDF files.\n"))))
+   ((and workbench-slide-library--status (not workbench-slide-library--rows))
+    (insert "\n  Check folder access and press r to retry.\n"))
+   (t (insert (if workbench-slide-library--rows
+                  "\n  No matches. Press c to clear filters.\n"
+                "\n  No presentations found. Use a to add a folder or r to rescan.\n"))
+      (unless workbench-slide-library--unmarked
+        (insert "  u  Include unmarked Org, Markdown and PDF files.\n")))))
 
 (defun workbench-slide-library--render (&optional select)
   "Keep selection and scroll across redraws. SELECT a row key or zero-based index.

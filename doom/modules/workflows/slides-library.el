@@ -369,6 +369,7 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
 (defun workbench-slide-library--strip ()
   "Keep search and return visible even in a narrow pane."
   (let ((strip (if workbench-slide-library--roots "  / search" "  a add folder"))
+        (scope (if workbench-slide-library--unmarked "u decks only" "u more files"))
         (end "   ? keys   q back"))
     (dolist (hint (append (when (and workbench-slide-thumbnails--source (workbench-view-graphics-p)
                                      workbench-slide-library--page-starts
@@ -383,8 +384,8 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
                           (cond ((not workbench-slide-library--roots) '("o open file"))
                                 ((or workbench-slide-library--folder
                                      (not (string-empty-p workbench-slide-library--query)))
-                                 '("c clear" "RET open" "j/k move" "TAB toggle" "t tree" "s sort"))
-                                (t '("RET open" "h/l tree" "j/k move" "TAB toggle" "u unmarked" "t tree/list" "r refresh")))))
+                                 `("c clear" "RET open" ,scope "j/k move" "TAB toggle" "t tree" "s sort"))
+                                (t `("RET open" "h/l tree" ,scope "j/k move" "TAB toggle" "t tree/list" "r refresh")))))
       (when (<= (+ (length strip) (length hint) (length end) 4) (window-body-width))
         (setq strip (concat strip "   " hint))))
     (concat strip end)))

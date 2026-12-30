@@ -58,13 +58,13 @@
           (root workbench-slide-library--scan-root) (flat workbench-slide-library--flat)
           (unmarked workbench-slide-library--unmarked))
   "Change the specified filters.  Return non-nil if a rescan is needed."
-  (let ((changed (or (not (equal root workbench-slide-library--scan-root))
-                     (not (eq unmarked workbench-slide-library--unmarked)))))
+  (let ((root-changed (not (equal root workbench-slide-library--scan-root)))
+        (names-changed (not (eq unmarked workbench-slide-library--unmarked))))
     (setq workbench-slide-library--query query workbench-slide-library--flat flat
           workbench-slide-library--unmarked unmarked
-          workbench-slide-library--folder (unless changed folder)
+          workbench-slide-library--folder (unless root-changed folder)
           workbench-slide-library--scan-root root)
-    changed))
+    (or root-changed names-changed)))
 
 (defun workbench-slide-library--set-outline (deck &optional pages page notice)
   "Replace DECK and all derived outline state, including a pending NOTICE."
