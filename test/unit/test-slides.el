@@ -618,6 +618,26 @@
           (should (equal flushed (list prior)))
           (should-not workbench-canvas--displayed))))))
 
+(ert-deftest slides/automatic-native-layout-keeps-unicode-and-restores-the-reader ()
+  (with-temp-buffer
+    (workbench-slides-mode)
+    (let ((previous (copy-tree face-remapping-alist)))
+      (setq workbench-slides--deck
+            '(:powerpoint t :slides [(:title "Travel" :body "東京  →  München 🗺" :pageHeight 960)]))
+      (cl-letf (((symbol-function 'workbench-slides--fit)
+                 (lambda () (unless workbench-slides--text '(1024 800 1))))
+                ((symbol-function 'workbench-slides--show) #'ignore))
+        (workbench-slides-first)
+        (should (equal "Travel\n\n東京  →  München 🗺" (buffer-string)))
+        (should (get-text-property (point-min) 'line-prefix))
+        (should (get-text-property (point-min) 'wrap-prefix))
+        (should-not (equal previous face-remapping-alist))
+        (setq workbench-slides--text t)
+        (workbench-slides--render)
+        (should-not (get-text-property (point-min) 'line-prefix))
+        (should (equal previous face-remapping-alist))
+        (should-not workbench-slides--media)))))
+
 (ert-deftest slides/failed-canvas-refresh-leaves-only-readable-text ()
   (with-temp-buffer
     (workbench-slides-mode)

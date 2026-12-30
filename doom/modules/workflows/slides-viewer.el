@@ -10,6 +10,7 @@
 (autoload 'workbench-slides--show
   (expand-file-name "slides-stage" (file-name-directory load-file-name)))
 (declare-function workbench-slides--release-media "slides-stage")
+(declare-function workbench-slides--native-reading "slides-stage")
 (require 'workbench-slides-source
          (expand-file-name "slides-source" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-powerpoint
@@ -258,6 +259,9 @@ and theme padding, and use its actual face height for an oversized row."
                                       (eq (plist-get (cdr workbench-slides--image) :type) 'canvas))))
         (unless workbench-slides--image
           (insert text)
+          (when (and workbench-slides--geometry
+                     (or (plist-get page :markdown) (plist-get workbench-slides--deck :powerpoint)))
+            (workbench-slides--native-reading page workbench-slides--geometry))
           (when pictures
             (insert (propertize (format "\n\nPictures not displayed   %d" (length pictures))
                                 'face 'shadow)))))))

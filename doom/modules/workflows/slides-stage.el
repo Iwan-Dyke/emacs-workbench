@@ -27,6 +27,33 @@
     (dolist (spec (cdr workbench-slides--media)) (image-flush spec t))
     (setq workbench-slides--media nil)))
 
+(defun workbench-slides--native-reading (page geometry)
+  "Set the native text of PAGE for a graphical preview at GEOMETRY.
+Use Emacs's own font fallback for Unicode. Keep every character selectable,
+including on dense pages where the user will need to scroll."
+  (pcase-let* ((`(,width ,height . ,_) geometry)
+               (colours (workbench-slides--palette page))
+               (hex (lambda (key) (format "#%06x" (logand #xffffff (plist-get colours key)))))
+               (margin (max 8 (/ width 16)))
+               (pixels (min 44.0 (/ width 34.0)
+                            (sqrt (/ (* 1.1 width height) (max 1 (buffer-size))))))
+               (scale (max 1.0 (/ pixels (max 1 (frame-char-height)))))
+               (indent (propertize " " 'display `(space :width (,margin))))
+               (top (min (/ height 4) (* 2 margin))))
+    (setq workbench-slides--media
+          (list (face-remap-add-relative 'default :foreground (funcall hex :fg)
+                                         :background (funcall hex :bg))))
+    (add-face-text-property (point-min) (point-max)
+                            (if (or (plist-get page :code) (plist-get page :blocks))
+                                `(:height ,scale)
+                              `(:height ,scale :inherit variable-pitch)) t)
+    (add-text-properties (point-min) (point-max)
+                         (list 'line-prefix indent 'wrap-prefix indent
+                               'line-spacing (min 14 (/ height 72))))
+    (put-text-property (point-min) (1+ (point-min)) 'line-prefix
+                       (propertize " " 'display
+                                   `(space :width (,margin) :height (,top) :ascent 100)))))
+
 (defun workbench-slides--media-caption (surface page scale compact)
   "Draw PAGE's complete title and paragraphs on SURFACE at SCALE, or decline."
   (catch 'text
