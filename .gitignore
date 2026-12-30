@@ -4,3 +4,5 @@ doom/profiles/secrets.el
 bin/workbench.local
 *.log
 /tools/chiasmus/node_modules/
+__pycache__/
+/.agents/
