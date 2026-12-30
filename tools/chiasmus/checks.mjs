@@ -43,23 +43,26 @@ test("cross-file paths use the real Chiasmus graph engine", async () => {
 });
 // Exercise the actual files with Chiasmus. A unique local helper name can
 // attract unrelated method calls in another file.
-async function workbenchLinks(paths) {
+async function workbenchLinks(paths, leaf) {
   const inputs = paths.map(path => ({
     path, content: readFileSync(join(import.meta.dirname, path), "utf8")
   }));
   const graph = await extractGraph(inputs);
   const {nodes, edges} = explore([graph], paths);
-  for (const file of paths.keys())
-    assert.ok(edges.some(([a]) => nodes[a][0] === file), paths[file]);
+  for (const file of paths.keys()) {
+    assert.ok(nodes.some(node => node[0] === file), paths[file]);
+    assert.equal(edges.some(([a]) => nodes[a][0] === file), paths[file] !== leaf, paths[file]);
+  }
   return new Set(edges.map(([a, b]) => [nodes[a][0], nodes[b][0]])
     .filter(([a, b]) => a !== b).map(([a, b]) => paths[a] + " → " + paths[b]));
 }
 test("collection methods do not link the Workbench graph and KNOT Questions adapters", async () => {
   assert.deepEqual(await workbenchLinks(["graph.mjs", "../knot_questions.cjs"]), new Set());
 });
-test("KNOT bridge calls Agenda without linking back through dict.update or client.snapshot", async () => {
+test("KNOT bridge calls Agenda without a false return edge through task_client.project", async () => {
   const bridge = "../knot_bridge.py", agenda = "../knot_agenda.py", fixture = "../../test/knot/test_agenda.py";
-  const links = await workbenchLinks([bridge, agenda, fixture]);
+  // The adapter delegates to KNOT. It is a leaf within this repository.
+  const links = await workbenchLinks([bridge, agenda, fixture], agenda);
   assert.ok(links.has(bridge + " → " + agenda));
   for (const link of links) {
     assert.ok(!link.endsWith(" → " + fixture), link);

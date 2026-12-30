@@ -68,13 +68,13 @@ class Bridge(unittest.TestCase):
             self.assertIn("knot.text/1", run(dict(version=1, op="snapshot"))["error"])
 
     def test_missing_locations_do_not_fabricate_shared_passages(self):
-        project = runpy.run_path(str(BRIDGE))["project"]
+        project_snapshot = runpy.run_path(str(BRIDGE))["project_snapshot"]
         model = build_snapshot(self.root, render_html=False)
         for claim in model["claims"].values():
             for pin in claim["evidence"]:
                 pin["locator"] = {}
                 pin.pop("character_offset", None)
-        data = project(model)
+        data = project_snapshot(model)
         pins = [pin for edge in data["edges"].values() for pin in edge.get("pins", [])]
         self.assertTrue(pins)
         self.assertTrue(all("shared" not in pin for pin in pins))
@@ -110,35 +110,35 @@ class Bridge(unittest.TestCase):
         self.assertFalse(any(delta["edges"].values()))
 
     def test_projection_preserves_snapshot_and_rejects_missing_heads_and_ids(self):
-        project = runpy.run_path(str(BRIDGE))["project"]
+        project_snapshot = runpy.run_path(str(BRIDGE))["project_snapshot"]
         model = build_snapshot(self.root, render_html=False)
         original = json.dumps(model, sort_keys=True)
-        view = project(model)
+        view = project_snapshot(model)
         self.assertEqual(original, json.dumps(model, sort_keys=True))
         self.assertEqual(self.send()["data"]["library_stamp"], view["library_stamp"])
         key = self.ids["garden"]
         head = model["notes"][key]["revision"]
         source = model["sources"].pop(head)
         with self.assertRaises((KeyError, ValueError)):
-            project(model)
+            project_snapshot(model)
         model["sources"][head] = source
         model["entities"][key] = dict(next(iter(model["entities"].values())), id=key)
         with self.assertRaisesRegex(ValueError, "node"):
-            project(model)
+            project_snapshot(model)
 
     def test_projection_checks_duplicate_edges_and_pin_locations(self):
-        project = runpy.run_path(str(BRIDGE))["project"]
+        project_snapshot = runpy.run_path(str(BRIDGE))["project_snapshot"]
         model = build_snapshot(self.root, render_html=False)
         model["relations"] = list(model["relations"])
         model["relations"].append(model["relations"][0])
         with self.assertRaisesRegex(ValueError, "duplicate relationship"):
-            project(model)
+            project_snapshot(model)
         model["relations"].pop()
         pin = next(p for claim in model["claims"].values() for p in claim["evidence"])
         pin["quote"] = "No passage matches this synthetic quote."
         pin["locator"]["characterOffset"] = 0
         with self.assertRaisesRegex(ValueError, "passage"):
-            project(model)
+            project_snapshot(model)
 
     def test_bounded_requests_reconstruct_only_current_rows(self):
         # A full read with known blocks is necessary even on roots that

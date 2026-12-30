@@ -54,7 +54,7 @@ def excerpt(body):
     return " ".join(start.split())[:210]
 
 
-def project(model):
+def project_snapshot(model):
     """Keep viewer identities, not labels, as keys. Only layout indexes live here."""
     if model["manifest"]["schema_version"] != 1:
         raise ValueError("schema")
@@ -305,7 +305,7 @@ def snapshot_reply(root, request):
     if current is None:
         return {"state": "unchanged"}
     signature, model = current
-    data = project(model)
+    data = project_snapshot(model)
     # A complete key set, with null for identical records in the named base.
     delta(data, request.get("known", {}))
     return dict(state="snapshot", data=data, watch=client.WATCH, signature=signature)
