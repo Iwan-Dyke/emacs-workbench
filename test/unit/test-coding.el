@@ -29,6 +29,8 @@
     (should (equal (workbench--project-identity-name "/tmp/slides") "slides<2>"))
     (should (equal (workbench--project-identity-name "/tmp/web") "web<2>"))
     (should (equal (workbench--project-identity-name "/tmp/repos") "repos<2>"))
+    (should (equal (workbench--project-identity-name "/tmp/Repos") "Repos<2>"))
+    (should (equal (workbench--project-identity-name "/tmp/myRepo") "myRepo"))
     (should (equal (workbench--project-identity-name "/tmp/KNOT") "KNOT<2>"))))
 
 (ert-deftest coding/identity-name/collision-appends-suffix ()
@@ -36,6 +38,15 @@
   (let ((workbench-test--workspaces '("utils")))
     (should (equal (workbench--project-identity-name "/other/path/utils")
                    "utils<2>"))))
+
+(ert-deftest coding/identity-name/skips-reserved-suffixes ()
+  (let ((workbench-test--workspaces '())
+        (workbench--workspace-destinations (copy-tree workbench--workspace-destinations))
+        (workbench-workspace-registration-hook nil)
+        (workbench-workspace-change-hook nil))
+    (workbench-register-workspace 'extra :name "Repos<2>" :description "Synthetic"
+      :icon "R" :command #'ignore)
+    (should (equal (workbench--project-identity-name "/tmp/repos") "repos<3>"))))
 
 (ert-deftest coding/identity-name/same-dir-uses-base ()
   "The base name is returned if no workspace exists (reuse case)."
@@ -456,7 +467,7 @@ This isn't a crash bug but documents the behaviour."
                (lambda (name &optional create)
                  (when create (setq created-workspace name))))
               ((symbol-function '+workspace-current-name)
-               (lambda () (or created-workspace "files")))
+               (lambda () (or created-workspace "Files")))
               ((symbol-function 'workbench--treemacs-window)
                (lambda () nil)) ;; no layout yet
               ((symbol-function 'workbench--project-ai-window)
@@ -515,7 +526,7 @@ This isn't a crash bug but documents the behaviour."
   "Alternating between projects from Dirvish: first builds, second builds, first re-entry skips."
   (let ((workbench-test--workspaces '())
         (workbench--workspace-directories (make-hash-table :test 'equal))
-        (workbench-test--current-workspace "files")
+        (workbench-test--current-workspace "Files")
         (build-log '())
         (current-project nil))
     (cl-letf (((symbol-function 'derived-mode-p)

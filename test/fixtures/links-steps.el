@@ -33,7 +33,7 @@
            (equal (+workspace-current-name) +workspaces-main)
            (wb-links-key "SPC w u")
            (derived-mode-p 'workbench-links-mode)
-           (equal (+workspace-current-name) "resume")
+           (equal (+workspace-current-name) "Resume")
            (equal (workbench-links--id) root)
            (string-match-p "Test the calculation" (buffer-string))
            (wb-links-key "C-c v" "r" "RET")

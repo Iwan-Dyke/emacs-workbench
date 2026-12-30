@@ -505,7 +505,7 @@
   (workbench-test-with-temp-dir dir
     (let ((file (expand-file-name "talk.org" dir))
           (workbench-slides--name "*slides-edit-test*")
-          (workbench-test--current-workspace "slides"))
+          (workbench-test--current-workspace "Slides"))
       (with-temp-file file (insert "* First\nOne\n* Repeat\nTwo\n* Repeat\nThree\n"))
       (unwind-protect
           (save-window-excursion
@@ -621,7 +621,7 @@
                        (lambda (name &optional _) (setq workspace name)))
                       ((symbol-function '+workspace-exists-p) (lambda (_) t)))
               (workbench/open-slides file)
-              (should (equal workspace "slides"))
+              (should (equal workspace "Slides"))
               (should (derived-mode-p 'workbench-slides-mode))
               (should buffer-read-only)
               (should (string-search "Body" (buffer-string)))

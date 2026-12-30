@@ -15,6 +15,9 @@ For a particular task use `?` on Home or [`SPC ?`](keybindings.md) elsewhere.
 The examples use disposable profiles and synthetic data. Both profiles
 start with Home alone unless you [choose extra tabs](profiles.md#startup-order).
 The tiles show what is available. The tabs show what you have opened.
+Built-in tabs use the same names as Home and `SPC w`. Project tabs keep
+the folder's spelling. A project named `repos` opens as `repos<2>` so
+the Repos workspace stays separate.
 
 ## Choose a workspace
 
@@ -23,7 +26,7 @@ The tiles show what is available. The tabs show what you have opened.
 | `p` | [PACE](delivery.md) · work | Open the team dashboard and start its Jira refresh |
 | `u` | [Resume](project-links.md#personal-home) · personal | Inspect saved next steps and local edits |
 | `r` | [Repos](workflows.md#check-multiple-repositories) | Scan configured local checkouts |
-| `a` | [AI assistant](workflows.md#terminals-and-ai) | Run the profile's configured assistant in its own terminal |
+| `a` | [AI](workflows.md#terminals-and-ai) | Run the profile's configured assistant in its own terminal |
 | `f` | [Files](workflows.md#a-project-from-files) | Browse folders with a preview |
 | `n` | [KNOT](knot.md) | Validate this profile's grant and open its library, graph or questions |
 | `w` | [Web](project-links.md#web-search) | Open the local start page. Choose an address or search to connect |
@@ -115,14 +118,16 @@ This example adds a tile, `SPC w z` and an action you can find by typing
 
 ```elisp
 (workbench-register-workspace 'scratchpad
-  :name "Scratchpad" :label "Scratchpad" :description "A local working buffer"
+  :name "Scratchpad" :description "A local working buffer"
   :icon "S" :key "z" :keywords "jot" :profiles '("personal" "work")
   :command (lambda () (switch-to-buffer (get-buffer-create "*Scratchpad*")))
   :status (lambda () (when (get-buffer "*Scratchpad*") "Buffer available")))
 ```
 
-The stable ID is a symbol. `:name` defaults to its spelling and reserves
-the Doom name. `:profiles` defaults to both profiles. Supply a short label,
+The stable ID is a symbol. `:name` sets the Doom tab title and defaults to
+the ID's spelling. Home and `SPC w` use this title unless you supply a
+separate `:label`. Choose a name distinct from existing tools even when
+ignoring case. `:profiles` defaults to both profiles. Supply a short
 description and icon. Icons may use built-in glyph names such as `'folder`
 or a letter. The optional one-letter `:key` must be free in the supported
 profiles. Leave `:key` out for a picker-only shortcut. Optional `:keywords`

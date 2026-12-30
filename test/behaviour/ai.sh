@@ -5,7 +5,7 @@ assert_ai_escape() {
     # Capture libvterm output just before it goes to the shell.
     assert_equal "$1 sends one Escape on Alt+Esc and keeps Esc for Evil" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
-           (let ((window (if (equal (+workspace-current-name) "ai")
+           (let ((window (if (equal (+workspace-current-name) "AI")
                              (get-buffer-window (format "*%s*" workbench/default-ai-tool))
                            (workbench--project-ai-window)))
                  (output ""))
@@ -21,7 +21,7 @@ assert_ai_escape() {
     if [[ "$PROFILE" == personal ]]; then
         assert_equal "$1 preserves Codex history, scrolls up and resumes input" \
             '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
-               (with-selected-window (if (equal (+workspace-current-name) "ai")
+               (with-selected-window (if (equal (+workspace-current-name) "AI")
                                          (get-buffer-window "*codex*")
                                        (workbench--project-ai-window))
                  (let ((start (window-start)) (output ""))
@@ -45,13 +45,13 @@ test_ai_workspace() {
     info "── AI Workspace ──"
 
     # This journey requested the AI workspace through the explicit startup list.
-    assert_true "ai workspace exists" \
-        '(not (null (+workspace-exists-p "ai")))'
+    assert_true "AI workspace exists" \
+        '(not (null (+workspace-exists-p "AI")))'
 
     # Switch to it and check for a vterm buffer
-    assert_not_nil "ai workspace has a vterm buffer" \
+    assert_not_nil "AI workspace has a vterm buffer" \
         '(progn
-           (+workspace-switch "ai")
+           (+workspace-switch "AI")
            (seq-some (lambda (buf)
              (with-current-buffer buf
                (and (derived-mode-p (quote vterm-mode))
@@ -59,7 +59,7 @@ test_ai_workspace() {
              (buffer-list)))'
 
     # The AI buffer should be named after the default tool
-    assert_not_nil "ai workspace buffer named for default tool" \
+    assert_not_nil "AI workspace buffer named for default tool" \
         '(get-buffer (format "*%s*" workbench/default-ai-tool))'
     assert_true "default AI fixture actually runs in vterm" \
         '(file-exists-p (expand-file-name
@@ -344,7 +344,7 @@ CLIENT
     assert_true "switching projects pauses access and closing the workspace revokes it" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (let ((default-directory (getenv "WORKBENCH_TEST_ROOT")))
-             (+workspace-switch "ai")
+             (+workspace-switch "AI")
              (let ((blocked (workbench-context-query workbench/profile)))
                (with-current-buffer (get-file-buffer (expand-file-name "context-test.el"
                                                                      (getenv "WORKBENCH_TEST_ROOT")))

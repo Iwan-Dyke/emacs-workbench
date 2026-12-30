@@ -12,7 +12,7 @@
 (declare-function workbench--terminal-buffer-p "../tools/terminals")
 (declare-function workbench--project-root "../tools/files")
 
-;; Two AI scopes (ADR 0034). Global/session agents run full-window in the "ai"
+;; Two AI scopes (ADR 0034). Global/session agents run full-window in the AI
 ;; workspace; project AI panes dock on the far right of a coding layout
 ;; (ADR 0048). Buffer names: *<tool>* for session agents,
 ;; *project-<tool>:<workspace>* for workspace-scoped panes.
@@ -135,7 +135,7 @@ belongs to the original process, while sizing belongs to a visible window."
   (setq workbench--agent-workspace-buffer nil))
 
 (defun workbench--open-agent-workspace (tool)
-  "Open TOOL full-window in the \"ai\" workspace, relaunching dead sessions."
+  "Open TOOL full-window in the AI workspace, relaunching dead sessions."
   (let* ((command (workbench--ai-command tool))
          (buffer-name (format "*%s*" tool))
          (running (workbench--terminal-for-reuse buffer-name)))
@@ -146,7 +146,7 @@ belongs to the original process, while sizing belongs to a visible window."
     (delete-other-windows)))
 
 (defun workbench/open-default-ai-workspace ()
-  "Open the profile default AI agent full-window in the \"ai\" workspace."
+  "Open the profile default AI agent full-window in the AI workspace."
   (interactive)
   (workbench--open-agent-workspace workbench/default-ai-tool))
 

@@ -253,7 +253,7 @@
   (declare (indent 0))
   `(workbench-test-with-library
      (let* ((library (current-buffer))
-            (workbench-test--current-workspace "slides")
+            (workbench-test--current-workspace "Slides")
             (workbench-slide-library--name (buffer-name))
             (workbench-slide-library-roots (list state))
             (workbench-slides--name (generate-new-buffer-name " *Tree viewer*"))
@@ -670,7 +670,7 @@
 (ert-deftest slide-library/opening-during-startup-reuses-the-scan-until-explicit-refresh ()
   (workbench-test-with-library
     (let ((workbench-slide-library--name (buffer-name))
-          (workbench-test--current-workspace "slides")
+          (workbench-test--current-workspace "Slides")
           (workbench-slide-library-roots '("/library"))
           (requests 0))
       (cl-letf (((symbol-function 'workbench-slides--worker)

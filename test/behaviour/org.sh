@@ -49,7 +49,7 @@ test_org_integration() {
                    (set-buffer (window-buffer))
                    (call-interactively (key-binding (kbd "SPC w t")))
                    (let ((note (window-buffer)))
-                     (and (equal (+workspace-current-name) "weeknote")
+                     (and (equal (+workspace-current-name) "Weeknote")
                           (equal (file-name-nondirectory (buffer-file-name note))
                                  (format-time-string "%G-W%V.org"))
                           (progn

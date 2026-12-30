@@ -134,7 +134,7 @@
 
 (ert-deftest session/track-point-now/tracks-in-files-workspace-real-dired ()
   "Track the directory and file in the selected frame."
-  (let ((workbench-test--current-workspace "files")
+  (let ((workbench-test--current-workspace "Files")
         (frame (selected-frame))
         (previous (frame-parameter nil 'workbench-files-position)))
     (unwind-protect
@@ -158,8 +158,8 @@
         (progn
           (set-frame-parameter frame 'workbench-files-position saved)
           (dolist (fixture '(("coding" dired-mode "/tmp")
-                             ("files" fundamental-mode "*Messages*")
-                             ("files" dired-mode " /home/parent")))
+                             ("Files" fundamental-mode "*Messages*")
+                             ("Files" dired-mode " /home/parent")))
             (cl-destructuring-bind (workspace mode name) fixture
               (let ((workbench-test--current-workspace workspace))
                 (with-temp-buffer
@@ -229,7 +229,7 @@
     (should (equal (workbench-test--startup-events)
                    '(agenda repos files slide-library web ai display)))
     (should (equal workbench-test--workspaces
-                   '("Home" "agenda" "repos" "files" "slides" "web" "ai")))
+                   '("Home" "Agenda" "Repos" "Files" "Slides" "Web" "AI")))
     (should (equal (workbench-test--startup-events) '(display)))))
 
 (ert-deftest session/startup-workspaces/web-respects-custom-order-failure-and-retry ()
@@ -237,7 +237,7 @@
     (setq workbench-startup-workspaces '(web web ai))
     (should (equal (workbench-test--startup-events 'web) '(web ai display)))
     (should (eq (workbench-workspace-state 'web) 'failed))
-    (should-not (+workspace-exists-p "web"))
+    (should-not (+workspace-exists-p "Web"))
     (should (equal (workbench-test--startup-events) '(web display)))
     (should (eq (workbench-workspace-state 'web) 'inactive))
     (should (equal (workbench-test--startup-events) '(display)))))
@@ -260,7 +260,7 @@
     (workbench-test-with-workspaces
       (setq workbench/profile profile workbench-knot-startup t
             workbench-startup-workspaces '(knot weeknote repos ai repos files)
-            workbench-test--workspaces '("Home" "ai"))
+            workbench-test--workspaces '("Home" "AI"))
       (let (visits)
         (cl-letf (((symbol-function 'workbench/open-knot) (lambda () (push 'knot visits)))
                   ((symbol-function 'workbench-org/open-weeknote) (lambda () (push 'note visits))))
@@ -345,7 +345,7 @@
 
 (ert-deftest session/regression-files-full-frame-fires-in-wrong-workspace ()
   "Skip the queued rebuild if the frame has already left Files."
-  (let ((workbench-test--current-workspace "files")
+  (let ((workbench-test--current-workspace "Files")
         rebuild)
     (cl-letf (((symbol-function 'workbench--files-dirvish-layout-active-p) (lambda () nil))
               ((symbol-function 'workbench/open-files-full-frame)
@@ -360,7 +360,7 @@
 
 (ert-deftest session/regression-files-position-is-frame-local ()
   "Remember and restore different positions even if focus changed before the timer."
-  (let ((workbench-test--current-workspace "files")
+  (let ((workbench-test--current-workspace "Files")
         (selected 'frame-a)
         (positions (make-hash-table :test 'equal))
         rebuilds
@@ -397,7 +397,7 @@
 (ert-deftest session/files-idle-tracker-uses-originating-window ()
   "Record the listing even if another window is selected when the timer runs."
   (save-window-excursion
-    (let ((workbench-test--current-workspace "files")
+    (let ((workbench-test--current-workspace "Files")
           (frame (selected-frame))
           (previous (frame-parameter nil 'workbench-files-position))
           (other-window (split-window-right))
@@ -447,7 +447,7 @@
         (workbench-startup-workspaces '(repos)))
     (cl-letf (((symbol-function '+workspace-switch)
                (lambda (name &optional _create)
-                 (when (equal name "repos") (error "Cannot create Repos"))
+                 (when (equal name "Repos") (error "Cannot create Repos"))
                  (setq workbench-test--current-workspace name)))
               ((symbol-function '+workspace/display) #'ignore)
               ((symbol-function 'workbench-org/open-agenda) #'ignore)

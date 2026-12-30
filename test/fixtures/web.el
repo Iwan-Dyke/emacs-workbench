@@ -68,7 +68,7 @@
       (unless (eq (key-binding (kbd "SPC s w")) 'workbench/web-search)
         (error "Missing web shortcut"))
       (call-interactively (key-binding (kbd "SPC s w")))
-      (cl-assert (equal "web" (+workspace-current-name)))
+      (cl-assert (equal "Web" (+workspace-current-name)))
       (cl-assert (derived-mode-p 'eww-mode))
       (cl-assert shr-inhibit-images)
       (cl-assert workbench-web--managed)
@@ -149,7 +149,7 @@
                   (leave (frame page origin)
                     (with-selected-frame frame
                       (and (eq page (window-buffer))
-                           (equal "web" (+workspace-current-name))
+                           (equal "Web" (+workspace-current-name))
                            (progn (workbench-web-leave)
                                   (equal origin (+workspace-current-name)))))))
         (let* ((first (visit a "files-frame-a" "https://docs.example.org/render"))

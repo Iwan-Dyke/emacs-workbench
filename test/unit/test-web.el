@@ -49,7 +49,7 @@
             (let ((workbench/profile profile))
               (workbench/open-web)
               (should (derived-mode-p 'workbench-web-mode))
-              (should (equal (+workspace-current-name) "web"))
+              (should (equal (+workspace-current-name) "Web"))
               (should (string-search "Open an HTTPS address" (buffer-string)))
               (should (eq (not (string-search "Search the web" (buffer-string)))
                           (equal profile "work")))
@@ -307,7 +307,7 @@
   (declare (indent 0))
   `(wb-web-trial
      (let ((workbench-web-display-function #'workbench-web-display-in-workspace)
-           (workbench-test--current-workspace "web")
+           (workbench-test--current-workspace "Web")
            (workbench-web--tabs nil)
            (workbench-web--name (generate-new-buffer-name "*Web trial*"))
            (workbench-dashboard-canvas nil))

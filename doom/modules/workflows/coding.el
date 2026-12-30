@@ -1,5 +1,6 @@
 ;;; workflows/coding.el -*- lexical-binding: t; -*-
 
+(require 'cl-lib)
 (require 'subr-x)
 (declare-function workbench-call-with-window-recovery "../tools/display")
 (declare-function workbench--treemacs-window "../system/interface")
@@ -9,22 +10,17 @@
 (declare-function workbench--show-project-ai "ai")
 (declare-function workbench--project-ai-window "ai")
 (declare-function workbench-repos--selected-checkout "repos-render")
-(declare-function workbench-workspace-for-name "../system/workspace-registry")
+(declare-function workbench-workspace-name-reserved-p "../system/workspace-registry")
 
 (defun workbench--project-identity-name (directory)
   "Name DIRECTORY by its basename, suffixing collisions with tools or projects."
   (let ((base (file-name-nondirectory (directory-file-name (file-truename directory)))))
-    (if (not (or (equal base "Home") (workbench-workspace-for-name base t)
-                 (and (fboundp '+workspace-exists-p) (+workspace-exists-p base))))
-        base
-      (let ((n 2) candidate)
-        (while (progn
-                 (setq candidate (format "%s<%d>" base n))
-                 (and (fboundp '+workspace-exists-p) (+workspace-exists-p candidate)))
-          (when (> n 100)
-            (error "Too many workspace name collisions for %s" base))
-          (setq n (1+ n)))
-        candidate))))
+    (cl-loop for n from 1 to 101
+             for name = (if (= n 1) base (format "%s<%d>" base n))
+             unless (or (workbench-workspace-name-reserved-p name)
+                        (and (fboundp '+workspace-exists-p) (+workspace-exists-p name)))
+             return name
+             finally (error "Too many workspace name collisions for %s" base))))
 
 (defvar workbench--workspace-directories) ; Shared with terminals and AI via system/core.
 (defvar workbench--recent-projects nil

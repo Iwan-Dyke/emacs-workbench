@@ -140,7 +140,7 @@ test_trace() {
                (when (buffer-live-p source)
                  (with-current-buffer source (set-buffer-modified-p nil)))
                (setq workbench-trace-program nil)
-               (+workspace-switch "ai")
+               (+workspace-switch "AI")
                (+workspace-kill "trace-test" t))))'
 }
 

@@ -16,7 +16,7 @@ test_full_layout() {
     local result
     eval_or_fail "full layout opens" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
-        (+workspace-switch "files" t)
+        (+workspace-switch "Files" t)
         (dired (expand-file-name "doom" (getenv "WORKBENCH_TEST_ROOT")))
         (dired-goto-file (expand-file-name "doom/config.el" (getenv "WORKBENCH_TEST_ROOT")))
         (condition-case err

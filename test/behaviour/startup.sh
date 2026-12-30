@@ -34,29 +34,29 @@ test_startup_workspaces() {
              (execute-kbd-macro (kbd "SPC e s"))
              (equal (+workspace-current-name) "Home")))'
 
-    assert_true "agenda workspace exists" \
-        '(not (null (+workspace-exists-p "agenda")))'
+    assert_true "Agenda workspace exists" \
+        '(not (null (+workspace-exists-p "Agenda")))'
 
-    assert_true "ai workspace exists" \
-        '(not (null (+workspace-exists-p "ai")))'
+    assert_true "AI workspace exists" \
+        '(not (null (+workspace-exists-p "AI")))'
 
-    assert_true "files workspace exists" \
-        '(not (null (+workspace-exists-p "files")))'
+    assert_true "Files workspace exists" \
+        '(not (null (+workspace-exists-p "Files")))'
 
-    assert_true "repos workspace exists" \
-        '(not (null (+workspace-exists-p "repos")))'
+    assert_true "Repos workspace exists" \
+        '(not (null (+workspace-exists-p "Repos")))'
 
     assert_true "the profile home leads the ordered startup workspaces" \
         '(let ((home "Home"))
            (and (equal +workspaces-main home)
-                (equal (+workspace-list-names) (list home "agenda" "repos" "files" "slides" "web" "ai"))))'
+                (equal (+workspace-list-names) (list home "Agenda" "Repos" "Files" "Slides" "Web" "AI"))))'
 
     assert_true "Web starts locally, with no page request, and q returns home" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (and (equal (+workspace-current-name) +workspaces-main)
                 (null (get-buffer "*eww*"))
                 (progn
-                  (+workspace-switch "web")
+                  (+workspace-switch "Web")
                   (set-buffer (window-buffer))
                   (and (derived-mode-p (quote workbench-web-mode))
                        (string-search "Open an HTTPS address" (buffer-string))
@@ -68,7 +68,7 @@ test_startup_workspaces() {
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (and (equal (+workspace-current-name) +workspaces-main)
                 (progn
-                  (+workspace-switch "slides")
+                  (+workspace-switch "Slides")
                   (set-buffer (window-buffer))
                   (and (derived-mode-p (quote workbench-slide-library-mode))
                        (not (get-buffer workbench-slides--name))
@@ -95,7 +95,7 @@ test_startup_workspaces() {
            (let ((refreshes 0))
              (cl-letf (((symbol-function (quote workbench-cc-refresh))
                         (lambda () (cl-incf refreshes))))
-               (+workspace-switch "repos")
+               (+workspace-switch "Repos")
                (set-buffer (window-buffer))
                (call-interactively (key-binding (kbd "SPC w h")))
                (and (equal (+workspace-current-name) +workspaces-main)

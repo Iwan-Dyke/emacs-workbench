@@ -208,7 +208,7 @@
   (workbench-test-with-temp-dir dir
     (let ((file (expand-file-name "slides.MD" dir))
           (workbench-slides--name "*slides-md-test*")
-          (workbench-test--current-workspace "slides"))
+          (workbench-test--current-workspace "Slides"))
       (with-temp-file file (insert "# Repeat\nOne\n---\nlayout: center\n---\n\n# Repeat\nTwo\n"))
       (unwind-protect
           (save-window-excursion

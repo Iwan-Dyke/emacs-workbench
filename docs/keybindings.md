@@ -54,7 +54,7 @@ workspaces and open project or terminal tabs. Type a name and press Enter.
 | `SPC w h` | Home · also `C-x H` | `SPC w /` | Workspace picker |
 | `SPC w p` | [PACE](delivery.md) · work | `SPC w u` | [Resume](project-links.md#personal-home) · personal |
 | `SPC w r` | Repos | `SPC w f` | Files |
-| `SPC w a` | AI assistant | `SPC w n` | [KNOT](knot.md) |
+| `SPC w a` | AI | `SPC w n` | [KNOT](knot.md) |
 | `SPC w d` | [Agenda](agenda.md) | `SPC w t` | Weeknote |
 | `SPC w s` | [Slides](slides.md) | `SPC w w` | [Web](project-links.md#web-search) |
 

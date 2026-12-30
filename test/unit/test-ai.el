@@ -140,9 +140,9 @@
           (should (equal request (list agent (selected-frame)))))))))
 
 (ert-deftest ai/regression-open-agent-workspace-deletes-windows-when-already-in-ai ()
-  "If already in 'ai' workspace, open-agent-workspace still calls delete-other-windows.
+  "If already in the AI workspace, open-agent-workspace still calls delete-other-windows.
 This is correct behaviour (ensures full-frame), documenting it."
-  (let ((workbench-test--current-workspace "ai")
+  (let ((workbench-test--current-workspace "AI")
         (deleted nil)
         (vterm-called nil))
     (cl-letf (((symbol-function '+workspace-switch) #'ignore)
@@ -153,7 +153,7 @@ This is correct behaviour (ensures full-frame), documenting it."
               ((symbol-function 'vterm-send-return) #'ignore)
               ((symbol-function 'delete-other-windows) (lambda () (setq deleted t))))
       (workbench--open-agent-workspace "claude")
-      ;; delete-other-windows IS called (expected — ensures full-frame in ai workspace)
+      ;; delete-other-windows IS called (expected — ensures full-frame in the AI workspace)
       (should deleted)
       (should vterm-called)
       (when (get-buffer "*claude*") (kill-buffer "*claude*")))))

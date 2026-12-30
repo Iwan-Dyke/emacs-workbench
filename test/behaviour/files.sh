@@ -7,15 +7,15 @@ test_files_workspace() {
     # Switch to files workspace
     eval_or_fail "switch to files" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
-        (+workspace-switch "files" t)
+        (+workspace-switch "Files" t)
         t)'
 
     sleep 1
 
     # Should have a dired buffer active
-    assert_not_nil "files workspace has dired buffer" \
+    assert_not_nil "Files workspace has dired buffer" \
         '(with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
-           (+workspace-switch "files")
+           (+workspace-switch "Files")
            (with-current-buffer (window-buffer (selected-window))
              (derived-mode-p (quote dired-mode))))'
 
@@ -29,13 +29,13 @@ test_files_workspace() {
 
     eval_or_fail "switch back to files" '
       (with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
-        (+workspace-switch "files")
+        (+workspace-switch "Files")
         t)'
 
     sleep 2  # Let rebuild fire (run-at-time 0)
 
     # Still in dired after rebuild
-    assert_not_nil "files workspace still dired after re-entry" \
+    assert_not_nil "Files workspace still dired after re-entry" \
         '(with-selected-frame (seq-find #'"'"'display-graphic-p (frame-list))
            (with-current-buffer (window-buffer (selected-window))
              (derived-mode-p (quote dired-mode))))'
@@ -59,7 +59,7 @@ test_files_frames() {
     assert_true "A cold startup override opens only the requested tools once, behind Home" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (with-current-buffer (window-buffer)
-             (and (equal (+workspace-list-names) (quote ("Home" "web" "slides" "repos")))
+             (and (equal (+workspace-list-names) (quote ("Home" "Web" "Slides" "Repos")))
                   (equal (+workspace-current-name) "Home")
                   (derived-mode-p (quote workbench-home-mode))
                   (string-prefix-p "3 of 9 open" workbench-home--summary)
@@ -69,13 +69,13 @@ test_files_frames() {
     assert_true "Files opens on demand from Home" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (execute-kbd-macro (kbd "f"))
-           (and (equal "files" (+workspace-current-name))
+           (and (equal "Files" (+workspace-current-name))
                 (progn (workbench/open-home) (equal "Home" (+workspace-current-name)))))'
 
     assert_true "Repos is initialised before sharing its view across frames" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (execute-kbd-macro (kbd "r"))
-           (and (equal (+workspace-current-name) "repos")
+           (and (equal (+workspace-current-name) "Repos")
                 (eq (get-buffer "*repos*") (window-buffer))
                 (progn (workbench/open-home) t)))'
 
@@ -108,7 +108,7 @@ test_files_frames() {
            (cl-labels ((remember (frame home directory file)
                          (with-selected-frame frame
                            (+workspace-switch home t)
-                           (+workspace-switch "files")
+                           (+workspace-switch "Files")
                            (workbench/open-files-full-frame directory file)
                            (workbench--files-track-point-now)
                            (+workspace-switch home)))
@@ -121,7 +121,7 @@ test_files_frames() {
                                     (goto-char (window-point window))
                                     (equal (dired-get-filename nil t) file))))))
                        (restore (frame home directory file)
-                         (with-selected-frame frame (+workspace-switch "files"))
+                         (with-selected-frame frame (+workspace-switch "Files"))
                          (let ((deadline (+ (float-time) 1.25))
                                restored)
                            (while (and (not (setq restored (restored-p frame directory file)))
@@ -171,7 +171,7 @@ test_files_frames() {
            (with-selected-frame frame
              (set-frame-parameter frame (quote workbench-files-position)
                                   (cons moved (expand-file-name "file.txt" moved)))
-             (+workspace-switch "files")
+             (+workspace-switch "Files")
              (while (and (not restored) (< (float-time) deadline))
                (accept-process-output nil 0.05)
                (with-current-buffer (window-buffer (frame-selected-window frame))
