@@ -158,12 +158,23 @@ Set to nil for text only. Browsing and ordinary opens never launch Office."
     (let ((file (expand-file-name name stage)))
       (and (file-regular-p file) (not (file-symlink-p file)) file))))
 
-(defun workbench-slides--start-import (file script request notify finish)
+(defun workbench-slides--make-stage (browser)
+  "Create a private directory with room for a BROWSER socket if needed."
+  ;; A Unix socket path can be limited to 104 bytes. Reserve 23 for
+  ;; the stage name and 45 for Chromium's random dir and SingletonSocket.
+  (let ((short (and browser (memq system-type '(gnu/linux darwin))
+                    (> (string-bytes (file-truename temporary-file-directory)) 35)
+                    (file-writable-p "/tmp")
+                    (/= 0 (logand #o1000 (or (file-modes "/tmp") 0))))))
+    (make-temp-file (if short "/tmp/workbench-slides-" "workbench-slides-") t)))
+
+(defun workbench-slides--start-import (file script request notify finish &optional browser)
   "Run SCRIPT with REQUEST in a private stage owned by this viewer.
+Use a short socket path for BROWSER exports.
 Notify before starting. Only the current request can pass its stage and
 reply to FINISH, which must adopt or discard the stage."
   (workbench-slides--cancel-open)
-  (if-let* ((stage (condition-case nil (make-temp-file "workbench-slides-" t)
+  (if-let* ((stage (condition-case nil (workbench-slides--make-stage browser)
                      (file-error nil))))
       (workbench-slides--submit-import stage file script request notify finish)
     (workbench-slides--import-error file (workbench-slides--stamp file) "storage" notify)))

@@ -22,6 +22,10 @@ validate the saved revision on both sides of the process boundary and release
 the stage on cancellation, replacement or close. Reuse the Office PDF reader
 and raster cache. Use PNG pages when Poppler is unavailable.
 
+Chromium creates a Unix socket below the private stage. When the configured
+temporary path is too long, only an approved browser export may use a
+short, private stage in sticky `/tmp`. The same viewer owns its cleanup.
+
 ## Consequences
 
 The normal path works offline and needs no project execution. An approved

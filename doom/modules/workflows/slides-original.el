@@ -115,7 +115,8 @@ a fixed explanation. Never automatically invoke a project or Office."
            (if (and current companion)
                (funcall fallback (or (plist-get result :error) "invalid"))
              (workbench-slides--import-error
-              file stamp (if current (plist-get result :error) "changed") notify))))))))
+              file stamp (if current (plist-get result :error) "changed") notify)))))
+     trusted)))
 
 (provide 'workbench-slides-original)
 ;;; slides-original.el ends here

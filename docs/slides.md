@@ -534,6 +534,17 @@ project's theme and a browser supported by Playwright. It looks for
 `@slidev/cli` 53.5.2, `@slidev/theme-default` and `playwright-chromium`.
 The renderer prefers PDF and uses numbered PNGs without Poppler.
 The temporary render is released when the deck is replaced or closed.
+If Emacs's temporary path is too long for Chromium's socket on Mac or
+Linux, the confirmed browser export uses an owner-only directory in
+`/tmp` when its sticky bit is set. Ordinary previews stay in Emacs's
+configured temporary directory.
+
+**If a trusted export stalls**, check for remote assets. Even Slidev's
+default tab icon can hold up a print on a restricted connection. For a
+deck you maintain, `favicon: "data:,"` in its opening front matter
+disables that fetch. Use local pictures and fonts too. If excluded slides
+leave gaps in the PNG numbers, use PDF. Workbench rejects incomplete
+number sequences to avoid presenting the wrong slide.
 
 To keep a reusable export, run one of these commands in a trusted,
 already installed project. The next ordinary open can use it directly.

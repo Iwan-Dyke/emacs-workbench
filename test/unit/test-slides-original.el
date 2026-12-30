@@ -175,6 +175,32 @@
         (should (equal "Slide 1" (plist-get (workbench-slides--page) :title)))
         (should-not (string-match-p "Hidden" (prin1-to-string workbench-slides--deck)))))))
 
+(ert-deftest slides-original/only-trusted-browser-jobs-need-a-short-private-directory ()
+  (skip-unless (and (memq system-type '(gnu/linux darwin))
+                    (file-writable-p "/tmp") (/= 0 (logand #o1000 (file-modes "/tmp")))))
+  (workbench-test-with-slide-source
+    (let ((temporary-file-directory
+           (file-name-as-directory (expand-file-name (make-string 80 ?x) root)))
+          stages)
+      (make-directory temporary-file-directory)
+      (with-temp-file pdf (insert "saved"))
+      (cl-letf (((symbol-function 'workbench-slides--worker)
+                 (lambda (_key _script request done dir)
+                   (push dir stages)
+                   (should (zerop (logand #o077 (file-modes dir))))
+                   (if (plist-get request :approved)
+                       (should (< (string-bytes (concat (file-truename dir)
+                                                       "/org.chromium.Chromium.XXXXXX/SingletonSocket"))
+                                  104))
+                     (should (file-in-directory-p dir temporary-file-directory))
+                     (funcall done '(:error "stale"))))))
+        (workbench-slides--show-saved file (workbench-slides--read-saved file))
+        (cl-letf (((symbol-function 'yes-or-no-p) #'always)) (workbench-slides-graphics))
+        (should (= (length stages) 2))
+        (should (file-directory-p workbench-slides--opening))
+        (workbench-slides--cancel-open)
+        (should-not (seq-some #'file-exists-p stages))))))
+
 (ert-deftest slides-original/cancelling-an-export-also-stops-the-installed-cli ()
   ;; A stub still needs to be a real process. A callback mock cannot tell
   ;; whether the exporter escaped Emacs's process group on delete-process.
