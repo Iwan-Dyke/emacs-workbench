@@ -141,7 +141,7 @@ prepare_environment() {
         "$REPO_ROOT/doom/"{init.el,config.el,packages.el,modules,fonts,themes,examples} "$DOOMDIR/" ||
         die "Cannot copy workbench configuration"
     mkdir -p "$HOME/.config/tools"
-    cp "$REPO_ROOT/tools/"{canvas_png.py,slide_library.py,slide_powerpoint.py,slide_pictures.py,slide_render.py} "$HOME/.config/tools/" ||
+    cp "$REPO_ROOT/tools/"{canvas_png.py,slide_*.py} "$HOME/.config/tools/" ||
         die "Cannot stage local presentation readers"
     cp "$REPO_ROOT/doom/profiles/"{personal.el,work.el} "$DOOMDIR/profiles/" ||
         die "Cannot copy workbench profiles"

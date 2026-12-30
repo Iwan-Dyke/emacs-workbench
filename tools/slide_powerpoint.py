@@ -20,6 +20,7 @@ from zipfile import BadZipFile, ZipFile
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from slide_pictures import Pictures, visible_picture
+import slide_drawing
 
 MAX_PAGES = 1500
 MAX_XML = 64 * 1024 * 1024
@@ -54,20 +55,24 @@ def paragraph_text(paragraph):
     return clean("".join(parts))
 
 
-def slide_text(slide, number, picture=None):
+def slide_text(slide, number, picture=None, bounds=None):
     """Take text from visible shapes and tables, never from notes or comments."""
     title = ""
     lines = []
     pictures = []
     page = {}
-    colour = slide.find("./{*}cSld/{*}bg/{*}bgPr/{*}solidFill/{*}srgbClr")
-    if colour is not None and not len(colour) and re.fullmatch(r"[0-9a-fA-F]{6}", colour.get("val", "")):
-        page["background"] = "#" + colour.get("val")
+    colour = slide_drawing.literal(slide.find("./{*}cSld/{*}bg/{*}bgPr"))
+    if colour:
+        page["background"] = colour
+    dimensions = slide_drawing.frame(bounds) if picture else None
+    drawing = [] if dimensions else None
+    if dimensions:
+        page["pageHeight"] = dimensions[1]
     if picture and slide.find("./{*}cSld/{*}bg/{*}bgPr/{*}blipFill") is not None:
         page["visualsOmitted"] = True
 
     def visit(node):
-        nonlocal title
+        nonlocal title, drawing
         for index, shape in enumerate(node):
             name = shape.tag.rsplit("}", 1)[-1]
             if name not in ("grpSp", "sp", "graphicFrame", "cxnSp", "pic"):
@@ -75,6 +80,8 @@ def slide_text(slide, number, picture=None):
             properties = shape.find("./*/{*}cNvPr")
             if properties is not None and properties.get("hidden", "").lower() in ("1", "true", "on"):
                 continue
+            if name != "sp":
+                drawing = None
             if name == "grpSp":
                 visit(shape)
                 continue
@@ -101,14 +108,32 @@ def slide_text(slide, number, picture=None):
                 if text:
                     parts.append(text)
             ph = shape.find("./{*}nvSpPr/{*}nvPr/{*}ph")
+            if drawing is not None:
+                box = slide_drawing.element(shape, parts, dimensions)
+                if box and len(drawing) < 64:
+                    drawing.append(box)
+                else:
+                    drawing = None
             if not title and ph is not None and ph.get("type") in ("title", "ctrTitle"):
                 title = " ".join(parts)
+                if dimensions and ph.get("type") == "ctrTitle":
+                    page["layout"] = "cover"
             else:
                 lines.extend(parts)
 
     tree = slide.find("./{*}cSld/{*}spTree")
     if tree is not None:
         visit(tree)
+    if drawing and not page.get("visualsOmitted"):
+        page["drawing"] = drawing
+        # On slides without a title placeholder a small section label often
+        # precedes the heading. Keep that label in the public text.
+        if not title:
+            top = [box for box in drawing if box["box"][1] < dimensions[1] / 3
+                   and "text" in box and len(box["text"]) <= 100]
+            if top:
+                title = max(top, key=lambda box: box["size"])["text"]
+                lines.remove(title)
     if not title and lines and len(lines[0]) <= 100:
         title = lines.pop(0)
     if pictures:
@@ -166,6 +191,7 @@ def read_package(path, pictures=None):
                     assets[name, rel.get("Id")] = target
 
         pages = []
+        drawing_budget = 2 * 1024 * 1024
         presentation = xml("ppt/presentation.xml")
         bounds = presentation.find("./{*}sldSz")
         order = presentation.findall("./{*}sldIdLst/{*}sldId")
@@ -186,7 +212,12 @@ def read_package(path, pictures=None):
                 key = visible_picture(shape, bounds, above)
                 return pictures.copy(archive, assets.get((rels, key), ""))
 
-            pages.append(slide_text(slide, len(pages) + 1, picture if pictures else None))
+            page = slide_text(slide, len(pages) + 1, picture if pictures else None, bounds)
+            if "drawing" in page and drawing_budget > 0:
+                drawing_budget -= len(json.dumps(page["drawing"]))
+            if drawing_budget <= 0:
+                page.pop("drawing", None)
+            pages.append(page)
         if not pages:
             raise DeckError("hidden")
         return pages, safe

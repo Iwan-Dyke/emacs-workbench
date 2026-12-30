@@ -69,15 +69,16 @@
               (cl-incf y leading)))))
       t)))
 
-(defun workbench-slides--unit (width height)
-  "Largest whole 16:9 unit fitting WIDTH and HEIGHT at up to 4K."
-  (min 240 (/ width 16) (/ height 9)))
+(defun workbench-slides--unit (width height &optional page-height)
+  "Fit a 1280-wide page in WIDTH and HEIGHT within the 4K backing budget."
+  (min 240 (/ width 16) (/ (* (min 2160 height) 80) (or page-height 720))))
 
 (defun workbench-slides--media-layout (page width height)
   "Fit PAGE inside WIDTH and HEIGHT. Return caption and picture cell dimensions.
 Use columns for a single image with prose and a grid for several pictures."
-  (let* ((unit (max 1 (workbench-slides--unit width height)))
-         (w (* unit 16)) (h (* unit 9))
+  (let* ((design (or (plist-get page :pageHeight) 720))
+         (unit (max 1 (workbench-slides--unit width height design)))
+         (w (* unit 16)) (h (/ (* unit design) 80))
          (count (length (plist-get page :pictures)))
          (cols (min count 2)) (rows (ceiling count 2))
          (words (not (string-blank-p (plist-get page :body))))
@@ -114,7 +115,7 @@ Use columns for a single image with prose and a grid for several pictures."
   (let* ((width (plist-get layout :caption-width))
          (height (plist-get layout :caption-height))
          (total (plist-get layout :width))
-         (k (if (and (eql density 2) (<= total 1920)) 2 1)))
+         (k (if (and (eql density 2) (<= total 1920) (<= height 1080)) 2 1)))
     (when (and (> height 0) (>= total 640)
                (cl-every (lambda (win) (workbench-canvas-available-p (window-frame win)))
                          (get-buffer-window-list (current-buffer) nil 'visible)))
@@ -174,13 +175,14 @@ Return the displayed Canvas or native image. Reuse PREVIOUS on resize."
         (setq workbench-slides--media (cons cookie pictures)))
       (or panel (car pictures)))))
 
-(defun workbench-slides--canvas (width height &optional density previous)
-  "Fit a private 16:9 Canvas in WIDTH and HEIGHT, limiting its backing to 4K."
-  (let ((unit (workbench-slides--unit width height)))
+(defun workbench-slides--canvas (width height &optional density previous page-height)
+  "Fit a private Canvas in WIDTH and HEIGHT. Default to a 16:9 page."
+  (let* ((unit (workbench-slides--unit width height page-height))
+         (w (* unit 16)) (h (/ (* unit (or page-height 720)) 80)))
     (when (>= unit 40)
-      (if (and (eql density 2) (<= unit 120))
-          (workbench-canvas-image previous (* 16 unit) (* 9 unit) 2 t)
-        (workbench-canvas-image previous (* 16 unit) (* 9 unit))))))
+      (if (and (eql density 2) (<= w 1920) (<= h 1080))
+          (workbench-canvas-image previous w h 2 t)
+        (workbench-canvas-image previous w h)))))
 
 (defun workbench-slides--place (image text width height)
   "Centre IMAGE over its alternate TEXT within WIDTH and HEIGHT."
@@ -208,7 +210,8 @@ Return nil without partial artwork when a layout or image cannot be drawn."
          ((plist-get page :pictures) (workbench-slides--show-media page text geometry previous))
          (file (workbench-slides--place (workbench-slides--native-image file width height)
                                         text width height))
-         (t (when-let* ((image (workbench-slides--canvas width height (car rest) previous))
+         (t (when-let* ((image (workbench-slides--canvas width height (car rest) previous
+                                                         (plist-get page :pageHeight)))
                         ((workbench-slides--paint (workbench-canvas-image-surface image) deck index)))
               (workbench-slides--place image text width height))))
       (error nil))))

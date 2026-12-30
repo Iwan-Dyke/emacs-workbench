@@ -10,6 +10,8 @@
          (expand-file-name "slides-art" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-charts
          (expand-file-name "slides-charts" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-preview
+         (expand-file-name "slides-preview" (file-name-directory (macroexp-file-name))))
 
 (defun workbench-slides--statement (brush title body compact motif dawn)
   "Set a statement opposite the selected illustration, or full width with none."
@@ -151,20 +153,6 @@
       (workbench-canvas-label-at brush 1 line 160 (+ y 94) 960 :muted 'centre)
       (setq y (+ y leading)))))
 
-(defun workbench-slides--reading (brush title body compact)
-  "Typeset extracted text literally, preserving each paragraph and its order."
-  (when (> (+ (length title) (length body)) 1400) (throw 'text nil))
-  (workbench-slides--heading brush title compact)
-  (let* ((lines (cl-loop for paragraph in (split-string body "\n" t)
-                         append (workbench-slides--lines brush 1 paragraph 1084)))
-         (leading (if compact 42 54))
-         (height (* leading (length lines))))
-    (when (> height 420) (throw 'text nil))
-    (when lines
-      (workbench-canvas-box brush 80 223 4 height :blue 2)
-      (cl-loop for line in lines for y from (+ 223 (/ leading 2)) by leading
-               do (workbench-canvas-label-at brush 1 line 110 y 1084 :fg)))))
-
 (defun workbench-slides--mixed (brush blocks compact)
   "Lay out public prose and code BLOCKS in order. Never wrap a code line."
   (let* ((unit (workbench-canvas-brush-scale brush))
@@ -199,6 +187,21 @@
              (when (> y 646) (throw 'text nil))))))
       (when (> y 646) (throw 'text nil)))))
 
+(defun workbench-slides--folio (brush deck index pages)
+  "Add the Workbench deck title and progress indicator."
+  (workbench-canvas-path brush :accent
+    [[80 73] [92 50] [101 50] [89 73]]
+    [[95 73] [107 50] [116 50] [104 73]])
+  (let ((label (workbench-slides--balance
+                brush 0 (upcase (plist-get deck :title)) 600)))
+    (when (> (length label) 2) (throw 'text nil))
+    (cl-loop for line in label for y from (if (cdr label) 41 61) by 26
+             do (workbench-canvas-label-at brush 0 line 129 y 600 :muted)))
+  (workbench-canvas-box brush 80 665 1000 3 :line)
+  (workbench-canvas-box brush 80 665 (/ (* 1000 (1+ index)) (length pages)) 3 :accent)
+  (workbench-canvas-label-at brush 0 (format "%02d  /  %02d" (1+ index) (length pages))
+                             1085 664 115 :fg 'right))
+
 (defun workbench-slides--paint-page (surface deck index compact)
   (catch 'text
     (let* ((pages (plist-get deck :slides))
@@ -231,7 +234,7 @@
         (throw 'text nil))
       (fillarray (workbench-canvas-surface-vec surface) (plist-get (workbench-canvas-brush-colours brush) :bg))
       (cond
-       (office (workbench-slides--reading brush title body compact))
+       (office (workbench-slides--office-reading brush slide compact))
        ((plist-get slide :blocks)
         (workbench-slides--heading brush title compact)
         (workbench-slides--mixed brush (plist-get slide :blocks) compact))
@@ -262,23 +265,13 @@
               (code (workbench-slides--code brush code (plist-get slide :focus)))
               (figures (workbench-slides--totals brush figures))
               (t (workbench-slides--points brush body compact (plist-get slide :choices))))))
-      (workbench-canvas-path brush :accent
-        [[80 73] [92 50] [101 50] [89 73]]
-        [[95 73] [107 50] [116 50] [104 73]])
-      (let ((label (workbench-slides--balance
-                    brush 0 (if office "POWERPOINT   /   TEXT PREVIEW" (upcase (plist-get deck :title))) 600)))
-        (when (> (length label) 2) (throw 'text nil))
-        (cl-loop for line in label for y from (if (cdr label) 41 61) by 26
-                 do (workbench-canvas-label-at brush 0 line 129 y 600 :muted)))
-      (workbench-canvas-box brush 80 665 1000 3 :line)
-      (workbench-canvas-box brush 80 665 (/ (* 1000 (1+ index)) (length pages)) 3 :accent)
-      (workbench-canvas-label-at brush 0 (format "%02d  /  %02d" (1+ index) (length pages))
-                                 1085 664 115 :fg 'right)
+      (unless office (workbench-slides--folio brush deck index pages))
       t)))
 
 (defun workbench-slides--paint (surface deck index)
   "Try large type, then the original layout, then request native text."
-  (or (workbench-slides--paint-page surface deck index nil)
+  (or (workbench-slides--draw-objects surface (aref (plist-get deck :slides) index))
+      (workbench-slides--paint-page surface deck index nil)
       (workbench-slides--paint-page surface deck index t)))
 
 (provide 'workbench-slides-canvas)

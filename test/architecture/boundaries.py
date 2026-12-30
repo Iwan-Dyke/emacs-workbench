@@ -190,7 +190,7 @@ check("slides-markdown", allow=(workflow("slides-content"), workflow("slides-mar
 check("slides-source", allow=(workflow("slides-content"), workflow("slides-markdown-page"), workflow("slides-markdown")))
 check("slides-stage", forbid=("slides", "slides-viewer", "slides-library", "slides-powerpoint",
                              "slides-original", "slides-import"))
-for module in ("slides-typeset", "slides-charts"):
+for module in ("slides-typeset", "slides-charts", "slides-preview"):
     check(module, forbid=("slides", "slides-canvas", "slides-library"))
 check("slides-export", forbid=("slides", "slides-viewer", "slides-library", "slides-powerpoint", "knot-reader"))
 slide_io = {"tools/async-eval.el", "tools/display.el"}

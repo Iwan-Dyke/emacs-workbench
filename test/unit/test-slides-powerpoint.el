@@ -444,6 +444,31 @@
               ((symbol-function 'workbench-slides--table) (lambda (&rest _) (ert-fail "Inferred table"))))
       (should (workbench-slides--paint surface deck 0)))))
 
+(ert-deftest slides-ppt/retains-source-ratio-with-a-bounded-retina-backing ()
+  (cl-letf (((symbol-function 'workbench-canvas-image)
+             (lambda (_ w h &optional density _) (list w h density))))
+    (should (equal '(960 720 2) (workbench-slides--canvas 1300 720 2 nil 960)))
+    (should (equal '(1920 1440 nil) (workbench-slides--canvas 1920 1600 2 nil 960)))
+    (should (equal '(2880 2160 nil) (workbench-slides--canvas 5000 4000 2 nil 960)))))
+
+(ert-deftest slides-ppt/uses-real-objects-and-declines-a-clipped-label ()
+  (let* ((surface (workbench-canvas-make-surface 640 360))
+         (pixels (workbench-canvas-surface-vec surface))
+         (page (list :title "Battery" :body "72%" :background "#073934"
+                     :drawing [(:box [600 100 50 200] :fill "#BCE575" :kind "rect")
+                               (:box [80 100 400 60] :ink "#F3FAE7" :size 40 :text "72%")]))
+         (deck (list :powerpoint t :slides (vector page))))
+    (should (workbench-slides--paint surface deck 0))
+    (should (= #xffbce575 (aref pixels (+ (* 640 60) 302))))
+    (should (= #xff073934 (aref pixels (+ (* 640 60) 330))))
+    (should (seq-contains-p pixels #xfff3fae7))
+    ;; A failed drawing must be fully erased before the readable fallback.
+    (setf (plist-get page :drawing)
+          [(:box [600 100 50 200] :fill "#000001" :kind "rect")
+           (:box [80 100 10 60] :size 40 :text "Never clip this")])
+    (should (workbench-slides--paint surface deck 0))
+    (should-not (seq-contains-p pixels #xff000001))))
+
 (ert-deftest slide-library/dired-can-open-a-local-powerpoint-at-point ()
   (workbench-test-with-temp-dir dir
     (let ((file (expand-file-name "Rail.PPTX" dir)) opened)

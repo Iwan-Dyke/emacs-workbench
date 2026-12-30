@@ -321,6 +321,50 @@ class Slides(unittest.TestCase):
                 with self.assertRaisesRegex(powerpoint.DeckError, "trust"):
                     powerpoint.prepare(legacy, self.output, True)
 
+    def test_preview_keeps_positioned_text_and_bars_without_office(self):
+        bounds = powerpoint.ET.fromstring('<size cx="12192000" cy="6858000"/>')
+        shape = """<sp><spPr>
+            <xfrm><off x="952500" y="476250"/><ext cx="3810000" cy="952500"/></xfrm>
+            <prstGeom prst="rect"/><solidFill><srgbClr val="215057"/></solidFill></spPr>
+            <txBody><p><pPr><defRPr sz="3600" b="1">
+            <solidFill><srgbClr val="BCE575"/></solidFill></defRPr></pPr>
+            <r><t>72%</t></r></p></txBody></sp>"""
+        bar = """<sp><spPr><xfrm><off x="5715000" y="952500"/>
+            <ext cx="476250" cy="1905000"/></xfrm><prstGeom prst="rect"/>
+            <solidFill><srgbClr val="68D1C1"/></solidFill></spPr></sp>"""
+        hidden = '<sp><nvSpPr><cNvPr hidden="1"/></nvSpPr><txBody><p><t>secret</t></p></txBody></sp>'
+
+        def page(shapes):
+            slide = powerpoint.ET.fromstring(f"<sld><cSld><spTree>{shapes}</spTree></cSld></sld>")
+            return powerpoint.slide_text(slide, 1, self.fail, bounds)
+
+        result = page(shape + hidden + bar)
+        self.assertNotIn("secret", repr(result))
+        label, block = result["drawing"]
+        self.assertEqual((label["box"], label["size"], label["bold"]), ([100, 50, 400, 100], 48, True))
+        self.assertEqual((label["text"], label["ink"]), ("72%", "#BCE575"))
+        self.assertEqual((block["box"], block["fill"]), ([600, 100, 50, 200], "#68D1C1"))
+        heading = page(shape.replace("72%", "Summary").replace("3600", "1500") +
+                       shape.replace("72%", "Capacity").replace('y="476250"', 'y="1905000"'))
+        self.assertEqual((heading["title"], heading["body"]), ("Capacity", "Summary"))
+        for unsupported in (bar.replace("<xfrm>", '<xfrm rot="60000">'),
+                            bar.replace("68D1C1", "invalid"), bar * 100, "<grpSp/>"):
+            partial = page(shape + unsupported)
+            self.assertNotIn("drawing", partial)
+            self.assertEqual(partial["title"], "72%")
+
+    def test_cover_keeps_subtitle_and_source_aspect(self):
+        slide = powerpoint.ET.fromstring("""<sld><cSld><spTree>
+            <sp><nvSpPr><nvPr><ph type="ctrTitle"/></nvPr></nvSpPr><p><t>Service</t></p></sp>
+            <sp><nvSpPr><nvPr><ph type="subTitle"/></nvPr></nvSpPr><p><t>June</t></p></sp>
+            </spTree></cSld></sld>""")
+        size = powerpoint.ET.fromstring('<size cx="9144000" cy="6858000"/>')
+        result = powerpoint.slide_text(slide, 1, self.fail, size)
+        self.assertEqual((result["layout"], result["pageHeight"], result["body"]), ("cover", 960, "June"))
+        self.assertNotIn("drawing", result)
+        size.set("cx", "0")
+        self.assertNotIn("pageHeight", powerpoint.slide_text(slide, 1, self.fail, size))
+
     def test_embedded_preview_uses_only_visible_slide_pictures_without_office(self):
         png = chart_png()
         presentation(self.source, picture=png)
