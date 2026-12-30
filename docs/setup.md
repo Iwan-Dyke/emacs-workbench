@@ -81,7 +81,8 @@ explicit next step across restarts, use [Resume](project-links.md#personal-home)
 | [Chiasmus and Trace](code-maps.md#set-up-the-local-reader) | With Node.js 22+, npm, Python 3, Make and a C++ compiler, open `SPC c g` and press `S` to confirm setup. The shell equivalent is `workbench setup-trace`. Sharing can stay off. |
 | [Team delivery](delivery.md#set-up-a-real-plan) | Configure Jira CLI, then set the project, user and status mappings for Work. Try `just demo-delivery` with the [graphical test prerequisites](testing-strategy.md#doom-behaviour-tests) before connecting an account. |
 | [KNOT](knot.md#setup) | Connect a local KNOT checkout and dataset. Access is opt-in. |
-| [Slides](slides.md#slide-library) | Python 3.8+ scans folders and reads modern PowerPoint text. Org and Slidev open directly in Emacs. LibreOffice and Poppler add trusted PowerPoint graphics and thumbnails. |
+| [Slides](slides.md#slide-library) | Python 3.8+ scans folders and reads modern PowerPoint files. Org and Slidev have built-in previews. For original layouts, keep [numbered PNGs or a PDF](slides.md#keep-the-original-layout) beside the source. PDFs require Poppler. |
+| [Render a trusted deck](slides.md#viewing-options) | Use `g` in graphical Emacs. PowerPoint needs LibreOffice and Poppler. [Slidev](slides.md#render-a-trusted-slidev-project) needs Node, the installed CLI, the project's dependencies and a Playwright browser. |
 | [Web](project-links.md#web-search) | EWW needs libxml2 and does not run JavaScript. Work search requires an approved provider and confirmation. |
 | [Markdown and diagrams](workflows.md#diagrams-and-markdown) | Pandoc renders Markdown. The optional Mermaid filter lives at `$XDG_CONFIG_HOME/pandoc/mermaid.lua`, usually under `~/.config`. Rendering Mermaid diagrams requires `mmdc`. |
 

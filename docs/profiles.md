@@ -107,9 +107,10 @@ and icons. Slides and image previews retain their original colours.
 Type `terminal` for text rows and keyboard hints even in a desktop window.
 
 Terminal uses text for PACE, the KNOT graph, slide titles and available
-slide text. It skips automatic media previews, thumbnail jobs and Office
-rendering. A picture-only deck needs a graphical view to see the artwork.
-Switch to Graphical and use `g` to request a [trusted PowerPoint preview](slides.md).
+slide text. It skips automatic media previews, thumbnail jobs and trusted
+renders. To see the artwork, switch to Graphical and reopen the deck with
+`RET` to use a [saved export](slides.md#keep-the-original-layout). Use `g`
+to request a [one-time Slidev or PowerPoint render](slides.md#viewing-options).
 Explicit file visits, exports and web image choices remain yours.
 
 ### Run inside a terminal
