@@ -69,6 +69,12 @@ def visible_picture(shape, bounds, above):
     geometry = props.find("./{*}prstGeom")
     if geometry is not None and geometry.get("prst") != "rect":
         return None
+    if unobscured(props, bounds, above):
+        return next((v for k, v in blip.items() if k.endswith("}embed")), None)
+
+
+def unobscured(props, bounds, above):
+    """Verify a picture or chart rectangle is inside the slide and uncovered."""
     rect = rectangle(props)
     if rect is None or bounds is None:
         return None
@@ -85,7 +91,7 @@ def visible_picture(shape, bounds, above):
         if front is None or (front[0] < right and front[1] < bottom
                              and front[2] > x and front[3] > y):
             return None
-    return next((v for k, v in blip.items() if k.endswith("}embed")), None)
+    return True
 
 
 class Pictures:

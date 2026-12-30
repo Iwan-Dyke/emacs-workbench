@@ -1,6 +1,6 @@
-;;; workflows/slides-canvas.el --- 16:9 presentation layouts -*- lexical-binding: t; -*-
+;;; workflows/slides-canvas.el --- Presentation layouts -*- lexical-binding: t; -*-
 
-;; Measure in backing pixels on a 1280 by 720 design grid. Dense slides
+;; Measure in backing pixels on a 1280-wide design grid. Dense slides
 ;; and unsupported glyphs go to the native reader instead of disappearing.
 (require 'workbench-canvas-type
          (expand-file-name "../tools/canvas-type" (file-name-directory (macroexp-file-name))))
@@ -234,6 +234,9 @@
         (throw 'text nil))
       (fillarray (workbench-canvas-surface-vec surface) (plist-get (workbench-canvas-brush-colours brush) :bg))
       (cond
+       ((and office (plist-get slide :chart))
+        (workbench-slides--heading brush title compact)
+        (workbench-slides--stored-chart brush (plist-get slide :chart)))
        (office (workbench-slides--office-reading brush slide compact))
        ((plist-get slide :blocks)
         (workbench-slides--heading brush title compact)

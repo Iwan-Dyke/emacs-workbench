@@ -451,6 +451,21 @@
     (should (equal '(1920 1440 nil) (workbench-slides--canvas 1920 1600 2 nil 960)))
     (should (equal '(2880 2160 nil) (workbench-slides--canvas 5000 4000 2 nil 960)))))
 
+(ert-deftest slides-ppt/actual-cached-columns-have-proportional-bars-and-visible-labels ()
+  (let* ((surface (workbench-canvas-make-surface 640 480))
+         (page '(:title "Journeys" :pageHeight 960 :body "Entries\nApril  2\nMay  4"
+                 :chart (:name "Entries" :direction "col" :points [["April" "2"] ["May" "4"]])))
+         (deck (list :powerpoint t :slides (vector page))) heights labels)
+    (cl-letf (((symbol-function 'workbench-canvas-label-at)
+               (lambda (_ _ value &rest _) (push value labels)))
+              ((symbol-function 'workbench-canvas-box)
+               (lambda (_ _ _ _ height _ &rest _) (when (> height 10) (push height heights)))))
+      (should (workbench-slides--paint surface deck 0))
+      (dolist (label '("Journeys" "Entries" "Stored values" "April" "2" "May" "4"))
+        (should (member label labels)))
+      (should (length= heights 2))
+      (should (= (car heights) (* 2 (cadr heights)))))))
+
 (ert-deftest slides-ppt/uses-real-objects-and-declines-a-clipped-label ()
   (let* ((surface (workbench-canvas-make-surface 640 360))
          (pixels (workbench-canvas-surface-vec surface))

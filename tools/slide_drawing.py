@@ -73,3 +73,59 @@ def element(shape, parts, dimensions):
     result.update(text=parts[0], size=size, ink=literal(style) or literal(default),
                   bold=style.get("b") in ("1", "true"), align=align, anchor=anchor)
     return result
+
+
+def _points(parent, kind):
+    """Read an entire indexed cache or literal list. Never read its formula."""
+    if parent is None:
+        return []
+    cache = parent.find(f"./{{*}}{kind}Ref/{{*}}{kind}Cache")
+    if cache is None:
+        cache = parent.find(f"./{{*}}{kind}Lit")
+    if cache is None or cache.findtext("./{*}formatCode", "General") != "General":
+        return []
+    count = cache.find("./{*}ptCount")
+    points = cache.findall("./{*}pt")
+    if not 1 <= len(points) <= 6 or count is None or count.get("val") != str(len(points)):
+        return []
+    values = {pt.get("idx"): pt.findtext("./{*}v", "").strip() for pt in points}
+    ordered = [values.get(str(i), "") for i in range(len(points))]
+    return ordered if all(v and len(v) <= 40 and v.isprintable() for v in ordered) else []
+
+
+def chart(root):
+    """Read a simple, visible bar or column series, never the source workbook.
+    Reject mixed, filtered, partial, scaled and specially formatted data.
+    """
+    plot = root.find("./{*}chart/{*}plotArea")
+    if plot is None or any(item.tag.split("}")[-1] in
+                           {"extLst", "dispUnits", "logBase", "numFmt", "min", "max", "title",
+                            "dPt", "dLbls", "trendline", "errBars"} for item in root.iter()):
+        return
+    charts = [child for child in plot if child.tag.endswith("Chart")]
+    if len(charts) != 1 or charts[0].tag.split("}")[-1] != "barChart":
+        return
+    bar = charts[0]
+    grouping = bar.find("./{*}grouping")
+    direction = bar.find("./{*}barDir")
+    if ((grouping is not None and grouping.get("val") not in ("clustered", "standard"))
+            or direction is None or direction.get("val") not in ("col", "bar")):
+        return
+    series = bar.findall("./{*}ser")
+    if len(series) != 1:
+        return
+    categories = _points(series[0].find("./{*}cat"), "str")
+    values = _points(series[0].find("./{*}val"), "num")
+    if (not categories or len(categories) != len(values)
+            or any(not re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,6})?", value) for value in values)
+            or not any(float(value) for value in values)):
+        return
+    label = series[0].find("./{*}tx")
+    name = ""
+    if label is not None:
+        titles = _points(label, "str")
+        name = titles[0] if len(titles) == 1 else label.findtext("./{*}v", "").strip()
+        if not name or len(name) > 60 or not name.isprintable():
+            return
+    return dict(name=name, direction=direction.get("val"),
+                points=[[key, value] for key, value in zip(categories, values)])

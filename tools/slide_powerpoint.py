@@ -14,12 +14,13 @@ import sys
 import tempfile
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
+import zlib
 
 # -IS excludes both the deck and the installed script directory. Only the
 # latter owns code used by this worker.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from slide_pictures import Pictures, visible_picture
+from slide_pictures import Pictures, unobscured, visible_picture
 import slide_drawing
 
 MAX_PAGES = 1500
@@ -55,7 +56,7 @@ def paragraph_text(paragraph):
     return clean("".join(parts))
 
 
-def slide_text(slide, number, picture=None, bounds=None):
+def slide_text(slide, number, picture=None, bounds=None, chart=None):
     """Take text from visible shapes and tables, never from notes or comments."""
     title = ""
     lines = []
@@ -98,9 +99,15 @@ def slide_text(slide, number, picture=None, bounds=None):
                 continue
             # Charts, SmartArt and picture fills can be the entire content
             # below a heading. Tables use the same frame but have readable text.
-            if picture and ((name == "graphicFrame" and
-                             shape.find("./{*}graphic/{*}graphicData/{*}tbl") is None)
-                            or shape.find("./{*}spPr/{*}blipFill") is not None):
+            if (picture and name == "graphicFrame"
+                    and shape.find("./{*}graphic/{*}graphicData/{*}tbl") is None):
+                series = (chart and node is tree and len(tree) <= 512 and "chart" not in page
+                          and unobscured(shape, bounds, tree[index+1:]) and chart(shape))
+                if series:
+                    page["chart"] = series
+                else:
+                    page["visualsOmitted"] = True
+            if picture and shape.find("./{*}spPr/{*}blipFill") is not None:
                 page["visualsOmitted"] = True
             parts = []
             for paragraph in shape.iterfind(".//{*}p"):
@@ -136,6 +143,12 @@ def slide_text(slide, number, picture=None, bounds=None):
                 lines.remove(title)
     if not title and lines and len(lines[0]) <= 100:
         title = lines.pop(0)
+    if "chart" in page:
+        series = page["chart"]
+        if pictures or lines or page.get("visualsOmitted"):
+            del page["chart"]
+        lines.append("Stored chart values" + (" · " + series["name"] if series["name"] else ""))
+        lines.extend("  ".join(pair) for pair in series["points"])
     if pictures:
         page["pictures"] = pictures
         if not title and not lines:
@@ -153,13 +166,19 @@ def read_package(path, pictures=None):
                 or len(entries) != len(set(archive.namelist()))):
             raise DeckError("limits")
         budget = MAX_XML
+        chart_budget = 2 * 1024 * 1024
 
-        def xml(name):
-            nonlocal budget
+        def xml(name, optional=False):
+            nonlocal budget, chart_budget
             size = archive.getinfo(name).file_size
-            budget -= size
-            if size > 8 * 1024 * 1024 or budget < 0:
-                raise DeckError("limits")
+            if optional:
+                if size > min(chart_budget, 192 * 1024):
+                    raise DeckError("limits")
+                chart_budget -= size
+            else:
+                budget -= size
+                if size > 8 * 1024 * 1024 or budget < 0:
+                    raise DeckError("limits")
             data = archive.read(name)
             # Also detect UTF-16/32 declarations before parsing Office XML.
             declarations = data.replace(b"\0", b"").upper()
@@ -187,8 +206,8 @@ def read_package(path, pictures=None):
                 elif name == "ppt/_rels/presentation.xml.rels" and kind == "slide":
                     targets[rel.attrib["Id"]] = posixpath.normpath(
                         posixpath.join("/ppt", target)).lstrip("/")
-                elif pictures and kind == "image" and rel.get("Id"):
-                    assets[name, rel.get("Id")] = target
+                elif pictures and kind in ("image", "chart") and rel.get("Id"):
+                    assets[name, kind, rel.get("Id")] = target
 
         pages = []
         drawing_budget = 2 * 1024 * 1024
@@ -210,9 +229,23 @@ def read_package(path, pictures=None):
 
             def picture(shape, above):
                 key = visible_picture(shape, bounds, above)
-                return pictures.copy(archive, assets.get((rels, key), ""))
+                return pictures.copy(archive, assets.get((rels, "image", key), ""))
 
-            page = slide_text(slide, len(pages) + 1, picture if pictures else None, bounds)
+            def chart(shape):
+                link = shape.find("./{*}graphic/{*}graphicData/{*}chart")
+                if link is None or not safe:
+                    return
+                key = next((v for k, v in link.items() if k.endswith("}id")), None)
+                target = assets.get((rels, "chart", key), "")
+                match = re.fullmatch(r"(?:\.\./|/ppt/)(charts/chart[0-9]+\.xml)", target)
+                if match:
+                    try:
+                        return slide_drawing.chart(xml("ppt/" + match[1], optional=True))
+                    except (LookupError, DeckError, ET.ParseError, BadZipFile,
+                            OSError, RuntimeError, ValueError, zlib.error):
+                        return  # Optional artwork must never cost the readable slide.
+
+            page = slide_text(slide, len(pages) + 1, picture if pictures else None, bounds, chart)
             if "drawing" in page and drawing_budget > 0:
                 drawing_budget -= len(json.dumps(page["drawing"]))
             if drawing_budget <= 0:
@@ -350,6 +383,7 @@ if __name__ == "__main__":
                          request.get("pictures"))
     except DeckError as exc:
         result = {"error": str(exc)}
-    except (BadZipFile, ET.ParseError, ValueError, TypeError, RuntimeError, LookupError, OSError):
+    except (BadZipFile, ET.ParseError, ValueError, TypeError, RuntimeError, LookupError,
+            OSError, zlib.error):
         result = {"error": "invalid"}
     json.dump(result, sys.stdout, separators=(",", ":"))

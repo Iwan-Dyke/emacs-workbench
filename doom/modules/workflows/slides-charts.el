@@ -104,6 +104,33 @@ Reject malformed or extra rows rather than silently dropping information."
                                    (if (= n max-value) :accent :blue))
              (workbench-slides--label brush 4 value 1050 y 146 :fg 'right))))
 
+(defun workbench-slides--stored-chart (brush chart)
+  "Draw the complete stored series from CHART. Never interpret slide prose."
+  (let* ((pairs (plist-get chart :points))
+         (name (plist-get chart :name))
+         (rows (mapcar (lambda (pair) (cons (aref pair 0) (aref pair 1))) pairs))
+         (header (list name "Stored values")))
+    (if (equal (plist-get chart :direction) "bar")
+        (workbench-slides--chart brush rows header)
+      (let* ((height (/ (workbench-canvas-surface-height (workbench-canvas-brush-surface brush))
+                        (workbench-canvas-brush-scale brush)))
+             (bottom (- height 110)) (step (/ 1120.0 (length rows)))
+             (width (min 176 (* step 0.52)))
+             (peak (cl-loop for (_ . n) in rows maximize (string-to-number n))))
+        (workbench-slides--label brush 0 name 80 245 820 :muted)
+        (workbench-slides--label brush 0 (cadr header) 910 245 290 :muted 'right)
+        (workbench-canvas-box brush 80 273 1120 2 :line)
+        (cl-loop for (label . value) in rows for i from 0
+                 for x = (+ 80 (* i step))
+                 for h = (* (- bottom 350) (/ (float (string-to-number value)) peak))
+                 do (unless (zerop h)
+                      (workbench-canvas-box brush (+ x (/ (- step width) 2)) (- bottom h)
+                                            width h :blue))
+                 (workbench-slides--label brush 4 value x (- bottom h 35) step :fg 'centre)
+                 (workbench-slides--label brush 1 label (+ x 6) (+ bottom 41)
+                                          (- step 12) :fg 'centre))
+        (workbench-canvas-box brush 80 bottom 1120 2 :line)))))
+
 (defun workbench-slides--trend (brush rows header)
   "Plot a zero-based series in source order with every point labelled."
   (unless (<= 2 (length rows) 8) (throw 'text nil))

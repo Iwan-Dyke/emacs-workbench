@@ -421,6 +421,52 @@ class Slides(unittest.TestCase):
         self.assertNotIn("visualsOmitted", table)
         self.assertEqual(table["body"], "45")
 
+    def test_only_preview_complete_visible_local_chart_values(self):
+        self.source.parent.mkdir()
+        chart = """<chartSpace><chart><plotArea><barChart><barDir val="col"/>
+            <grouping val="clustered"/><ser><tx><v>Entries</v></tx>
+            <cat><strRef><f>private sheet</f><strCache><ptCount val="2"/>
+            <pt idx="1"><v>May</v></pt><pt idx="0"><v>April</v></pt></strCache></strRef></cat>
+            <val><numRef><f>private values</f><numCache><formatCode>General</formatCode>
+            <ptCount val="2"/><pt idx="0"><v>2</v></pt><pt idx="1"><v>7</v></pt>
+            </numCache></numRef></val></ser></barChart></plotArea></chart></chartSpace>"""
+
+        def preview(data=chart, target="../charts/chart1.xml", overlay="", hidden=False):
+            with ZipFile(self.source, "w") as deck:
+                deck.writestr("ppt/presentation.xml", f"""<presentation xmlns:r="{REL}">
+                  <sldIdLst><sldId r:id="A"/></sldIdLst><sldSz cx="12192000" cy="6858000"/></presentation>""")
+                deck.writestr("ppt/_rels/presentation.xml.rels", f"""<Relationships>
+                  <Relationship Id="A" Type="{REL}/slide" Target="slides/slide1.xml"/></Relationships>""")
+                deck.writestr("ppt/slides/_rels/slide1.xml.rels", f"""<Relationships>
+                  <Relationship Id="B" Type="{REL}/chart" Target="{target}"/></Relationships>""")
+                deck.writestr("ppt/slides/slide1.xml", f"""<sld xmlns:r="{REL}"><cSld><spTree>
+                  <sp><nvSpPr><nvPr><ph type="title"/></nvPr></nvSpPr><p><t>Footfall</t></p></sp>
+                  <graphicFrame><nvGraphicFramePr><cNvPr hidden="{int(hidden)}"/></nvGraphicFramePr>
+                  <xfrm><off x="0" y="1000000"/><ext cx="8000000" cy="4000000"/></xfrm>
+                  <graphic><graphicData><chart r:id="B"/></graphicData></graphic>
+                  </graphicFrame>{overlay}</spTree></cSld></sld>""")
+                deck.writestr("ppt/charts/chart1.xml", data)
+            return powerpoint.prepare(self.source, self.output, pictures=True)["slides"][0]
+
+        with patch.object(powerpoint, "render", side_effect=AssertionError):
+            page = preview()
+            self.assertEqual(page["chart"]["points"], [["April", "2"], ["May", "7"]])
+            self.assertEqual(page["chart"]["name"], "Entries")
+            self.assertIn("May", page["body"])
+            self.assertNotIn("private", repr(page))
+            for rejected in [preview(chart.replace("General", "0%")), preview("bad XML"),
+                             preview('<?xml version="1.0" encoding="unsupported"?>' + chart),
+                             preview(" " * (192 * 1024) + chart),
+                             preview(chart.replace("idx=\"1\"", "idx=\"0\"")),
+                             preview(chart.replace("<ser>", "<ser/><ser>")),
+                             preview(chart.replace("clustered", "stacked")),
+                             preview(target="https://example.invalid/chart1.xml"),
+                             preview(target="../notesSlides/notesSlide1.xml"),
+                             preview(overlay="<sp/>"), preview(hidden=True)]:
+                self.assertEqual(rejected["title"], "Footfall")
+                self.assertNotIn("April", repr(rejected))
+                self.assertNotIn("chart", rejected)
+
     def test_jpeg_header_and_total_picture_budget(self):
         # APP0 and a progressive frame, with dimensions in height/width order.
         header = bytes.fromhex("ffd8 ffe0 0004 0000 ffc2 000b 08 00c0 0140 01 011100 ffda 0008 010100003f00 00 ffd9")
