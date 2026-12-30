@@ -106,9 +106,22 @@ For large text replacements over 2 MiB, reopen the file explicitly.
 
 ### Local PowerPoints
 
-Press **`RET`** to read a modern PowerPoint immediately. In graphical Emacs
-the preview includes text, tables and supported embedded pictures. Workbench
-fits them to the pane. A slide made from one picture can fill the viewer.
+Press **`RET`** to read a modern PowerPoint. If there is no matching export,
+Workbench builds a local preview without starting Office. It uses the
+slide dimensions, solid colours, visible text and supported embedded pictures.
+A slide made from one picture can fill the viewer.
+
+Simple text boxes, rectangles and circles can stay in their original
+positions. If the drawing is too complex or a label would clip, the viewer
+reflows the text. Short rectangular tables keep their rows and columns,
+including empty cells. Large or merged tables use the text reader.
+
+**Stored values** identifies data saved inside a PowerPoint chart.
+The preview supports a single visible bar or column series of up to six
+non-negative values with complete category labels and general number
+formatting. It never opens or refreshes the spreadsheet. The saved data can
+be out of date. Check the original before relying on it. Unsupported
+charts, diagrams and image fills may need a saved export or `g`.
 
 Return and keypad Enter both open the selected file. Opening and failure
 messages name the requested deck. If a sync changes a PowerPoint while
@@ -175,7 +188,7 @@ Keep synced files locally available for offline use.
 
 | Viewer label | What you see |
 | --- | --- |
-| **PPT preview** | Workbench's arrangement of local text and embedded images. No Office process runs. |
+| **PPT preview** | A local rendering of supported text, shapes, charts, tables and images. No Office process runs. |
 | **PPT text** | Extracted words in slide order. Press `?` for the reason or `v` to leave a manual text view. |
 | **PPT** | A static page from an approved LibreOffice conversion. The same PDF supplies thumbnails. |
 | **Markdown preview** or **Simplified** | Workbench reads public content locally. `?` explains omitted elements. |
@@ -206,8 +219,8 @@ fails, keep browsing by title or fold and reopen the deck to retry.
   JPEGs per slide. It skips cropped, masked, grouped, linked, off-slide or
   potentially covered images. It does no OCR. **`!`** flags a skipped picture,
   chart, diagram or image fill. Use `i` in the tree or `?` in the viewer to
-  see the reason. Use `g` for native Office graphics, slide masters and the
-  original placement of objects.
+  see the reason. Use `g` for Office graphics, slide masters and complex
+  object placement.
 - Older `.ppt` and `.pps` files require the graphics tools. Use graphical
   Emacs with PNG support. Slides are static. Fonts, diagrams and spacing
   can differ from Microsoft PowerPoint. Check the deck before presenting.
@@ -251,8 +264,10 @@ full scope. The PowerPoint reader limits input
 to 512 MiB and 1,500 slides, with separate XML and process output limits.
 The local picture preview allows up to 128 distinct images and 64 MiB per
 deck. Each image is limited to 12 MiB, 8,192 pixels per edge and 16,777,216
-pixels overall. Repeated pictures share one private file. The library scan
-never extracts media.
+pixels overall. Repeated pictures share one private file. The local drawing
+limit is 64 simple shapes on one slide and 2 MiB of drawing descriptions
+per deck. Chart XML has a separate 192 KiB per chart and 2 MiB per deck
+budget. The library scan never extracts media.
 
 LibreOffice runs with your account's [file and network permissions](../design_decisions/0085-require-trust-before-office-conversion.md). The
 temporary profile keeps conversions separate from ordinary Office sessions
@@ -466,10 +481,17 @@ workbenchLayout: trend
   heading on each side of `::right::`. Use `workbenchLayout` for `timeline`
   and `trend`. `workbenchArt` selects the same illustrations as Org.
 - Paragraphs, lists, headings, link labels, bold text, numeric tables and
-  fenced code beside prose work directly. Literal solid backgrounds and
-  `colorSchema: light` or `dark` can change the preview per page. A
+  fenced code beside prose work directly. Short text tables with a header
+  rule keep up to four columns and six rows, including the header. A
   static line range such as `{3-4}` after the language highlights code.
   Simple reveal lists such as `<v-clicks>` display their public items at once.
+- Literal solid backgrounds and `colorSchema: light` or `dark` can change
+  the preview per page. Workbench can also read opaque colours from a
+  simple rule such as `.slidev-layout { background: #182447; color: #fff4d4 }`
+  at the start of a trailing style block. It keeps a short caption above
+  the heading and separates labelled figures in simple block markup.
+  Other styling, components and scripts are skipped. Use a saved export
+  or a trusted render to see the full design.
 - Put `![Chart](./chart.png)` on its own for a full picture, or add text
   on the same slide. The viewer also recognises literal `<img src="…">`,
   `image` and `background` fields, including `image-left` and `image-right`.
@@ -527,8 +549,10 @@ sorted naturally so `Slide2.png` comes before `Slide10.png`.
 
 ## Resolution, export and fallback
 
-Graphical Emacs 32 paints the deck at the current 16:9 size, from
-640 × 360 to 3840 × 2160. Outline glyphs and paths are rasterised at
+Graphical Emacs 32 normally uses a 16:9 page. The local PowerPoint preview
+also fits source proportions from square through 2:1, including 4:3.
+Canvas needs a page at least 640 pixels wide, and the backing store stays
+within 3840 × 2160. Outline glyphs and paths are rasterised at
 the backing resolution. The smallest visible window and the safest
 display density across those windows determine the shared size. On a
 compatible high-density frame up to 1920 × 1080, the backing store can
@@ -545,8 +569,11 @@ picture page and identifies it by number. It never publishes a partial
 deck. For image decks or mixed decks, keep the originals or use the
 upstream exporter. Org, Markdown and image folders work without Python.
 
-Small splits, terminals, very dense content and missing glyphs use normal
-Emacs text. Try a larger window, `v` or text scaling. Without zlib or JSON
+Small splits, terminals, very dense content and missing glyphs use native
+Emacs text. Graphical PowerPoint and Slidev previews keep their page
+colours and scale the text when a glyph needs a system font. Scroll long
+pages, try a larger window or use `v` to inspect the extracted text.
+Without zlib or JSON
 support, Canvas uses the bundled bitmap fonts. Image folders use Emacs's
 native PNG and JPEG display and show filenames in text mode.
 
