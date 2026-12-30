@@ -228,12 +228,22 @@ def render(source, folder):
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, check=True, timeout=75, env=env)
     pdf = source.with_suffix(".pdf")
+    return pdf_count(pdf, info, env), pdf
+
+
+def pdf_count(pdf, info, env):
+    """Check the page budget before handing a private PDF to the viewer."""
     count = subprocess.check_output([info, str(pdf)], env=env, timeout=10,
                                     stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     match = re.search(rb"^Pages:\s+([0-9]+)", count, re.M)
     if not match or not 1 <= int(match[1]) <= MAX_PAGES:
         raise DeckError("render")
-    return int(match[1]), pdf
+    return int(match[1])
+
+
+def revision(attrs):
+    """Match Workbench's one-open approval, including a replacement at the same path."""
+    return [attrs.st_ino, attrs.st_dev, attrs.st_size, attrs.st_mtime_ns, attrs.st_ctime_ns]
 
 
 def prepare(file, output, graphics=False, approved=None, pictures=False):
@@ -248,17 +258,12 @@ def prepare(file, output, graphics=False, approved=None, pictures=False):
         raise DeckError("limits")
     # The library, old clients and a profile preference cannot grant trust.
     # Check before invoking Office, including for legacy binary presentations.
-    revision = [before.st_ino, before.st_dev, before.st_size,
-                before.st_mtime_ns, before.st_ctime_ns]
-    if approved is not None and (approved != revision or
+    if approved is not None and (approved != revision(before) or
                                  any(type(value) is not int for value in approved)):
         raise DeckError("changed")
 
     def verify_source():
-        after = path.lstat()
-        if (not os.path.samestat(before, after) or before.st_size != after.st_size
-                or before.st_mtime_ns != after.st_mtime_ns
-                or before.st_ctime_ns != after.st_ctime_ns):
+        if revision(path.lstat()) != revision(before):
             raise DeckError("changed")
 
     pages, safe = None, True
