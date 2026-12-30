@@ -166,8 +166,8 @@
       (should (= 3 (length pages)))
       (should (equal "Findings" (plist-get (aref pages 0) :title)))
       (should-not (string-search "secret" (prin1-to-string deck)))
-      (should (string-search "Field test" (plist-get (aref pages 0) :display-body)))
-      (should (string-search "Read the results today." (plist-get (aref pages 0) :display-body)))
+      (should (equal "Field test" (plist-get (aref pages 0) :caption)))
+      (should (equal "Read the results today." (plist-get (aref pages 0) :display-body)))
       (should (workbench-slides--paint surface deck 0))
       (should (= #xffffffff (aref (workbench-canvas-surface-vec surface) 0)))
       (should-not (plist-get (aref pages 1) :notice))
@@ -177,10 +177,56 @@
       (with-temp-buffer
         (workbench-slides-mode)
         (workbench-slides--install deck)
+        (workbench-slides-first)
+        (should (equal (buffer-string) "Field test\nFindings\n\nRead the results today."))
         (workbench-slides-next)
         (should (string-search "    display(\"**literal**\")" (buffer-string)))
         (should (string-search "Read one row" (buffer-string)))
         (should-not (string-match-p "~~~\\|## Example" (buffer-string)))))))
+
+(ert-deftest slides-md/local-layout-colours-and-labelled-values-stay-with-their-page ()
+  (workbench-test-with-temp-file file
+      (concat "<div class=\"label\">02 &nbsp; / &nbsp; TRAVEL</div>\n\n# Next trains\n\n"
+              "<div class=\"times\"><div>08:20 <small>Central</small></div>"
+              "<div>09:10 <small>Harbour</small></div></div>\n"
+              "<style scoped>\n.slidev-layout {background: #fff2dd; color: #182447;}\n"
+              ".times {display:flex}\n</style>\n<!-- private -->\n"
+              "---\n\n# Next\n<div>North</div><div>South</div>\n"
+              "<style>.slidev-layout {background-color: #abc; color: #abc}</style>")
+    (let* ((deck (workbench-slides--read-markdown file))
+           (pages (plist-get deck :slides)) (first (aref pages 0)) (next (aref pages 1)))
+      (should (equal "Next trains" (plist-get first :title)))
+      (should (equal "02 / TRAVEL" (plist-get first :caption)))
+      (should (equal '(("08:20" . "Central") ("09:10" . "Harbour")) (plist-get first :figures)))
+      (should (equal "#fff2dd" (plist-get first :background)))
+      (should (= #xff182447 (plist-get (workbench-slides--palette first) :fg)))
+      (should (equal "#aabbcc" (plist-get next :background)))
+      (should (= #xff000000 (plist-get (workbench-slides--palette next) :fg)))
+      (should (equal "North\nSouth" (plist-get next :body)))
+      (should-not (string-match-p "private\\|display:flex" (prin1-to-string pages)))
+      (dolist (width '(640 1280))
+        (let ((surface (workbench-canvas-make-surface width (/ (* 9 width) 16))))
+          (should (workbench-slides--paint surface deck 0))
+          (should (= #xfffff2dd (aref (workbench-canvas-surface-vec surface) 0))))))
+    (with-temp-buffer
+      (workbench-slides-mode)
+      (setq workbench-slides--deck (workbench-slides--read-markdown file))
+      (workbench-slides-first)
+      (dolist (label '("02 / TRAVEL" "Next trains" "08:20" "Central" "09:10" "Harbour"))
+        (should (string-search label (buffer-string)))))))
+
+(ert-deftest slides-md/colours-are-literal-and-never-loaded-from-code-or-urls ()
+  (workbench-test-with-temp-file file
+      (concat "# Local\nA\n<style>.slidev-layout {background: url(https://example.invalid/private);"
+              "color: var(--private)}</style>\n---\n\n# Next\n"
+              "~~~css\n<style>.slidev-layout {background:#abc}</style>\n~~~\n"
+              "---\n\n# Last\n<script>private</script>\n"
+              "<style>.slidev-layout {background:#fe0}</style>\n")
+    (cl-letf (((symbol-function 'url-retrieve) (lambda (&rest _) (ert-fail "Remote request"))))
+      (let ((pages (plist-get (workbench-slides--read-markdown file) :slides)))
+        (should-not (string-search "private" (prin1-to-string pages)))
+        (should (string-search "background:#abc" (plist-get (aref pages 1) :body)))
+        (seq-do (lambda (page) (should-not (plist-get page :background))) pages)))))
 
 (ert-deftest slides-md/ordinary-markdown-after-a-divider-is-not-yaml ()
   (workbench-test-with-temp-file file

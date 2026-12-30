@@ -175,7 +175,9 @@
           (set-frame-width nil 160)
           (with-temp-file md
             (insert "---\ntheme: default\nbackground: https://example.invalid/hero.png\n---\n"
-                    "# Services\n<v-clicks>\n- Choose a route\n</v-clicks>\n<!-- Rehearsal -->\n"
+                    "<div>Southbound</div>\n# Services\n<v-clicks>\n- Choose a route\n</v-clicks>\n"
+                    "<style>.slidev-layout { background: #123654; color: #fff8dc; }</style>\n"
+                    "<!-- Rehearsal -->\n"
                     "---\nlayout: image-right\nimage: ./chart.png\n---\n# Evening\nRun later.\n"))
           (execute-kbd-macro (kbd "SPC w s"))
           (unless (member root (workbench-slide-library--configured))
@@ -186,6 +188,10 @@
           (execute-kbd-macro (kbd "c RET"))
           (cl-assert (and (derived-mode-p 'workbench-slides-mode)
                           (plist-get (workbench-slides--page) :notice)
+                          (equal (plist-get (workbench-slides--page) :caption) "Southbound")
+                          (eq (image-property workbench-slides--image :type) 'canvas)
+                          (= #xff123654 (aref (image-property workbench-slides--image :data) 0))
+                          (not (string-search "slidev-layout" (buffer-string)))
                           (string-search "Choose a route" (buffer-string))
                           (not (string-search "Rehearsal" (buffer-string)))))
           (execute-kbd-macro "j")

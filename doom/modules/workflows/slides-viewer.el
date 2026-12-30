@@ -206,7 +206,9 @@ and theme padding, and use its actual face height for an oversized row."
     (user-error "Open Slides with SPC f v first"))
   (let* ((inhibit-read-only t)
          (page (workbench-slides--page))
-         (text (concat (propertize (or (plist-get page :title) "") 'face 'workbench-slides-title)
+         (text (concat (when-let* ((caption (plist-get page :caption)))
+                         (concat (propertize caption 'face 'shadow) "\n"))
+                       (propertize (or (plist-get page :title) "") 'face 'workbench-slides-title)
                        "\n\n" (workbench-slides--readable-body page))))
     ;; Retain the last verified deck for cancellation, never its display
     ;; surface while a different file is being opened or has failed.
@@ -572,7 +574,8 @@ Use the same revision check as PowerPoint before reusing its outline."
                      ((workbench-slides--slidev-p) "  Markdown preview")
                      ((and pages (not workbench-slides--image)) "  Text")))
          (width (window-body-width))
-         (file (and office (not (or workbench-slides--opening workbench-slides--failure))
+         (file (and (or office (workbench-slides--slidev-p))
+                    (not (or workbench-slides--opening workbench-slides--failure))
                     (plist-get workbench-slides--deck :file)))
          (label (if file
                     (truncate-string-to-width (workbench-slides--file-label file)
