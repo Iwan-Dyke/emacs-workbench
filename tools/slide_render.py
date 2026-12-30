@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import stat
 import subprocess
 import sys
@@ -106,18 +105,13 @@ def export_slidev(source, dest, kind, env):
     if chrome:
         args.extend(("--executable-path", chrome))
     env.update(CI="1", npm_config_offline="true")
-    # No stdin prompts, editor environment, stdout or diagnostics from the project.
-    with subprocess.Popen(args, cwd=source.parent, env=env, start_new_session=True,
-                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL) as job:
-        try:
-            if job.wait(timeout=75) or not dest.exists():
-                raise DeckError("slidev")
-        finally:
-            try:
-                os.killpg(job.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+    # Emacs cancels with SIGKILL to the worker group. A detached CLI would
+    # survive it, since the worker never gets to run a cleanup handler.
+    job = subprocess.run(args, cwd=source.parent, env=env, timeout=75,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+    if job.returncode or not dest.exists():
+        raise DeckError("slidev")
 
 
 def prepare(request, output):
@@ -177,13 +171,7 @@ def prepare(request, output):
     return {"count": count, "kind": kind, "slides": pages, "pagesId": pages_id}
 
 
-def cancel(_signal, _frame):
-    raise SystemExit(1)
-
-
 if __name__ == "__main__":
-    for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, cancel)
     try:
         result = prepare(json.load(sys.stdin), Path.cwd())
     except DeckError as exc:

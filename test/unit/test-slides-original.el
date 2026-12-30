@@ -175,5 +175,38 @@
         (should (equal "Slide 1" (plist-get (workbench-slides--page) :title)))
         (should-not (string-match-p "Hidden" (prin1-to-string workbench-slides--deck)))))))
 
+(ert-deftest slides-original/cancelling-an-export-also-stops-the-installed-cli ()
+  ;; A stub still needs to be a real process. A callback mock cannot tell
+  ;; whether the exporter escaped Emacs's process group on delete-process.
+  (workbench-test-with-slide-source
+    (let* ((cli (expand-file-name "node_modules/.bin/slidev" root))
+           (marker (expand-file-name "cli.pid" root))
+           (process-environment (copy-sequence process-environment)))
+      (make-directory (file-name-directory cli) t)
+      (make-symbolic-link (executable-find "python3") (expand-file-name "node" root))
+      (setenv "PATH" (concat root path-separator (getenv "PATH")))
+      (with-temp-file cli
+        (insert "#!/usr/bin/env python3\nimport os,sys,signal,pathlib\n"
+                "signal.alarm(12)\nprint('private-renderer-message',file=sys.stderr)\n"
+                "pathlib.Path('cli.pid').write_text(str(os.getpid()))\nsignal.pause()\n"))
+      (set-file-modes cli #o700)
+      (workbench-slides--show-saved file (workbench-slides--read-saved file))
+      (cl-letf (((symbol-function 'yes-or-no-p) #'always)) (workbench-slides-graphics))
+      (with-timeout (5 (ert-fail "Local CLI did not start"))
+        (while (not (and (file-exists-p marker) (> (file-attribute-size (file-attributes marker)) 0)))
+          (accept-process-output nil 0.04)))
+      (let ((stage workbench-slides--opening)
+            (pid (with-temp-buffer (insert-file-contents marker) (string-to-number (buffer-string)))))
+        (should (process-attributes pid))
+        (workbench-slides--cancel-open)
+        (should-not (file-exists-p stage))
+        (should-not (gethash 'slides-open workbench-async--processes))
+        (with-timeout (3 (ert-fail "Cancelled CLI still running"))
+          (while (let ((attrs (process-attributes pid)))
+                   (and attrs (not (equal "Z" (alist-get 'state attrs)))))
+            (accept-process-output nil 0.04)))
+        (should-not (with-current-buffer "*Messages*"
+                      (string-search "private-renderer-message" (buffer-string))))))))
+
 (provide 'test-slides-original)
 ;;; test-slides-original.el ends here
