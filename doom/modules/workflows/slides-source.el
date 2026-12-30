@@ -28,7 +28,11 @@ Examples and source blocks are literal. A fileless note cannot resolve images."
            (if (>= (length pictures) 4)
                (setq notice "More than four pictures on this slide")
              (condition-case nil
-                 (push (workbench-slides--picture file (match-string 1 link)) pictures)
+                 ;; On Emacs 30 path checks can overwrite the outer
+                 ;; replacement's match, leaving part of the link on screen.
+                 (push (save-match-data
+                         (workbench-slides--picture file (match-string 1 link)))
+                       pictures)
                ((user-error file-error) (setq notice "Local picture unavailable"))))
            "")
          (content (block)
