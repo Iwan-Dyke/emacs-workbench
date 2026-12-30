@@ -217,6 +217,7 @@
      ("^" workbench/chiasmus-start "Jump to a file start or the pinned function" "origin upstream home" "<home>")
      ("$" workbench/chiasmus-end "Jump to an end of this file flow" "downstream leaf output" "<end>")
      ("r" workbench/chiasmus-refresh "Rebuild the saved code map" "refresh" "g")
+     ("S" workbench/chiasmus-setup "Set up Chiasmus and retry" "install repair parser npm")
      ("v" workbench/chiasmus-toggle-text "Switch graph between Canvas and text" "view" "C-c v")
      ("q" workbench/chiasmus-hide "Return from Chiasmus to the editor")
      ("RET" workbench/chiasmus-enter "Enter the selected card or follow a link" "drill in level")

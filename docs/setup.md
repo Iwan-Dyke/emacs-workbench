@@ -78,7 +78,7 @@ explicit next step across restarts, use [Resume](project-links.md#personal-home)
 | To use | What to configure |
 | --- | --- |
 | [Project assistants](workflows.md#terminals-and-ai) | Install and authenticate `codex`, `kiro-cli` or `claude` separately. [Editor sharing and MCP](ai-context.md) are opt-in. See the [tool comparison](ai-tools.md). |
-| [Trace](code-maps.md) | Install Node.js 22+, npm, Python 3, Make and a C/C++ compiler. Run `just setup-trace` in this checkout. Trace works with sharing off. |
+| [Chiasmus and Trace](code-maps.md#set-up-the-local-reader) | With Node.js 22+, npm, Python 3, Make and a C++ compiler, open `SPC c g` and press `S` to confirm setup. The shell equivalent is `workbench setup-trace`. Sharing can stay off. |
 | [Team delivery](delivery.md#set-up-a-real-plan) | Configure Jira CLI, then set the project, user and status mappings for Work. Try `just demo-delivery` with the [graphical test prerequisites](testing-strategy.md#doom-behaviour-tests) before connecting an account. |
 | [KNOT](knot.md#setup) | Connect a local KNOT checkout and dataset. Access is opt-in. |
 | [Slides](slides.md#slide-library) | Python 3.8+ scans folders and reads modern PowerPoint text. Org and Slidev open directly in Emacs. LibreOffice and Poppler add trusted PowerPoint graphics and thumbnails. |

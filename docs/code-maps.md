@@ -5,20 +5,35 @@ read the selected code after I move into its terminal?**
 
 ## Set up the local reader
 
-Run these commands in the Workbench checkout. Trace requires Node.js 22+
-on the daemon's PATH, npm, Python 3, make and a C/C++ compiler. npm may
-download Node headers while building the Lisp grammar.
+Select a checkout in **Repos** and press **`SPC c g`**. If Chiasmus needs
+setup, press **`S`** and confirm with **`y`**. Workbench downloads the
+locked npm packages, builds the Emacs Lisp parser and retries the same
+map. Press **`n`** to decline. Opening a map never installs anything.
+
+Set up once per Workbench installation. The parser is native, so build it
+on the Mac and inside WSL separately. Both profiles can use the same
+installation. Emacs needs Node.js 22+ on its PATH. Setup also needs npm,
+Python 3, make and a C++ compiler (Command Line Tools on macOS,
+`build-essential` on Ubuntu). npm may download Node headers.
+
+For terminal setup, run `workbench setup-trace` or use the following
+commands in the **Workbench checkout**.
 
 ```bash
 just setup-trace
 just test-trace
 ```
 
-Setup replaces only `tools/chiasmus/node_modules` using the lockfile.
-It skips dependency install scripts, omits optional packages and rebuilds
-the Emacs Lisp grammar. No model credentials or agent settings are needed.
-If an older Workbench daemon is running, save your work and run
-`workbench restart personal` or `workbench restart work` once.
+Setup skips dependency install scripts and optional packages. It tests the
+new parser on a tiny in-memory Lisp definition before replacing
+`tools/chiasmus/node_modules`. It runs outside the project being mapped.
+No model credentials or agent settings are needed.
+
+After terminal setup, press **`r`** in the popup. If the terminal can find
+Node.js 22+ but Emacs cannot, check `node -v` in the shell used to launch
+Workbench. Save your work, then run `workbench restart personal` or
+`workbench restart work` from that shell. If the folder is too large, open
+a smaller package in Dired and press **`SPC c g`** there.
 
 ## Explore with Chiasmus
 

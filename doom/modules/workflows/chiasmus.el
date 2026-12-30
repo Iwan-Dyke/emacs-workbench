@@ -195,6 +195,39 @@
           (when (alist-get (nth 3 link) groups)
             (workbench-chiasmus--inspect (list side peer (cdr row) (nth 3 link)))))))))
 
+(defun workbench-chiasmus--setup-result (status)
+  "Retry a successful install only in the original visible map."
+  (setq workbench-chiasmus--notice
+        (pcase status
+          (0 "Chiasmus is ready. Press r to map saved files.")
+          (75 "Setup needs npm. Install it with Node.js 22+.")
+          (76 "Setup needs Python 3, make and a C++ compiler.")
+          (77 "npm could not install the locked packages. Check the connection and npm registry.")
+          (78 "Could not build the Lisp parser. Check the compiler and Node.js headers.")
+          (79 "Setup is already running or this Workbench checkout is read-only.")
+          ('timeout "Setup timed out. Check the npm connection.")
+          (_ (or (workbench-trace-source-problem status)
+                 "Setup failed. Run just setup-trace in Workbench for diagnostics."))))
+  (if (not (eq status 0))
+      (progn
+        (setq workbench-chiasmus--notice (concat workbench-chiasmus--notice "\n\n  S   Retry setup"))
+        (workbench-chiasmus--redraw))
+    (when-let* ((frame (workbench-context--scope-frame workbench-chiasmus--scope))
+                ((frame-live-p frame))
+                (window (get-buffer-window (current-buffer) frame)))
+      (with-selected-window window
+        (when (workbench-chiasmus--owner-p) (workbench/chiasmus-refresh))))))
+
+(defun workbench/chiasmus-setup ()
+  "Offer to install the locked reader in Workbench and retry this map."
+  (interactive)
+  (workbench-chiasmus--require-owner)
+  (when (y-or-n-p "Download locked npm packages and rebuild the Lisp parser in Workbench? ")
+    (workbench-chiasmus--require-owner)
+    (setq workbench-chiasmus--notice "Setting up Chiasmus in Workbench…")
+    (workbench-chiasmus--redraw)
+    (workbench-trace-source-setup workbench-chiasmus--scope #'workbench-chiasmus--setup-result)))
+
 (defun workbench-chiasmus--result (status text old)
   (let ((graph (when (eq status 0)
                  (condition-case nil
@@ -205,9 +238,13 @@
             (pcase status
               ('timeout "Analysis timed out. Open a smaller package from Dired")
               ('limit "Map too large. Open a smaller package from Dired")
-              ('exclusions "Could not check project exclusions. Refresh with g")
+              ('exclusions "Could not check project exclusions. Refresh with r")
               (0 "Incomplete map. Check the installed Workbench version")
-              (_ (concat "Could not map saved code. Check tracked sources, package size and just setup-trace"
+              ((or 66 67) (concat (workbench-trace-source-problem status)
+                                  "\n\n  S   Set up Chiasmus and retry"
+                                  "\n  Or run just setup-trace in Workbench, then press r."))
+              (_ (concat (or (workbench-trace-source-problem status)
+                             "Could not read saved code. Run just setup-trace in Workbench to check the reader.")
                          (when (and workbench-chiasmus--anchor (not workbench-chiasmus--source-only))
                            "\n  M   Retry with the original source language")))))
       (workbench-chiasmus--redraw))))
@@ -854,7 +891,7 @@ With SELECTION use the keyboard selection even during a pointer preview."
     workbench/chiasmus-camera)
    (("TAB" "<tab>") workbench/chiasmus-section)
    (("/" "f" [remap evil-snipe-f]) workbench/chiasmus-find) (("r" "g") workbench/chiasmus-refresh)
-   ("?" workbench/find-action)
+   (("S" [remap evil-snipe-S]) workbench/chiasmus-setup) ("?" workbench/find-action)
    (("v" "C-c v") workbench/chiasmus-toggle-text)
    ("<mouse-movement>" workbench/chiasmus-hover)
    (("<wheel-up>" "<wheel-down>" "<mouse-4>" "<mouse-5>" "<pinch>") workbench/chiasmus-wheel)

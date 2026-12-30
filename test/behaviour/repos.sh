@@ -63,6 +63,27 @@ test_repos_workspace() {
         '(with-current-buffer "*repos*" (workbench-repos--path-at-point))' \
         "\"$WORKBENCH_TEST_ROOT\""
 
+    # The harness clones tracked sources only, so the fixture launcher has no reader.
+    assert_true "Chiasmus offers setup from Repos and Evil S n declines without installing" \
+        '(with-selected-window (get-buffer-window "*repos*" t)
+           (let* ((root (getenv "WORKBENCH_TEST_ROOT"))
+                  (workbench-trace-program (expand-file-name "bin/workbench" root))
+                  (deps (expand-file-name "tools/chiasmus/node_modules" root)))
+             (execute-kbd-macro (kbd "SPC c g"))
+             (set-buffer (window-buffer))
+             (with-timeout (3 (error "Missing reader check timed out"))
+               (while (gethash (current-buffer) workbench-async--processes)
+                 (accept-process-output nil 0.05)))
+             (and (derived-mode-p (quote workbench-chiasmus-mode))
+                  (or (string-search "S   Set up" (buffer-string))
+                      (string-search "Node.js" (buffer-string)))
+                  (eq (key-binding "S") (quote workbench/chiasmus-setup))
+                  (progn (execute-kbd-macro (kbd "S n q"))
+                         (set-buffer (window-buffer))
+                         (and (derived-mode-p (quote workbench-repos-mode))
+                              (equal root (workbench-repos--path-at-point))
+                              (not (file-exists-p deps)))))))'
+
     assert_true "Repos filters work from the keyboard and from real Canvas target coordinates" \
         '(with-selected-window (get-buffer-window "*repos*" t)
            (workbench-repos--redraw)

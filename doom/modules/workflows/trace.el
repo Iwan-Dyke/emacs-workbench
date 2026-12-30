@@ -96,9 +96,11 @@
           ('exclusions (user-error "Could not check project exclusions"))
           ('timeout (user-error "Timed out. Try tracing a smaller package"))
           ('limit (user-error "Trace too large. Choose a smaller package"))
-          ('failed (user-error "Could not start Trace. Check the Workbench launcher"))
           (0 nil)
-          (_ (user-error "Trace failed. Check the symbol, saved files and just setup-trace")))
+          ((or 66 67) (user-error "%s Run just setup-trace in Workbench"
+                                  (workbench-trace-source-problem status)))
+          (_ (user-error "%s" (or (workbench-trace-source-problem status)
+                                  "Trace failed. Check the symbol, saved files and just setup-trace"))))
         (let ((data (json-parse-string text :object-type 'plist :array-type 'list :null-object nil)))
           (unless (and (eq (plist-get data :version) 1)
                        (member workbench-trace--source (plist-get data :scope))

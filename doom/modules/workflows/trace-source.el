@@ -99,10 +99,47 @@ In a modified buffer, accept only a unique exact match for that line."
 
 (defvar-local workbench-trace-source--request nil)
 
+(defun workbench-trace-source-problem (status)
+  "Explain an exit STATUS shared by Trace and Chiasmus without disclosing stderr."
+  (pcase status
+    (64 "Emacs cannot find Node.js. Put Node.js 22+ on PATH and restart the daemon.")
+    (65 "Emacs needs a working Node.js 22 or newer. Check node -v and restart the daemon.")
+    (66 "Chiasmus is not installed in this Workbench checkout.")
+    (67 "The Emacs Lisp parser could not read a test definition.")
+    (68 "Git could not list tracked files. Open a local Git checkout.")
+    (69 "No supported tracked source files here. Check the folder and exclusions.")
+    (70 "Map too large. Open a smaller package from Dired.")
+    (71 "This file is untracked. Choose a saved file tracked by Git.")
+    (72 "Unsupported source type. Choose a supported code file or open the project map.")
+    ('failed "Could not start the Workbench launcher. Check workbench-trace-program.")))
+
 (defun workbench-trace-source-cancel ()
-  "Retire both stages of the current buffer's request."
-  (setq workbench-trace-source--request nil)
-  (workbench-async-cancel (current-buffer)))
+  "Retire this buffer's request. Give setup a chance to clean its staging area."
+  (let ((request workbench-trace-source--request))
+    (setq workbench-trace-source--request nil)
+    (if (and (eq (car request) 'setup) (processp (cdr request)) (process-live-p (cdr request)))
+        (interrupt-process (cdr request))
+      (workbench-async-cancel (current-buffer)))))
+
+(defun workbench-trace-source-setup (scope callback)
+  "Run an explicitly approved setup outside SCOPE. Only return an exit status."
+  (let* ((program (workbench-trace--launcher))
+         (default-directory (file-name-directory program))
+         (view (current-buffer))
+         (token (list 'setup)))
+    (workbench-trace-source-cancel)
+    (setq workbench-trace-source--request token)
+    (workbench-async-run
+     view (list program "setup-trace")
+     (lambda (status _)
+       (when (buffer-live-p view)
+         (with-current-buffer view
+           (when (eq workbench-trace-source--request token)
+             (setq workbench-trace-source--request nil)
+             (when (workbench-context--profile-p scope)
+               (funcall callback status))))))
+     :started (lambda (process) (setcdr token process))
+     :timeout 300 :limit 65536 :label "Chiasmus setup" :private t)))
 
 (defun workbench-trace-source-run (scope source args callback)
   "Run the local graph query ARGS under SCOPE. SOURCE restricts the language.
