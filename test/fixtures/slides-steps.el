@@ -178,7 +178,7 @@
                     "<div>Southbound</div>\n# Services\n<v-clicks>\n- Choose a route\n</v-clicks>\n"
                     "<style>.slidev-layout { background: #123654; color: #fff8dc; }</style>\n"
                     "<!-- Rehearsal -->\n"
-                    "---\nlayout: image-right\nimage: ./chart.png\n---\n# Evening\nRun later.\n"))
+                    "---\nlayout: image-right\nimage: ./chart.png\n---\n# Evening 🧭\nRun later.\n"))
           (execute-kbd-macro (kbd "SPC w s"))
           (unless (member root (workbench-slide-library--configured))
             (workbench-slide-library-add root))
@@ -195,7 +195,12 @@
                           (string-search "Choose a route" (buffer-string))
                           (not (string-search "Rehearsal" (buffer-string)))))
           (execute-kbd-macro "j")
-          (cl-assert (and (wb-slides-picture-visible) (string-search "Run later" (buffer-string))))
+          (cl-assert (and (wb-slides-picture-visible) (string-search "Run later" (buffer-string))
+                          (get-text-property (point-min) 'line-prefix)
+                          (string-search "Evening 🧭" (buffer-string))))
+          (execute-kbd-macro "v")
+          (cl-assert (not (get-text-property (point-min) 'line-prefix)))
+          (execute-kbd-macro "v")
           (wb-slides-exported-pages root)
           (execute-kbd-macro "f")
           (cl-assert (not header-line-format))

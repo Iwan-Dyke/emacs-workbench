@@ -27,8 +27,9 @@
     (dolist (spec (cdr workbench-slides--media)) (image-flush spec t))
     (setq workbench-slides--media nil)))
 
-(defun workbench-slides--native-reading (page geometry)
+(defun workbench-slides--native-reading (page geometry &optional pictures)
   "Set the native text of PAGE for a graphical preview at GEOMETRY.
+Keep any PICTURES under the same owner as the page colours.
 Use Emacs's own font fallback for Unicode. Keep every character selectable,
 including on dense pages where the user will need to scroll."
   (pcase-let* ((`(,width ,height . ,_) geometry)
@@ -41,8 +42,8 @@ including on dense pages where the user will need to scroll."
                (indent (propertize " " 'display `(space :width (,margin))))
                (top (min (/ height 4) (* 2 margin))))
     (setq workbench-slides--media
-          (list (face-remap-add-relative 'default :foreground (funcall hex :fg)
-                                         :background (funcall hex :bg))))
+          (cons (face-remap-add-relative 'default :foreground (funcall hex :fg)
+                                         :background (funcall hex :bg)) pictures))
     (add-face-text-property (point-min) (point-max)
                             (if (or (plist-get page :code) (plist-get page :blocks))
                                 `(:height ,scale)
@@ -197,9 +198,14 @@ Return the displayed Canvas or native image. Reuse PREVIOUS on resize."
         (when left (workbench-canvas-insert panel text 'pointer 'arrow)))
       ;; Match the gutters to the painted caption, including on light themes.
       ;; The viewer's normal theme returns with the last picture.
-      (let* ((bg (format "#%06x" (logand #xffffff (plist-get (workbench-slides--palette page) :bg))))
-             (cookie (when panel (face-remap-add-relative 'default :background bg))))
-        (setq workbench-slides--media (cons cookie pictures)))
+      (if native
+          ;; Prefix only the caption. Indenting the images would clip their right edge.
+          (save-restriction
+            (narrow-to-region (point-min) (+ (point-min) (length text)))
+            (workbench-slides--native-reading page geometry pictures))
+        (let* ((bg (format "#%06x" (logand #xffffff (plist-get (workbench-slides--palette page) :bg))))
+               (cookie (when panel (face-remap-add-relative 'default :background bg))))
+          (setq workbench-slides--media (cons cookie pictures))))
       (or panel (car pictures)))))
 
 (defun workbench-slides--canvas (width height &optional density previous page-height)

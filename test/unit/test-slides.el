@@ -638,6 +638,27 @@
         (should (equal previous face-remapping-alist))
         (should-not workbench-slides--media)))))
 
+(ert-deftest slides/unicode-caption-and-picture-share-an-owned-page ()
+  (with-temp-buffer
+    (workbench-slides-mode)
+    (let ((previous face-remapping-alist) (picture '(image :type png)) released)
+      (setq workbench-slides--deck
+            '(:slides [(:title "Map 🧭" :body "München" :pictures ("map.png") :markdown t)]))
+      (cl-letf (((symbol-function 'workbench-slides--fit)
+                 (lambda () (unless workbench-slides--text '(700 810 1))))
+                ((symbol-function 'workbench-slides--media-panel) #'ignore)
+                ((symbol-function 'workbench-slides--media-image) (lambda (&rest _) picture))
+                ((symbol-function 'image-flush) (lambda (image &rest _) (push image released))))
+        (workbench-slides-first)
+        (should (get-text-property (point-min) 'line-prefix))
+        (should-not (get-text-property (1- (point-max)) 'line-prefix))
+        (should (equal picture (get-text-property (1- (point-max)) 'display)))
+        (setq workbench-slides--text t)
+        (workbench-slides--render)
+        (should (equal previous face-remapping-alist))
+        (should (equal released (list picture)))
+        (should-not workbench-slides--media)))))
+
 (ert-deftest slides/failed-canvas-refresh-leaves-only-readable-text ()
   (with-temp-buffer
     (workbench-slides-mode)
