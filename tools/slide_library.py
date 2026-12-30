@@ -15,11 +15,14 @@ MAX_DIRECTORIES = 128  # notification budget only, never a traversal limit
 PREFIX_BYTES = 16384
 DECK_NAME = re.compile(r"(?:^|[._ -])(?:slides|slidev|deck|presentation)$", re.I)
 ORG_MARKER = re.compile(
-    r"^#\+(?:(?:slides?_art|slide_layout|slide_focus|reveal_\w+|beamer_\w+):"
+    r"^#\+(?:(?:slides?_art|slide_layout|slide_focus|slide_background|reveal_\w+|beamer_\w+):"
     r"|slides:\s*(?:true|yes|t|1)\b|latex_class:\s*beamer\b|filetags:.*:slides:)", re.I)
 SLIDEV_KEY = re.compile(
-    r"^(?:theme|slidev|workbenchArt|workbenchLayout|highlighter|transition|aspectRatio):"
-    r"|^layout:\s*(?:cover|intro|section|two-cols|statement|center|end)\b")
+    r"^(?:theme|slidev|workbenchArt|workbenchLayout|highlighter|transition|aspectRatio|"
+    r"themeConfig|colorSchema|canvasWidth|exportFilename|slidevVersion|slidevConfig):"
+    r"|^marp:\s*true\b|^src:\s*['\"]?[^ \t]+\.(?:md|markdown)\b"
+    r"|^layout:\s*['\"]?(?:cover|intro|section|two-cols|statement|center|end|"
+    r"image|fact|quote|iframe|full|default)\b")
 
 
 def org_deck(lines):
@@ -38,9 +41,10 @@ def org_deck(lines):
 
 
 def slidev_deck(lines):
-    """Recognise headmatter or an actual slide break between top-level titles."""
+    """Recognise slide metadata or a break between peers, excluding code and notes."""
     fence = None
-    comment = heading = divider = setting = False
+    heading = None
+    comment = divider = setting = False
     header = bool(lines and lines[0].rstrip() == "---")
     for i, line in enumerate(lines):
         if header:
@@ -59,12 +63,16 @@ def slidev_deck(lines):
             comment = "-->" not in line
         elif match := re.match(r"`{3,}|~{3,}", stripped):
             fence = match.group()
-        elif line.startswith("# "):
-            if divider:
+        elif match := re.match(r"^(#{1,2})[ \t]+", line):
+            level = len(match[1])
+            if divider and heading and level <= heading:
                 return True
-            heading = True
+            heading = min(heading or level, level)
+            divider = False
         elif line.rstrip() == "---":
-            divider = heading
+            divider = True
+        elif divider and SLIDEV_KEY.match(line):
+            return True
         elif stripped:
             divider = False
     return False
@@ -95,22 +103,52 @@ def revision(path, attrs):
     return hashlib.blake2s(path.encode() + repr(stamp).encode(), digest_size=16).hexdigest()
 
 
-def scan(roots, *, probe=True, probes=(), known=None):
+def without_companions(rows):
+    """Show a source and its fresh, uniquely named PDF as one library entry."""
+    sources = {}
+    for row in rows:
+        stem, ext = os.path.splitext(row["path"])
+        if ext.lower() in TEXT or ext.lower() in (".pptx", ".ppsx"):
+            for pdf in (stem + ".pdf", stem + "-export.pdf", row["path"] + ".pdf"):
+                sources[pdf] = None if pdf in sources else row["modified"]
+    return [row for row in rows if sources.get(row["path"]) is None
+            or sources[row["path"]] > row["modified"]]
+
+
+def export_revision(folder):
+    """Catch in-place page replacements without reading any image content."""
+    entries = []
+    with os.scandir(folder) as files:
+        for item in files:
+            if item.name.startswith("."):
+                continue
+            if len(entries) >= MAX_FILES:
+                return None
+            entries.append(revision(item.name, item.stat(follow_symlinks=False)))
+    return hashlib.blake2s("".join(sorted(entries)).encode(), digest_size=16).hexdigest()
+
+
+def scan(roots, *, probe=True, probes=(), known=None, unmarked=False, selected=None):
     # Keep the first matching root for nested and overlapping collections.
     seen, rows, unavailable = set(), [], 0
     directories, decisions = [], []
     prior = {s[1:]: s[0] == "+" for s in probes}
     signature = hashlib.blake2s()
+    signature.update(b"all" if unmarked else b"decks")
+    watched = os.path.splitext(selected)[0] + "-export" if selected else None
+    export = None
 
     def finish(limited):
         result = dict(unavailable=unavailable, limited=limited, directories=directories,
                       signature=signature.hexdigest())
+        if export:
+            result["export"] = export
         if not known or decisions != probes:
             result["probes"] = decisions
         if result["signature"] == known:
             result["unchanged"] = True
         else:
-            result["rows"] = rows
+            result["rows"] = rows if unmarked else without_companions(rows)
         return result
 
     for root in roots:
@@ -124,6 +162,8 @@ def scan(roots, *, probe=True, probes=(), known=None):
                 continue
             seen.add(folder)
             try:
+                if folder == watched:
+                    export = dict(path=folder, id=export_revision(folder))
                 with os.scandir(folder) as contents:
                     if len(directories) < MAX_DIRECTORIES:
                         folder.encode("utf-8")
@@ -141,13 +181,17 @@ def scan(roots, *, probe=True, probes=(), known=None):
                                 continue
                             stem, ext = os.path.splitext(name)
                             ext = ext.lower()
-                            if ext not in TYPES and ext not in TEXT:
+                            named = DECK_NAME.search(stem)
+                            if ext == ".pdf":
+                                if not (named or unmarked or stem.lower().endswith("-export")):
+                                    continue
+                            elif ext not in TYPES and ext not in TEXT:
                                 continue
                             if not entry.is_file(follow_symlinks=False):
                                 continue
                             attrs = entry.stat(follow_symlinks=False)
                             key = revision(entry.path, attrs)
-                            if ext in TEXT and not DECK_NAME.search(stem):
+                            if ext in TEXT and not named and not unmarked:
                                 if not probe:
                                     continue
                                 deck = prior.get(key)
@@ -173,6 +217,8 @@ if __name__ == "__main__":
     try:
         request = json.load(sys.stdin)
         result = scan(request["roots"], probe=request.get("probe", True),
+                      selected=request.get("selected"),
+                      unmarked=request.get("unmarked") is True,
                       probes=request.get("probes", ()), known=request.get("known"))
         json.dump(result, sys.stdout, separators=(",", ":"), ensure_ascii=False)
     except (ValueError, OSError, KeyError, TypeError):

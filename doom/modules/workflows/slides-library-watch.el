@@ -59,7 +59,9 @@ File notifications usually refresh sooner. Nil disables automatic updates."
           (when (eq action 'stopped) (remhash dir workbench-slide-watch--directories))
           ;; Creation and removal may be entire subtrees, including empty ones.
           (when (or (memq action '(created deleted renamed stopped))
-                    (string-match-p (rx "." (or "org" "md" "markdown" "ppt" "pptx" "pps" "ppsx") eos)
+                    (string-match-p (rx (or (seq "-export/" (+ (not "/")) ".png")
+                                            (seq "." (or "org" "md" "markdown" "ppt" "pptx"
+                                                         "pps" "ppsx" "pdf"))) eos)
                                     (or (nth 2 event) "")))
             (workbench-slide-watch--changed)))))))
 

@@ -25,7 +25,7 @@
 
 (defun workbench-slides-open-file (file)
   "Open a PowerPoint, Org or Slidev FILE or a directory of exported slides."
-  (interactive "fPowerPoint, Org, Slidev or image folder: ")
+  (interactive "fPowerPoint, Org, Slidev, PDF or image folder: ")
   (workbench/open-slides file))
 
 (defun workbench-slides--enter ()
@@ -82,6 +82,8 @@ slides already loaded in the viewer, never source buffers or speaker notes."
         (check workbench-slides--preview-check))
     (when (plist-get deck :powerpoint)
       (user-error "Use PowerPoint to export the original presentation"))
+    (when (plist-get deck :original)
+      (user-error "This is already a rendered deck. Export from its original application"))
     (when (and check (not (yes-or-no-p (format "Write public slides from %s as local PNGs? "
                                                workbench-slides--preview-label))))
       (user-error "Export cancelled"))
@@ -159,6 +161,7 @@ slides already loaded in the viewer, never source buffers or speaker notes."
             ("l" workbench-slide-library-right) ("<right>" workbench-slide-library-right)
             ("TAB" workbench-slide-library-toggle) ("<tab>" workbench-slide-library-toggle)
             ("t" workbench-slide-library-toggle-list) ("T" workbench-slide-library-toggle-thumbnails)
+            ("u" workbench-slide-library-toggle-unmarked)
             ("<down-mouse-1>" ignore)
             ("RET" workbench-slide-library-open) ("<mouse-1>" workbench-slide-library-click)
             ("g" workbench-slide-library-original)
@@ -193,10 +196,13 @@ slides already loaded in the viewer, never source buffers or speaker notes."
   "View a PowerPoint FILE, saved Org, Markdown, KNOT revision or the last deck.
 The first visit outside a deck shows the example. Use a prefix to choose a file."
   (interactive
-   (list (cond (current-prefix-arg (read-file-name "PowerPoint, Org, Slidev or image folder: " nil nil t))
+   (list (cond (current-prefix-arg (read-file-name "PowerPoint, Org, Slidev, PDF or image folder: " nil nil t))
                ((and (derived-mode-p 'dired-mode) (fboundp 'dired-get-filename)
                      (when-let* ((name (dired-get-filename nil t)))
-                       (and (workbench-slides--powerpoint-p name) name))))
+                       (and (or (workbench-slides--powerpoint-p name) (workbench-slides--pdf-p name)
+                                (workbench-slides--markdown-p name)
+                                (equal "org" (downcase (or (file-name-extension name) ""))))
+                            name))))
                ((and buffer-file-name (or (derived-mode-p 'org-mode)
                                           (workbench-slides--powerpoint-p buffer-file-name)
                                           (workbench-slides--markdown-p buffer-file-name)))
@@ -213,13 +219,14 @@ The first visit outside a deck shows the example. Use a prefix to choose a file.
                      (unless (or (buffer-local-value 'workbench-slides--deck buffer)
                                  (buffer-local-value 'workbench-slides--opening buffer))
                        workbench-slides--example)))
-         (office (and source (workbench-slides--powerpoint-p source)
+         (binary (and source (or (workbench-slides--powerpoint-p source)
+                                 (workbench-slides--pdf-p source))
                       (or (file-remote-p source) (not (file-directory-p source)))))
-         (deck (when (and source (not office)) (workbench-slides--read-saved source)))
+         (deck (when (and source (not binary)) (workbench-slides--read-saved source)))
          (pos (and file (equal buffer-file-name file) (point))))
-    (when (and office (or (file-remote-p source) (file-symlink-p source)
+    (when (and binary (or (file-remote-p source) (file-symlink-p source)
                           (not (file-regular-p source)) (not (file-readable-p source))))
-      (user-error "Choose an available local PowerPoint file"))
+      (user-error "Choose an available local PowerPoint or PDF file"))
     (workbench-slides--enter)
     (when library (set-frame-parameter nil 'workbench-slides-from-library t))
     (when-let* ((pair (workbench-slide-library--pair)))
@@ -228,9 +235,8 @@ The first visit outside a deck shows the example. Use a prefix to choose a file.
     (message nil)
     (unless (derived-mode-p 'workbench-slides-mode) (workbench-slides-mode))
     (when file (setq workbench-slides--controls t))
-    (if (and office (not (and library (workbench-slides--resume-p source))))
-        (workbench-slides--import source)
-      (when deck (workbench-slides--install deck pos))
+    (if (and source (not (and library (workbench-slides--resume-p source))))
+        (workbench-slides--show-saved source deck nil pos)
       (workbench-slides--render))))
 
 (defun workbench-slides-close ()

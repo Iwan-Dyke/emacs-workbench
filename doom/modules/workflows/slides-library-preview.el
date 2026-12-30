@@ -36,7 +36,7 @@ Never show the last good deck underneath a pending or failed file."
       (with-current-buffer workbench-slides--library
         (when (and (derived-mode-p 'workbench-slide-library-mode) workbench-slide-library--deck)
           (let* ((notice (cond (closing nil)
-                               ((equal pending workbench-slide-library--deck) "Opening PowerPoint…")
+                               ((equal pending workbench-slide-library--deck) "Opening presentation…")
                                ((equal (car failure) workbench-slide-library--deck) (cdr failure))))
                  (current (and (not closing) (not pending) (not failure)
                                (equal file workbench-slide-library--deck) pages)))
@@ -109,9 +109,9 @@ Never show the last good deck underneath a pending or failed file."
          (file-in-directory-p file (plist-get row :root))
          (file-regular-p file) (file-readable-p file))))
 
-(defun workbench-slide-library--reconcile-preview ()
+(defun workbench-slide-library--reconcile-preview (&optional export)
   "Refresh an unfolded deck while browsing. Never change a live presentation.
-Trusted Office graphics always need a fresh, explicit approval after a save."
+EXPORT carries the selected PNG folder's revision, even on a quiet scan."
   (let* ((owner (current-buffer))
          (viewer (get-buffer workbench-slides--name))
          (file workbench-slide-library--deck)
@@ -127,20 +127,26 @@ Trusted Office graphics always need a fresh, explicit approval after a save."
            (if workbench-slide-library--pages
                (with-current-buffer viewer
                  (and (equal file (plist-get workbench-slides--deck :file))
-                      (not (workbench-slides--resume-p file))))
+                      (or (not (workbench-slides--resume-p file))
+                          (and export (plist-get workbench-slides--deck :pages-id)
+                               (equal (plist-get export :path)
+                                      (plist-get (plist-get workbench-slides--deck :companion) :path))
+                               (not (equal (plist-get export :id)
+                                           (plist-get workbench-slides--deck :pages-id)))))))
              (with-current-buffer viewer (workbench-slides--retry-changed-p file))))
       (setq workbench-slide-library--notice
             (condition-case nil
                 (with-current-buffer viewer
                   (cond
-                   ((or workbench-slides--cache workbench-slides--panel
+                   ((or (plist-get workbench-slides--deck :trusted) workbench-slides--panel
                         (not workbench-slides--controls)
                         (seq-some (lambda (win) (not (window-parameter win 'workbench-slide-preview)))
                                   (get-buffer-window-list viewer nil 'visible)))
                     "Deck changed. Press r in the viewer.")
                    ((or (not (workbench-slide-library--local-row-p row))
                         ;; Never parse a large replacement in a timer on the UI thread.
-                        (and (not (workbench-slides--powerpoint-p file))
+                        (and (not (or (workbench-slides--powerpoint-p file)
+                                      (workbench-slides--pdf-p file)))
                              (> (plist-get row :size) (* 2 1024 1024))))
                     "Deck changed. Reopen to check it.")
                    (t (workbench-slides-reload)
@@ -150,14 +156,14 @@ Trusted Office graphics always need a fresh, explicit approval after a save."
 (defun workbench-slide-library--visit (row &optional browse original)
   "Preview a deck or page ROW.  BROWSE keeps focus in the tree.
 On narrow displays BROWSE loads the outline without replacing the tree.
-Only an explicit request for ORIGINAL may offer Office conversion."
+Only an explicit request for ORIGINAL may offer a trusted render."
   (let ((file (plist-get row :path))
         (page (plist-get row :page))
         (owner (current-buffer)))
     (unless (workbench-slide-library--local-row-p row)
       (user-error "Location changed or unavailable. Press r to refresh"))
     (let* ((viewer (workbench-view-buffer workbench-slides--name 'workbench-slides-mode))
-           (prepared (with-current-buffer viewer (workbench-slides--prepare-visit file page))))
+           (prepared (with-current-buffer viewer (workbench-slides--prepare-visit file page original))))
       ;; Mouse point can be deep inside a row.  Always leave at its start,
       ;; just as j/k do, before Evil restores the window on return.
       (beginning-of-line)
@@ -199,13 +205,15 @@ Only an explicit request for ORIGINAL may offer Office conversion."
       (workbench-slide-library--visit row))))
 
 (defun workbench-slide-library-original ()
-  "Request the selected PowerPoint's full layout with one-time consent."
+  "Request the selected presentation's full layout with one-time consent."
   (interactive)
-  (let ((row (workbench-slide-library--at-point)))
-    (unless (and row (not (eq (plist-get row :kind) 'folder))
-                 (workbench-slides--powerpoint-p (plist-get row :path)))
-      (user-error "Choose a PowerPoint deck or one of its slides"))
-    (workbench-slides--check-original)
+  (let* ((row (workbench-slide-library--at-point)) (file (plist-get row :path)))
+    (unless (and file (not (eq (plist-get row :kind) 'folder)))
+      (user-error "Choose a deck or one of its slides"))
+    (cond ((workbench-slides--markdown-p file) (workbench-view-check-graphics))
+          ((workbench-slides--powerpoint-p file)
+           (unless (workbench-slides--companion file) (workbench-slides--check-original)))
+          (t (user-error "Choose a Slidev or PowerPoint deck")))
     (workbench-slide-library--visit row nil t)))
 
 (defun workbench-slide-library-toggle ()

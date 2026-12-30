@@ -109,7 +109,7 @@ exclusive = {
     "workbench-slide-library--status", "workbench-slide-library--limited", "workbench-slide-library--help",
     "workbench-slide-library--deck", "workbench-slide-library--pages", "workbench-slide-library--playing", "workbench-slide-library--notice",
     "workbench-slide-library--scan", "workbench-slide-library--signature",
-    "workbench-slide-library--probes", "workbench-slide-watch--directories",
+    "workbench-slide-library--unmarked", "workbench-slide-library--probes", "workbench-slide-watch--directories",
     "workbench-slide-watch--timer", "workbench-slide-watch--pending",
     "workbench-slide-library--width", "workbench-slide-library--page-starts",
     "workbench-slide-thumbnails--cells", "workbench-slide-thumbnails--size",
@@ -188,11 +188,17 @@ check("knot-ui", forbid=knot_controllers)
 check("slides-markdown-page", allow=(workflow("slides-content"),))
 check("slides-markdown", allow=(workflow("slides-content"), workflow("slides-markdown-page")))
 check("slides-source", allow=(workflow("slides-content"), workflow("slides-markdown-page"), workflow("slides-markdown")))
-check("slides-stage", forbid=("slides", "slides-viewer", "slides-library", "slides-powerpoint"))
+check("slides-stage", forbid=("slides", "slides-viewer", "slides-library", "slides-powerpoint",
+                             "slides-original", "slides-import"))
 for module in ("slides-typeset", "slides-charts"):
     check(module, forbid=("slides", "slides-canvas", "slides-library"))
 check("slides-export", forbid=("slides", "slides-viewer", "slides-library", "slides-powerpoint", "knot-reader"))
-check("slides-powerpoint", forbid=("slides", "slides-viewer", "slides-library", "slides-library-preview"))
+slide_io = {"tools/async-eval.el", "tools/display.el"}
+check("slides-import", allow=slide_io)
+check("slides-powerpoint", allow=slide_io | {workflow("slides-import")})
+check("slides-original", allow=slide_io | {workflow("slides-import"), workflow("slides-source"),
+                                          workflow("slides-content"), workflow("slides-markdown"),
+                                          workflow("slides-markdown-page")})
 check("slides-viewer", forbid=("slides", "slides-library", "slides-library-preview"))
 check("slides-library-preview", forbid=("slides", "slides-library"))
 check("slides-thumbnails", forbid=("slides", "slides-library", "slides-library-view",

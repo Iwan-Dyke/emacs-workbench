@@ -127,6 +127,7 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
            (same (and workbench-slide-library--signature (plist-get result :unchanged)
                       (equal workbench-slide-library--signature (plist-get result :signature))
                       (natnump missing)))
+           (notice workbench-slide-library--notice)
            status-changed)
       (when workbench-slide-library--roots
         (workbench-slide-watch-update (plist-get result :directories)
@@ -145,11 +146,12 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
                (eq t (plist-get result :limited)))))
       ;; A second save can reach the index before an older PowerPoint read
       ;; fails. Recheck that failed outline even on the next unchanged poll.
-      (when (and workbench-slide-library--deck
-                 (or (vectorp rows) (and same (not workbench-slide-library--pages))))
-        (workbench-slide-library--reconcile-preview))
+      ;; The selected deck may have gained a new PDF or a numbered PNG
+      ;; export even when the list of source documents has not changed.
+      (when (and workbench-slide-library--deck (or (vectorp rows) same))
+        (workbench-slide-library--reconcile-preview (plist-get result :export)))
       ;; A quiet poll must not move a cursor or rebuild the Canvas or tree.
-      (when (or (not same) status-changed)
+      (when (or (not same) status-changed (not (equal notice workbench-slide-library--notice)))
         (workbench-slide-library--render)))))
 
 (defun workbench-slide-library-scan-folder ()
@@ -189,6 +191,8 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
       (workbench-slides--worker
        'slides-scan "slide_library.py"
        (list :roots (vconcat roots) :probe (if workbench-slide-library-probe-text t :false)
+             :unmarked (if workbench-slide-library--unmarked t :false)
+             :selected workbench-slide-library--deck
              :known (and automatic workbench-slide-library--signature)
              :probes (or (and automatic workbench-slide-library--probes) []))
        (lambda (result)
@@ -211,6 +215,13 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
   (interactive)
   (workbench-slide-library--check-buffer)
   (workbench-slide-library--start-scan nil))
+
+(defun workbench-slide-library-toggle-unmarked ()
+  "Find decks with no presentation markers, without opening documents."
+  (interactive)
+  (workbench-slide-library--check-buffer)
+  (workbench-slide-library--set-filters :unmarked (not workbench-slide-library--unmarked))
+  (workbench-slide-library-refresh))
 
 (defun workbench-slide-library-toggle-list ()
   "Switch between the folder tree and all files, revealing the selected file."
@@ -363,15 +374,17 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
                                      workbench-slide-library--page-starts
                                      (> (hash-table-count workbench-slide-library--page-starts) 0))
                             '("T thumbnails"))
-                          (when (and workbench-slides-powerpoint-graphics (workbench-view-graphics-p)
+                          (when (and (workbench-view-graphics-p)
                                      (let ((row (workbench-slide-library--at-point)))
-                                       (and row (workbench-slides--powerpoint-p (plist-get row :path)))))
-                            '("g graphics"))
+                                       (and row (or (workbench-slides--markdown-p (plist-get row :path))
+                                                    (and workbench-slides-powerpoint-graphics
+                                                         (workbench-slides--powerpoint-p (plist-get row :path)))))))
+                            '("g full layout"))
                           (cond ((not workbench-slide-library--roots) '("o open file"))
                                 ((or workbench-slide-library--folder
                                      (not (string-empty-p workbench-slide-library--query)))
                                  '("c clear" "RET open" "j/k move" "TAB toggle" "t tree" "s sort"))
-                                (t '("RET open" "h/l tree" "j/k move" "TAB toggle" "t tree/list" "r refresh")))))
+                                (t '("RET open" "h/l tree" "j/k move" "TAB toggle" "u unmarked" "t tree/list" "r refresh")))))
       (when (<= (+ (length strip) (length hint) (length end) 4) (window-body-width))
         (setq strip (concat strip "   " hint))))
     (concat strip end)))

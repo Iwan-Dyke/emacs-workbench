@@ -9,6 +9,8 @@
 (defvar-local workbench-slide-library--query "")
 (defvar-local workbench-slide-library--folder nil)
 (defvar-local workbench-slide-library--flat nil "Show all files even without a search.")
+(defvar-local workbench-slide-library--unmarked nil
+  "Include ordinary Org, Markdown and PDF names until toggled off or closed.")
 (defvar-local workbench-slide-library--sort 'modified)
 (defvar-local workbench-slide-library--scan-root nil
   "One configured root selected for a temporary rescan, or nil for all.")
@@ -53,10 +55,13 @@
 
 (cl-defun workbench-slide-library--set-filters
     (&key (query workbench-slide-library--query) (folder workbench-slide-library--folder)
-          (root workbench-slide-library--scan-root) (flat workbench-slide-library--flat))
-  "Change the specified filters.  Return non-nil if the ROOT needs a rescan."
-  (let ((changed (not (equal root workbench-slide-library--scan-root))))
+          (root workbench-slide-library--scan-root) (flat workbench-slide-library--flat)
+          (unmarked workbench-slide-library--unmarked))
+  "Change the specified filters.  Return non-nil if a rescan is needed."
+  (let ((changed (or (not (equal root workbench-slide-library--scan-root))
+                     (not (eq unmarked workbench-slide-library--unmarked)))))
     (setq workbench-slide-library--query query workbench-slide-library--flat flat
+          workbench-slide-library--unmarked unmarked
           workbench-slide-library--folder (unless changed folder)
           workbench-slide-library--scan-root root)
     changed))

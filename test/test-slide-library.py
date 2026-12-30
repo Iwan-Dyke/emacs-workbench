@@ -1,5 +1,6 @@
 """Synthetic presentations for both isolated unit and live Doom tests."""
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -17,6 +18,7 @@ sys.path.insert(0, str(TOOLS))
 import slide_library as library
 import slide_pictures as pictures
 import slide_powerpoint as powerpoint
+import slide_render as render
 
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PKG = "http://schemas.openxmlformats.org/package/2006"
@@ -186,6 +188,46 @@ class Slides(unittest.TestCase):
         self.assertNotIn("Daily.org", json.dumps(result))
         self.assertIn(str(self.output), result["directories"])  # even empty folders
         self.assertEqual(len(result["directories"]), len(set(result["directories"])))
+
+    def test_finds_slidev_variants_and_lets_the_user_reveal_unmarked_documents(self):
+        decks = {
+            "Lab.md": "## First\n\n---\n\n## Second",
+            "Map.md": "# First\n---\nlayout: two-cols-header\n---\n# Second",
+            "Meetup.md": "---\nmarp: true\n---\n# Start",
+            "Split.md": "---\nsrc: ./chapters/first.md\n---\n",
+            "Demo.md": "---\ncolorSchema: dark\n---\nHello",
+            "Talk.slides.pdf": "export",
+            "Report.org": "#+REVEAL_ROOT: local\n* Start",
+            "Brief.org": "#+SLIDE_BACKGROUND: #112233\n* Start",
+        }
+        other = {"Personal.org": "* Ordinary document", "Notes.md": "No deck markers",
+                 "Pitch.PDF": "pdf", "Page.markdown": "No markers"}
+        for name, data in {**decks, **other, "Thumb.jpg": "image"}.items():
+            (self.root / name).write_text(data)
+        normal = library.scan([str(self.root)])
+        self.assertCountEqual([Path(r["path"]).name for r in normal["rows"]], decks)
+        with patch.object(library, "probe_text", side_effect=AssertionError):
+            all_files = library.scan([str(self.root)], unmarked=True,
+                                     known=normal["signature"], probes=normal["probes"])
+        self.assertCountEqual([Path(r["path"]).name for r in all_files["rows"]],
+                              [*decks, *other])
+        self.assertNotIn("Ordinary document", json.dumps(all_files))
+
+    def test_paired_pdfs_appear_once_and_can_still_be_opened_separately(self):
+        files = ["Talk.slides.org", "Talk.slides.pdf", "Lab.md", "Lab-export.pdf",
+                 "Standalone-export.pdf", "Other.slides.pdf", "Mix.slides.md",
+                 "Mix.slides.org", "Mix.slides.pdf"]
+        for name in files:
+            (self.root / name).write_text("---\ntheme: default\n---\n# Hi")
+        normal = library.scan([str(self.root)])
+        self.assertCountEqual([Path(r["path"]).name for r in normal["rows"]],
+                              set(files) - {"Talk.slides.pdf", "Lab-export.pdf"})
+        visible = library.scan([str(self.root)], unmarked=True, known=normal["signature"])
+        self.assertCountEqual([Path(r["path"]).name for r in visible["rows"]], files)
+        # Even if the only difference is deduplication, switching modes must
+        # refresh the list. A modified companion also invalidates the scan.
+        (self.root / "Talk.slides.pdf").write_text("newer")
+        self.assertFalse(library.scan([str(self.root)], known=normal["signature"]).get("unchanged"))
 
     def test_probes_skip_offline_files_and_refuse_replacements_before_reading(self):
         source = self.root / "outline.org"
@@ -469,6 +511,153 @@ class Slides(unittest.TestCase):
                                 capture_output=True, text=True, check=True, cwd=self.output)
         self.assertEqual(json.loads(result.stdout), {"error": "invalid"})
         self.assertEqual(result.stderr, "")
+
+
+class RenderedDecks(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.output = self.root / "stage"
+        self.output.mkdir()
+        self.source = self.root / "Signal test.md"
+        self.source.write_text("# Alpha\n---\n# Beta")
+
+    def request(self, companion=None, **options):
+        if companion:
+            options["companion"] = dict(path=str(companion), revision=approval(companion))
+        return dict(file=str(self.source), revision=approval(self.source), **options)
+
+    def test_stages_numbered_pngs_without_project_code_or_exposing_source_paths(self):
+        folder = self.root / "Signal test-export"
+        folder.mkdir()
+        for i in (2, 1):
+            (folder / f"{i:02d}.png").write_bytes(chart_png() + bytes([i]))
+        with patch.object(render, "export_slidev", side_effect=AssertionError):
+            reply = render.prepare(self.request(folder, expected=2), self.output)
+        self.assertEqual((reply["count"], reply["kind"], reply["slides"]), (2, "png", None))
+        for i in (1, 2):
+            self.assertEqual((self.output / f"art-{i}.png").read_bytes(),
+                             (folder / f"{i:02d}.png").read_bytes())
+        # Replacing the contents of a single slide need not touch the folder.
+        first = library.scan([str(self.root)], selected=str(self.source))
+        self.assertEqual(first["export"]["id"], reply["pagesId"])
+        stamp = approval(folder)
+        (folder / "02.png").write_bytes(chart_png())
+        self.assertEqual(approval(folder), stamp)
+        changed = library.scan([str(self.root)], selected=str(self.source), known=first["signature"])
+        self.assertTrue(changed["unchanged"])
+        self.assertNotEqual(changed["export"]["id"], reply["pagesId"])
+        self.assertNotIn("export", library.scan([str(self.root)]))
+
+    def test_ignores_incomplete_duplicate_old_invalid_and_linked_renders(self):
+        folder = self.root / "Signal test-export"
+        folder.mkdir()
+        page = folder / "1.png"
+        page.write_bytes(chart_png())
+        other = folder / "3.png"
+        other.write_bytes(chart_png())
+        with self.assertRaisesRegex(powerpoint.DeckError, "mismatch"):
+            render.prepare(self.request(folder, expected=2), self.output)
+        other.rename(folder / "01.png")
+        with self.assertRaisesRegex(powerpoint.DeckError, "mismatch"):
+            render.prepare(self.request(folder, expected=2), self.output)
+        (folder / "01.png").unlink()
+        os.utime(page, (1, 1))
+        with self.assertRaisesRegex(powerpoint.DeckError, "stale"):
+            render.prepare(self.request(folder, expected=1), self.output)
+        page.unlink()
+        page.symlink_to(self.source)
+        with self.assertRaises((powerpoint.DeckError, OSError)):
+            render.prepare(self.request(folder, expected=1), self.output)
+        page.unlink()
+        page.write_bytes(chart_png(8193))
+        with self.assertRaisesRegex(powerpoint.DeckError, "invalid"):
+            render.prepare(self.request(folder, expected=1), self.output)
+
+    def test_pdf_requires_matching_public_page_count_and_an_unchanged_source(self):
+        self.source = presentation(self.root / "Brief.pptx")
+        pdf = self.root / "Brief.pdf"
+        pdf.write_bytes(b"%PDF-synthetic")
+        with patch.object(render.shutil, "which", return_value="mock"), \
+                patch.object(render, "pdf_count", return_value=3) as count, \
+                patch.object(powerpoint, "render", side_effect=AssertionError):
+            with self.assertRaisesRegex(powerpoint.DeckError, "mismatch"):
+                render.prepare(self.request(pdf), self.output)
+            (self.output / "deck.pdf").unlink()
+            count.return_value = 2
+            reply = render.prepare(self.request(pdf), self.output)
+        self.assertEqual(reply["kind"], "pdf")
+        self.assertEqual(reply["slides"][0]["title"], "Station")
+        self.assertNotIn("secret", json.dumps(reply))
+        self.assertNotIn("Private", json.dumps(reply))
+        self.assertEqual((self.output / "deck.pdf").read_bytes(), pdf.read_bytes())
+
+    def test_standalone_pdf_and_missing_poppler(self):
+        self.source = self.root / "Talk.pdf"
+        self.source.write_bytes(b"%PDF-synthetic")
+        with patch.object(render.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(powerpoint.DeckError, "pdf-tools"):
+                render.prepare(self.request(), self.output)
+        with patch.object(render.shutil, "which", return_value="mock"), \
+                patch.object(render, "pdf_count", return_value=4):
+            self.assertEqual(render.prepare(self.request(), self.output)["count"], 4)
+
+    def test_slidev_only_runs_for_approved_current_source_and_rechecks_after_export(self):
+        with patch.object(render, "export_slidev", side_effect=AssertionError):
+            for flag in (None, 1, "true", False):
+                with self.assertRaisesRegex(powerpoint.DeckError, "trust"):
+                    render.prepare(self.request(approved=flag), self.output)
+            request = self.request(approved=True)
+            self.source.write_text("# New")
+            with self.assertRaisesRegex(powerpoint.DeckError, "changed"):
+                render.prepare(request, self.output)
+
+        def changed(source, dest, kind, env):
+            self.assertEqual(kind, "png")
+            source.write_text("# Replaced")
+            dest.mkdir()
+            (dest / "1.png").write_bytes(chart_png())
+
+        with patch.object(render.shutil, "which", return_value=None), \
+                patch.object(render, "export_slidev", side_effect=changed):
+            with self.assertRaisesRegex(powerpoint.DeckError, "changed"):
+                render.prepare(self.request(approved=True), self.output)
+
+    def test_nested_deck_uses_installed_project_cli_with_minimal_environment(self):
+        (self.root / ".git").mkdir()
+        cli = self.root / "node_modules/.bin/slidev"
+        cli.parent.mkdir(parents=True)
+        cli.write_text("""#!/bin/sh
+set -eu
+test "$1" = export
+test "$2" = './Signal test.md'
+test "$3 $4 $5" = '--format png --output'
+test "$7" = '--with-clicks=false'
+test -z "${EDITOR_SECRET-}"
+test "$npm_config_offline" = true
+mkdir "$6"
+cp chart.png "$6/1.png"
+""")
+        cli.chmod(0o700)
+        nested = self.root / "talks/session"
+        nested.mkdir(parents=True)
+        self.source = self.source.rename(nested / self.source.name)
+        (nested / "chart.png").write_bytes(chart_png())
+        with patch.dict(os.environ, {"EDITOR_SECRET": "not for the project"}), \
+                patch.object(render.shutil, "which", side_effect=lambda k: k if k == "node" else None):
+            reply = render.prepare(self.request(approved=True), self.output)
+        self.assertEqual(reply["count"], 1)
+        self.assertEqual(reply["kind"], "png")
+
+    def test_cli_reports_missing_dependencies_without_local_paths_or_raw_errors(self):
+        request = self.request(approved=True)
+        with patch.dict(os.environ, {"PATH": ""}):
+            response = subprocess.run([sys.executable, "-IS", str(TOOLS / "slide_render.py")],
+                                      cwd=self.output, input=json.dumps(request), text=True,
+                                      capture_output=True, check=True, timeout=10)
+        self.assertEqual(json.loads(response.stdout), {"error": "slidev-tools"})
+        self.assertEqual(response.stderr, "")
 
 
 if __name__ == "__main__":

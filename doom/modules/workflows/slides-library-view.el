@@ -106,6 +106,8 @@
                                        (concat "Matching  " workbench-slide-library--query))))
                      "     ")
                     'face 'font-lock-keyword-face) "\n"))
+    (when workbench-slide-library--unmarked
+      (insert "  Including unmarked Org, Markdown and PDF files    u  Decks only\n"))
     (when workbench-slide-library--scan-root
       (insert "  c all sources   "
               (propertize (abbreviate-file-name workbench-slide-library--scan-root) 'face 'bold) "\n"))
@@ -117,12 +119,12 @@
            (insert "  " (propertize workbench-slide-library--status 'face 'warning) "\n")))
     (when workbench-slide-library--help
       (insert "\n  " (propertize "Find a presentation" 'face 'bold) "\n")
-      (insert "  PowerPoint, Org and Slidev\n"
+      (insert "  PowerPoint, Org, Slidev and PDF\n"
               "  Plain decks can use these names\n  Talk.slides.org  ·  Talk.slidev.md\n\n")
       (workbench-insert-groups
        (append '("RET  Open" "TAB  Expand or fold" "h/l  Parent or child" "j/k  Move"
-                 "t  Tree or all files" "!  Simplified slide, i details")
-               (when (workbench-view-graphics-p) '("g  Full PowerPoint layout with approval"))
+                 "t  Tree or list" "u  Include unmarked documents" "!  Simplified slide, i details")
+               (when (workbench-view-graphics-p) '("g  Full PowerPoint or Slidev layout with approval"))
                (when (and workbench-slide-thumbnails--source (workbench-view-graphics-p))
                  '("T  Thumbnails"))
                '("/  Match name and path" "f  Filter folder" "c  Clear" "s  Sort files"
@@ -200,6 +202,7 @@
                    (pcase (workbench-slide-library--format path)
                      ("Org" "nf-md-file_document_outline")
                      ("Slidev" "nf-md-presentation")
+                     ("PDF" "nf-md-file_pdf_box")
                      (_ "nf-md-file_powerpoint_outline"))))
            (icon (workbench-icon 'nerd-icons-mdicon name)))
       (when (and (not (string-empty-p icon)) (char-displayable-p (aref icon 0)))
@@ -318,7 +321,7 @@
    (workbench-slide-library--rows (insert "\n  No matches. Press c to clear the search and folder.\n"))
    (workbench-slide-library--status (insert "\n  Check folder access and press r to retry.\n"))
    (t (insert "\n  No presentations found. Use a to add a folder or r to rescan.\n"
-              "  For plain text decks, try Talk.slides.org or Talk.slidev.md.\n"))))
+              "  u  Include unmarked Org, Markdown and PDF files.\n"))))
 
 (defun workbench-slide-library--render (&optional select)
   "Keep selection and scroll across redraws. SELECT a row key or zero-based index.
