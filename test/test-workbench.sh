@@ -132,9 +132,52 @@ printf 'Workbench launcher lifecycle checks passed\n'
 # workbench.local or install packages when the dependency tree is absent.
 printf 'exit 75\n' > "$fixture_dir/bin/workbench.local"
 chmod 600 "$fixture_dir/bin/workbench.local"
-printf '#!/bin/sh\nexit 0\n' > "$fixture_dir/bin/node"
-chmod +x "$fixture_dir/bin/node"
+cat > "$fixture_dir/bin/node" <<'STUB'
+#!/bin/sh
+exit "${STUB_NODE_EXIT:-0}"
+STUB
+cat > "$fixture_dir/bin/npm" <<'STUB'
+#!/bin/sh
+set -eu
+echo "$1" >> "$WORKBENCH_TEST_DIR/npm-ran"
+test "$PWD" = "$WORKBENCH_TEST_DIR/tools/chiasmus/.setup-trace"
+test -f package-lock.json
+case "$1" in
+  ci) case " $* " in *" --ignore-scripts "*) mkdir node_modules ;; *) exit 2 ;; esac ;;
+  rebuild) test "$2" = tree-sitter-elisp
+           test -z "${STUB_BUILD_FAIL:-}"
+           touch node_modules/new ;;
+  *) exit 2 ;;
+esac
+STUB
+chmod +x "$fixture_dir/bin/"{node,npm}
 for command_name in trace chiasmus; do
-    if "$fixture_dir/bin/workbench" "$command_name" > "$fixture_dir/output" 2>&1; then exit 1; fi
+    status=0
+    "$fixture_dir/bin/workbench" "$command_name" > "$fixture_dir/output" 2>&1 || status=$?
+    [[ $status == 66 && ! -e "$fixture_dir/npm-ran" ]]
     grep -q 'just setup-trace' "$fixture_dir/output"
 done
+status=0
+STUB_NODE_EXIT=1 "$fixture_dir/bin/workbench" trace --explore > "$fixture_dir/output" 2>&1 || status=$?
+[[ $status == 65 && ! -e "$fixture_dir/npm-ran" ]]
+grep -q 'Node.js 22' "$fixture_dir/output"
+
+# Explicit setup runs in the launcher checkout, never in the selected project.
+tool="$fixture_dir/tools/chiasmus"
+mkdir -p "$tool/node_modules" "$fixture_dir/other project"
+cp "$repo_root/tools/chiasmus/"{setup.py,package.json,package-lock.json,register.mjs,dispatch.mjs} "$tool/"
+touch "$tool/node_modules/old"
+(
+    cd "$fixture_dir/other project"
+    # Recreate shutdown between moving the old modules and publishing the new ones.
+    mkdir "$tool/.setup-trace"
+    touch "$tool/.setup-trace/.workbench"
+    mv "$tool/node_modules" "$tool/.setup-trace/previous"
+    status=0
+    STUB_BUILD_FAIL=1 "$fixture_dir/bin/workbench" setup-trace || status=$?
+    [[ $status == 78 && -f $tool/node_modules/old && ! -e $tool/.setup-trace ]]
+    "$fixture_dir/bin/workbench" setup-trace
+    [[ -f $tool/node_modules/new && ! -e $tool/node_modules/old && ! -e node_modules ]]
+)
+[[ ! -e $tool/.setup-trace ]]
+printf 'Chiasmus setup and recovery checks passed\n'

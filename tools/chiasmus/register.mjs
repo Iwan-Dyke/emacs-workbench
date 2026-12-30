@@ -1,6 +1,6 @@
 // Emacs Lisp adapter for Chiasmus 0.1.41.
 // Static candidates only. This code never evaluates an Emacs Lisp form.
-import { registerAdapter } from "chiasmus/graph";
+import { extractGraph, registerAdapter } from "chiasmus/graph";
 import { symbol, literal, choices, dispatch } from "./dispatch.mjs";
 
 // Workbench uses Doom's normal-state space leader. Limit this to literal
@@ -138,3 +138,11 @@ registerAdapter({
   grammar: { package: "tree-sitter-elisp" },
   extract,
 });
+
+// A missing native grammar can look like a successful graph with no definitions.
+// Test the actual adapter on a separate in-memory file, never part of the map.
+export async function verifyElisp() {
+  const probe = await extractGraph([{path: "probe.el", content: "(defun probe () nil)"}]);
+  if (!probe.defines.some(def => def.name === "probe"))
+    throw new Error("Emacs Lisp parser unavailable. Run just setup-trace in Workbench.");
+}

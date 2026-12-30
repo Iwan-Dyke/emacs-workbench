@@ -107,6 +107,38 @@ function trace(cwd,...args) {
     {cwd,encoding:"utf8",timeout:10000});
 }
 
+test("a missing native parser cannot silently publish an empty Lisp map", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd, "view.py"), "def start(): pass");
+  track(cwd);
+  // The pinned Elisp grammar is compiled locally and ships no prebuilt binary.
+  const cold = (...args) => spawnSync(launcher, ["trace", "--explore", ...args],
+    {cwd, encoding: "utf8", timeout: 10000, env: {...process.env, PREBUILDS_ONLY: "1"}});
+  const result = cold();
+  assert.equal(result.status, 67, result.stderr);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /Lisp parser/);
+  assert.equal(cold("--source=view.py").status, 0);
+  const repaired = trace(cwd, "--explore");
+  assert.equal(repaired.status, 0, repaired.stderr);
+  assert.ok(JSON.parse(repaired.stdout).nodes.some(node => node[2] === "preview"));
+});
+
+test("folder scans distinguish Git, empty, unsupported and untracked inputs", t => {
+  const cwd = scratch(t);
+  function fails(status, ...args) {
+    const result = trace(cwd, "--explore", ...args);
+    assert.equal(result.status, status, result.stderr);
+    assert.equal(result.stdout, "");
+  }
+  fails(68);
+  execFileSync("git", ["init", "-q"], {cwd});
+  fails(69);
+  fails(71, "--source=command.el");
+  writeFileSync(join(cwd, "notes.txt"), "notes");
+  fails(72, "--source=notes.txt");
+});
+
 test("CLI includes source evidence, candidate tests and scope", t => {
   const result = trace(scratch(t),"--from","preview","excerpt","command.el","view.el");
   assert.equal(result.status,0,result.stderr);
@@ -530,7 +562,7 @@ test("automatic scope honors the package folder, language, tracked files and exc
   assert.ok(!result.stdout.includes("private-notes"));
   for (const name of ["untracked.el","link.el","secrets.el","other.py"]) {
     const bad = trace(src,"--source",name,"only-here");
-    assert.equal(bad.status,1);
+    assert.equal(bad.status,name === "untracked.el" ? 71 : 1);
     assert.equal(bad.stdout,"");
   }
 });
@@ -655,7 +687,7 @@ test("a large project must be narrowed instead of returning a truncated graph", 
   for (let i=0; i<400; i++) writeFileSync(join(cwd,"file-" + i + ".el"), ";; stub\n");
   track(cwd);
   const result = trace(cwd,"--source","command.el","preview");
-  assert.equal(result.status,1);
+  assert.equal(result.status,70);
   assert.equal(result.stdout,"");
   assert.match(result.stderr,/400 files/);
   assert.equal(trace(cwd,"preview","command.el","view.el").status,0);

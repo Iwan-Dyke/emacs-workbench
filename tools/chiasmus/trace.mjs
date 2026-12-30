@@ -1,4 +1,4 @@
-import "./register.mjs";
+import { verifyElisp } from "./register.mjs";
 import { extractGraph } from "chiasmus/graph";
 import { parseArgs } from "node:util";
 import { createHash } from "node:crypto";
@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, explore } from "./graph.mjs";
 import { annotateExplorer } from "./conditional.mjs";
-import { readSources } from "./sources.mjs";
+import { readSources, SourceError } from "./sources.mjs";
 
 const usage = "Usage: workbench trace [--from ENTRY] [--source FILE] TARGET [FILE ...]\n" +
               "       workbench trace --explore [--source FILE]";
@@ -50,6 +50,10 @@ async function main() {
   const { groups, modules, skipped } = readSources(values.source, files, new Set(excluded));
   const graphs = [], mapped = new Set(), missing = [], hashes = new Map();
   for (const inputs of groups.values()) {
+    if (/\.el$/i.test(inputs[0].path)) {
+      try { await verifyElisp(); }
+      catch { throw new SourceError(67, "Emacs Lisp parser unavailable. Run just setup-trace in Workbench."); }
+    }
     const graph = await scopedGraph(inputs, modules);
     if (values.explore) annotateExplorer(graph, inputs);
     graphs.push(graph);
@@ -70,11 +74,11 @@ async function main() {
     caution: "Static candidates on disk. Check unsaved changes, callbacks, other languages and process boundaries. Missing links do not imply safety."
   }, null, values.explore ? 0 : 2);
   if (values.explore && Buffer.byteLength(output) >= 2_000_000)
-    throw new Error("Graph too large. Run from a smaller package directory.");
+    throw new SourceError(70, "Graph too large. Run from a smaller package directory.");
   console.log(output);
 }
 
 main().catch(err => {
   console.error(err.message.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 800));
-  process.exitCode = 1;
+  process.exitCode = err instanceof SourceError ? err.status : 1;
 });
