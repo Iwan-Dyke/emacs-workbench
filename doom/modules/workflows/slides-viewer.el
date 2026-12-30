@@ -13,6 +13,8 @@
 (declare-function workbench-slides--native-reading "slides-stage")
 (require 'workbench-slides-source
          (expand-file-name "slides-source" (file-name-directory (macroexp-file-name))))
+(require 'workbench-slides-content
+         (expand-file-name "slides-content" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-powerpoint
          (expand-file-name "slides-powerpoint" (file-name-directory (macroexp-file-name))))
 (require 'workbench-slides-original
@@ -183,6 +185,22 @@ and theme padding, and use its actual face height for an oversized row."
         (workbench-slides--raster workbench-slides--index))
       (and workbench-slides--rendering t))))
 
+(defun workbench-slides--aligned-table (page)
+  "Use aligned native text when a table needs fonts outside Canvas."
+  (when-let* (((< (length (plist-get page :body)) 4096))
+              (rows (workbench-slides--preview-cells page)))
+    (let ((widths (apply #'cl-mapcar (lambda (&rest column) (apply #'max (mapcar #'string-width column)))
+                         rows)))
+      (propertize
+       (mapconcat
+        (lambda (row)
+          (string-trim-right
+           (string-join (cl-mapcar (lambda (cell width)
+                                     (concat cell (make-string (- width (string-width cell)) ?\s)))
+                                   row widths) "   ")))
+        rows "\n")
+       'face 'fixed-pitch))))
+
 (defun workbench-slides--readable-body (page)
   "Keep code literal and format the public outline when Canvas cannot fit."
   (cond
@@ -198,6 +216,7 @@ and theme padding, and use its actual face height for an oversized row."
                    (_ line)))
                (plist-get page :blocks) "\n"))
    ((plist-get page :code) (string-join (cdr (plist-get page :code)) "\n"))
+   ((workbench-slides--aligned-table page))
    ((plist-get page :display-body))
    (t (plist-get page :body))))
 

@@ -28,6 +28,35 @@
       (user-error "Slide image missing or outside the deck folder"))
     (file-truename path)))
 
+(defun workbench-slides--table (body)
+  "Read an entire table with a header and Org or Markdown rule.
+Reject malformed or extra rows rather than silently dropping information."
+  (when (string-prefix-p "|" body)
+    (let* ((lines (split-string body "\n"))
+           (fields (lambda (line)
+                     (when (string-match (rx bos "|" (group (+ nonl)) "|" (* blank) eos) line)
+                       (mapcar #'string-trim (split-string (match-string 1 line) "|" nil)))))
+           (head (funcall fields (car lines)))
+           (columns (length head))
+           (rule (cadr lines)))
+      (when (and (memq columns '(2 3 4)) (not (member "" head))
+                 (<= 3 (length lines) (if (= columns 2) 10 7))
+                 (let ((cells (funcall fields (subst-char-in-string ?+ ?| rule))))
+                   (and (= (length cells) columns)
+                        (cl-every (lambda (s) (string-match-p (rx bos (? ":") (+ "-") (? ":") eos) s))
+                                  cells))))
+        (let ((rows (mapcar fields (cddr lines))))
+          (when (cl-every (lambda (row) (= (length row) columns)) rows)
+            (cons head rows)))))))
+
+(defun workbench-slides--preview-cells (page)
+  "Read a whole table from PAGE. Only the Office reader may mark tabbed cells."
+  (let ((body (or (plist-get page :display-body) (plist-get page :body))))
+    (cond ((plist-get page :table)
+           (mapcar (lambda (row) (split-string row "\t")) (split-string body "\n")))
+          ((and (stringp body) (plist-get page :markdown))
+           (workbench-slides--table body)))))
+
 (defun workbench-slides--pairs (body pattern)
   "Return both captured fields per line only if all of BODY matches PATTERN."
   (let (rows)

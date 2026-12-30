@@ -19,32 +19,30 @@
     (when (seq-some (lambda (row) (> (string-to-number (cdr row)) 0)) rows)
       rows)))
 
-(defun workbench-slides--table (body)
-  "Read an entire numeric table with a header and Org or Markdown rule.
-Reject malformed or extra rows rather than silently dropping information."
-  (when (string-prefix-p "|" body)
-    (let* ((lines (split-string body "\n"))
-           (fields (lambda (line)
-                     (when (string-match (rx bos "|" (group (+ nonl)) "|" (* blank) eos) line)
-                       (mapcar #'string-trim (split-string (match-string 1 line) "|" nil)))))
-           (head (funcall fields (car lines)))
-           (columns (length head))
-           (rule (cadr lines)))
-      (when (and (memq columns '(2 3)) (not (member "" head))
-                 (<= 3 (length lines) (if (= columns 2) 10 7))
-                 (let ((cells (funcall fields (subst-char-in-string ?+ ?| rule))))
-                   (and (= (length cells) columns)
-                        (cl-every (lambda (s) (string-match-p (rx bos (? ":") (+ "-") (? ":") eos) s))
-                                  cells))))
-        (let ((rows (mapcar fields (cddr lines))))
-          (when (cl-every
-                 (lambda (row)
-                   (and (= (length row) columns) (not (string-empty-p (car row)))
+(defun workbench-slides--numeric-table-p (table)
+  "Only plot the existing two- and three-column numeric layouts."
+  (and (memq (length (car table)) '(2 3))
+       (cl-every (lambda (row)
+                   (and (not (string-empty-p (car row)))
                         (cl-every (lambda (s)
                                     (string-match-p (rx bos (+ digit) (? "." (+ digit)) eos) s))
                                   (cdr row))))
-                 rows)
-            (cons head rows)))))))
+                 (cdr table))))
+
+(defun workbench-slides--grid (brush rows header)
+  "Keep short ROWS aligned, respecting an explicit HEADER and empty cells."
+  (unless (<= 2 (length rows) 6) (throw 'text nil))
+  (let* ((columns (length (car rows)))
+         (width (/ 1120 columns))
+         (step (min 102 (/ 396 (length rows)))))
+    (cl-loop for row in rows for i from 0 for y from 235 by step
+             for head = (and header (zerop i))
+             do (when head (workbench-canvas-box brush 80 y 1120 step :selection))
+             (workbench-canvas-box brush 80 (+ y step) 1120 (if head 3 2) (if head :accent :line))
+             (cl-loop for value in row for x from 80 by width
+                      unless (string-empty-p value)
+                      do (workbench-slides--label brush (if head 4 1) value
+                                                  (+ x 15) (+ y (/ step 2)) (- width 30) :fg)))))
 
 (defun workbench-slides--figures (body)
   "Return the values and captions in a short numeric description list."

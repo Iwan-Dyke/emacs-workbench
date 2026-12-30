@@ -421,6 +421,30 @@ class Slides(unittest.TestCase):
         self.assertNotIn("visualsOmitted", table)
         self.assertEqual(table["body"], "45")
 
+    def test_office_tables_keep_rows_and_do_not_promote_the_first_cell_to_title(self):
+        table = """<graphicFrame><graphic><graphicData><tbl><tblPr firstRow="1"/>
+            <tr><tc><p><t>Route</t></p></tc><tc><p><t>Departure</t></p></tc></tr>
+            <tr><tc><p><t>North</t></p></tc><tc><p><t>05:20</t></p></tc></tr>
+            <tr><tc><p><t>West</t></p></tc><tc/></tr>
+            </tbl></graphicData></graphic></graphicFrame>"""
+
+        def preview(content):
+            slide = powerpoint.ET.fromstring(f"<sld><cSld><spTree>{content}</spTree></cSld></sld>")
+            return powerpoint.slide_text(slide, 3, self.fail)
+
+        page = preview(table)
+        self.assertEqual(page["title"], "Slide 3")
+        self.assertEqual(page["body"], "Route\tDeparture\nNorth\t05:20\nWest\t")
+        self.assertEqual(page["table"], "header")
+        self.assertEqual(preview(table.replace('firstRow="1"', ""))["table"], "plain")
+        mixed = preview("<sp><p><t>Plan</t></p><p><t>Note</t></p></sp>" + table)
+        self.assertNotIn("table", mixed)
+        self.assertIn("Note\nRoute\tDeparture", mixed["body"])
+        self.assertNotIn("table", preview(table.replace("<tc/>", '<tc hMerge="1"/>')))
+        self.assertNotIn("table", preview(table.replace("<tc/>", "")))
+        self.assertNotIn("North", repr(preview(table.replace(
+            "<graphic>", '<nvGraphicFramePr><cNvPr hidden="1"/></nvGraphicFramePr><graphic>'))))
+
     def test_only_preview_complete_visible_local_chart_values(self):
         self.source.parent.mkdir()
         chart = """<chartSpace><chart><plotArea><barChart><barDir val="col"/>

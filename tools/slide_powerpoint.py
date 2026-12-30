@@ -56,11 +56,32 @@ def paragraph_text(paragraph):
     return clean("".join(parts))
 
 
+def paragraphs(node):
+    return [text for p in node.iterfind(".//{*}p") if (text := paragraph_text(p))]
+
+
+def table_text(table):
+    """Keep column boundaries, including empty cells. Do not invent a header."""
+    rows = [[" ".join(paragraphs(cell)) for cell in row.findall("./{*}tc")]
+            for row in table.findall("./{*}tr")]
+    lines = ["\t".join(row) for row in rows]
+    simple = (2 <= len(rows) <= 6 and 2 <= len(rows[0]) <= 4
+              and all(len(row) == len(rows[0]) for row in rows)
+              and not any({"rowSpan", "gridSpan", "hMerge", "vMerge"} & cell.attrib.keys()
+                          for cell in table.iterfind("./{*}tr/{*}tc")))
+    if not simple:
+        return lines, None
+    props = table.find("./{*}tblPr")
+    header = props is not None and props.get("firstRow") in ("1", "true", "on")
+    return lines, "header" if header else "plain"
+
+
 def slide_text(slide, number, picture=None, bounds=None, chart=None):
     """Take text from visible shapes and tables, never from notes or comments."""
     title = ""
     lines = []
     pictures = []
+    grid = None
     page = {}
     colour = slide_drawing.literal(slide.find("./{*}cSld/{*}bg/{*}bgPr"))
     if colour:
@@ -73,7 +94,7 @@ def slide_text(slide, number, picture=None, bounds=None, chart=None):
         page["visualsOmitted"] = True
 
     def visit(node):
-        nonlocal title, drawing
+        nonlocal title, drawing, grid
         for index, shape in enumerate(node):
             name = shape.tag.rsplit("}", 1)[-1]
             if name not in ("grpSp", "sp", "graphicFrame", "cxnSp", "pic"):
@@ -97,10 +118,15 @@ def slide_text(slide, number, picture=None, bounds=None, chart=None):
                     else:
                         page["visualsOmitted"] = True
                 continue
-            # Charts, SmartArt and picture fills can be the entire content
-            # below a heading. Tables use the same frame but have readable text.
-            if (picture and name == "graphicFrame"
-                    and shape.find("./{*}graphic/{*}graphicData/{*}tbl") is None):
+            if name == "graphicFrame":
+                table = shape.find("./{*}graphic/{*}graphicData/{*}tbl")
+                if table is not None:
+                    rows, kind = table_text(table)
+                    if kind:
+                        grid = rows, kind
+                    lines.extend(rows)
+                    continue
+            if picture and name == "graphicFrame":
                 series = (chart and node is tree and len(tree) <= 512 and "chart" not in page
                           and unobscured(shape, bounds, tree[index+1:]) and chart(shape))
                 if series:
@@ -109,11 +135,7 @@ def slide_text(slide, number, picture=None, bounds=None, chart=None):
                     page["visualsOmitted"] = True
             if picture and shape.find("./{*}spPr/{*}blipFill") is not None:
                 page["visualsOmitted"] = True
-            parts = []
-            for paragraph in shape.iterfind(".//{*}p"):
-                text = paragraph_text(paragraph)
-                if text:
-                    parts.append(text)
+            parts = paragraphs(shape)
             ph = shape.find("./{*}nvSpPr/{*}nvPr/{*}ph")
             if drawing is not None:
                 box = slide_drawing.element(shape, parts, dimensions)
@@ -141,8 +163,10 @@ def slide_text(slide, number, picture=None, bounds=None, chart=None):
             if top:
                 title = max(top, key=lambda box: box["size"])["text"]
                 lines.remove(title)
-    if not title and lines and len(lines[0]) <= 100:
+    if not title and lines and len(lines[0]) <= 100 and "\t" not in lines[0]:
         title = lines.pop(0)
+    if grid and lines == grid[0] and not pictures and "chart" not in page:
+        page["table"] = grid[1]
     if "chart" in page:
         series = page["chart"]
         if pictures or lines or page.get("visualsOmitted"):
