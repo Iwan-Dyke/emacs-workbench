@@ -67,7 +67,7 @@
 (defun workbench-agenda--empty ()
   (cond ((or (not workbench-agenda--snapshot) workbench-agenda--error) (workbench-agenda--summary))
         ((not (plist-get workbench-agenda--snapshot :items))
-         "No notebook actions published yet. Refresh after the next supervised import.")
+         "No tasks published yet. Refresh after adding a source-backed task.")
         ((equal workbench-agenda--section "review") "No actions waiting for your judgement.")
         ((equal workbench-agenda--section "open")
          (if (seq-some (lambda (row) (equal (plist-get row :status) "review"))
@@ -105,16 +105,16 @@
                    ("2" workbench-agenda-queue "Move action to Next" "priority")
                    ("3" workbench-agenda-later "Save action for Later" "priority")
                    ("a" workbench-agenda-accept "Accept suggestion into Next")
-                   ("x" workbench-agenda-complete "Complete notebook action" "done tick")
-                   ("d" workbench-agenda-dismiss "Dismiss notebook action")
-                   ("u" workbench-agenda-reopen "Reopen notebook action")))
-     (when item '(("i" workbench-agenda-details "Toggle notebook evidence" "source details" "RET")
+                   ("x" workbench-agenda-complete "Complete task" "done tick")
+                   ("d" workbench-agenda-dismiss "Dismiss task")
+                   ("u" workbench-agenda-reopen "Reopen task")))
+     (when item '(("i" workbench-agenda-details "Toggle source evidence" "source details" "RET")
                   ("j" workbench-agenda-next "Next action")
                   ("k" workbench-agenda-previous "Previous action")
                   ("g g" workbench-agenda-first "First action in the list")
                   ("G" workbench-agenda-last "Last action in the list")))
      (when (plist-get model :searchable)
-       '(("/" workbench-agenda-find "Find a notebook action" "search list page")))
+       '(("/" workbench-agenda-find "Find a task" "search list page")))
      '(("l" workbench-agenda-next-list "Next list" "review done dismissed" "TAB")
        ("h" workbench-agenda-previous-list "Previous list" "open" "<backtab>")
        ("o" workbench-agenda-org "Open scheduled Today and Jira" "org")
@@ -168,7 +168,8 @@
           (pcase reply
             ('conflict "Changed in KNOT · r to reload before editing")
             ('checklist "Check the Work Agenda decisions note in KNOT")
-            ('evidence "Notebook evidence failed validation · check the import")
+            ('evidence "Task evidence failed validation · check the source")
+            ('task-contract "Update KNOT to a release with knot.tasks/1, then refresh")
             ((guard writing) "Save unconfirmed · r to check KNOT")
             ('limit "Agenda too large · check KNOT")
             (_ "KNOT unavailable · check setup and press r"))))
@@ -215,7 +216,7 @@
         (error (workbench-agenda--receive job nil))))))
 
 (defun workbench-agenda-refresh ()
-  "Read the latest verified notebook actions."
+  "Read the latest verified KNOT tasks."
   (interactive)
   (workbench-agenda--request))
 
@@ -368,7 +369,7 @@
       (workbench-agenda-refresh)))))
 
 (define-derived-mode workbench-agenda-mode special-mode "Work Agenda"
-  "Prioritise notebook actions. Press i for evidence and ? for commands."
+  "Prioritise KNOT tasks. Press i for evidence and ? for commands."
   (buffer-disable-undo)
   (setq-local hl-line-range-function #'workbench-view-empty-range
               cursor-type nil evil-normal-state-cursor '(nil) truncate-lines nil
@@ -381,9 +382,9 @@
   (workbench-canvas-watch #'workbench-agenda--draw #'workbench-agenda--changed))
 
 (defun workbench-agenda-open (org)
-  "Show notebook actions in the work daemon, keeping ORG as the Today command."
+  "Show KNOT tasks in the work daemon, keeping ORG as the Today command."
   (unless (and (equal (default-value 'workbench/profile) "work") (equal workbench/profile "work"))
-    (user-error "Notebook actions require the work profile"))
+    (user-error "KNOT tasks require the work profile"))
   (let ((buffer (workbench-view-buffer workbench-agenda--buffer 'workbench-agenda-mode)))
     (switch-to-buffer buffer)
     (unless (derived-mode-p 'workbench-agenda-mode) (workbench-agenda-mode))

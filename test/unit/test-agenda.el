@@ -17,6 +17,17 @@
   (json-serialize (list :version 1 :state "agenda" :expected nil :items (vconcat items))
                   :null-object nil))
 
+(ert-deftest agenda/source-independent-task-decodes-and-renders ()
+  (let ((row (wb-agenda-row ?a)))
+    (setq row (plist-put row :page nil))
+    (setq row (plist-put row :entity "urn:knot:entity:12345678-1234-4234-8234-123456789abc"))
+    (setq row (plist-put row :due "2027-01-15"))
+    (should (workbench-agenda--decode (wb-agenda-response row)))
+    (should (equal "Planning  ·  line 2  ·  Due 2027-01-15"
+                   (workbench-agenda-location row)))
+    (setq row (plist-put row :entity nil))
+    (should-not (workbench-agenda--decode (wb-agenda-response row)))))
+
 (defmacro wb-with-agenda (&rest body)
   (declare (indent 0))
   `(with-temp-buffer

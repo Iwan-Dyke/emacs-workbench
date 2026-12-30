@@ -63,6 +63,10 @@ changing the configuration. No new Emacs package,
 Node process or AI service is required for Agenda. `M-x workbench-org/open-today`
 also opens the original schedule directly.
 
+### Bring in source-backed KNOT tasks
+
+Install a KNOT release providing `knot.tasks/1`. Explicit commitments and proposed follow-ups can now be created from any authorised source through KNOT's task API. See [KNOT task guide](https://github.com/Iwan-Dyke/knot/blob/main/docs/tasks.md). A bare Org TODO is evidence, not automatically a task. Tasks can link to existing knowledge entities and include a stated due date. Refresh Agenda to see them after synchronisation.
+
 ### Bring in reviewed notebook actions
 
 During the existing supervised reMarkable review, have Codex follow `AGENTS.md`
@@ -80,7 +84,7 @@ not load them automatically.
   publication checks still apply. After the approved publication reaches the
   **local work dataset**, press `r`. Earlier unmarked notes are never classified
   by opening Emacs.
-- Agenda reads tagged, source-backed notes through KNOT's `knot.text/1` contract.
+- KNOT's task contract continues to read tagged, source-backed notebook notes.
   The excerpt is from the approved transcription. The proposed title and
   explanation are interpretations. Dates are import and decision dates in UTC,
   never inferred deadlines or dates of handwriting.
@@ -90,12 +94,12 @@ not load them automatically.
 A decision writes one ordinary, revision-checked KNOT note called **Work Agenda
 decisions**. It contains the actions you have acted on and the latest decision
 for each. KNOT retains the note's revision history. Treat its structured
-checklist as managed by Workbench. The source pages, derived notes, tablet,
+checklist as managed by KNOT's task contract. The source pages, derived notes, tablet,
 Jira and Org files stay unchanged. Emacs makes no network request to classify,
 publish or sync actions. Any transfer of local changes follows your existing
 authorised KNOT data workflow.
 
-A stable action uses the document and page IDs plus the normalised quoted
+A first-class Task uses its declared entity ID. A legacy notebook action uses the document and page IDs plus the normalised quoted
 words. A moved page or a reworded action title retains your decision when
 those words are unchanged. Different wording or a copied action on another
 page can create a separate suggestion. Dismiss the duplicate if necessary.

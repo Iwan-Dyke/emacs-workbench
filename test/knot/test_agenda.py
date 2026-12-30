@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from uuid import uuid4
 
-from knot.interfaces import text_client
+from knot.interfaces import task_client
 from knot.writing.examples import build_examples
 from knot.writing.notes import create_note, list_notes, note_history, read_note, save_note
 
@@ -18,7 +18,8 @@ BRIDGE = HERE.parents[1] / "tools/knot_bridge.py"
 sys.path.insert(0, str(HERE))
 from agenda_fixture import page, populate
 sys.path.insert(0, str(BRIDGE.parent))
-from knot_agenda import CHECKLIST, TITLE, agenda
+from knot.presentation.task_records import CHECKLIST, TITLE
+from knot_agenda import agenda
 
 
 class TestAgenda(unittest.TestCase):
@@ -75,6 +76,58 @@ class TestAgenda(unittest.TestCase):
         self.assertEqual(initial, {n["note"]: n["revision"] for n in list_notes(self.root)
                                    if n["note"] != CHECKLIST})
 
+    def test_explicit_task_from_conversation_appears_once_and_reopens(self):
+        create_note(self.root, "* TODO Historical draft", format="org")
+        source = create_note(self.root, "I will prepare a demonstration.", title="Planning conversation")
+        task = task_client.create_task(
+            self.root, entity="urn:knot:entity:" + str(uuid4()),
+            title="Prepare a demonstration", why="Explicit commitment", kind="commitment",
+            source_revision=source["revision"], quote=source["body"], character_offset=0,
+            agent="Fixture",
+        )
+        initial = self.send()
+        row, = initial["items"]
+        self.assertEqual(task["entity"], row["entity"])
+        self.assertIsNone(row["page"])
+        done = self.send_decision(initial, row, "complete")
+        self.assertEqual(done, self.send())
+        self.assertEqual("done", task_client.project(self.root)["items"][0]["status"])
+        self.assertEqual("conflict", self.send_decision(initial, row, "reopen")["state"])
+        reopened = self.send_decision(done, row, "reopen")
+        self.assertEqual("open", reopened["items"][0]["status"])
+        self.assertEqual(source, read_note(self.root, source["note"]))
+
+    def test_mixed_projection_preserves_existing_done_and_dismissed_decisions(self):
+        populate(self.root)
+        before = self.send()
+        done_item = next(x for x in before["items"] if x["status"] == "open")
+        focus = self.send_decision(before, done_item, "focus")
+        done = self.send_decision(focus, done_item, "complete")
+        review_item = next(x for x in done["items"] if x["status"] == "review")
+        dismissed = self.send_decision(done, review_item, "dismiss")
+        source = create_note(self.root, "I will prepare a demonstration.", title="Planning conversation")
+        task_args = dict(
+            entity="urn:knot:entity:" + str(uuid4()), title="Prepare a demonstration",
+            why="Explicit commitment", kind="commitment", source_revision=source["revision"],
+            quote=source["body"], character_offset=0, agent="Fixture")
+        new_task = task_client.create_task(self.root, **task_args)
+        self.assertEqual(new_task, task_client.create_task(self.root, **task_args))
+        combined = self.send()
+        rows = {r["id"]: r for r in combined["items"]}
+        self.assertEqual(("done", "focus"), (rows[done_item["id"]]["status"], rows[done_item["id"]]["priority"]))
+        self.assertEqual("dismissed", rows[review_item["id"]]["status"])
+        self.assertEqual(dismissed["expected"], combined["expected"])
+        self.assertEqual(9, len(rows))
+        completed = self.send_decision(combined, new_task, "complete")
+        self.assertEqual("done", next(r["status"] for r in task_client.project(self.root)["items"]
+                                     if r["id"] == new_task["id"]))
+        reopened = self.send_decision(completed, review_item, "reopen")
+        self.assertEqual("review", next(r["status"] for r in reopened["items"] if r["id"] == review_item["id"]))
+        reopened = self.send_decision(reopened, done_item, "reopen")
+        self.assertEqual(("open", "focus"), next((r["status"], r["priority"]) for r in reopened["items"]
+                                                if r["id"] == done_item["id"]))
+        self.assertEqual(source, read_note(self.root, source["note"]))
+
     def test_review_requires_a_decision(self):
         populate(self.root)
         current = self.send()
@@ -115,11 +168,11 @@ class TestAgenda(unittest.TestCase):
     def test_wrong_source_digest_is_not_treated_as_a_valid_action(self):
         from unittest.mock import patch
         populate(self.root)
-        signature, model = text_client.snapshot(self.root)
+        model = task_client.snapshot(self.root)
         row = next(n for n in model["notes"].values() if n["title"] == "Book the rehearsal room")
         row["sources"][0]["text_sha256"] = "0" * 64
-        with patch.object(text_client, "snapshot", return_value=(signature, model)):
-            response = agenda(text_client, self.root, dict(profile="work", op="agenda"))
+        with patch.object(task_client, "snapshot", return_value=model):
+            response = agenda(task_client, self.root, dict(profile="work", op="agenda"))
         self.assertEqual("invalid_evidence", response["state"])
         self.assertNotIn(row["title"], str(response))
 
@@ -136,15 +189,16 @@ class TestAgenda(unittest.TestCase):
         initial = self.send()
         item = next(i for i in initial["items"] if i["status"] == "open")
         confirmed = self.send_decision(initial, item, "later")
-        real = text_client.save
+        real = task_client.save_note
 
         def race(root, note, body, **kwargs):
             save_note(root, note, "Owner draft", expected=kwargs["expected"])
             return real(root, note, body, **kwargs)
 
-        with patch.object(text_client, "save", race), self.assertRaises(text_client.Conflict):
-            agenda(text_client, self.root, dict(profile="work", op="agenda_update", id=item["id"],
+        with patch.object(task_client, "save_note", race):
+            reply = agenda(task_client, self.root, dict(profile="work", op="agenda_update", id=item["id"],
                    revision=item["revision"], command="complete", expected=confirmed["expected"]))
+        self.assertEqual("conflict", reply["state"])
         self.assertIn("error", self.send())
         self.assertEqual("Owner draft", read_note(self.root, CHECKLIST)["body"])
 

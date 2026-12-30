@@ -168,14 +168,14 @@ Use logical pixels. Keep the selected row and a little context in view."
                               "i  Details" dispatch 'details)
     (workbench-agenda--paragraph brush 2 (workbench-agenda--wrap brush 2 (plist-get row :title) area 2)
                                  left (+ y 61) area 24 :fg)
-    (workbench-canvas-label-at brush 0 (format "Notebook   ·   %s  ·  line %d"
-                                               (workbench-agenda-location row) (plist-get row :line))
+    (workbench-canvas-label-at brush 0 (format "Source   ·   %s"
+                                               (workbench-agenda-location row))
                                left (+ y 103) area :muted)
     (workbench-canvas-box brush left quote-y area quote-height :card 7)
     (workbench-canvas-box brush left (+ quote-y 6) 3 (- quote-height 12) :accent 1)
     (workbench-agenda--paragraph brush 1 quote-lines
                                  (+ left 14) (+ quote-y 20) (- area 28) 19 :fg)
-    (workbench-canvas-label-at brush 0 (concat "Codex   ·   " (workbench-agenda-kind row))
+    (workbench-canvas-label-at brush 0 (concat "Task   ·   " (workbench-agenda-kind row))
                                left (+ end 23) area (if review :warn :accent))
     (workbench-agenda--paragraph brush 1 reason left (+ end 47) area 19 :fg)
     (workbench-canvas-box brush left (- bottom (if (equal status "open") 116 73)) area 1 :line)

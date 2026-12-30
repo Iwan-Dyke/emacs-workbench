@@ -50,7 +50,12 @@ New decisions come first in history. The REVIEW section has no implied rank."
   (cdr (assoc (plist-get row :kind) workbench-agenda-kinds)))
 
 (defun workbench-agenda-location (row)
-  (format "%s  ·  p. %d" (plist-get row :source) (plist-get row :page)))
+  (concat (plist-get row :source)
+          (if (plist-get row :page)
+              (format "  ·  p. %d" (plist-get row :page))
+            (format "  ·  line %d" (plist-get row :line)))
+          (when-let ((due (plist-get row :due)))
+            (concat "  ·  Due " due))))
 
 (defun workbench-agenda-confirmation (command)
   "Acknowledge COMMAND only after KNOT has accepted the decision."

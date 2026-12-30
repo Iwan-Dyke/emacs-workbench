@@ -468,7 +468,7 @@ while their project's design_decisions directory remains present."
   "Describe the work grant or its in-memory counts without loading the reader."
   (when-let* ((grant (workbench-org-notebook-p)))
     (or (and (featurep 'workbench-agenda) (workbench-agenda-cached-status grant))
-        "Notebook actions")))
+        "KNOT tasks")))
 
 (defun workbench-org/open-agenda ()
   "Open Work Agenda with a local work grant, otherwise use Org Today."

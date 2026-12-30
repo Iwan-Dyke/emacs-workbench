@@ -48,9 +48,9 @@
     (insert "\n      " (propertize (concat (workbench-agenda-location row) "    ·    "
                                           (workbench-agenda-date row)) 'face 'shadow) "\n")
     (when selected
-      (insert "\n      " (propertize "Notebook   " 'face 'bold)
+      (insert "\n      " (propertize "Source   " 'face 'bold)
               (plist-get row :quote) "\n      "
-              (propertize (concat "Codex   ·   " (workbench-agenda-kind row)) 'face 'bold)
+              (propertize (concat "Task   ·   " (workbench-agenda-kind row)) 'face 'bold)
               "   " (plist-get row :why) "\n"))
     (insert "\n")))
 
@@ -83,12 +83,12 @@
                                'face (if (plist-get model :warning) 'warning 'shadow))
             "\n\n")
     (workbench-agenda--text-actions model dispatch)
-    (insert "\n" (propertize "Notebook transcription" 'face '(:inherit font-lock-keyword-face
+    (insert "\n" (propertize "Source evidence" 'face '(:inherit font-lock-keyword-face
                                                               :weight bold :height 1.12))
             "\n" (workbench-agenda-location row)
-            (format "  ·  line %d" (plist-get row :line))
+            (if (plist-get row :page) (format "  ·  line %d" (plist-get row :line)) "")
             "\n\n" (propertize (plist-get row :quote) 'face '(:height 1.12)) "\n\n"
-            (propertize "Codex interpretation" 'face '(:inherit font-lock-keyword-face
+            (propertize "Task explanation" 'face '(:inherit font-lock-keyword-face
                                                        :weight bold :height 1.12))
             "\n" (workbench-agenda-kind row) "\n\n" (plist-get row :why) "\n\n"
             (propertize (concat "Imported " (substring (plist-get row :created) 0 10)
