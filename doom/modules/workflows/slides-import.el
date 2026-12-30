@@ -45,6 +45,11 @@ Set to nil for text only. Browsing and ordinary opens never launch Office."
        :input (json-serialize input) :label "Workbench Slides" :private t
        :limit (* 16 1024 1024) :timeout (if directory 100 45)))))
 
+(defun workbench-slides--file-label (file)
+  "Show only a single line of FILE's name in the local preview."
+  (replace-regexp-in-string "[[:cntrl:]]" " "
+                            (file-name-nondirectory (substring-no-properties file))))
+
 (defun workbench-slides--explain (code)
   (pcase code
     ("tools" "For the full layout install LibreOffice and Poppler (pdfinfo and pdftoppm).")
@@ -64,6 +69,7 @@ Set to nil for text only. Browsing and ordinary opens never launch Office."
     ("limits" "The presentation or library exceeds the local size limit.")
     ("python" "Install Python 3.8 or newer to read PowerPoints and scan folders.")
     ("missing" "File unavailable. Refresh the library.")
+    ("storage" "Cannot create a private preview. Check the daemon’s temporary folder and free space.")
     ("timeout" "The local reader timed out.")
     ("render" "Local rendering failed. Check LibreOffice and Poppler.")
     ("invalid" "Cannot read this deck. Check its format and password protection.")
@@ -157,9 +163,14 @@ Set to nil for text only. Browsing and ordinary opens never launch Office."
 Notify before starting. Only the current request can pass its stage and
 reply to FINISH, which must adopt or discard the stage."
   (workbench-slides--cancel-open)
-  (let ((stage (make-temp-file "workbench-slides-" t))
-        (owner (current-buffer))
-        submitted)
+  (if-let* ((stage (condition-case nil (make-temp-file "workbench-slides-" t)
+                     (file-error nil))))
+      (workbench-slides--submit-import stage file script request notify finish)
+    (workbench-slides--import-error file (workbench-slides--stamp file) "storage" notify)))
+
+(defun workbench-slides--submit-import (stage file script request notify finish)
+  "Publish STAGE before starting SCRIPT and deliver only its current reply."
+  (let ((owner (current-buffer)) submitted)
     (push stage workbench-slides--temporary)
     (setq workbench-slides--opening stage workbench-slides--opening-file file
           workbench-slides--failure nil)

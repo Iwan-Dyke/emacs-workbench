@@ -36,8 +36,8 @@ These are full HD exports from the same Canvas painter used in Emacs.
 1. Press `SPC w l`, then `a`. Choose a local parent folder. Slides includes
    all its subfolders and remembers this choice in the current profile.
    Existing folders pick up the new formats automatically.
-2. Press `/` to search or expand folders with `l`. Use `TAB` on a deck
-   to see its slide titles. Press `RET` on a title to jump to it.
+2. Press `/` to search or expand folders with `l`. Press `RET` on a deck
+   to open it. Use `TAB` to see its slide titles, then `RET` to jump to one.
 3. In the preview, use `j/k` to turn pages. The triangle marks the current
    slide. `TAB` focuses that slide in the tree. `q` closes the preview
    and returns to your original row. Press `q` again to leave Slides.
@@ -109,6 +109,14 @@ For large text replacements over 2 MiB, reopen the file explicitly.
 Press **`RET`** to read a modern PowerPoint immediately. In graphical Emacs
 the preview includes text, tables and supported embedded pictures. Workbench
 fits them to the pane. A slide made from one picture can fill the viewer.
+
+Return and keypad Enter both open the selected file. Opening and failure
+messages name the requested deck. If a sync changes a PowerPoint while
+the tree is expanded, selecting a slide reopens the file. Workbench checks
+the slide number and title, then looks for a unique matching title if the
+slide moved. If neither works, it starts at slide one and tells you.
+If the file moved or became unavailable, check the local copy and press
+`r` in the library to rescan. An earlier preview can be resumed separately.
 
 For the **full layout and thumbnails** of a deck you trust, press **`g`**
 on its name, on a slide in the tree or in the viewer. Confirm the file

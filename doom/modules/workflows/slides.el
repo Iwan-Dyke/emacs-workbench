@@ -163,7 +163,8 @@ slides already loaded in the viewer, never source buffers or speaker notes."
             ("t" workbench-slide-library-toggle-list) ("T" workbench-slide-library-toggle-thumbnails)
             ("u" workbench-slide-library-toggle-unmarked)
             ("<down-mouse-1>" ignore)
-            ("RET" workbench-slide-library-open) ("<mouse-1>" workbench-slide-library-click)
+            (("RET" "<return>" "<kp-enter>") workbench-slide-library-open)
+            ("<mouse-1>" workbench-slide-library-click)
             ("g" workbench-slide-library-original)
             ("o" workbench-slides-open-file) ("/" workbench-slide-library-search)
             ("f" workbench-slide-library-filter) ("s" workbench-slide-library-sort)
@@ -179,7 +180,7 @@ slides already loaded in the viewer, never source buffers or speaker notes."
 ;; A running viewer keeps its keymap when the module is reloaded.
 (workbench-view-bind-keys
  workbench-slides-mode-map
- '((("n" "j" "l" "<right>" "<next>" "RET") workbench-slides-next)
+ '((("n" "j" "l" "<right>" "<next>" "RET" "<return>" "<kp-enter>") workbench-slides-next)
    (("p" "k" "h" "<left>" "<prior>") workbench-slides-previous)
    ("<home>" workbench-slides-first) ("<end>" workbench-slides-last)
    (("1" "2" "3" "4") workbench-slides-choose)

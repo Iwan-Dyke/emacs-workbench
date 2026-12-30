@@ -286,6 +286,12 @@
          (when-let* ((viewer (get-buffer workbench-slides--name))) (kill-buffer viewer))
          (set-frame-parameter nil 'workbench-slides-from-library previous)))))
 
+(ert-deftest slide-library/native-return-and-keypad-enter-open-the-selected-file ()
+  (workbench-test-with-slide-tree
+    (dolist (key '("RET" "<return>" "<kp-enter>"))
+      (should (eq (key-binding (kbd key)) #'workbench-slide-library-open))
+      (should (eq (lookup-key workbench-slides-mode-map (kbd key)) #'workbench-slides-next)))))
+
 (ert-deftest slide-library/search-return-commits-one-deck-but-never-opens-while-filtering ()
   (workbench-test-with-slide-tree
     (workbench-slide-library-search "A.pptx")
@@ -313,6 +319,71 @@
       (let ((workbench-slide-library--status "Partial")) (workbench-slide-library-search)))
     (should (= workbench-slide-library--matches 1))
     (should-not jobs)))
+
+(ert-deftest slide-library/powerpoint-keeps-the-last-good-deck-out-of-a-failed-launch ()
+  (workbench-test-with-slide-tree
+    (workbench-slide-library-toggle)
+    (funcall (cdar jobs) '(:slides [(:title "Old title" :body "Old body")] :fallback "tools"))
+    (workbench-slide-library--render second)
+    (let ((temporary-file-directory (expand-file-name "gone/" state)))
+      (workbench-slide-library-open))
+    (should (string-search "B.pptx" (buffer-string)))
+    (should (string-search "temporary" (buffer-string)))
+    (should-not (string-search "Old title" (buffer-string)))
+    (should-not workbench-slides--opening)
+    (should (length= jobs 1))
+    (workbench-slides-reload)
+    (should (equal workbench-slides--opening-file second))))
+
+(ert-deftest slide-library/switching-decks-labels-the-request-and-any-failure ()
+  (workbench-test-with-slide-tree
+    (workbench-slide-library-toggle)
+    (funcall (cdar jobs) '(:slides [(:title "Old title" :body "Old body")] :fallback "tools"))
+    (workbench-slide-library--render second)
+    (with-current-buffer workbench-slides--name
+      (setq workbench-slides--image '(image :type canvas)))
+    (workbench-slide-library-open)
+    (should (eq major-mode 'workbench-slides-mode))
+    (should-not workbench-slides--image)
+    (should (string-search "B.pptx" (buffer-string)))
+    (should-not (string-search state (buffer-string)))
+    (should-not (string-search "Old title" (buffer-string)))
+    (funcall (cdar jobs) '(:error "invalid"))
+    (should (string-search "B.pptx" (buffer-string)))
+    (should (string-search "Cannot read" (buffer-string)))
+    (should-not (string-search "Old body" (buffer-string)))
+    (should (equal first (plist-get workbench-slides--deck :file)))))
+
+(ert-deftest slide-library/preview-header-identifies-the-open-powerpoint-without-its-folder ()
+  (workbench-test-with-slide-tree
+    (workbench-slide-library-open)
+    (funcall (cdar jobs) '(:slides [(:title "Opening" :body "Content")] :fallback "tools"))
+    (dolist (width '(48 110))
+      (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) width)))
+        (let ((header (workbench-slides--header)))
+          (should (string-search "A.pptx" header))
+          (should-not (string-search state header))
+          (should (string-suffix-p "q return" header))
+          (should (<= (string-width header) width)))))))
+
+(ert-deftest slide-library/vanished-powerpoint-clears-the-old-preview-and-identifies-the-row ()
+  (workbench-test-with-slide-tree
+    (let ((preview (split-window-right)))
+      (cl-letf (((symbol-function 'workbench-slide-library--preview-window)
+                 (lambda (buffer)
+                   (set-window-buffer preview buffer)
+                   (set-window-parameter preview 'workbench-slide-preview t)
+                   preview)))
+        (workbench-slide-library-toggle)
+        (funcall (cdar jobs) '(:slides [(:title "Old" :body "Old body")] :fallback "tools"))
+        (workbench-slide-library--render second)
+        (delete-file second)
+        (should-error (workbench-slide-library-open) :type 'user-error)
+        (should-not (get-buffer-window workbench-slides--name))
+        (should (string-search "B.pptx" workbench-slide-library--notice))
+        (should (equal second (workbench-slide-library--selection)))
+        (should-not workbench-slide-library--pages)
+        (should (length= jobs 1))))))
 
 (ert-deftest slide-library/text-decks-share-the-outline-reader-and-resume-without-office ()
   (workbench-test-with-slide-tree
@@ -589,14 +660,40 @@
       (should (eq (current-buffer) library))
       (should (equal (cons second 1) (workbench-slide-library--selection)))
       (should (zerop workbench-slide-library--playing))
+      ;; A sync changed the deck while its second slide was selected.
+      ;; RET must reopen that deck directly, without reusing old approval.
       (with-temp-file second (insert "changed source revision"))
-      (should-error (workbench-slide-library-open) :type 'user-error)
-      (should (= 1 (length jobs)))
-      (workbench-slide-library-left)
-      (workbench-slide-library-open)
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) (ert-fail "Unexpected prompt"))))
+        (workbench-slide-library-open))
       (should (= 2 (length jobs)))
+      (should (eq major-mode 'workbench-slides-mode))
+      (should (equal second workbench-slides--opening-file))
+      (funcall (cdar jobs) '(:slides [(:title "Title" :body "First") (:title "Title" :body "Updated")]
+                              :fallback "tools"))
+      (should (= 1 workbench-slides--index))
+      (should (string-search "Updated" (buffer-string)))
       (workbench-slides-quit)
-      (should (equal second (workbench-slide-library--selection))))))
+      (should (equal (cons second 1) (workbench-slide-library--selection))))))
+
+(ert-deftest slide-library/ret-reopens-a-synced-powerpoint-at-the-requested-slide ()
+  (workbench-test-with-slide-tree
+    (workbench-slide-library-toggle)
+    (funcall (cdar jobs) '(:slides [(:title "Intro" :body "") (:title "Costs" :body "Old")] :fallback "tools"))
+    (workbench-slide-library-right)
+    (workbench-slide-library-next)
+    (should (equal (cons first 1) (workbench-slide-library--selection)))
+    (with-temp-file first (insert "new revision"))
+    (workbench-slide-library-open)
+    (funcall (cdar jobs) '(:slides [(:title "Intro" :body "") (:title "Plan" :body "Different")
+                                    (:title "Costs" :body "New")] :fallback "tools"))
+    (should (= workbench-slides--index 2))
+    (should (string-search "New" (buffer-string)))))
+
+(ert-deftest slide-library/stale-slide-without-a-unique-match-restarts-at-page-one ()
+  (let ((pages [(:title "Start") (:title "Plan") (:title "Costs") (:title "Costs")]))
+    (should (zerop (workbench-slides--restore-page pages '(1 . "Missing"))))
+    (should (zerop (workbench-slides--restore-page pages '(1 . "Costs"))))
+    (should (= 1 (workbench-slides--restore-page pages '(4 . "Plan"))))))
 
 (ert-deftest slide-library/late-and-failed-decks-cannot-label-a-different-file ()
   (workbench-test-with-slide-tree

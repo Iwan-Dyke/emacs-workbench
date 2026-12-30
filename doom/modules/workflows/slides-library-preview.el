@@ -160,7 +160,14 @@ Only an explicit request for ORIGINAL may offer a trusted render."
   (let ((file (plist-get row :path))
         (page (plist-get row :page))
         (owner (current-buffer)))
-    (unless (workbench-slide-library--local-row-p row)
+    (unless (condition-case nil (workbench-slide-library--local-row-p row) (file-error nil))
+      ;; A sync can move a file after the scan. Don't leave another deck
+      ;; beside the selection or retry an unchecked path from the viewer.
+      (when file
+        (workbench-slide-library--fold-deck)
+        (setq workbench-slide-library--notice
+              (concat "Unavailable · " (workbench-slides--file-label file) "    r refresh"))
+        (workbench-slide-library--render file))
       (user-error "Location changed or unavailable. Press r to refresh"))
     (let* ((viewer (workbench-view-buffer workbench-slides--name 'workbench-slides-mode))
            (prepared (with-current-buffer viewer (workbench-slides--prepare-visit file page original))))
@@ -186,7 +193,8 @@ Only an explicit request for ORIGINAL may offer a trusted render."
           (add-hook 'workbench-slides--after-render-hook #'workbench-slide-library--sync nil t)
           (add-hook 'kill-buffer-hook #'workbench-slide-library--detach nil t)
           (add-hook 'change-major-mode-hook #'workbench-slide-library--detach nil t)
-          (workbench-slides--visit file prepared page original))))))
+          (workbench-slides--visit file prepared (and page (cons page (plist-get row :title)))
+                                   original))))))
 
 (defun workbench-slide-library--fold-folder (path)
   "Toggle PATH without losing the state of nested branches."

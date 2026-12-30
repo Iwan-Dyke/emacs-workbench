@@ -214,6 +214,7 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
   "Rescan configured folders in the background, including format checks."
   (interactive)
   (workbench-slide-library--check-buffer)
+  (unless workbench-slide-library--deck (workbench-slide-library--set-outline nil))
   (workbench-slide-library--start-scan nil))
 
 (defun workbench-slide-library-toggle-unmarked ()

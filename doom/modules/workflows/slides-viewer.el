@@ -208,7 +208,9 @@ and theme padding, and use its actual face height for an oversized row."
          (page (workbench-slides--page))
          (text (concat (propertize (or (plist-get page :title) "") 'face 'workbench-slides-title)
                        "\n\n" (workbench-slides--readable-body page))))
-    (when (workbench-view-text-only-p)
+    ;; Retain the last verified deck for cancellation, never its display
+    ;; surface while a different file is being opened or has failed.
+    (when (or workbench-slides--opening workbench-slides--failure (workbench-view-text-only-p))
       (setq workbench-slides--image nil))
     (setq-local workbench-action-local-entries
                 (unless workbench-slides--panel
@@ -224,13 +226,15 @@ and theme padding, and use its actual face height for an oversized row."
      ((eq workbench-slides--panel 'blank))
      ((eq workbench-slides--panel 'guide) (insert (workbench-slides--help)))
      (workbench-slides--opening
-      (insert "\n  Opening presentation…    q cancel"))
+      (insert "\n  Opening presentation…    q cancel\n\n  "
+              (workbench-slides--file-label workbench-slides--opening-file)))
      (workbench-slides--failure
       (let* ((file (car workbench-slides--failure))
              (slidev (workbench-slides--markdown-p file)))
         (insert "\n  " (propertize (cond ((workbench-slides--powerpoint-p file) "PowerPoint unavailable")
                                         (slidev "Slidev export unavailable")
                                         (t "Presentation unavailable")) 'face 'warning)
+                "    " (workbench-slides--file-label file)
                 "\n\n  " (cdr workbench-slides--failure)
                 (if slidev "\n\n  g retry export    r local preview" "\n\n  r retry")
                 "    L library    q return")))
@@ -315,11 +319,23 @@ and theme padding, and use its actual face height for an oversized row."
     (unless (length= matches 1) (user-error "Expected one slide named %s" title))
     (workbench-slides--go (car matches))))
 
+(defun workbench-slides--restore-page (pages reload)
+  "Locate an explicit (INDEX . TITLE) in PAGES, or resume on an ordinary RELOAD."
+  (let* ((requested (consp reload))
+         (index (if requested (car reload) workbench-slides--index))
+         (title (if requested (cdr reload) (plist-get (workbench-slides--page) :title)))
+         (key (lambda (slide) (plist-get slide :title))))
+    (cond ((and (< index (length pages)) (equal title (funcall key (aref pages index)))) index)
+          ((and requested (/= (cl-count title pages :key key :test #'equal) 1))
+           (message "Slide changed. Opened the first slide. Press / to choose another.")
+           0)
+          (t (or (cl-position title pages :key key :test #'equal)
+                 (min index (1- (length pages))))))))
+
 (defun workbench-slides--install (deck &optional pos reload cache)
   "Adopt a verified DECK at source POS. Preserve location for RELOAD."
-  (let ((pages (plist-get deck :slides))
-        (title (plist-get (workbench-slides--page) :title))
-        (index workbench-slides--index))
+  (let* ((pages (plist-get deck :slides))
+         (index (and reload (workbench-slides--restore-page pages reload))))
     (workbench-slides--replace-cache workbench-slides--deck cache)
     ;; An asynchronous load must never undo an intentional blackout.
     (when (or (not reload) cache) (setq workbench-slides--text nil))
@@ -328,11 +344,7 @@ and theme padding, and use its actual face height for an oversized row."
           workbench-slides--image nil
           workbench-slides--index
           (cond
-           (reload
-            (or (and (< index (length pages))
-                     (equal title (plist-get (aref pages index) :title)) index)
-                (cl-position title pages :key (lambda (s) (plist-get s :title)) :test #'equal)
-                (min index (1- (length pages)))))
+           (reload index)
            (pos (or (cl-position-if (lambda (s) (<= (or (plist-get s :start)
                                                          (plist-get s :begin) 1) pos))
                                    pages :from-end t) 0))
@@ -388,7 +400,8 @@ Use STATIC as the public outline and fallback for a saved Org or Markdown deck."
 Only ORIGINAL can request a trusted render if the local reader cannot
 verify FILE's outline. Never guess titles or visibility for such a deck."
   (cond ((workbench-slides--resume-p file) 'resume)
-        (page (user-error "Presentation changed. Press h and reopen the deck"))
+        ((and page (not (workbench-slides--powerpoint-p file)))
+         (user-error "Presentation changed. Press h and reopen the deck"))
         ((equal file workbench-slides--opening-file) 'pending)
         ((or (workbench-slides--powerpoint-p file) (workbench-slides--pdf-p file)) 'import)
         ((and original (workbench-slides--markdown-p file))
@@ -396,18 +409,19 @@ verify FILE's outline. Never guess titles or visibility for such a deck."
            (user-error 'import)))
         (t (workbench-slides--read-saved file))))
 
-(defun workbench-slides--visit (file prepared page original)
-  "Show PREPARED selection of FILE and PAGE. ORIGINAL requests a trusted render."
+(defun workbench-slides--visit (file prepared target original)
+  "Open FILE with PREPARED action at TARGET (INDEX . TITLE) if supplied.
+Only ORIGINAL can request a trusted render."
   (setq workbench-slides--controls t)
   (when original (setq workbench-slides--text nil))
   (pcase prepared
     ('resume
-     (workbench-slides--go (or page workbench-slides--index))
+     (workbench-slides--go (or (car target) workbench-slides--index))
      (when original (workbench-slides-graphics)))
     ('pending (workbench-slides--render))
     ('import (workbench-slides--show-saved
-              file nil nil nil (and original (or (workbench-slides--markdown-p file)
-                                                (not (workbench-slides--companion file))))))
+              file nil target nil (and original (or (workbench-slides--markdown-p file)
+                                                   (not (workbench-slides--companion file))))))
     (_ (workbench-slides--show-saved file prepared)
        (when (and original (not workbench-slides--opening)) (workbench-slides-graphics)))))
 
@@ -558,9 +572,16 @@ Use the same revision check as PowerPoint before reusing its outline."
                       (propertize "  Simplified" 'face 'warning))
                      ((workbench-slides--slidev-p) "  Markdown preview")
                      ((and pages (not workbench-slides--image)) "  Text")))
-         (title (concat (propertize "  Slides" 'face 'bold) state mode))
+         (width (window-body-width))
+         (file (and office (not (or workbench-slides--opening workbench-slides--failure))
+                    (plist-get workbench-slides--deck :file)))
+         (label (if file
+                    (truncate-string-to-width (workbench-slides--file-label file)
+                                              (max 6 (min 40 (/ width 4))) nil nil "…")
+                  "Slides"))
+         (title (concat "  " (propertize label 'face 'bold) state mode))
          (quit (workbench-slides--hint "q" "return"))
-         (room (- (window-body-width) (string-width title) (string-width quit) 2))
+         (room (- width (string-width title) (string-width quit) 2))
          (parts (list title)))
     (dolist (entry (workbench-slides--control-hints office))
       (when (and entry (> room 0))
