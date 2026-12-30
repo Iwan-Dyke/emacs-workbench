@@ -165,6 +165,24 @@ and theme padding, and use its actual face height for an oversized row."
         (workbench-slides--raster workbench-slides--index))
       (and workbench-slides--rendering t))))
 
+(defun workbench-slides--readable-body (page)
+  "Keep code literal and format the public outline when Canvas cannot fit."
+  (cond
+   (workbench-slides--text (plist-get page :body))
+   ((plist-get page :blocks)
+    (mapconcat (pcase-lambda (`(,kind . ,line))
+                 (pcase kind
+                   ('heading (propertize line 'face 'bold))
+                   ('item (concat "  •  " line))
+                   ('label (propertize line 'face 'font-lock-keyword-face))
+                   ('quote (propertize line 'face 'italic))
+                   ('code (propertize line 'face 'fixed-pitch))
+                   (_ line)))
+               (plist-get page :blocks) "\n"))
+   ((plist-get page :code) (string-join (cdr (plist-get page :code)) "\n"))
+   ((plist-get page :display-body))
+   (t (plist-get page :body))))
+
 (defun workbench-slides--render ()
   "Redraw the selected slide entirely from the in-memory deck."
   (unless (derived-mode-p 'workbench-slides-mode)
@@ -172,7 +190,7 @@ and theme padding, and use its actual face height for an oversized row."
   (let* ((inhibit-read-only t)
          (page (workbench-slides--page))
          (text (concat (propertize (or (plist-get page :title) "") 'face 'workbench-slides-title)
-                       "\n\n" (plist-get page :body))))
+                       "\n\n" (workbench-slides--readable-body page))))
     (when (workbench-view-text-only-p)
       (setq workbench-slides--image nil))
     (setq-local workbench-action-local-entries

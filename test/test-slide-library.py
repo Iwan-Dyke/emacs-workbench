@@ -258,6 +258,17 @@ class Slides(unittest.TestCase):
                                            {"title": "Platform", "body": "Line 1"}])
         self.assertEqual(list(self.output.iterdir()), [])
 
+    def test_preserves_only_unmodified_literal_powerpoint_backgrounds(self):
+        for attributes, expected in [('val="004A4F"/>', "#004A4F"),
+                                     ('val="BAD"/>', None),
+                                     ('val="FFFFFF"><a:alpha val="50000"/></a:srgbClr>', None)]:
+            slide = powerpoint.ET.fromstring(f"""
+              <p:sld xmlns:p="{PRESENTATION}" xmlns:a="{DRAWING}"><p:cSld>
+                <p:bg><p:bgPr><a:solidFill><a:srgbClr {attributes}</a:solidFill></p:bgPr></p:bg>
+                <p:spTree/>
+              </p:cSld></p:sld>""")
+            self.assertEqual(powerpoint.slide_text(slide, 1).get("background"), expected)
+
     def test_graphics_preference_alone_never_starts_office(self):
         presentation(self.source)
         with patch.object(powerpoint, "render", side_effect=AssertionError):

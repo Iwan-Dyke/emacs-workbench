@@ -9,7 +9,28 @@
 
 (defconst workbench-slides--ink
   '(:bg #xff0b1729 :fg #xfffff6e6 :muted #xffb5c9de :line #xff2b405b
-    :accent #xffff845c :blue #xff69d7cd))
+    :accent #xffff845c :blue #xff69d7cd :selection #xff163348))
+
+(defun workbench-slides--palette (page)
+  "Use PAGE's literal solid fill and contrast-aware ink in the local preview."
+  (let ((value (plist-get page :background)))
+    (if (not (and (stringp value) (string-match-p (rx bos "#" (= 6 xdigit) eos) value)))
+        workbench-slides--ink
+      (let* ((bg (logior #xff000000 (string-to-number (substring value 1) 16)))
+             (luminance
+              (cl-loop for shift in '(16 8 0) for weight in '(0.2126 0.7152 0.0722)
+                       for c = (/ (logand (ash bg (- shift)) 255) 255.0)
+                       sum (* weight (if (< c 0.04045) (/ c 12.92)
+                                       (expt (/ (+ c 0.055) 1.055) 2.4)))))
+             (dark (< luminance 0.179))
+             (fg (if dark #xffffffff #xff000000))
+             (accent (cond ((< luminance 0.08) #xffffc071)
+                           ((> luminance 0.5) #xff165d69)
+                           (t fg))))
+        (list :bg bg :fg fg :accent accent :blue accent
+              :muted (workbench-canvas-mix bg fg 0.85)
+              :selection (workbench-canvas-mix bg fg 0.08)
+              :line (workbench-canvas-mix bg fg 0.24))))))
 
 (defun workbench-slides--lines (brush style text width)
   "Wrap TEXT in STYLE at WIDTH or request native text for a missing glyph."

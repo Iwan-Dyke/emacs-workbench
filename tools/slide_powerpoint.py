@@ -60,6 +60,9 @@ def slide_text(slide, number, picture=None):
     lines = []
     pictures = []
     page = {}
+    colour = slide.find("./{*}cSld/{*}bg/{*}bgPr/{*}solidFill/{*}srgbClr")
+    if colour is not None and not len(colour) and re.fullmatch(r"[0-9a-fA-F]{6}", colour.get("val", "")):
+        page["background"] = "#" + colour.get("val")
     if picture and slide.find("./{*}cSld/{*}bg/{*}bgPr/{*}blipFill") is not None:
         page["visualsOmitted"] = True
 

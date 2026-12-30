@@ -23,12 +23,71 @@
                    (not (seq-some (lambda (s) (string-prefix-p delimiter (string-trim-left s))) code)))
           (cons (if (string-empty-p language) "text" language) code))))))
 
+(defun workbench-slides--protect-code (text &optional unquote)
+  "Mask fenced and inline examples so markup filters cannot read their images.
+Each placeholder carries its own literal text. An identical character in
+the source has no property and cannot refer to a removed example."
+  (if (not (string-match-p (rx (or "`" "~~~")) text)) text
+    (let (fence)
+      (mapconcat
+       (lambda (line)
+         (cond
+          (fence (when (string-match-p fence line) (setq fence nil))
+                 (propertize "\ufffc" 'literal line))
+          ((string-match (rx bos (* blank) (group (or (>= 3 "`") (>= 3 "~")))) line)
+           (let ((marker (match-string 1 line)))
+             (setq fence (concat "^[ \t]*" marker (substring marker 0 1) "*[ \t]*$")))
+           (propertize "\ufffc" 'literal line))
+          (t (replace-regexp-in-string
+              (rx "`" (group (+ (not (any "`\n")))) "`")
+              (lambda (s) (propertize "\ufffc" 'literal (if unquote (match-string 1 s) s)))
+              line t t))))
+       (split-string text "\n") "\n"))))
+
+(defun workbench-slides--restore-code (text)
+  (replace-regexp-in-string "\ufffc" (lambda (s) (or (get-text-property 0 'literal s) s)) text t t))
+
 (defun workbench-slides--markdown-prose (text)
-  "Remove paired inline code and strong delimiters from public TEXT."
-  (dolist (marker '("`" "**"))
-    (let ((m (regexp-quote marker)))
-      (setq text (replace-regexp-in-string (concat m "\\(.+?\\)" m) "\\1" text t))))
-  text)
+  "Keep readable labels from public TEXT, without resolving links."
+  (let ((case-fold-search nil)
+        (text (workbench-slides--protect-code text t)))
+    (dolist (pair '(("&nbsp;" . " ") ("&lt;" . "<") ("&gt;" . ">")
+                    ("&quot;" . "\"") ("&amp;" . "&")))
+      (setq text (replace-regexp-in-string (car pair) (cdr pair) text t t)))
+    (setq text (replace-regexp-in-string
+                (rx "[" (group (+ (not (any "[]\n")))) "](" (* (not (any ")\n"))) ")")
+                "\\1" text t))
+    (dolist (marker '("**" "__" "~~"))
+      (let ((m (regexp-quote marker)))
+        (setq text (replace-regexp-in-string (concat m "\\(.+?\\)" m) "\\1" text t))))
+    (workbench-slides--restore-code
+     (replace-regexp-in-string
+      (rx (group (or bol blank)) "*" (group (not (any " \n*")) (* (not (any "*\n")))) "*")
+      "\\1\\2" text t))))
+
+(defun workbench-slides--markdown-blocks (body)
+  "Split mixed prose and fenced code into public rows for Canvas and the reader.
+Treat the contents of each code example as literal, including Markdown syntax."
+  (let (fence rows)
+    (dolist (line (split-string body "\n"))
+      (cond
+       (fence (if (string-match-p fence line) (setq fence nil)
+                (push (cons 'code line) rows)))
+       ((string-match (rx bos (* blank) (group (or (>= 3 "`") (>= 3 "~")))
+                          (* blank) (group (* (any alnum "+#._-")))) line)
+        (let ((marker (match-string 1 line)) (language (match-string 2 line)))
+          (setq fence (concat "^[ \t]*" marker (substring marker 0 1) "*[ \t]*$"))
+          (unless (string-empty-p language) (push (cons 'label (upcase language)) rows))))
+       ((string-blank-p line) (push '(gap . "") rows))
+       ((string-match-p (rx bos (* blank) "::" (+ (any alnum "-_")) "::" (* blank) eos) line)
+        (push '(gap . "") rows))
+       (t
+        (let* ((kind (cond ((string-match (rx bos (* blank) (+ "#") (+ blank)) line) 'heading)
+                           ((string-match (rx bos (* blank) (any "*+-") (+ blank)) line) 'item)
+                           ((string-match (rx bos (* blank) ">" (* blank)) line) 'quote)))
+               (value (if kind (substring line (match-end 0)) line)))
+          (push (cons (or kind 'text) (workbench-slides--markdown-prose value)) rows)))))
+    (nreverse rows)))
 
 (defconst workbench-slides--markdown-wrapper
   (rx "<" (? "/") (or "v-clicks" "v-click" "v-after" "VClicks" "VClick"
@@ -62,7 +121,9 @@
 An unsupported element is local to its slide. Never emit project source,
 component attributes, paths or external URLs as substitutes for visuals."
   (let ((layout (cdr (assoc "layout" meta)))
-        (art (or (cdr (assoc "image" meta)) (cdr (assoc "background" meta))))
+        (art (or (cdr (assoc "image" meta))
+                 (let ((bg (cdr (assoc "background" meta))))
+                   (unless (workbench-slides--solid bg) bg))))
         refs pictures notice)
     (cl-labels
         ((omit (reason)
@@ -134,21 +195,20 @@ component attributes, paths or external URLs as substitutes for visuals."
          (static (cond
                   ((assoc "src" meta) (workbench-slides--markdown-static file "" meta))
                   (diagram (list (string-remove-suffix raw text) nil "Diagram requires Slidev"))
-                  ;; Keep literal examples out of the image resolver.
-                  ((or code (and (string-match-p
-                                  (rx (or (seq bol (* blank) (or "```" "~~~"))
-                                          (seq "`" (* (not (any "`\n"))) "!["))) raw)
-                                 (not (string-match-p (rx (or "{{" (seq "<" alpha))) text))))
-                   (list text))
-                  (t (workbench-slides--markdown-static file text meta))))
-         (public (car static))
+                  (t (workbench-slides--markdown-static
+                      file (workbench-slides--protect-code text) meta))))
+         (public (workbench-slides--restore-code (car static)))
          (pictures (nth 1 static))
          (notice (nth 2 static))
-         (has-title (string-match heading public))
+         ;; A small label or a reveal wrapper can precede the title. Do
+         ;; not promote a commented line inside a code block to the title.
+         (has-title (or (string-match heading public)
+                        (and (not (string-match-p (rx bol (* blank) (or "```" "~~~")) public))
+                             (string-match (rx bol "# " (group (+ nonl))) public))))
          (title (if has-title (string-trim (match-string 1 public))
                   (or (cdr (assoc "title" meta)) (cdr (assoc "name" meta))
                       (format "Slide %d" number))))
-         (body (if has-title (string-trim (substring public (match-end 0))) public))
+         (body (if has-title (string-trim (replace-match "" t t public)) public))
          (only (and (not (cdr pictures)) (string-empty-p body)
                     (not (and has-title (assoc "background" meta)))
                     (not (member layout '("image-left" "image-right"))) (car pictures)))
@@ -166,10 +226,17 @@ component attributes, paths or external URLs as substitutes for visuals."
     (list :title (workbench-slides--markdown-prose title)
           :body (if only (file-name-nondirectory only) body)
           :code code :focus focus :image only :pictures (unless only pictures)
+          :markdown t
+          :background (or (workbench-slides--solid (cdr (assoc "background" meta)))
+                          (workbench-slides--solid (cdr (assoc "colorSchema" meta))))
           :display-body (unless code (workbench-slides--markdown-prose body))
           :layout layout :art (cdr (assoc "workbenchArt" meta)) :notice notice
           :start start :begin (or begin start)
-          :plain (and (not code) (string-match-p (rx bol (* blank) (or "```" "~~~")) body)))))
+          :blocks (when (and (not code) (not (equal layout "two-cols"))
+                             (string-match-p (rx bol (* blank) (or "```" "~~~" ">" "::"
+                                                                    (seq (+ "#") blank)
+                                                                    (seq "*" blank))) body))
+                    (workbench-slides--markdown-blocks body)))))
 
 (provide 'workbench-slides-markdown-page)
 ;;; slides-markdown-page.el ends here

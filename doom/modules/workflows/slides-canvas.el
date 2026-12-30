@@ -63,13 +63,14 @@
                for selected = (memq i active)
                for quiet = (and active (not selected))
                do (when selected
-                    (workbench-canvas-box brush 80 (- y 28) 1120 56 #xff163348)
+                    (workbench-canvas-box brush 80 (- y 28) 1120 56 :selection)
                     (workbench-canvas-box brush 80 (- y 28) 5 56 :blue))
                (workbench-canvas-label-at brush 0 (format "%02d" i) 105 y 64
                                           (if quiet :muted :accent))
                (workbench-canvas-text-line (workbench-canvas-brush-surface brush) face line
                                            (round (* 178 unit)) (round (* y unit)) width
-                                           (plist-get workbench-slides--ink (if quiet :muted :fg)))))))
+                                           (plist-get (workbench-canvas-brush-colours brush)
+                                                      (if quiet :muted :fg)))))))
 
 (defun workbench-slides--points (brush body compact choices)
   "Arrange whole paragraphs with even gaps, reserving space for the footer."
@@ -164,6 +165,40 @@
       (cl-loop for line in lines for y from (+ 223 (/ leading 2)) by leading
                do (workbench-canvas-label-at brush 1 line 110 y 1084 :fg)))))
 
+(defun workbench-slides--mixed (brush blocks compact)
+  "Lay out public prose and code BLOCKS in order. Never wrap a code line."
+  (let* ((unit (workbench-canvas-brush-scale brush))
+         (mono (workbench-canvas-outline-face (* unit (if compact 23 28)) 'mono))
+         (glyphs (plist-get (car mono) :glyphs))
+         (y 224))
+    (pcase-dolist (`(,kind . ,text) blocks)
+      (pcase kind
+        ('gap (cl-incf y (if compact 9 16)))
+        ('code
+         (let ((height (if compact 33 39)))
+           (unless (and (<= (workbench-canvas-measure mono text) (* unit 1056))
+                        (cl-every (lambda (ch) (gethash ch glyphs)) text))
+             (throw 'text nil))
+           (workbench-canvas-box brush 80 y 1120 height :selection)
+           (workbench-canvas-box brush 80 y 4 height :blue)
+           (workbench-canvas-text-line
+            (workbench-canvas-brush-surface brush) mono text
+            (round (* unit 110)) (round (* unit (+ y (/ height 2)))) (round (* unit 1056))
+            (plist-get (workbench-canvas-brush-colours brush) :fg))
+           (cl-incf y height)))
+        (_
+         (let* ((style (pcase kind ('heading 4) ('label 0) (_ 1)))
+                (x (if (memq kind '(item quote)) 116 80))
+                (height (cond ((eq kind 'label) 32) (compact 40) (t 48)))
+                (ink (pcase kind ((or 'label 'heading) :blue) ('quote :muted) (_ :fg))))
+           (when (eq kind 'item)
+             (workbench-canvas-disc brush 90 (+ y (/ height 2)) 5 :accent))
+           (dolist (line (workbench-slides--lines brush style text (- 1200 x)))
+             (workbench-canvas-label-at brush style line x (+ y (/ height 2)) (- 1200 x) ink)
+             (cl-incf y height)
+             (when (> y 646) (throw 'text nil))))))
+      (when (> y 646) (throw 'text nil)))))
+
 (defun workbench-slides--paint-page (surface deck index compact)
   (catch 'text
     (let* ((pages (plist-get deck :slides))
@@ -174,7 +209,7 @@
            (code (plist-get slide :code))
            (unit (/ (workbench-canvas-surface-width surface) 1280.0))
            (brush (workbench-canvas-make-brush
-                   :surface surface :colours workbench-slides--ink :scale unit
+                   :surface surface :colours (workbench-slides--palette slide) :scale unit
                    :fonts (list (workbench-canvas-outline-face (* unit (if compact 20 22)) 'bold)
                                 (workbench-canvas-outline-face (* unit (if compact 30 39)))
                                 (workbench-canvas-outline-face (* unit (if compact 54 64)) 'bold)
@@ -189,15 +224,17 @@
            (comparison (and (= 3 (length header)) table))
            (figures (unless office (workbench-slides--figures body))))
       ;; Wrapping as prose would destroy indentation and column boundaries.
-      (when (or (plist-get slide :plain)
-                (and (not office) (not rows) (not comparison) (not code)
-                     (string-match-p (rx bol (* blank)
-                                         (or "|" (seq "#+begin_" (or "src" "example") word-end)))
-                                     body)))
+      (when (and (not office) (not rows) (not comparison) (not code) (not (plist-get slide :blocks))
+                 (string-match-p (rx bol (* blank)
+                                     (or "|" (seq "#+begin_" (or "src" "example") word-end)))
+                                 body))
         (throw 'text nil))
-      (fillarray (workbench-canvas-surface-vec surface) (plist-get workbench-slides--ink :bg))
+      (fillarray (workbench-canvas-surface-vec surface) (plist-get (workbench-canvas-brush-colours brush) :bg))
       (cond
        (office (workbench-slides--reading brush title body compact))
+       ((plist-get slide :blocks)
+        (workbench-slides--heading brush title compact)
+        (workbench-slides--mixed brush (plist-get slide :blocks) compact))
        ((equal layout "two-cols")
         (if code (throw 'text nil) (workbench-slides--columns brush title body compact)))
        ((and (not rows) (not comparison) (not code)
@@ -209,7 +246,7 @@
             (workbench-slides--centre brush title body compact)
           (let ((draw (lambda ()
                         (workbench-slides--statement
-                         brush title body compact (or (plist-get slide :art) (plist-get deck :art))
+                         brush title body compact (or (plist-get slide :art) (plist-get deck :art) "none")
                          (and (> index 0) (= (1+ index) (length pages))))
                         t)))
             (if (not compact) (funcall draw)

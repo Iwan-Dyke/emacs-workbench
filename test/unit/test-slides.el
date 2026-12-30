@@ -139,6 +139,30 @@
         (should-error (workbench-slides--picture (expand-file-name "slides.md" dir) ref)
                       :type 'user-error)))))
 
+(ert-deftest slides/org-preview-preserves-captions-and-colour-without-reading-notes-or-code ()
+  (workbench-test-with-temp-dir dir
+    (let ((path (expand-file-name "Talk.org" dir))
+          (art (expand-file-name "chart.png" dir)))
+      (write-region "image" nil art nil 'silent)
+      (with-temp-file path
+        (insert "* Morning\n:PROPERTIES:\n:REVEAL_BACKGROUND: #fed\n:END:\n"
+                "More trains.\n[[file:chart.png]]\n** Notes\n[[file:private.png]]\n"
+                "* Example\n#+SLIDE_BACKGROUND: black\n"
+                "#+begin_src text -n\n[[file:sample.png]]\n#+end_src\n"
+                "* Missing\nKept\n[[file:../secret.png]]\n"))
+      (let ((pages (plist-get (workbench-slides--read path) :slides)))
+        (should (equal (plist-get (aref pages 0) :pictures) (list (file-truename art))))
+        (should (equal (plist-get (aref pages 0) :background) "#ffeedd"))
+        (should (equal (plist-get (aref pages 0) :body) "More trains."))
+        (should-not (string-search "private" (prin1-to-string pages)))
+        (should-not (plist-get (aref pages 1) :pictures))
+        (should (equal (plist-get (aref pages 1) :background) "#000000"))
+        (should (string-search "sample.png" (plist-get (aref pages 1) :body)))
+        (should (plist-get (aref pages 2) :notice))
+        (should (equal "Kept" (plist-get (aref pages 2) :body))))))
+  (should-error (workbench-slides-read-text "org" "* Caption\nHi\n[[file:hidden.png]]" "Note")
+                :type 'user-error))
+
 (ert-deftest slides/code-focus-validates-each-selected-line ()
   (workbench-test-with-temp-file file
       "* Check\n#+slide_focus: 1,3-4\n#+begin_src text -n\na\nb\nc\nd\n#+end_src\n"

@@ -4,6 +4,16 @@
 (require 'cl-lib)
 (require 'subr-x)
 
+(defun workbench-slides--solid (value)
+  "Accept only literal, opaque colours. Never interpret CSS or URLs."
+  (when (stringp value)
+    (let ((name (downcase (string-trim value))))
+      (cond ((member name '("white" "light")) "#ffffff")
+            ((member name '("black" "dark")) "#000000")
+            ((string-match-p (rx bos "#" (= 6 xdigit) eos) name) name)
+            ((string-match-p (rx bos "#" (= 3 xdigit) eos) name)
+             (concat "#" (mapconcat (lambda (c) (make-string 2 c)) (substring name 1) "")))))))
+
 (defun workbench-slides--picture (file ref)
   "Resolve a single local PNG or JPEG reference REF within FILE's directory."
   (unless file (user-error "A note preview cannot read external images"))

@@ -48,6 +48,9 @@
         (workbench-slides-first)
         (should (equal (buffer-string) "Public\n\nWe rode."))
         (workbench-slides-next)
+        (should (equal (buffer-string) "Arrived\n\nWe made it."))
+        (setq workbench-slides--text t)
+        (workbench-slides--render)
         (should (equal (buffer-string) "Arrived\n\n**We** made `it`."))))))
 
 (ert-deftest slides-md/notes-excluded-but-literal-code-fences-and-dividers-survive ()
@@ -150,6 +153,35 @@
                  (should-not (plist-get p :notice))
                  (should-not (plist-get p :image)))))))
 
+(ert-deftest slides-md/inline-design-and-fenced-content-read-as-a-presentation ()
+  (workbench-test-with-temp-file file
+      (concat "---\ncolorSchema: light\n---\n<div class=\"label\">Field&nbsp;test</div>\n"
+              "# **Findings**\nRead [the results](https://example.invalid) today.\n"
+              "---\nbackground: '#632348'\n---\n# Code\n## Example\n"
+              "- Read **one** row\n~~~python\nif value:\n    display(\"**literal**\")\n~~~\n"
+              "<!-- Speaker secret -->\n---\nText immediately after a break.\n")
+    (let* ((deck (workbench-slides--read-markdown file))
+           (pages (plist-get deck :slides))
+           (surface (workbench-canvas-make-surface 1280 720)))
+      (should (= 3 (length pages)))
+      (should (equal "Findings" (plist-get (aref pages 0) :title)))
+      (should-not (string-search "secret" (prin1-to-string deck)))
+      (should (string-search "Field test" (plist-get (aref pages 0) :display-body)))
+      (should (string-search "Read the results today." (plist-get (aref pages 0) :display-body)))
+      (should (workbench-slides--paint surface deck 0))
+      (should (= #xffffffff (aref (workbench-canvas-surface-vec surface) 0)))
+      (should-not (plist-get (aref pages 1) :notice))
+      (should (workbench-slides--paint surface deck 1))
+      (should (= #xff632348 (aref (workbench-canvas-surface-vec surface) 0)))
+      (should (equal "Text immediately after a break." (plist-get (aref pages 2) :body)))
+      (with-temp-buffer
+        (workbench-slides-mode)
+        (workbench-slides--install deck)
+        (workbench-slides-next)
+        (should (string-search "    display(\"**literal**\")" (buffer-string)))
+        (should (string-search "Read one row" (buffer-string)))
+        (should-not (string-match-p "~~~\\|## Example" (buffer-string)))))))
+
 (ert-deftest slides-md/ordinary-markdown-after-a-divider-is-not-yaml ()
   (workbench-test-with-temp-file file
       (concat "# First\nOne\n---\n<v-clicks>\n- Second\n</v-clicks>\n"
@@ -232,6 +264,26 @@
         (when-let* ((source (find-buffer-visiting file)))
           (with-current-buffer source (set-buffer-modified-p nil) (kill-buffer)))
         (when (get-buffer workbench-slides--name) (kill-buffer workbench-slides--name))))))
+
+(ert-deftest slides-md/mixed-examples-do-not-disable-visibility-or-real-picture-checks ()
+  (workbench-test-with-temp-file file
+      (concat "# Lab\n**Observe**\n![Plot](chart.png)\n"
+              "~~~html\n<div>{{ user }}</div>\n![literal](skip.jpg)\n~~~\n"
+              "Keep `a*b*c` and 2*3*4, remove *emphasis*.\n"
+              "---\n# Next\n~~~sh\ntrue\n~~~\n<<< private.ts\n")
+    (let (read)
+      (cl-letf (((symbol-function 'workbench-slides--picture)
+                 (lambda (_file ref) (push ref read) "/checked/chart.png")))
+        (let* ((pages (plist-get (workbench-slides--read-markdown file) :slides))
+               (first (aref pages 0)) (second (aref pages 1)))
+          (should (equal read '("chart.png")))
+          (should (equal (plist-get first :pictures) '("/checked/chart.png")))
+          (should (member '(code . "<div>{{ user }}</div>") (plist-get first :blocks)))
+          (should (member '(code . "![literal](skip.jpg)") (plist-get first :blocks)))
+          (should (member '(text . "Keep a*b*c and 2*3*4, remove emphasis.")
+                          (plist-get first :blocks)))
+          (should (plist-get second :notice))
+          (should-not (string-search "private.ts" (prin1-to-string second))))))))
 
 (provide 'test-slides-markdown)
 ;;; test-slides-markdown.el ends here

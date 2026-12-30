@@ -12,6 +12,38 @@
 (declare-function workbench-slides--read-markdown "slides-markdown")
 (declare-function workbench-slides--picture "slides-content")
 (declare-function workbench-slides--pairs "slides-content")
+(declare-function workbench-slides--solid "slides-content")
+
+(defconst workbench-slides--org-picture-line
+  (rx bol (* blank) "[[file:" (group (+ (not (any "[]\n"))) "." (or "png" "jpg" "jpeg"))
+      "]" (? "[" (+ (not (any "[]\n"))) "]") "]" (* blank) eol))
+
+(defun workbench-slides--org-public (blocks file)
+  "Keep captions with local image lines from public paragraphs in BLOCKS.
+Examples and source blocks are literal. A fileless note cannot resolve images."
+  (let (pictures notice)
+    (cl-labels
+        ((image (link)
+           (unless file (user-error "A note preview cannot read external images"))
+           (if (>= (length pictures) 4)
+               (setq notice "More than four pictures on this slide")
+             (condition-case nil
+                 (push (workbench-slides--picture file (match-string 1 link)) pictures)
+               ((user-error file-error) (setq notice "Local picture unavailable"))))
+           "")
+         (content (block)
+           (let ((text (buffer-substring-no-properties
+                        (org-element-property :post-affiliated block)
+                        (org-element-property :end block))))
+             (if (eq (org-element-type block) 'paragraph)
+                 (replace-regexp-in-string workbench-slides--org-picture-line #'image text t t)
+               text))))
+      (let* ((body (string-trim (mapconcat #'content blocks "")))
+             (only (and (string-empty-p body) (not (cdr pictures)) (car pictures))))
+        (list :body (cond (only (file-name-nondirectory only))
+                          ((and notice (string-empty-p body)) notice)
+                          (t body))
+              :notice notice :image only :pictures (unless only (nreverse pictures)))))))
 
 (defun workbench-slides--content (heading file)
   "Read the public section of HEADING in FILE, leaving subheadings for notes."
@@ -27,22 +59,18 @@
                                 when (eq (org-element-type item) 'keyword)
                                 collect (cons (org-element-property :key item)
                                               (org-element-property :value item)))))
-         (body (string-trim
-                (mapconcat (lambda (block)
-                             (buffer-substring-no-properties
-                              (org-element-property :post-affiliated block)
-                              (org-element-property :end block)))
-                           blocks "")))
+         (public (workbench-slides--org-public blocks file))
          (choices (workbench-slides--pairs
-                   body (rx bol (any "-+") (+ blank) "[[*" (group (+ (not (any "[]"))))
-                            "][" (group (+ (not (any "[]")))) "]]" (* blank) eol))))
-    (list :body body :layout (cdr (assoc "SLIDE_LAYOUT" options))
+                   (plist-get public :body)
+                   (rx bol (any "-+") (+ blank) "[[*" (group (+ (not (any "[]"))))
+                       "][" (group (+ (not (any "[]")))) "]]" (* blank) eol))))
+    (cl-list* :layout (cdr (assoc "SLIDE_LAYOUT" options))
+          :background (workbench-slides--solid
+                       (or (cdr (assoc "REVEAL_BACKGROUND" options))
+                           (org-element-property :REVEAL_BACKGROUND heading)
+                           (cdr (assoc "SLIDE_BACKGROUND" options))))
           :focus (cdr (assoc "SLIDE_FOCUS" options))
           :art (cdr (assoc "SLIDE_ART" options))
-          :image (when (string-match (rx bos "[[file:" (group (+ (not (any "[]\n")))
-                                                              "." (or "png" "jpg" "jpeg"))
-                                         "]" (? "[" (+ (not (any "[]\n"))) "]") "]" eos) body)
-                   (workbench-slides--picture file (match-string 1 body)))
           :choices (when (<= (length choices) 4) choices)
           :code (when (and only (eq (org-element-type only) 'src-block)
                            (org-element-property :language only)
@@ -50,7 +78,8 @@
                            (not (org-element-property :parameters only)))
                   (cons (org-element-property :language only)
                         (split-string (string-remove-suffix "\n" (org-element-property :value only))
-                                      "\n"))))))
+                                      "\n")))
+          public)))
 
 (defun workbench-slides--read-org (file &optional text)
   "Parse FILE or fileless TEXT without visiting it or running Org startup."

@@ -18,9 +18,11 @@ Ignore unrelated settings. Never return a raw YAML block as slide content."
          ((string-match-p (rx bos (* blank) (or "#" eos)) line))
          ((string-match (rx bos (group (+ (any alnum "_-"))) ":" (* blank) (group (* nonl))) line)
           (let ((key (match-string 1 line)) (value (string-trim (match-string 2 line))))
-            (when (member key '("hide" "disabled" "src" "layout" "title" "name"
+            (when (member key '("hide" "disabled" "export" "src" "layout" "title" "name" "colorSchema"
                                 "workbenchArt" "workbenchLayout" "image" "background"))
               (cond
+               ((and (equal key "export") (string-match-p (rx bos "false" (or eos blank)) value))
+                (push '("skip" . t) meta))
                ((member key '("hide" "disabled"))
                 ;; A quoted "false" is a nonempty string in Slidev.
                 (unless (string-match-p (rx bos "false" (or eos (seq (+ blank) "#"))) value)
@@ -52,23 +54,36 @@ Consume comment delimiters before interpreting any following separators."
     (unless hidden (push (substring line from) parts))
     (cons (apply #'concat (nreverse parts)) hidden)))
 
+(defun workbench-slides--metadata-ahead-p ()
+  "Recognise options after a divider. Ordinary prose can start immediately.
+Route complex or indented visibility declarations through the strict reader."
+  (save-excursion
+    (while (looking-at-p "#") (forward-line 1))
+    (looking-at-p (rx (* blank)
+                      (or (seq (+ (any alnum "_-")) ":" (or eol blank))
+                          (seq (or "hide" "disabled" "src" "export") (* blank) ":")
+                          (seq (any "\"'") (+ (any alnum "_-")) (any "\"'") ":")
+                          (any "{&%") (seq "!" alpha) "<<:" (seq "?" blank))))))
+
 (defun workbench-slides--read-markdown (file &optional text)
   "Parse Slidev FILE or fileless TEXT, omitting notes and disabled pages."
   (with-temp-buffer
     (if file (insert-file-contents file) (insert text))
     (goto-char (point-min))
     (when (eq (char-after) #xfeff) (forward-char 1))
-    (let ((start (point)) (number 0) meta begin fence hidden lines pages title art)
+    (let ((start (point)) (number 0) meta begin fence hidden lines pages title art scheme)
       (cl-labels
           ((finish ()
              (let ((text (string-trim (mapconcat #'identity (nreverse lines) "\n"))))
                (unless (assoc "skip" meta)
                  (when (zerop number)
                    (setq title (cdr (assoc "title" meta))
-                         art (cdr (assoc "workbenchArt" meta))))
+                         art (cdr (assoc "workbenchArt" meta))
+                         scheme (assoc "colorSchema" meta)))
                  (when (or (not (string-empty-p text)) (assoc "src" meta) (assoc "image" meta)
                            (assoc "background" meta))
-                   (push (workbench-slides--markdown-page file text meta (cl-incf number) start begin)
+                   (push (workbench-slides--markdown-page file text (if scheme (append meta (list scheme)) meta)
+                                                          (cl-incf number) start begin)
                          pages))))
              (setq lines nil meta nil begin nil))
            (emit (s pos)
@@ -86,17 +101,7 @@ Consume comment delimiters before interpreting any following separators."
               (finish)
               (setq start pos)
               (when (and (not (string-prefix-p "----" line))
-                         ;; An image, fenced example or reveal can start a
-                         ;; page immediately. None is a YAML setting.
-                         (not (looking-at-p (rx (* blank) (or eol "<!--" "![" "```" "~~~"
-                                                            (seq "<" alpha) (seq (any "*-+") blank)))))
-                         ;; Also accept straight Markdown with a heading just
-                         ;; after the divider. A YAML comment before a key
-                         ;; still belongs to metadata.
-                         (not (and (looking-at-p (rx (+ "#") blank))
-                                   (save-excursion
-                                     (while (looking-at-p "#") (forward-line 1))
-                                     (not (looking-at-p (rx (+ (any alnum "_-")) ":")))))))
+                         (workbench-slides--metadata-ahead-p))
                 (setq meta (workbench-slides--markdown-meta (rx "---" (* blank) eol)))))
              ((and (not hidden) (not begin)
                    (string-match-p (rx bos "```" (or "yaml" "yml") (* blank) eos) line))

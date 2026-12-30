@@ -33,7 +33,7 @@
     (let* ((title-size (if compact 38 50))
            (size (if compact 25 31))
            (brush (workbench-canvas-make-brush
-                   :surface surface :colours workbench-slides--ink :scale scale
+                   :surface surface :colours (workbench-slides--palette page) :scale scale
                    :fonts (list (workbench-canvas-outline-face (* scale title-size) 'bold)
                                 (workbench-canvas-outline-face (* scale size)))))
            (width (- (/ (workbench-canvas-surface-width surface) scale) 64))
@@ -119,7 +119,7 @@ Use columns for a single image with prose and a grid for several pictures."
                (cl-every (lambda (win) (workbench-canvas-available-p (window-frame win)))
                          (get-buffer-window-list (current-buffer) nil 'visible)))
       (let* ((image (workbench-canvas-image previous width height k (= k 2)))
-             (surface (workbench-canvas-image-surface image (plist-get workbench-slides--ink :bg)))
+             (surface (workbench-canvas-image-surface image (plist-get (workbench-slides--palette page) :bg)))
              (scale (/ (* total k) 1280.0)))
         (when (or (workbench-slides--media-caption surface page scale nil)
                   (workbench-slides--media-caption surface page scale t))
@@ -169,7 +169,7 @@ Return the displayed Canvas or native image. Reuse PREVIOUS on resize."
         (when left (workbench-canvas-insert panel text 'pointer 'arrow)))
       ;; Match the gutters to the painted caption, including on light themes.
       ;; The viewer's normal theme returns with the last picture.
-      (let* ((bg (format "#%06x" (logand #xffffff (plist-get workbench-slides--ink :bg))))
+      (let* ((bg (format "#%06x" (logand #xffffff (plist-get (workbench-slides--palette page) :bg))))
              (cookie (when panel (face-remap-add-relative 'default :background bg))))
         (setq workbench-slides--media (cons cookie pictures)))
       (or panel (car pictures)))))
