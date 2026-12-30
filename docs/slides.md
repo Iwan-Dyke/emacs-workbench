@@ -139,10 +139,13 @@ in `doom/profiles/local.el`. The large preview still works.
 
 For a direct list of matches, press `/` and type part of a name or path.
 For example, `planning evening` matches `Delivery/Planning/Evening service.pptx`.
-Words match literally, in any order and without regard to case. Press `RET`
-to keep the results or `C-g` to cancel. In tree mode, `c` clears filters
-and reveals the selected file in its folder. Browsing folders and searching
-use the index in memory. Keep synced files locally available for offline use.
+Words match literally, in any order and without regard to case. Typing
+filters the in-memory index. **`RET` opens a single matching deck** or
+leaves multiple results for you to choose from. Press `TAB` in the search
+prompt to keep just the list, or `C-g` to cancel. With unmarked files
+visible (`u`) or an incomplete scan, search only filters the list. Select
+a file and press `RET` to open it. Press `c` to reveal it in its folder.
+Keep synced files locally available for offline use.
 
 | Library key | Action |
 | --- | --- |

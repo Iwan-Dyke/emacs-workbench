@@ -286,6 +286,34 @@
          (when-let* ((viewer (get-buffer workbench-slides--name))) (kill-buffer viewer))
          (set-frame-parameter nil 'workbench-slides-from-library previous)))))
 
+(ert-deftest slide-library/search-return-commits-one-deck-but-never-opens-while-filtering ()
+  (workbench-test-with-slide-tree
+    (workbench-slide-library-search "A.pptx")
+    (should (= workbench-slide-library--matches 1))
+    (should-not jobs)
+    (dolist (answer '("" "pptx" "nowhere"))
+      (cl-letf (((symbol-function 'read-from-minibuffer) (lambda (&rest _) answer)))
+        (call-interactively #'workbench-slide-library-search))
+      (should-not jobs))
+    (cl-letf (((symbol-function 'read-from-minibuffer) (lambda (&rest _) "B.pptx")))
+      (call-interactively #'workbench-slide-library-search))
+    (should (eq major-mode 'workbench-slides-mode))
+    (should (equal second workbench-slides--opening-file))
+    (should (length= jobs 1))
+    (funcall (cdar jobs) '(:slides [(:title "Selected" :body "Body")] :fallback "tools"))
+    (workbench-slides-quit)
+    (should (equal second (workbench-slide-library--selection)))
+    (should (equal workbench-slide-library--query "B.pptx"))))
+
+(ert-deftest slide-library/search-keeps-unmarked-and-incomplete-results-closed ()
+  (workbench-test-with-slide-tree
+    (cl-letf (((symbol-function 'read-from-minibuffer) (lambda (&rest _) "A.pptx")))
+      (let ((workbench-slide-library--unmarked t)) (workbench-slide-library-search))
+      (let ((workbench-slide-library--limited t)) (workbench-slide-library-search))
+      (let ((workbench-slide-library--status "Partial")) (workbench-slide-library-search)))
+    (should (= workbench-slide-library--matches 1))
+    (should-not jobs)))
+
 (ert-deftest slide-library/text-decks-share-the-outline-reader-and-resume-without-office ()
   (workbench-test-with-slide-tree
     (let ((org (expand-file-name "talk.slides.org" state))

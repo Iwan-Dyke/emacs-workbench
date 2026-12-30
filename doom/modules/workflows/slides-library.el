@@ -270,39 +270,50 @@ Nil limits discovery to PowerPoints and explicitly named text decks."
     (workbench-slide-library--reveal (workbench-slide-library--selection))
     (workbench-slide-library--render)))
 
+(defun workbench-slide-library--read-query (old)
+  "Preview changes to OLD in the library. Return (QUERY . OPEN-SINGLE)."
+  (let ((owner (current-buffer)) (map (make-sparse-keymap))
+        (open (not workbench-slide-library--unmarked)) timer)
+    (cl-labels
+        ((preview (value)
+           (when (buffer-live-p owner)
+             (with-current-buffer owner
+               (unless (equal value workbench-slide-library--query)
+                 (workbench-slide-library--set-filters :query value)
+                 (workbench-slide-library--render)))))
+         (changed ()
+           (when (timerp timer) (cancel-timer timer))
+           (setq timer (run-at-time 0.09 nil #'preview (minibuffer-contents-no-properties))))
+         (keep () (interactive) (setq open nil) (exit-minibuffer)))
+      (set-keymap-parent map minibuffer-local-map)
+      (define-key map (kbd "TAB") #'keep)
+      (define-key map [tab] #'keep)
+      (unwind-protect
+          (minibuffer-with-setup-hook
+              (lambda () (add-hook 'post-command-hook #'changed nil t))
+            (cons (read-from-minibuffer
+                   (if open "Search (RET opens one match, TAB filters): " "Filter names and folders: ")
+                   old map nil t)
+                  open))
+        (when (timerp timer) (cancel-timer timer))))))
+
 (defun workbench-slide-library-search (&optional term)
-  "Filter file and folder names interactively, or apply TERM directly."
+  "Search by name or folder. RET opens a sole deck, TAB keeps the list.
+A supplied TERM or the expanded list of unmarked files only filters."
   (interactive)
   (workbench-slide-library--check-buffer)
   (let ((old workbench-slide-library--query)
-        (path (workbench-slide-library--selection))
-        (owner (current-buffer)) timer accepted)
+        (path (workbench-slide-library--selection)) result)
     (unwind-protect
-        (progn
-          (workbench-slide-library--set-filters
-           :query (or term
-                    (minibuffer-with-setup-hook
-                        (lambda ()
-                          (add-hook
-                           'post-command-hook
-                           (lambda ()
-                             (let ((value (minibuffer-contents-no-properties)))
-                               (when (timerp timer) (cancel-timer timer))
-                               (setq timer
-                                     (run-at-time
-                                      0.09 nil
-                                      (lambda ()
-                                        (when (buffer-live-p owner)
-                                          (with-current-buffer owner
-                                            (unless (equal value workbench-slide-library--query)
-                                              (workbench-slide-library--set-filters :query value)
-                                              (workbench-slide-library--render)))))))))
-                           nil t))
-                      (read-from-minibuffer "Search name or folder: " old nil nil t))))
-          (setq accepted t))
-      (when (timerp timer) (cancel-timer timer))
-      (unless accepted (workbench-slide-library--set-filters :query old))
-      (workbench-slide-library--render (unless accepted path)))))
+        (setq result (if term (list term) (workbench-slide-library--read-query old)))
+      (workbench-slide-library--set-filters :query (or (car result) old))
+      (workbench-slide-library--render (unless result path)))
+    ;; Live filtering reads metadata only. Commit through the ordinary
+    ;; file-row action after the minibuffer exits, never from its timer.
+    (when (and (cdr result) (not (string-blank-p (car result)))
+               (= workbench-slide-library--matches 1)
+               (not (or workbench-slide-library--limited workbench-slide-library--status)))
+      (workbench-slide-library-open))))
 
 (defun workbench-slide-library-next-page ()
   (interactive)
