@@ -334,9 +334,9 @@ class Slides(unittest.TestCase):
             <solidFill><srgbClr val="68D1C1"/></solidFill></spPr></sp>"""
         hidden = '<sp><nvSpPr><cNvPr hidden="1"/></nvSpPr><txBody><p><t>secret</t></p></txBody></sp>'
 
-        def page(shapes):
+        def page(shapes, preview=True):
             slide = powerpoint.ET.fromstring(f"<sld><cSld><spTree>{shapes}</spTree></cSld></sld>")
-            return powerpoint.slide_text(slide, 1, self.fail, bounds)
+            return powerpoint.slide_text(slide, 1, self.fail if preview else None, bounds)
 
         result = page(shape + hidden + bar)
         self.assertNotIn("secret", repr(result))
@@ -344,9 +344,12 @@ class Slides(unittest.TestCase):
         self.assertEqual((label["box"], label["size"], label["bold"]), ([100, 50, 400, 100], 48, True))
         self.assertEqual((label["text"], label["ink"]), ("72%", "#BCE575"))
         self.assertEqual((block["box"], block["fill"]), ([600, 100, 50, 200], "#68D1C1"))
-        heading = page(shape.replace("72%", "Summary").replace("3600", "1500") +
-                       shape.replace("72%", "Capacity").replace('y="476250"', 'y="1905000"'))
+        section = (shape.replace("72%", "Summary").replace("3600", "1500") +
+                   shape.replace("72%", "Capacity").replace('y="476250"', 'y="1905000"'))
+        heading = page(section)
         self.assertEqual((heading["title"], heading["body"]), ("Capacity", "Summary"))
+        # The saved PDF, Office and text-only paths all request just the outline.
+        self.assertEqual(page(section, preview=False), {"title": "Capacity", "body": "Summary"})
         for unsupported in (bar.replace("<xfrm>", '<xfrm rot="60000">'),
                             bar.replace("68D1C1", "invalid"), bar * 100, "<grpSp/>"):
             partial = page(shape + unsupported)

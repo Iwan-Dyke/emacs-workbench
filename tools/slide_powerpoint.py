@@ -86,9 +86,11 @@ def slide_text(slide, number, picture=None, bounds=None, chart=None):
     colour = slide_drawing.literal(slide.find("./{*}cSld/{*}bg/{*}bgPr"))
     if colour:
         page["background"] = colour
-    dimensions = slide_drawing.frame(bounds) if picture else None
+    # Use the same heading for the preview, the text reader and a saved
+    # or approved layout. Only the preview needs the boxes in its reply.
+    dimensions = slide_drawing.frame(bounds)
     drawing = [] if dimensions else None
-    if dimensions:
+    if picture and dimensions:
         page["pageHeight"] = dimensions[1]
     if picture and slide.find("./{*}cSld/{*}bg/{*}bgPr/{*}blipFill") is not None:
         page["visualsOmitted"] = True
@@ -145,7 +147,7 @@ def slide_text(slide, number, picture=None, bounds=None, chart=None):
                     drawing = None
             if not title and ph is not None and ph.get("type") in ("title", "ctrTitle"):
                 title = " ".join(parts)
-                if dimensions and ph.get("type") == "ctrTitle":
+                if picture and dimensions and ph.get("type") == "ctrTitle":
                     page["layout"] = "cover"
             else:
                 lines.extend(parts)
@@ -153,8 +155,9 @@ def slide_text(slide, number, picture=None, bounds=None, chart=None):
     tree = slide.find("./{*}cSld/{*}spTree")
     if tree is not None:
         visit(tree)
-    if drawing and not page.get("visualsOmitted"):
-        page["drawing"] = drawing
+    if drawing:
+        if picture and not page.get("visualsOmitted"):
+            page["drawing"] = drawing
         # On slides without a title placeholder a small section label often
         # precedes the heading. Keep that label in the public text.
         if not title:
