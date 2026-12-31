@@ -266,8 +266,11 @@ rank both directions by the visible counts. Adding or clearing observed
 calls creates a new snapshot. Canvas and terminal views share flow labels.
 `chiasmus-model.el` builds the shared navigation and impact pages. Each
 page carries its return level. Refresh resolves the saved selection and
-inspected link together before drawing. The impact walk is reused while
-the target stays the same.
+inspected link together before drawing. A saved card and a pinned flow
+both need a matching file, kind and name. The line disambiguates repeated
+names. Only an editor cursor can select a definition by its span alone.
+If a definition disappears, the map steps back to its surviving parent.
+The impact walk is reused while the target stays the same.
 
 Data Flow uses the existing checked source reader and the same page layout.
 `tools/chiasmus/lineage/queries.py` resolves SQL scopes. `frames.py` tracks

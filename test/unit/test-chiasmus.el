@@ -979,6 +979,46 @@
           (when (equal keys "j") (should (string-search "(ert-deftest open" text)))
           (when (equal keys "TAB") (should (string-search "Direct callers" text))))))))
 
+(ert-deftest chiasmus/refresh-does-not-inherit-a-replaced-definition-or-its-impact ()
+  (let* ((text (workbench-test-graph-json))
+         (old (workbench-graph-read text))
+         (focus (workbench-graph-focus old (workbench-graph-locate old "pkg/core.el" nil 2)))
+         (anchor '(:file "pkg/core.el" :line 2 :name "draw"))
+         (next (workbench-graph-read (string-replace "\"draw\"" "\"replacement\"" text))))
+    ;; Cursor location is still useful when intentionally navigating from source.
+    (should (equal "replacement" (plist-get (workbench-graph-resolve next anchor) :name)))
+    (dolist (level '(function impact))
+      (let* ((page (workbench-graph-page (list :graph old) focus level 'function nil))
+             (restored (workbench-graph-restore-page next page anchor)))
+        (should (eq 'folder (plist-get restored :level)))
+        (should (equal "pkg/core.el" (plist-get (plist-get restored :target) :file)))
+        (should-not (plist-get restored :impact))
+        (should-not (plist-get restored :relation))))))
+
+(ert-deftest chiasmus/refresh-keeps-aggregate-impact-for-an-empty-file-or-folder ()
+  (let* ((graph (workbench-graph-read (workbench-test-graph-json)))
+         (focus (workbench-graph-focus graph (workbench-graph-find graph "empty.el"))))
+    (dolist (level '(folder repo))
+      (let* ((page (workbench-graph-page (list :graph graph) focus 'impact level nil))
+             (restored (workbench-graph-restore-page graph page nil)))
+        (should (eq 'impact (plist-get restored :level)))
+        (should (eq level (plist-get restored :previous)))))))
+
+(ert-deftest chiasmus/refresh-rebinds-moved-definitions-but-drops-a-replaced-link ()
+  (let* ((text (workbench-test-graph-json))
+         (old (workbench-graph-read text))
+         (focus (workbench-graph-focus old (workbench-graph-locate old "pkg/core.el" nil 2)))
+         (page (workbench-graph-page (list :graph old) focus 'file nil nil))
+         (link (assq :right (workbench-graph-relations page)))
+         (next (workbench-graph-read
+                (string-replace "[0,2,\"draw\",\"definition\",3]" "[0,8,\"draw\",\"definition\",9]"
+                                (string-replace "\"layout\"" "\"unrelated\"" text))))
+         (restored (workbench-graph-restore-page next (workbench-graph-inspect page link) nil)))
+    (should (equal "layout" (plist-get (cadr link) :name)))
+    (should (eq 'file (plist-get restored :level)))
+    (should (equal 8 (plist-get (plist-get restored :target) :line)))
+    (should-not (plist-get restored :relation))))
+
 (ert-deftest chiasmus/refresh-rebinds-inspection-and-drops-obsolete-layouts ()
   (workbench-test-with-graph
     (workbench/toggle-chiasmus)

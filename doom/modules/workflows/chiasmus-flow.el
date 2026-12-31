@@ -241,19 +241,6 @@ Never change direction at a common caller or a shared dependency."
                      (user-error "Path unavailable in this view"))))
     (workbench-flow--build page branches card t)))
 
-(defun workbench-flow--locate (graph item)
-  "Resolve ITEM in GRAPH only by file and unambiguous definition identity."
-  (let ((id (plist-get item :id)) (nodes (workbench-graph-nodes graph)))
-    (if (and id (< id (length nodes)) (eq item (aref nodes id))) item
-      (let* ((file (and item (workbench-graph-find graph (plist-get item :file))))
-             (named (seq-filter (lambda (n) (and (equal (plist-get n :name) (plist-get item :name))
-                                                  (eq (plist-get n :kind) (plist-get item :kind))))
-                                (workbench-graph-members graph file))))
-        (when (cdr named)
-          (setq named (seq-filter (lambda (n) (equal (plist-get n :line) (plist-get item :line)))
-                                  named)))
-        (unless (cdr named) (car named))))))
-
 (defun workbench-flow-rebind (page graph)
   "Replay connected branches of PAGE in GRAPH, or nil if the start vanished.
 Filtering is temporary.  Keep the full tree only for its own snapshot."
@@ -262,14 +249,14 @@ Filtering is temporary.  Keep the full tree only for its own snapshot."
          (prior (or saved page))
          (same (eq base (plist-get prior :graph)))
          (old (plist-get prior :root))
-         (item (workbench-flow--locate graph (plist-get old :item))))
+         (item (workbench-graph-resolve graph (plist-get old :item))))
     (cond
      ((and same (eq base graph)) prior)
      (item
       (let* ((entry (plist-get prior :return))
              (origin (workbench-graph-page
                       (list :graph graph :listing (plist-get entry :listing)) (workbench-graph-focus graph item)
-                      (plist-get entry :level) nil (workbench-flow--locate graph (plist-get entry :choice))
+                      (plist-get entry :level) nil (workbench-graph-resolve graph (plist-get entry :choice))
                       nil (plist-get entry :column)))
              (root (list :item item :depth 0))
              (branches (make-hash-table :test 'eq))
@@ -281,7 +268,7 @@ Filtering is temporary.  Keep the full tree only for its own snapshot."
                            (and (eq step old) (zerop (workbench-flow-count prior step))))))
             (workbench-flow--grow graph branches card)
             (dolist (child (workbench-flow-children prior step))
-              (let* ((node (workbench-flow--locate graph (plist-get child :item)))
+              (let* ((node (workbench-graph-resolve graph (plist-get child :item)))
                      (peer (seq-find (lambda (c) (and (eq node (plist-get c :item))
                                                       (eq (plist-get child :side) (plist-get c :side))))
                                      (gethash card branches))))

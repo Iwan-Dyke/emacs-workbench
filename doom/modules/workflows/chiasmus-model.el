@@ -284,29 +284,51 @@ A fresh snapshot starts with just a :graph."
                             (workbench-graph-local-totals graph items))))))
 
 (defun workbench-graph-resolve (graph location)
-  "Resolve the saved LOCATION against GRAPH, never by an old node ID."
+  "Find LOCATION in GRAPH. Only an editor cursor may use a containing span.
+A saved definition needs a matching file, kind and name. Use its line
+to disambiguate duplicates, never to select a replacement definition."
   (when location
-    (workbench-graph-locate graph (plist-get location :file)
-                            (plist-get location :name) (plist-get location :line))))
+    (let ((path (plist-get location :file)) (kind (plist-get location :kind))
+          (id (plist-get location :id)) (nodes (workbench-graph-nodes graph)))
+      (cond
+       ((null kind)
+        (workbench-graph-locate graph path (plist-get location :name) (plist-get location :line)))
+       ((memq kind '(file folder)) (workbench-graph-find graph path))
+       ((and id (< id (length nodes)) (eq location (aref nodes id))) location)
+       (t
+        (let* ((file (workbench-graph-find graph path))
+               (name (plist-get location :name))
+               (line (plist-get location :line))
+               (named (seq-filter (lambda (n) (and (equal (plist-get n :name) name)
+                                                   (eq (plist-get n :kind) kind)))
+                                  (workbench-graph-members graph file))))
+          (when (cdr named)
+            (setq named (seq-filter (lambda (n) (equal (plist-get n :line) line)) named)))
+          (unless (cdr named) (car named))))))))
 
 (defun workbench-graph-restore-page (graph old anchor)
-  "Rebind OLD's selection and inspected link together in a fresh GRAPH."
+  "Restore OLD's surviving selections or step back to the nearest parent."
   (let* ((trail (plist-get old :focus))
          (prior (plist-get old :level))
-         (picked (or (workbench-graph-resolve graph (or (nth 2 trail) (cadr trail)))
-                     (and (eq prior 'repo) (workbench-graph-resolve graph (car trail)))
-                     (workbench-graph-resolve graph anchor)))
-         (level (cond ((not (and old picked)) 'repo)
-                      ((or (plist-get picked :line) (memq prior '(repo folder))) prior)
-                      (t 'file)))
+         (base (or (plist-get old :previous) prior))
+         (same (workbench-graph-resolve graph (or (nth 2 trail) (cadr trail))))
+         (survivor (or same (workbench-graph-resolve graph (cadr trail))
+                       (workbench-graph-resolve graph (car trail))))
+         (at-file (eq (plist-get survivor :kind) 'file))
+         (picked (or survivor (workbench-graph-resolve graph anchor)))
+         (level (cond ((or same (and at-file (eq base 'folder))
+                           (and survivor (eq base 'repo))) prior)
+                      (at-file 'folder)
+                      (t 'repo)))
          (page (workbench-graph-page
                 (list :graph graph :listing (plist-get old :listing))
                 (workbench-graph-focus graph picked) level (plist-get old :previous)
                 (workbench-graph-resolve graph (plist-get old :choice))
                 (plist-get old :section) (plist-get old :column))))
     (if-let* ((link (plist-get old :relation))
-              ((equal (plist-get (plist-get old :target) :file)
-                      (plist-get (plist-get page :target) :file)))
+              ((eq level prior))
+              ((eq (workbench-graph-resolve graph (plist-get old :target))
+                   (plist-get page :target)))
               (peer (workbench-graph-resolve graph (cadr link)))
               (row (assq peer (plist-get page (car link))))
               ((alist-get (nth 3 link) (workbench-graph-peer-groups page (car link) peer))))
