@@ -52,9 +52,10 @@ if __name__ == "__main__":
             )
     elif action == "agenda" and (root / ".synthetic-test").exists():
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from agenda_fixture import populate
+        from agenda_fixture import dataset_repository, populate
 
         populate(root)
+        dataset_repository(root, root.with_suffix(".git"))
     elif (root / ".synthetic-test").exists():
         {"publish": publish, "burst": burst}[action](root)
     else:

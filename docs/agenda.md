@@ -18,10 +18,13 @@ pages. Otherwise it opens [Org Today](knowledge.md). Personal keeps Org Today.
    **Next** (ready when you are) and `3` for **Later** (keep it visible).
    Your selection follows the action when it moves. Within each priority the
    oldest imported actions come first.
-4. Press `x` or click the checkbox to complete an action. **Done** and
-   **Dismissed** show the latest decisions first. Press `u` to reopen an item.
-   A completed item keeps its priority. Dismissed suggestions that originated
-   in Review return there for an explicit decision.
+4. Press `x` or click the checkbox. At **How did you complete it?** type a
+   short note such as “Sent the revised brief to the launch team” and press
+   `RET`. Empty `RET` completes without a note. `C-g` cancels the whole action.
+5. In **Done**, press `i` for the full completion note alongside the original
+   evidence and explanation. `u` reopens the task at its previous priority.
+   KNOT retains the old explanation in history. Your next completion starts
+   with a blank note. Reopening a dismissed suggestion returns it to **Review**.
 
 ![Review shows the uncertain wording and the decision controls](images/work-agenda-review.png)
 
@@ -33,15 +36,39 @@ pages. Otherwise it opens [Org Today](knowledge.md). Personal keeps Org Today.
 | `/` | Find a title, notebook page, priority or list across all cached actions. The search stays out of minibuffer history |
 | `1` / `2` / `3` | Set Focus, Next or Later on an open action |
 | `a` / `d` | Accept a suggestion, or dismiss an open action or suggestion |
-| `x` / `u` | Complete an open action, or reopen a completed or dismissed one |
+| `x` / `u` | Complete with an optional note, or reopen a completed or dismissed task |
 | `o` | Visit Org Today, including configured Jira work. Its usual `q` returns |
 | `r` | Read the latest local KNOT data |
+| `p` | Pull from the configured work dataset upstream, then reload local tasks |
+| `P` | Preview a push. In the preview use `j/k` to scroll, `q` to cancel or `P` to confirm |
 | `+` / `-` / `0`, `C-c v` | Adjust scale, reset it, or switch between Canvas and text |
 | `?`, `q` | Search available commands, or go back to the list or previous workspace |
 
 A narrow pane places decisions below the list. Click a row to select it,
 click the selected row to inspect it, or use the same keys in native text.
 Emacs versions without Canvas and text-only themes use the text view.
+
+## Move between machines
+
+Opening Agenda, prioritising and completing tasks all work offline. A completion
+and its optional note are one local KNOT decision. The note accepts one line
+up to 500 characters and stays out of minibuffer history.
+
+1. **Before editing**, use `p` or click **Pull**. KNOT can fast-forward a clean
+   checkout. If you already have local edits, inspect them with `P` first.
+2. **When ready to share**, press `P` or click **Push…**. This reads local Git
+   state. Check the destination, changed note titles, all files and pending
+   commits. The push covers the **whole work dataset**, including other notes.
+   Unsaved editor drafts are outside the preview. `q` returns without staging.
+3. Press `P` again and confirm to publish. KNOT checks the proposal again.
+   A change to files, index, commits or destination requires another review.
+   After a successful transfer Agenda reads KNOT locally and follows the
+   selected task if it is still in the same list.
+
+If a transfer fails, `r` checks local state. A failed push can leave a local
+commit. `P` lists it for review before a retry. If two machines have made
+different commits, use the [KNOT reconciliation guide](https://github.com/Iwan-Dyke/knot/blob/main/docs/datasets.md)
+before continuing. Agenda never stashes, rebases or force pushes.
 
 ## Connect the authorised dataset
 
@@ -62,6 +89,21 @@ Save open files, then use `workbench restart work` and `workbench work` after
 changing the configuration. No new Emacs package,
 Node process or AI service is required for Agenda. `M-x workbench-org/open-today`
 also opens the original schedule directly.
+
+Update KNOT on **each machine** before recording your first completion note.
+Run `uv sync --locked` in that KNOT checkout and verify the Python selected
+by the work profile with the following command.
+
+```sh
+.venv/bin/python -I -c 'from knot.interfaces import task_client as t, sync_client as s; print(t.CONTRACT, t.COMPLETION_NOTE_LIMIT, s.CONTRACT)'
+```
+
+Expect `knot.tasks/1 500 knot.sync/1`. Older clients keep the original one-key
+completion and local refresh. They cannot edit a checklist containing the new
+note rows. Sync needs an existing standalone dataset repository with a tracked
+branch, one push destination and working noninteractive Git authentication.
+Use only a trusted checkout and approved private remote. For a local folder
+without Git, continue using `r`. Agenda never sets up a remote or asks for credentials.
 
 ### Bring in source-backed KNOT tasks
 
@@ -95,9 +137,9 @@ A decision writes one ordinary, revision-checked KNOT note called **Work Agenda
 decisions**. It contains the actions you have acted on and the latest decision
 for each. KNOT retains the note's revision history. Treat its structured
 checklist as managed by KNOT's task contract. The source pages, derived notes, tablet,
-Jira and Org files stay unchanged. Emacs makes no network request to classify,
-publish or sync actions. Any transfer of local changes follows your existing
-authorised KNOT data workflow.
+Jira and Org files stay unchanged. Only an explicit Pull or confirmed Push
+requests a remote transfer. The local preview displays filenames and commit
+subjects, so review it in a private window.
 
 A first-class Task uses its declared entity ID. A legacy notebook action uses the document and page IDs plus the normalised quoted
 words. A moved page or a reworded action title retains your decision when
@@ -115,9 +157,10 @@ clears the view. Closing Agenda cancels a pending read. If a save is still
 running, close Agenda after its result arrives.
 
 To return to the previous workflow, use `o` or `M-x workbench-org/open-today`.
-To roll back the code, close Agenda after any save, restore the previous
-Workbench and intake revisions and restart work Emacs. The KNOT notes and
-history remain readable. Removing the work grant disables all Workbench KNOT
+To roll back Workbench, wait for the current operation, close Agenda, restore
+the previous Workbench revision and restart work Emacs. Keep a note-capable
+KNOT version if you have used completion notes. Do not edit the checklist to
+satisfy an old reader. Removing the work grant disables all Workbench KNOT
 access for that profile.
 
 See [the ownership decision](../design_decisions/0088-ground-work-agenda-in-knot.md)

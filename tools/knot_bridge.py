@@ -336,7 +336,7 @@ def run(request):
         return {"error": INCOMPATIBLE}
     path = Path(request["root"])
     try:
-        if request["op"] in ("agenda", "agenda_update"):
+        if request["op"] in ("agenda", "agenda_update", "agenda_sync"):
             # -I excludes the script directory. Load only our adjacent adapter.
             sys.path.insert(0, str(Path(__file__).resolve().parent))
             try:

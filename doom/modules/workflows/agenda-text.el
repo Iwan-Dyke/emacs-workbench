@@ -10,7 +10,7 @@
 
 (defun workbench-agenda--text-actions (model dispatch)
   (when-let* ((item (plist-get model :row)) ((plist-get model :writable)))
-    (pcase-dolist (`(,key ,label ,action) (workbench-agenda-commands (plist-get item :status)))
+    (pcase-dolist (`(,key ,label ,action) (plist-get model :actions))
       (workbench-agenda--link (format "[%s] %s" key label) action dispatch
                               (and (equal (plist-get item :status) "open")
                                    (equal (symbol-name action) (plist-get item :priority))))
@@ -25,6 +25,11 @@
   (workbench-agenda--link "[o] Org & Jira" 'org dispatch)
   (insert "   ")
   (workbench-agenda--link "[r] Refresh" 'refresh dispatch)
+  (when (plist-get model :sync)
+    (insert "   ")
+    (workbench-agenda--link "[p] Pull" 'pull dispatch)
+    (insert "   ")
+    (workbench-agenda--link "[P] Push…" 'push dispatch))
   (insert "\n" (propertize (plist-get model :message)
                             'face (if (plist-get model :warning) 'warning 'shadow)) "\n\n")
   (pcase-dolist (`(,section ,title ,count) (plist-get model :tabs))
@@ -48,6 +53,8 @@
     (insert "\n      " (propertize (concat (workbench-agenda-location row) "    ·    "
                                           (workbench-agenda-date row)) 'face 'shadow) "\n")
     (when selected
+      (when-let* ((note (plist-get row :completion_note)))
+        (insert "\n      " (propertize "Completion note   " 'face 'bold) note "\n"))
       (insert "\n      " (propertize "Source   " 'face 'bold)
               (plist-get row :quote) "\n      "
               (propertize (concat "Task   ·   " (workbench-agenda-kind row)) 'face 'bold)
@@ -68,6 +75,31 @@
           (workbench-agenda--text-row row active (plist-get model :writable) dispatch)))
       (goto-char (or selection (point-min))))))
 
+(defun workbench-agenda-push-review (plan dispatch)
+  "Show the entire proposed publication as inert text, even on a narrow display."
+  (insert "\n" (propertize "Review KNOT push" 'face '(:inherit bold :height 1.35))
+          "    " (propertize (concat (plist-get plan :remote) "/" (plist-get plan :branch))
+                              'face 'font-lock-keyword-face)
+          "\n\n" (propertize (workbench-agenda-push-summary plan) 'face 'bold)
+          "\n" (propertize "Other work in this dataset is included. Nothing has been sent."
+                            'face 'warning) "\n\n")
+  (workbench-agenda--link "[q] Cancel" 'back dispatch)
+  (insert "     ")
+  (workbench-agenda--link "[P] Confirm push…" 'push dispatch)
+  (insert "     " (propertize "j/k scroll" 'face 'shadow) "\n")
+  (when (length> (plist-get plan :notes) 0)
+    (insert "\n" (propertize "Notes with new revisions" 'face 'bold) "\n")
+    (seq-doseq (title (plist-get plan :notes))
+      (insert "  •  " title "\n")))
+  (unless (string-empty-p (plist-get plan :pending))
+    (insert "\n" (propertize "Pending commits" 'face 'bold)
+            "\n\n" (plist-get plan :pending) "\n"))
+  (unless (string-empty-p (plist-get plan :changes))
+    (insert "\n" (propertize "Files to commit" 'face 'bold)
+            "    " (plist-get plan :message) "\n\n" (plist-get plan :changes) "\n"))
+  (add-text-properties (point-min) (point-max) '(line-prefix "   " wrap-prefix "     "))
+  (goto-char (point-min)))
+
 (defun workbench-agenda-evidence (model dispatch)
   "Show the full pinned passage and the reviewer's explanation separately."
   (let* ((row (plist-get model :row))
@@ -83,6 +115,9 @@
                                'face (if (plist-get model :warning) 'warning 'shadow))
             "\n\n")
     (workbench-agenda--text-actions model dispatch)
+    (when-let* ((note (plist-get row :completion_note)))
+      (insert "\n" (propertize "Completion note" 'face '(:inherit success :weight bold))
+              "\n\n" note "\n"))
     (insert "\n" (propertize "Source evidence" 'face '(:inherit font-lock-keyword-face
                                                               :weight bold :height 1.12))
             "\n" (workbench-agenda-location row)

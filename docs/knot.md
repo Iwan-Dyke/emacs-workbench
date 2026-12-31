@@ -15,8 +15,9 @@ and leave the rest of Workbench's tabs, perspectives and keys alone.
   the exact passages KNOT used.
 
 Emacs owns the interface. KNOT owns the note history, curation, semantics,
-source verification, query rules and optional large-map forces. All data
-stays local. The integration runs no browser, server or new database.
+source verification, query rules and optional large-map forces. The Library,
+Graph and Questions use local data. Work Agenda offers separate, explicit
+[dataset Pull and Push controls](agenda.md#move-between-machines).
 
 ## Setup
 
@@ -87,8 +88,8 @@ the separate profile option below.
    this local Emacs process access to the **full** Library and ordinary
    note writes. Do not share a daemon with someone who lacks that access.
    The bridge ignores ambient dataset selection. A work grant also enables
-   [Work Agenda](agenda.md) on the existing Agenda tile. Only reviewed,
-   tagged notebook actions appear there.
+   [Work Agenda](agenda.md) on the existing Agenda tile. It shows reviewed
+   notebook actions and explicit source-backed KNOT tasks.
 
 3. Save work in the affected daemon, then use `workbench restart personal`
    and `workbench personal`. A new daemon reads the edited configuration.
@@ -438,8 +439,10 @@ just test-behaviour personal knot-bench
 
 The work suites also open Agenda with synthetic notebook pages, change
 priorities, accept and dismiss suggestions, tick and reopen actions, and
-confirm persistence after closing the workspace. The pointer suite uses
-real clicks on the disposable display.
+confirm persistence after closing the workspace. With completion and sync
+support, they also record a note, cancel a push preview and transfer to a
+disposable file-only remote. The pointer suite uses real clicks on the
+disposable display.
 
 In the KNOT checkout run `uv run --locked just check`. Use Workbench's
 documented separate SDK environment for its optional `just test-mcp`.

@@ -38,11 +38,11 @@ New decisions come first in history. The REVIEW section has no implied rank."
   (or (and id (cl-position id rows :key (lambda (row) (plist-get row :id)) :test #'equal))
       (max 0 (min fallback (1- (length rows))))))
 
-(defun workbench-agenda-commands (status)
-  "Executable decisions for STATUS, shared by clicks and keys."
+(defun workbench-agenda-commands (status &optional notes)
+  "Decisions for STATUS. Mark Complete as a prompt if KNOT supports NOTES."
   (pcase status
-    ("open" '(("1" "Focus" focus) ("2" "Next" next) ("3" "Later" later)
-              ("x" "Complete" complete) ("d" "Dismiss" dismiss)))
+    ("open" `(("1" "Focus" focus) ("2" "Next" next) ("3" "Later" later)
+              ("x" ,(if notes "Complete…" "Complete") complete) ("d" "Dismiss" dismiss)))
     ("review" '(("a" "Accept" accept) ("d" "Dismiss" dismiss)))
     ((or "done" "dismissed") '(("u" "Reopen" reopen)))))
 
@@ -54,13 +54,36 @@ New decisions come first in history. The REVIEW section has no implied rank."
           (if (plist-get row :page)
               (format "  ·  p. %d" (plist-get row :page))
             (format "  ·  line %d" (plist-get row :line)))
-          (when-let ((due (plist-get row :due)))
+          (when-let* ((due (plist-get row :due)))
             (concat "  ·  Due " due))))
 
-(defun workbench-agenda-confirmation (command)
+(defun workbench-agenda-note-p (text limit)
+  "Return non-nil for a single plain line allowed by the KNOT checklist."
+  (and (stringp text) (<= (length text) limit) (not (string-blank-p text))
+       (not (string-match-p "[[:cntrl:]\u2028\u2029]" text))))
+
+(defun workbench-agenda-push-summary (plan)
+  "Describe the full scope of PLAN for both preview and confirmation."
+  (let ((files (length (split-string (plist-get plan :changes) "\n" t)))
+        (pending (length (split-string (plist-get plan :pending) "\n" t))))
+    (format "%d file change%s  ·  %d pending commit%s"
+            files (if (= files 1) "" "s") pending (if (= pending 1) "" "s"))))
+
+(defun workbench-agenda-sync-status (state)
+  "Describe the result using only known states, never raw Git diagnostics."
+  (pcase state
+    ('sync-pushed "Pushed KNOT changes")
+    ('sync-pulled "Pulled KNOT · refreshed local tasks")
+    ('sync-clean "No local changes or commits to push")
+    ('sync-dirty "Pull paused · review local changes with P first")
+    ('sync-changed "Changes since preview · P to review again")
+    ('sync-setup "Sync needs a standalone KNOT dataset with a Git upstream")
+    ('sync-unsupported "Update KNOT for Pull and Push")))
+
+(defun workbench-agenda-confirmation (command &optional sync)
   "Acknowledge COMMAND only after KNOT has accepted the decision."
   (pcase command
-    ("complete" "Completed · u in Done to reopen")
+    ("complete" (if sync "Completed locally · P to review push" "Completed · u in Done to reopen"))
     ("accept" "Accepted into Next")
     ("dismiss" "Dismissed · u in Dismissed to restore")
     ("reopen" "Restored")

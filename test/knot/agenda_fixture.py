@@ -2,10 +2,31 @@
 
 import hashlib
 import json
+import os
+import subprocess
 from uuid import NAMESPACE_URL, uuid5
 
 from knot.curating.provenance import source_pin
 from knot.writing.notes import create_note
+
+
+def dataset_repository(root, remote):
+    """Link a fresh synthetic fixture only to a disposable local bare repository."""
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-C", root, *args], text=True, stderr=subprocess.PIPE,
+            env=dict(os.environ, GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_GLOBAL=os.devnull,
+                     GIT_CONFIG_NOSYSTEM="1")).strip()
+
+    git("init", "-b", "main")
+    git("config", "user.email", "fixture@example.invalid")
+    git("config", "user.name", "Fixture")
+    git("init", "--bare", remote)
+    git("remote", "add", "origin", remote)
+    git("add", ".")
+    git("commit", "-m", "Synthetic dataset")
+    git("push", "-u", "origin", "main")
+    return git
 
 
 def page(root, number, caption, rows, *, ink="first", page_id=None, transform=None):

@@ -16,7 +16,7 @@ from knot.writing.notes import create_note, list_notes, note_history, read_note,
 HERE = Path(__file__).resolve().parent
 BRIDGE = HERE.parents[1] / "tools/knot_bridge.py"
 sys.path.insert(0, str(HERE))
-from agenda_fixture import page, populate
+from agenda_fixture import dataset_repository, page, populate
 sys.path.insert(0, str(BRIDGE.parent))
 from knot.presentation.task_records import CHECKLIST, TITLE
 from knot_agenda import agenda
@@ -34,7 +34,8 @@ class TestAgenda(unittest.TestCase):
             [sys.executable, "-I", "-B", BRIDGE],
             input=json.dumps(dict(op=op, version=1, root=str(self.root), profile="work") | fields),
             text=True, capture_output=True, check=True,
-            env=dict(os.environ, KNOT_DATA_ROOT="/unselected"),
+            env=dict(os.environ, KNOT_DATA_ROOT="/unselected", GIT_ALLOW_PROTOCOL="file",
+                     GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"),
         )
         self.assertEqual("", result.stderr)
         self.assertNotIn(str(self.root), result.stdout)
@@ -75,6 +76,82 @@ class TestAgenda(unittest.TestCase):
         self.assertEqual("open", next(r for r in reopened["items"] if r["id"] == row["id"])["status"])
         self.assertEqual(initial, {n["note"]: n["revision"] for n in list_notes(self.root)
                                    if n["note"] != CHECKLIST})
+
+    def test_completion_note_round_trips_or_stops_before_an_old_client_can_drop_it(self):
+        populate(self.root)
+        snapshot = self.send()
+        row = next(i for i in snapshot["items"] if i["status"] == "open")
+        note = "Shared the revised version ✓"
+        result = self.send_decision(snapshot, row, "complete", completion_note=note)
+        if not hasattr(task_client, "COMPLETION_NOTE_LIMIT"):
+            self.assertEqual(result["state"], "incompatible_tasks")
+            self.assertEqual(self.send(), snapshot)
+            return
+        self.assertEqual(snapshot["note_limit"], 500)
+        self.assertEqual(result, self.send())
+        done = next(item for item in result["items"] if item["id"] == row["id"])
+        self.assertEqual((done["status"], done["completion_note"]), ("done", note))
+        self.assertEqual(self.send_decision(snapshot, row, "complete", completion_note="late")["state"],
+                         "conflict")
+        fresh = self.send_decision(result, done, "reopen")
+        reopened = next(item for item in fresh["items"] if item["id"] == row["id"])
+        self.assertNotIn("completion_note", reopened)
+
+    def test_work_sync_only_after_explicit_review_of_the_exact_dataset(self):
+        snapshot = self.send()
+        if not snapshot.get("sync_available"):
+            from importlib.util import find_spec
+            self.assertIsNone(find_spec("knot.interfaces.sync_client"))
+            self.assertEqual(self.send("agenda_sync", sync="preview")["state"], "sync_unsupported")
+            return
+        self.assertEqual(self.send("agenda_sync", sync="preview")["state"], "sync_setup")
+        with tempfile.TemporaryDirectory() as folder:
+            populate(self.root)
+            git = dataset_repository(self.root, Path(folder) / "synthetic.git")
+            before = git("rev-parse", "@{upstream}")
+            snapshot = self.send()
+            row = next(i for i in snapshot["items"] if i["status"] == "open")
+            saved = self.send_decision(snapshot, row, "complete", completion_note="Sent privately")
+            self.assertEqual(self.send("agenda_sync", sync="pull")["state"], "sync_dirty")
+            self.assertEqual(self.send(), saved)
+            preview = self.send("agenda_sync", sync="preview")
+            self.assertEqual(preview["state"], "sync_review")
+            self.assertEqual(preview["notes"], [TITLE])
+            self.assertIn("registry.json", preview["changes"])
+            self.assertNotIn("Sent privately", str(preview))
+            self.assertIn("error", self.send("agenda_sync", sync="push", profile="personal",
+                                              token=preview["token"]))
+            (self.root / "another.md").write_text("Other local work")
+            self.assertEqual(self.send("agenda_sync", sync="push", token=preview["token"])["state"],
+                             "sync_changed")
+            self.assertEqual(git("diff", "--cached", "--name-only"), "")
+            self.assertEqual(git("rev-parse", "@{upstream}"), before)
+            again = self.send("agenda_sync", sync="preview")
+            self.assertIn("another.md", again["changes"])
+            self.assertEqual(self.send("agenda_sync", sync="push", token=again["token"])["state"],
+                             "sync_pushed")
+            self.assertEqual(git("rev-parse", "HEAD"), git("rev-parse", "@{upstream}"))
+            self.assertEqual(self.send("agenda_sync", sync="preview")["state"], "sync_clean")
+            self.assertEqual(self.send("agenda_sync", sync="pull")["state"], "sync_pulled")
+            self.assertEqual(self.send(), saved)
+            # A second checkout sees the actual explanation. Its decision only
+            # reaches this Agenda after an explicit pull and a fresh projection.
+            peer = (Path(folder) / "second-checkout").resolve()
+            git("clone", "-b", "main", Path(folder) / "synthetic.git", peer)
+            self.assertEqual(task_client.project(peer)["items"], saved["items"])
+            reopened = task_client.project(peer, dict(
+                id=row["id"], revision=row["revision"], expected=saved["expected"], command="reopen"))
+            git("-C", peer, "add", ".")
+            git("-C", peer, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "-m", "Reopen from second checkout")
+            git("-C", peer, "push")
+            self.assertEqual(self.send(), saved)
+            self.assertEqual(self.send("agenda_sync", sync="pull")["state"], "sync_pulled")
+            refreshed = self.send()
+            self.assertEqual(refreshed["expected"], reopened["expected"])
+            restored = next(item for item in refreshed["items"] if item["id"] == row["id"])
+            self.assertEqual(restored["status"], "open")
+            self.assertNotIn("completion_note", restored)
 
     def test_explicit_task_from_conversation_appears_once_and_reopens(self):
         create_note(self.root, "* TODO Historical draft", format="org")
