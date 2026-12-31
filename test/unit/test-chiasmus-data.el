@@ -40,7 +40,7 @@
     (should (eq 'start (gethash (car (plist-get column :items)) (workbench-graph-layout-roles layout))))
     (should (eq 'end (gethash (nth 2 (plist-get column :items)) (workbench-graph-layout-roles layout))))
     (should (equal (workbench-graph-at (plist-get column :target)) "sales.sql:3"))
-    (should (string-match-p "1 partial" (workbench-data-summary column)))))
+    (should (string-match-p "1 partial" (plist-get column :data-summary)))))
 
 (ert-deftest chiasmus-data/reject-incompatible-and-inconsistent-graphs ()
   (dolist (text (list (workbench-test-data-json [0 0 2 0 3])
@@ -170,8 +170,7 @@
         (last (workbench-flow-name '(:name "paid.net_amount" :data-kind "Python") 12 #'string-width)))
     (should-not (equal first last)))
   (dolist (width '(52 80 135))
-    (let* ((page (workbench-test-data-page)) (workbench-graph--views nil)
-           (page (append (list :data-summary (workbench-data-summary page)) page)))
+    (let ((page (workbench-test-data-page)) (workbench-graph--views nil))
       (with-temp-buffer
         (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) width))
                   ((symbol-function 'window-body-height) (lambda (&rest _) 23)))

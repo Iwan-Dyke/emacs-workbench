@@ -133,7 +133,6 @@
            window workbench-chiasmus--text workbench-chiasmus--notice
            (when page
              (append (list :project (file-name-nondirectory (directory-file-name default-directory))
-                           :data-summary (when (plist-get page :data) (workbench-data-summary page))
                            :status (workbench-chiasmus--status graph)
                            :scope-action (and workbench-chiasmus--anchor
                                               (if workbench-chiasmus--source-only
