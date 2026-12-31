@@ -72,10 +72,11 @@
 (defun workbench-flow-name (item width measure)
   "Fit ITEM in WIDTH, dropping a long namespace before abbreviating a name."
   (let ((name (plist-get item :name)))
-    (when (and (> (funcall measure name) width)
+    ;; A dataset prefix distinguishes the same column at successive stages.
+    (when (and (not (plist-get item :data-kind)) (> (funcall measure name) width)
                (string-match "\\`[[:alnum:]_]+[-./:]+\\(.+\\)" name))
       (setq name (concat "…" (match-string 1 name))))
-    (when (and (> (funcall measure name) width)
+    (when (and (not (plist-get item :data-kind)) (> (funcall measure name) width)
                (string-match "\\(?:--\\|[./:]\\)\\([^./:]+\\)\\'" name))
       (setq name (concat "…" (match-string 1 name))))
     (if (and (> (funcall measure name) width) (string-prefix-p "…" name))

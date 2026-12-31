@@ -69,9 +69,11 @@ jobs:
           echo 'b5e0ba4804f3f11f92c483d9a6ea9ebccec1c735cd2e12b0440cab9d7afd626a  jira.tar.gz' | sha256sum -c -
           tar -xzf jira.tar.gz -C runtime --strip-components=1 jira_1.7.0_linux_x86_64/bin/jira
           echo "$GITHUB_WORKSPACE/runtime/bin" >> "$GITHUB_PATH"
-      - name: Build the locked Chiasmus grammar
+      - name: Install the locked Chiasmus grammar and Data Flow reader
         working-directory: workbench
-        run: just setup-trace
+        run: |
+          just setup-trace
+          just setup-data-flow
       - name: Test the checked out sources with synthetic inputs
         working-directory: workbench
         run: WORKBENCH_KNOT_CHECKOUT="$GITHUB_WORKSPACE/knot" just ci

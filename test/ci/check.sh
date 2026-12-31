@@ -43,4 +43,5 @@ just test-mcp
 just test-delivery-cli
 just test-knot
 just test-trace
+just test-data-flow
 verify

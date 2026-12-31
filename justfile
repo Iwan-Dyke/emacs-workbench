@@ -75,6 +75,21 @@ setup-trace:
 test-trace:
     cd tools/chiasmus && npm test
 
+# Optional local SQL parser. Keep it separate from project and user packages.
+setup-data-flow:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd tools/chiasmus/lineage
+    if command -v uv >/dev/null 2>&1; then
+        installer=(uv pip)
+    else
+        installer=(python3 -I -m pip)
+    fi
+    "${installer[@]}" install --only-binary :all: --require-hashes --no-deps --target .deps -r requirements.txt
+
+test-data-flow:
+    python3 -IS test/test-data-flow.py
+
 # Check both private pipes and the native KNOT geometry engine.
 test-knot:
     #!/usr/bin/env bash

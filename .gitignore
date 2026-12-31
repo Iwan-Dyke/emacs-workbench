@@ -7,3 +7,4 @@ bin/workbench.local
 /tools/chiasmus/.setup-trace/
 __pycache__/
 /.agents/
+/tools/chiasmus/lineage/.deps/

@@ -94,6 +94,7 @@ if [[ $# -gt 1 || ( "$profile" != personal && "$profile" != work ) ]]; then
     printf "usage: %s [start|terminal|stop|restart] [personal|work]\n" "$0" >&2
     printf "       %s context|mcp [personal|work]\n" "$0" >&2
     printf "       %s trace [--from ENTRY] TARGET [FILE ...] | chiasmus | setup-trace\n" "$0" >&2
+    printf "       %s trace --explore | --lineage [--source FILE]\n" "$0" >&2
     printf "       %s observe --output NEW.json SCRIPT.py [ARGS ...]\n" "$0" >&2
     exit 1
 fi

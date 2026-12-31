@@ -63,6 +63,65 @@ family first. Press `M` to include all supported languages in the same
 project or package. Press `M` again to narrow the scope. `.` returns to
 your original saved definition or its file.
 
+### Trace Python and SQL pipelines
+
+**Data Flow is a local trial.** In a tracked SQL file, `SPC c g` opens
+the dataset map. From a Python file or project map press `D` in Chiasmus.
+Use `D` again to switch back to code. Both Canvas and terminal use the
+same saved snapshot. No pipeline code runs and no database connection,
+cluster, model, credentials or catalog is required.
+
+After `just setup-trace`, run `just setup-data-flow` and `just test-data-flow`
+in Workbench. The optional reader needs Python 3.9+ and uv or pip. Setup
+installs a hash-pinned [SQLGlot](https://sqlglot.com/) wheel under
+`tools/chiasmus/lineage/.deps`, separate from project environments.
+Restart a running Workbench daemon once after updating its Lisp.
+
+**Try it with the orders example.** Make a disposable, isolated project
+from the Workbench checkout. The files only illustrate the code to scan.
+
+```bash
+demo=$(mktemp -d)
+cp -R test/fixtures/chiasmus/orders "$demo/"
+git -C "$demo/orders" init -q
+git -C "$demo/orders" add .
+printf 'Open %s/orders/02_price.sql in Emacs\n' "$demo"
+```
+
+1. Open the printed file and press `SPC c g`. Arrows point from inputs to
+   outputs. `order_lines` feeds two branches. Use `h j k l` or the arrow
+   keys to move, `Tab` to inspect links and `Enter` on a link to follow it.
+2. On `priced_lines` press `i`. Its downstream datasets are `paid_orders`
+   and `daily_sales`. The separate `order_counts` view reads `order_lines`
+   directly, so it is outside this path. Backspace restores your selection.
+3. Press `Enter`, type `net_amount` and press `Enter`. Follow the three
+   input fields into the SQL expression, the DLT Python selection and
+   finally `daily_sales.revenue`. Use `p` to expand saved code or `s` to
+   visit it. For an external input the location is a local read site.
+4. Use `f` to find an item in the current view, `m` for all datasets, `.`
+   for the original editor location, `r` to rescan and `q` to hide the map.
+   The same pan, zoom, fit and text view controls apply.
+
+**What the arrows establish.** The reader inspects Git-tracked Python and
+SQL together, under the same project exclusions and size limits as Trace.
+The command-line equivalent is `workbench trace --lineage` in a project.
+It recognises literal Spark reads and named writes, simple Python selections,
+literal embedded SQL, common DLT/Lakeflow decorators, exported notebook
+source cells, SQL views, CTAS, inserts, CTEs and queries in Databricks SQL
+syntax. DLT here means Delta Live Tables / Lakeflow Spark Declarative Pipelines.
+
+Names match case-insensitively by full identifier. The reader cannot resolve
+the runtime catalog, search path, run order, templates or arbitrary Python.
+Keep jobs from unrelated environments in separate scan directories. Static
+links are code references. Possible links mark unresolved inputs or multiple
+writers. `e` filters links. Impact counts distinct reachable outputs, excluding
+the selected node. Unresolved links can participate unless filtered out.
+Column paths cover explicitly mapped values. Row filters, join conditions,
+wildcards and complex DataFrame transformations may change results even
+when a column path is absent. Partial, skipped and ambiguous counts flag
+known gaps. Unsupported code can also be invisible. Check the saved source
+before treating a missing arrow as evidence that a change is safe.
+
 ### Follow a file from left to right
 
 Press **`Enter` on a file** or **`d` on a function**. The same definition

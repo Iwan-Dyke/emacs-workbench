@@ -64,18 +64,21 @@ order. Each component goes one column beyond its deepest incoming caller."
       (sort items :key (lambda (item) (gethash item placed)) :lessp #'<))))
 
 (defun workbench-graph-definition-layout (graph items)
-  "Place every definition of one file once, including disconnected ones.
+  "Place exactly ITEMS once, including disconnected definitions or datasets.
 Use the unfiltered snapshot so changing evidence keeps the same geography."
   (let* ((base (or (workbench-graph-unfiltered graph) graph))
          (links (workbench-graph-outgoing base))
          (boxes (make-hash-table :test 'eq)) (out (make-hash-table :test 'eq))
          (in (make-hash-table :test 'eq)) (layers (make-hash-table :test 'eql))
          (roles (make-hash-table :test 'eq))
+         (included (make-hash-table :test 'eq))
          (rows 0) (columns 0) (starts 0) (ends 0) isolated pitch)
+    (dolist (item items) (puthash item t included))
     (dolist (from items)
-      (dolist (link (workbench-graph-local-links from (gethash from links)))
-        (push (car link) (gethash from out))
-        (push from (gethash (car link) in))))
+      (dolist (link (gethash from links))
+        (when (gethash (car link) included)
+          (push (car link) (gethash from out))
+          (push from (gethash (car link) in)))))
     (let* ((depths (workbench-graph--definition-depths items out in))
            (last (cl-loop for node in items maximize (gethash node depths))))
       (dolist (node (reverse items))
@@ -111,30 +114,18 @@ Use the unfiltered snapshot so changing evidence keeps the same geography."
                     (t (format "%d start%s  →  %d end%s" starts (if (= starts 1) "" "s")
                                ends (if (= ends 1) "" "s")))))))
 
-(defun workbench-graph--reachable (start links boxes)
-  "Walk LINKS in just one direction without leaving the displayed file."
-  (let ((seen (make-hash-table :test 'eq)) (todo (list start)))
-    (puthash start t seen)
-    (while todo
-      (dolist (link (gethash (pop todo) links))
-        (let ((next (car link)))
-          (when (and (gethash next boxes) (not (gethash next seen)))
-            (puthash next t seen)
-            (push next todo)))))
-    seen))
-
 (defun workbench-graph-file-chain (graph target layout)
   "Return the two directed halves of routes through TARGET within LAYOUT."
   (let ((boxes (workbench-graph-layout-boxes layout)))
-    (cons (workbench-graph--reachable target (workbench-graph-incoming graph) boxes)
-          (workbench-graph--reachable target (workbench-graph-outgoing graph) boxes))))
+    (cons (workbench-graph-reachable target (workbench-graph-incoming graph) boxes)
+          (workbench-graph-reachable target (workbench-graph-outgoing graph) boxes))))
 
 (defun workbench-graph-file-endpoints (page layout role)
   "Find the starts or ends connected to the selection, in source order.
 Membership follows the visible edges. Filtering never creates a new end."
   (let* ((graph (plist-get page :graph))
          (links (if (eq role 'start) (workbench-graph-incoming graph) (workbench-graph-outgoing graph)))
-         (seen (workbench-graph--reachable (plist-get page :target) links (workbench-graph-layout-boxes layout)))
+         (seen (workbench-graph-reachable (plist-get page :target) links (workbench-graph-layout-boxes layout)))
          (roles (workbench-graph-layout-roles layout)))
     (seq-filter (lambda (item) (and (gethash item seen) (eq role (gethash item roles))))
                 (plist-get page :items))))

@@ -147,6 +147,12 @@ prepare_environment() {
         die "Cannot copy workbench profiles"
     cp "$REPO_ROOT/test/fixtures/"{links-steps,home-steps,key-steps,slides-steps,chiasmus-steps,theme-steps,web}.el "$HOME/bin/" ||
         die "Cannot copy offline navigation fixtures"
+    if [[ ( "$SUITE" == all || "$SUITE" == chiasmus-text ) &&
+          -d "$REPO_ROOT/tools/chiasmus/lineage/.deps/sqlglot" ]]; then
+        cp -R "$REPO_ROOT/test/fixtures/chiasmus/orders" "$HOME/orders" &&
+            git -C "$HOME/orders" init --quiet && git -C "$HOME/orders" add . ||
+            die "Cannot stage the synthetic Data Flow checkout"
+    fi
     rsync -a --exclude=/.local/ --exclude=/eln-cache/ --exclude=/server/ "$doom_source/" "$EMACSDIR/" ||
         die "Cannot copy Doom"
     rsync -a "$straight_source/" "$EMACSDIR/.local/straight/" ||

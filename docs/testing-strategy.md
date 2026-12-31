@@ -27,6 +27,7 @@ uv venv --python 3.12.14 ../runtime
 uv pip sync --python ../runtime/bin/python --only-binary :all: test/ci/mcp.txt
 export PATH="$(cd ../runtime/bin && pwd):$PATH"
 just setup-trace
+just setup-data-flow
 just ci
 ```
 
@@ -36,7 +37,7 @@ release. The batch job checks Emacs 30.1 with its Lisp sources, ShellCheck,
 syntax of tracked Python and JavaScript, ERT together and in isolation,
 strict compilation, boundaries, the disposable daemon, the editor SDK,
 Jira CLI 1.7.0 against loopback, the KNOT pipes and the locked Chiasmus
-graph, grammar and MCP adapter. Use `just test-knot` with
+graph, grammar, MCP adapter and Python/SQL Data Flow reader. Use `just test-knot` with
 `WORKBENCH_KNOT_PYTHON` set for an individual contract run.
 
 Before releasing rendering or lifecycle changes, use the same clean SHA in a

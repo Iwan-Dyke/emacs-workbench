@@ -387,6 +387,7 @@
                  (delq nil (list (cond ((and fact (eq (plist-get page :level) 'impact))
                                         (concat "First hop · " (capitalize (symbol-name (workbench-graph-kind fact)))))
                                        (fact (workbench-graph-fact-label fact))
+                                       ((equal (plist-get item :data-kind) "Input") "Read reference")
                                        ((and hover (workbench-graph-file-map-p page)) "Preview")
                                        ((and wide (not (plist-get page :excerpt))) "Saved source"))
                                  (if (and fact (not wide))

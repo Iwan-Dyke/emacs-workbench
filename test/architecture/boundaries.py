@@ -243,6 +243,7 @@ for module in ("chiasmus-source", "chiasmus-observe"):
 # on the popup controller, project reader or each other's rendering tools.
 graph_core = {workflow("chiasmus-model"), workflow("chiasmus-evidence")}
 check("chiasmus-flow", allow=graph_core)
+check("chiasmus-data", allow=graph_core)
 graph_core.add(workflow("chiasmus-flow"))
 for module in ("chiasmus-layout", "chiasmus-file", "chiasmus-viewport", "chiasmus-text"):
     check(module, allow=graph_core)

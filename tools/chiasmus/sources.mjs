@@ -29,8 +29,8 @@ function family(path) {
   return families.find(group => group.includes(ext));
 }
 
-function tracked(source) {
-  const extensions = source ? family(source) : families.flat();
+function tracked(source, data) {
+  const extensions = data ? ["py", "pyw", "sql"] : source ? family(source) : families.flat();
   if (!extensions) throw new SourceError(72, "Unsupported source type. Try a supported code file.");
   try {
     const paths = execFileSync("git", [
@@ -73,12 +73,12 @@ function readSource(name, remaining) {
   }
 }
 
-export function readSources(source, files, blocked) {
+export function readSources(source, files, blocked, data = false) {
   if (source === "") throw new Error("Specify a non-empty --source file.");
   if (source && files.length) throw new Error("Choose --source or an explicit list of files.");
   const explicit = files.length > 0;
   const active = source && checkedPath(source);
-  const names = explicit ? files : tracked(active);
+  const names = explicit ? files : tracked(active, data);
   if (active && !names.includes(active))
     throw new SourceError(71, "This file is untracked. Add it to Git or name files explicitly with workbench trace.");
   const inputs = [], modules = new Map(), seen = new Set();

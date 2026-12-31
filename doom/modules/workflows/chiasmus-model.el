@@ -10,8 +10,11 @@
 
 (defun workbench-graph-read (text &optional source)
   "Decode a complete versioned TEXT snapshot. Require SOURCE when supplied."
-  (let* ((data (json-parse-string text :object-type 'plist :array-type 'array))
-         (files (plist-get data :scope))
+  (workbench-graph-decode (json-parse-string text :object-type 'plist :array-type 'array) source))
+
+(defun workbench-graph-decode (data &optional source)
+  "Validate DATA before building a graph. Require SOURCE when supplied."
+  (let* ((files (plist-get data :scope))
          (nodes (plist-get data :nodes))
          (hashes (plist-get data :hashes)) (file-id 0)
          (paths (make-hash-table :test 'equal))
@@ -177,6 +180,18 @@ For a folder or file, start at every definition and exclude internal links."
   '((:tests . "Candidate tests") (:direct . "Direct callers")
     (:indirect . "Indirect callers") (:events . "Hooks and keys")))
 
+(defun workbench-graph-reachable (start links &optional members)
+  "Walk LINKS in one direction, staying within MEMBERS when supplied."
+  (let ((seen (make-hash-table :test 'eq)) (todo (list start)))
+    (puthash start t seen)
+    (while todo
+      (dolist (link (gethash (pop todo) links))
+        (let ((next (car link)))
+          (when (and (or (not members) (gethash next members)) (not (gethash next seen)))
+            (puthash next t seen)
+            (push next todo)))))
+    seen))
+
 (defun workbench-graph-callers (graph target)
   "Callers shown for TARGET in the flow. Tests appear under impact."
   (seq-remove (lambda (link) (eq 'test (plist-get (car link) :kind)))
@@ -303,7 +318,9 @@ A fresh snapshot starts with just a :graph."
     (cond
      (origin (concat "Observed · " (if (eq origin 'emacs) "Emacs" "local run")
                      (if static " + static" "") (if site " + possible" "")))
-     (static (cond ((memq (plist-get (workbench-graph-fact-from fact) :kind) '(hook key))
+     (static (cond ((plist-get (workbench-graph-fact-from fact) :data-kind)
+                    "Static · feeds")
+                   ((memq (plist-get (workbench-graph-fact-from fact) :kind) '(hook key))
                     "Static · registration")
                    (site "Static + possible") (t "Static · direct call")))
      (t (format "Possible · %s L%d" (car site) (cdr site))))))

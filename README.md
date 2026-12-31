@@ -31,6 +31,7 @@ Press `x` to [expand callers and callees across files](docs/code-maps.md#follow-
 Use `f` to find a path and `^` to return to the pinned function.
 Press `e` to distinguish static references, possible callbacks and
 [calls observed during a local run](docs/code-maps.md#read-the-three-link-types).
+Press `D` for the optional [Python and SQL Data Flow trial](docs/code-maps.md#trace-python-and-sql-pipelines).
 
 **Work with an AI assistant.** Run Codex, Claude or Kiro beside your code.
 [Preview the editor context](docs/ai-context.md) before allowing an

@@ -108,7 +108,7 @@
                          (badge (if (cdr groups)
                                     (concat " " (mapconcat (lambda (g) (workbench-graph-text--mark (car g)))
                                                           groups "")) ""))
-                         (prefix (if (and roles (>= size 15))
+                         (prefix (if (and roles (not (plist-get page :data)) (>= size 15))
                                      (pcase (gethash item roles)
                                        ('start "Start ") ('end "End ") ('loop "Loop ") (_ "")) ""))
                          (room (- size 2 (length badge) (length prefix)))
@@ -150,7 +150,11 @@
          (full (format "-- Static %d   .. Possible %d   == Observed %d   e Filter %s"
                        (alist-get 'static totals 0) (alist-get 'possible totals 0)
                        (alist-get 'observed totals 0) label)))
-    (cond ((<= (length full) width) full)
+    (cond ((plist-get page :data)
+           (format "-- Static %d  .. Possible %d  e %s%s"
+                   (alist-get 'static totals 0) (alist-get 'possible totals 0) label
+                   (if (> width 60) "   A -> B means A feeds B" "")))
+          ((<= (length full) width) full)
           ((>= width 47) (concat "-- Static  .. Possible  == Observed  e " label))
           (t (concat "--Static ..Possible ==Observed e " label)))))
 
@@ -163,7 +167,8 @@
                           (unless narrow "i Impact") (unless narrow "/ Find")))
                   '("HJKL Pan" "+/- Zoom" "0 Fit" "d File flow" "c Centre" "f Pick" "m Map" ". Cursor")
                   (list "? Keys" "q Hide" "o Observe" (when (or narrow link) "/ Find") (when (or narrow link) "i Impact")
-                        "r Refresh" (plist-get page :scope-action) (when (plist-get page :can-switch) "v View"))))
+                        "r Refresh" (plist-get page :scope-action) (when (plist-get page :can-switch) "v View")
+                        "D Data flow")))
       (let ((used 0))
         (dolist (hint row)
           (when (and hint (<= (+ used (string-width hint)) width))
@@ -251,7 +256,7 @@
   (let* ((w (max 1 (1- (window-body-width window)))) (height (window-body-height window))
          (graph (plist-get page :graph)) (target (plist-get page :target))
          (link (plist-get page :relation)) (status (plist-get page :status))
-         (wide (>= w 76)) (outside (plist-get page :outside))
+         (wide (>= w 76)) (outside (plist-get page :outside)) (data (plist-get page :data))
          (room (max 1 (- height 9 (if status 1 0) (if wide 1 0))))
          (rows (max 1 (- room (min 6 (/ room 3)))))
          ;; Each function occupies just one text row. Keep the columns legible
@@ -266,10 +271,16 @@
     (cl-labels ((line (s face &optional action)
                   (insert (propertize (truncate-string-to-width s w nil nil "…")
                                       'face face 'workbench-graph-item action) "\n")))
-      (line (format "File flow  %s  %s  %d%%"
-                    (workbench-graph-node-name (cadr (plist-get page :focus)) (max 6 (- w 19 (string-width summary))))
-                    summary (round (* 100 (aref (plist-get view :camera) 2)))) 'bold)
-      (line (cond (link "j/k link  RET follow  Tab back  p pair  q hide")
+      (line (format "%s  %s  %s  %d%%" (if data "Data flow" "File flow")
+                    (or data (workbench-graph-node-name (cadr (plist-get page :focus))
+                                                       (max 6 (- w 19 (string-width summary)))))
+                    (if data (format "%d downstream" (plist-get page :downstream)) summary)
+                    (round (* 100 (aref (plist-get view :camera) 2)))) 'bold)
+      (line (cond (link (if data "j/k link  RET follow  Tab back  p code  q hide"
+                          "j/k link  RET follow  Tab back  p pair  q hide"))
+                  (data (format "hjkl move  RET %s  i %s  BS back  p code  D calls  q hide"
+                                (if (plist-get target :owner) "code" "column")
+                                (if (plist-get page :impact-map) "back" "impact")))
                   (wide "hjkl move  RET in  x flow  d list  p code  Tab links  BS back  q hide")
                   (t "hjkl RET in x flow d list p code Tab q hide")) 'help-key-binding)
       (line (workbench-graph-text--legend graph w page) 'shadow)
@@ -280,8 +291,10 @@
             'help-key-binding)
       (when status (line status 'warning))
       (workbench-graph-text--draw (append view page) w rows)
-      (line (format "› %s  %s  L%d   %d in / %d out"
-                    (workbench-graph-role-label role) (plist-get target :name) (plist-get target :line)
+      (line (format "› %s  %s  %s   %d in / %d out"
+                    (or (plist-get target :data-kind) (workbench-graph-role-label role))
+                    (plist-get target :name)
+                    (if data (workbench-graph-at target) (format "L%d" (plist-get target :line)))
                     (length (plist-get page :left)) (length (plist-get page :right)))
             'font-lock-function-name-face 'preview)
       (if link
@@ -295,14 +308,18 @@
                                               collect (workbench-graph-text--local-peers page side limit)) "   "))
                     (if (workbench-graph-filter graph)
                         (format "No %s links here. e changes filter" (workbench-graph-filter graph))
-                      "No mapped local links for this selection"))) 'default))
+                      "No mapped links for this selection"))) 'default))
       (when wide
-        (line (format "Other files   %d incoming   %d outgoing    x expand across files" (car outside) (cdr outside))
-              'shadow 'flow))
-      (line (format "%d candidate tests   Repo  %d ambiguous   %d skipped%s"
-                    (length (plist-get (plist-get page :impact) :tests)) (workbench-graph-ambiguous graph)
-                    (workbench-graph-skipped graph)
-                    (if (workbench-graph-filter graph) "   Roles use all links" "")) 'shadow)
+        (if data
+            (line "Tab inspect link   m datasets   s source   r refresh" 'shadow 'inspect)
+          (line (format "Other files   %d incoming   %d outgoing    x expand across files" (car outside) (cdr outside))
+                'shadow 'flow)))
+      (if data
+          (line (plist-get page :data-summary) (if (> (plist-get page :partial) 0) 'warning 'shadow))
+        (line (format "%d candidate tests   Repo  %d ambiguous   %d skipped%s"
+                      (length (plist-get (plist-get page :impact) :tests)) (workbench-graph-ambiguous graph)
+                      (workbench-graph-skipped graph)
+                      (if (workbench-graph-filter graph) "   Roles use all links" "")) 'shadow))
       (when (> room rows)
         (workbench-graph-text--code page (- room rows) #'line 'preview)))
     view))

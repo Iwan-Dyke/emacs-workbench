@@ -233,6 +233,13 @@ test_chiasmus() {
            (set-buffer (window-buffer))
            (wb-graph-check-file-flow))'
 
+    if [[ -d "$HOME/orders" ]]; then
+        assert_true "Data Flow traces a mixed SQL and Python column, isolates impact and visits the saved definition" \
+            '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
+               (set-buffer (window-buffer))
+               (wb-graph-check-data))'
+    fi
+
     assert_true "Closing the workspace discards its graph without starting another service" \
         '(with-selected-frame (seq-find (function display-graphic-p) (frame-list))
            (+workspace-switch workbench-test-graph-origin)

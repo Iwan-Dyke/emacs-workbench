@@ -182,6 +182,8 @@
      ("y" workbench/trace-copy-review "Copy the trace review prompt")
      ("q" workbench/trace-quit "Close Trace"))
     (workbench-chiasmus-mode
+     ("D" workbench/chiasmus-data "Switch between Data Flow and code calls"
+      "SQL Python DLT pipeline dataset column lineage")
      ("m" workbench/chiasmus-map "Return to the folder map" "repository architecture overview")
      ("M" workbench/chiasmus-languages "Switch between the source language and all languages"
       "scan map whole repository project scope")
