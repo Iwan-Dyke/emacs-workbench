@@ -20,8 +20,8 @@
     members))
 
 (defun workbench-data--scope (graph &optional parent anchor impact old)
-  "Project GRAPH from a fixed ANCHOR, keeping PARENT for navigation only.
-Re-evaluate the enclosing column route with the current filter for nested Impact."
+  "Project GRAPH from a fixed ANCHOR without changing PARENT.
+For nested Impact, apply the current filter to the enclosing column route."
   (let* ((field (plist-get parent :anchor))
          (members (cond ((not anchor) nil)
                         ((not impact) (workbench-data--column-members graph anchor))
