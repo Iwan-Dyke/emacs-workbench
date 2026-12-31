@@ -160,9 +160,16 @@ def prepare(request, output):
         else:
             if companion:
                 pages_id = export_revision(path)
-            count = png_pages(path, output, minimum)
-            if companion and pages_id != export_revision(path):
-                raise DeckError("changed")
+            try:
+                count = png_pages(path, output, minimum)
+                if companion and pages_id != export_revision(path):
+                    raise DeckError("changed")
+            except (DeckError, OSError) as exc:
+                # An in-place repair changes the page stamp, not the folder.
+                # Keep the attempted revision, never an OS message or filename.
+                failure = DeckError(str(exc) if isinstance(exc, DeckError) else "invalid")
+                failure.pages_id = pages_id
+                raise failure from None
         if companion:
             check(path, companion["revision"])
         if expected and count != expected:
@@ -176,6 +183,8 @@ if __name__ == "__main__":
         result = prepare(json.load(sys.stdin), Path.cwd())
     except DeckError as exc:
         result = {"error": str(exc)}
+        if getattr(exc, "pages_id", None):
+            result["pagesId"] = exc.pages_id
     except subprocess.TimeoutExpired:
         result = {"error": "timeout"}
     except Exception:

@@ -88,7 +88,7 @@ A trusted Slidev project may expand imported files into additional slides."
 (defun workbench-slides--open-render (file static companion trusted notify fallback)
   "Open FILE's saved layout or run a TRUSTED Slidev export.
 STATIC supplies public headings. A rejected COMPANION calls FALLBACK with
-a fixed explanation. Never automatically invoke a project or Office."
+the reason and attempted page revision. Never auto-run a project or Office."
   (let* ((stamp (or (plist-get static :stamp) (workbench-slides--stamp file)))
          (request (list :file file :revision (car stamp) :companion companion
                         :expected (and static companion (length (plist-get static :slides)))))
@@ -113,7 +113,7 @@ a fixed explanation. Never automatically invoke a project or Office."
                       (and pdf stage))
            (workbench-slides--discard stage)
            (if (and current companion)
-               (funcall fallback (or (plist-get result :error) "invalid"))
+               (funcall fallback (or (plist-get result :error) "invalid") (plist-get result :pagesId))
              (workbench-slides--import-error
               file stamp (if current (plist-get result :error) "changed") notify)))))
      trusted)))

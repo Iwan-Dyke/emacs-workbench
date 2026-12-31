@@ -667,6 +667,23 @@ class RenderedDecks(unittest.TestCase):
         self.assertNotEqual(changed["export"]["id"], reply["pagesId"])
         self.assertNotIn("export", library.scan([str(self.root)]))
 
+    def test_rejected_png_export_can_recover_after_in_place_sync(self):
+        folder = self.root / "Signal test-export"
+        folder.mkdir()
+        page = folder / "1.png"
+        page.write_bytes(b"incomplete")
+        before = approval(folder)
+        reply = subprocess.run([sys.executable, "-IS", str(TOOLS / "slide_render.py")],
+                               cwd=self.output, text=True, capture_output=True, check=True,
+                               input=json.dumps(self.request(folder, expected=1)), timeout=10)
+        result = json.loads(reply.stdout)
+        self.assertEqual(result["error"], "invalid")
+        self.assertNotIn(str(self.root), reply.stdout + reply.stderr)
+        self.assertEqual(result.get("pagesId"), library.export_revision(folder))
+        page.write_bytes(chart_png())
+        self.assertEqual(approval(folder), before)
+        self.assertNotEqual(result.get("pagesId"), library.export_revision(folder))
+
     def test_ignores_incomplete_duplicate_old_invalid_and_linked_renders(self):
         folder = self.root / "Signal test-export"
         folder.mkdir()

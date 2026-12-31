@@ -414,8 +414,9 @@ Use STATIC as the public outline and fallback for a saved Org or Markdown deck."
         ((show (&optional deck cache)
            (when deck (workbench-slides--install deck pos reload cache))
            (workbench-slides--render))
-         (preview (reason)
-           (let ((rejected (when reason (list :companion companion :layout-error reason))))
+         (preview (reason &optional pages-id)
+           (let ((rejected (when reason (list :companion companion :layout-error reason
+                                              :pages-id pages-id))))
              (if static (show (append rejected static))
                (workbench-slides--import file reload original rejected)))))
       (cond ((and pdf (not (workbench-view-graphics-p)))

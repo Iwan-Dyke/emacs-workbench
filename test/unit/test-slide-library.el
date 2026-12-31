@@ -939,6 +939,33 @@
         (should (equal "Ready" (plist-get (aref workbench-slide-library--pages 0) :title)))
         (should-not jobs)))))
 
+(ert-deftest slide-library/repaired-export-upgrades-the-fallback-only-once ()
+  (workbench-test-with-slide-tree
+    (let* ((file (expand-file-name "Brief.md" state))
+           (folder (expand-file-name "Brief-export" state))
+           (row (list :path file :root state :modified 1 :size 16)))
+      (with-temp-file file (insert "# Brief\nMessage\n"))
+      (make-directory folder)
+      (workbench-test-index row)
+      (cl-letf (((symbol-function 'workbench-view-graphics-p) (lambda (&optional _frame) t))
+                ((symbol-function 'workbench-slide-library--preview-window) #'ignore)
+                ((symbol-function 'yes-or-no-p) (lambda (&rest _) (ert-fail "Automatic trust prompt"))))
+        (workbench-slide-library-toggle)
+        (funcall (cdar jobs) '(:error "invalid" :pagesId "unfinished"))
+        (should (equal "Brief" (plist-get (aref workbench-slide-library--pages 0) :title)))
+        (workbench-slide-library--reconcile-preview (list :path folder :id "unfinished"))
+        (should (= 1 (length jobs)))
+        ;; Same directory and source, only the contents of 1.png changed.
+        (workbench-slide-library--reconcile-preview (list :path folder :id "repaired"))
+        (should (= 2 (length jobs)))
+        (let* ((viewer (get-buffer workbench-slides--name))
+               (stage (buffer-local-value 'workbench-slides--opening viewer)))
+          (with-temp-file (expand-file-name "art-1.png" stage) (insert "synthetic"))
+          (funcall (cdar jobs) '(:kind "png" :count 1 :pagesId "repaired"))
+          (should (equal "PNG" (plist-get (buffer-local-value 'workbench-slides--deck viewer) :original)))
+          (workbench-slide-library--reconcile-preview (list :path folder :id "repaired"))
+          (should (= 2 (length jobs))))))))
+
 (ert-deftest slide-library/incomplete-powerpoint-sync-recovers-only-on-a-new-revision ()
   (workbench-test-with-slide-tree
     (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) (ert-fail "Automatic trust prompt"))))
