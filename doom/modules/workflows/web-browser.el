@@ -55,7 +55,8 @@
   "Return this profile's live tabs in stable order across windows."
   (seq-filter #'workbench-web--owned-p workbench-web--tabs))
 
-(defun workbench-web--forget ()
+(defun workbench-web--stop-transfers (&optional request)
+  "Stop only this tab's REQUEST, or all its outstanding transfers on close."
   ;; URL creates a fresh transport buffer, including after a redirect.
   ;; Only stop an in-flight EWW response explicitly targeting this page.
   ;; Idle pooled connections and ordinary EWW tabs have no such owner.
@@ -69,10 +70,14 @@
                        (local-variable-p 'url-callback-function)
                        (memq url-callback-function '(eww-render workbench-web--receive))
                        (local-variable-p 'url-callback-arguments)
-                       (memq page url-callback-arguments))
+                       (memq page url-callback-arguments)
+                       (or (not request) (memq request url-callback-arguments)))
               (set-process-sentinel job #'ignore)
               (delete-process job)
-              (kill-buffer response)))))))
+              (kill-buffer response))))))))
+
+(defun workbench-web--forget ()
+  (workbench-web--stop-transfers)
   (setq workbench-web--tabs (delq (current-buffer) workbench-web--tabs))
   (force-mode-line-update t))
 
@@ -375,34 +380,56 @@ EWW calls this in the transport buffer, before discarding its headers."
                        (cond ((>= code 400) 'error) ((>= code 300) 'warning) (t 'success))))
           (t ""))))
 
-(defun workbench-web--receive (status url point page encode ticket)
-  "Render only the latest request for PAGE's current history entry."
-  (let ((owned (workbench-web--owned-p page)))
-    (if (and owned (eq ticket (plist-get (buffer-local-value 'eww-data page) :workbench-request)))
-        (progn
-          (workbench-web--record-response status page)
-          (eww-render status url point page encode))
-      ;; EWW normally consumes the response buffer. We own it on discard.
-      (kill-buffer (current-buffer))
-      (when (and owned (not point))
-        ;; Back may have saved a Loading placeholder in forward history.
-        ;; Don't issue another request or replace a completed page on reload.
-        (with-current-buffer page
-          (dolist (entry eww-history)
-            (when (eq ticket (plist-get entry :workbench-request))
-              (setf (plist-get entry :text) "Page left before loading finished. Press r to reload."
-                    (plist-get entry :point) 1))))))))
+(defun workbench-web--abandon (page request &optional failed)
+  "Settle REQUEST on PAGE without replacing a completed document on reload."
+  (when (workbench-web--owned-p page)
+    (with-current-buffer page
+      (when failed (workbench-web--stop-transfers request))
+      (when-let* ((entry (seq-find (lambda (item) (eq request (plist-get item :workbench-request)))
+                                   (cons eww-data eww-history))))
+        ;; EWW shares the entry with history. Adding a missing key via
+        ;; setf can prepend it to the local binding and lose the update.
+        (plist-put entry :workbench-request nil)
+        (when failed (plist-put entry :workbench-http 'failed))
+        ;; Back can save a Loading placeholder, even after a second request.
+        ;; Keep Forward local and leave any retry up to the reader.
+        (when (plist-get request :loading)
+          (let ((text (if failed "Page unavailable. Press r to reload."
+                        "Page left before loading finished. Press r to reload.")))
+            (plist-put entry :text text)
+            (plist-put entry :point 1)
+            (when (eq entry eww-data)
+              (let ((inhibit-read-only t))
+                (erase-buffer) (insert text) (goto-char (point-min))))))))))
+
+(defun workbench-web--receive (status url point page encode request)
+  "Render only the latest REQUEST for PAGE's current history entry."
+  (if (and (workbench-web--owned-p page)
+           (eq request (plist-get (buffer-local-value 'eww-data page) :workbench-request)))
+      (progn
+        (with-current-buffer page (setf (plist-get eww-data :workbench-request) nil))
+        (workbench-web--record-response status page)
+        (eww-render status url point page encode))
+    ;; EWW normally consumes the response buffer. We own it on discard.
+    (kill-buffer (current-buffer))
+    (workbench-web--abandon page request)))
 
 (defun workbench-web--retrieve (retrieve url callback args)
   "Tag requests for managed EWW history entries, including same-URL reloads."
   (let ((page (and (eq callback 'eww-render) (nth 2 args))))
     (if (not (workbench-web--owned-p page))
         (funcall retrieve url callback args)
-      (let ((ticket (make-symbol "web")))
+      (let (request started)
         (with-current-buffer page
-          (setq eww-data (plist-put eww-data :workbench-request ticket)))
-        (funcall retrieve url #'workbench-web--receive
-                 (list (car args) (cadr args) page (nth 3 args) ticket))))))
+          ;; A fresh identity per attempt, even if URLs and points coincide.
+          (let ((prior (plist-get eww-data :workbench-request)))
+            (setq request (list :loading (or (null (cadr args)) (plist-get prior :loading))))
+            (setq eww-data (plist-put eww-data :workbench-request request))))
+        (unwind-protect
+            (prog1 (funcall retrieve url #'workbench-web--receive
+                            (list (car args) (cadr args) page (nth 3 args) request))
+              (setq started t))
+          (unless started (workbench-web--abandon page request t)))))))
 
 (with-eval-after-load 'eww
   (advice-add 'eww-retrieve :around #'workbench-web--retrieve)
