@@ -33,11 +33,18 @@ function tracked(source, data) {
   const extensions = data ? ["py", "pyw", "sql"] : source ? family(source) : families.flat();
   if (!extensions) throw new SourceError(72, "Unsupported source type. Try a supported code file.");
   try {
+    // The standalone CLI can also run inside a Git hook. Never let another
+    // checkout's index select untracked files from this directory.
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1" };
+    for (const key of ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE",
+                       "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                       "GIT_PREFIX", "GIT_LITERAL_PATHSPECS", "GIT_NOGLOB_PATHSPECS",
+                       "GIT_GLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"]) delete env[key];
     const paths = execFileSync("git", [
       "-c", "core.fsmonitor=false", "ls-files", "--cached", "-z", "--",
       ...extensions.map(ext => ":(icase)*." + ext),
       ...(extensions.includes("go") ? ["go.mod", "*/go.mod"] : [])
-    ], { encoding: "utf8", maxBuffer: 4_000_000, timeout: 5000, stdio: ["ignore","pipe","pipe"] });
+    ], { env, encoding: "utf8", maxBuffer: 4_000_000, timeout: 5000, stdio: ["ignore","pipe","pipe"] });
     return paths.split("\0").filter(Boolean);
   } catch (err) {
     if (err.code === "ENOBUFS") throw new SourceError(70, limit);

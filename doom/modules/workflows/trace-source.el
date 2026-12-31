@@ -4,6 +4,7 @@
 (require 'workbench-project-context
          (expand-file-name "project-context" (file-name-directory (macroexp-file-name))))
 (require 'subr-x)
+(declare-function workbench-shell-git-environment "../tools/shell")
 (defvar doom-user-dir)
 
 (defcustom workbench-trace-program nil
@@ -147,7 +148,6 @@ Resolve any extra path exclusions in Emacs before reading files. Deliver only
 the current request to CALLBACK in the original buffer, with no diagnostics."
   (let* ((view (current-buffer))
          (program (workbench-trace--launcher))
-         (default-directory (workbench-context--scope-root scope))
          (policy workbench-context-exclude-regexp)
          (token (list scope)))
     (unless (workbench-trace-source-root-p scope)
@@ -155,7 +155,12 @@ the current request to CALLBACK in the original buffer, with no diagnostics."
     (when source (workbench-trace-source-file scope source))
     (setq workbench-trace-source--request token)
     (cl-labels
-        ((accept (fn)
+        ((launch (&rest options)
+           ;; The exclusion read and the later scan must see the same index.
+           (let ((default-directory (workbench-context--scope-root scope))
+                 (process-environment (workbench-shell-git-environment)))
+             (apply #'workbench-async-run view options)))
+         (accept (fn)
            (when (buffer-live-p view)
              (with-current-buffer view
                (when (and (eq token workbench-trace-source--request)
@@ -166,19 +171,18 @@ the current request to CALLBACK in the original buffer, with no diagnostics."
                    (workbench-trace-source-cancel)
                    (funcall callback 'exclusions ""))))))
          (run (exclusions)
-           (let ((default-directory (workbench-context--scope-root scope)))
-             (workbench-async-run
-              view (append (list program "trace")
-                           (when source (list (concat "--source=" source)))
-                           (when exclusions '("--exclude-stdin")) args)
-              (lambda (status text)
-                (accept (lambda ()
-                          (setq workbench-trace-source--request nil)
-                          (funcall callback status text))))
-              :input exclusions :timeout 20 :limit 2000000 :label "Trace" :private t))))
+           (launch
+            (append (list program "trace")
+                    (when source (list (concat "--source=" source)))
+                    (when exclusions '("--exclude-stdin")) args)
+            (lambda (status text)
+              (accept (lambda ()
+                        (setq workbench-trace-source--request nil)
+                        (funcall callback status text))))
+            :input exclusions :timeout 20 :limit 2000000 :label "Trace" :private t)))
       (if (not policy) (run nil)
-        (workbench-async-run
-         view '("git" "-c" "core.fsmonitor=false" "ls-files" "--cached" "-z" "--")
+        (launch
+         '("git" "-c" "core.fsmonitor=false" "ls-files" "--cached" "-z" "--")
          (lambda (status names)
            (accept
             (lambda ()

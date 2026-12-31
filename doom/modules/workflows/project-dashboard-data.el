@@ -115,11 +115,11 @@
 ;;; ── Git ────────────────────────────────────────────────────────────────────
 
 (declare-function workbench-repos--working-state "repos-data")
-(declare-function workbench-repos--git-environment "repos-data")
+(declare-function workbench-shell-git-environment "../tools/shell")
 
 (defun workbench--dashboard-git-snapshot (directory)
   "Share tracked files, recent commits and Git state across dashboard sections."
-  (when-let* ((process-environment (workbench-repos--git-environment t))
+  (when-let* ((process-environment (workbench-shell-git-environment))
               ((workbench--dashboard-git-p directory)))
     (let* ((files (workbench--dashboard-files directory))
            (commits (workbench-shell-lines directory "git" "log" "-5" "--format=%h %s (%ar)"))

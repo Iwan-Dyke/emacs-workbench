@@ -165,6 +165,25 @@
       (should (= (line-number-at-pos) 3))
       (should (get-buffer-window view)))))
 
+(ert-deftest trace/exclusions-and-delayed-trace-use-the-same-selected-checkout ()
+  (workbench-test-with-trace
+    (let ((process-environment (copy-sequence process-environment))
+          (workbench-context-exclude-regexp "^omit-")
+          pending calls)
+      (setenv "GIT_INDEX_FILE" "/unrelated/index")
+      (setenv "GIT_WORK_TREE" "/unrelated")
+      (cl-letf (((symbol-function 'workbench-async-run)
+                 (lambda (_key argv callback &rest _)
+                   (push (list (car argv) (getenv "GIT_INDEX_FILE") (getenv "GIT_WORK_TREE")) calls)
+                   (setq pending callback))))
+        (workbench/trace)
+        (should (equal calls '(("git" nil nil))))
+        ;; Deliver the Git reply after the original dynamic bindings unwind.
+        (funcall pending 0 "source file.el\0omit-this.el\0")
+        (should (= 2 (length calls)))
+        (should (equal (cdar calls) '(nil nil)))
+        (should (equal (getenv "GIT_WORK_TREE") "/unrelated"))))))
+
 (ert-deftest trace/custom-exclusions-run-before-analysis-and-block-jumps ()
   (workbench-test-with-trace
     (setq workbench-context-exclude-regexp "^omit-")

@@ -172,6 +172,23 @@ test("tracked scans use the parser's case-insensitive extensions and retain exac
   assert.deepEqual(JSON.parse(result.stdout).scope, ["Read.Py"]);
 });
 
+test("an unrelated inherited index cannot opt local untracked files into the map", t => {
+  const cwd = join(scratch(t), "project"), other = join(scratch(t), "other");
+  mkdirSync(cwd);
+  mkdirSync(other);
+  writeFileSync(join(cwd, "tracked.py"), "def entry(): pass\n");
+  writeFileSync(join(other, "scratch.py"), "def other(): pass\n");
+  track(cwd);
+  track(other);
+  writeFileSync(join(cwd, "scratch.py"), "def private_draft(): pass\n");
+  const env = { ...process.env, GIT_DIR: join(other, ".git"), GIT_WORK_TREE: other,
+                GIT_INDEX_FILE: join(other, ".git", "index") };
+  const result = spawnSync(launcher, ["trace", "--explore"], { cwd, env, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).scope, ["tracked.py"]);
+  assert.ok(!result.stdout.includes("private_draft"));
+});
+
 test("CLI includes source evidence, candidate tests and scope", t => {
   const result = trace(scratch(t),"--from","preview","excerpt","command.el","view.el");
   assert.equal(result.status,0,result.stderr);

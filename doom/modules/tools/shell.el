@@ -1,5 +1,17 @@
 ;;; tools/shell.el -*- lexical-binding: t; -*-
 
+(defun workbench-shell-git-environment (&optional pin)
+  "Ignore the caller's checkout, worktree, index and object store.
+With PIN require .git in the selected directory, including gitfiles.
+Otherwise discover the checkout from a project or package directory."
+  ;; A bare name removes even frame-local values for these subprocesses.
+  (append (list (if pin "GIT_DIR=.git" "GIT_DIR"))
+          '("GIT_COMMON_DIR" "GIT_WORK_TREE" "GIT_IMPLICIT_WORK_TREE" "GIT_INDEX_FILE"
+            "GIT_OBJECT_DIRECTORY" "GIT_ALTERNATE_OBJECT_DIRECTORIES" "GIT_GRAFT_FILE"
+            "GIT_SHALLOW_FILE" "GIT_REPLACE_REF_BASE" "GIT_PREFIX"
+            "GIT_TERMINAL_PROMPT=0" "GIT_NO_LAZY_FETCH=1")
+          process-environment))
+
 (defun workbench-shell-run (dir args &optional empty-result-p verbatim)
   "Run ARGS in DIR. Return (:ok STDOUT) or (:error REASON).
 Keep stderr separate.  For tools that signal empty queries with a nonzero

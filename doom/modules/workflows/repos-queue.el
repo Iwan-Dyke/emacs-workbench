@@ -5,7 +5,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
-(declare-function workbench-repos--git-environment "repos-data")
+(declare-function workbench-shell-git-environment "../tools/shell")
 (declare-function workbench-repos--pull-refusal "repos-data")
 (declare-function workbench-repos--async-status-refresh "repos-cache")
 (declare-function workbench-repos--accept-snapshot "repos-cache")
@@ -71,7 +71,7 @@ Keep only a bounded tail of Git diagnostics for rate-limit detection.
 Never publish the remote, its output or credentials."
   (let ((default-directory (expand-file-name "~/"))
         (process-connection-type nil)
-        (process-environment (workbench-repos--git-environment))
+        (process-environment (workbench-shell-git-environment t))
         (fetch (eq kind 'fetch))
         (tail "") retry timer finished proc)
     (cl-labels
