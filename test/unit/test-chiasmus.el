@@ -985,7 +985,13 @@
     (execute-kbd-macro (kbd "RET TAB"))
     (let ((old (plist-get workbench-graph--display :layout))
           (peer (cadr (plist-get workbench-chiasmus--page :relation))))
-      (workbench/chiasmus-refresh)
+      (let ((display (symbol-function 'workbench-graph-display)) completed)
+        (cl-letf (((symbol-function 'workbench-graph-display)
+                   (lambda (window text notice page)
+                     (when page (push (plist-get page :relation) completed))
+                     (funcall display window text notice page))))
+          (workbench/chiasmus-refresh))
+        (should (equal completed (list (plist-get workbench-chiasmus--page :relation)))))
       (let ((current (cadr (plist-get workbench-chiasmus--page :relation))))
         (should (not (eq peer current)))
         (should (equal peer current))
@@ -998,6 +1004,17 @@
       (should-not workbench-graph--views)
       (should-not workbench-chiasmus--page)
       (should-error (workbench/chiasmus-here) :type 'user-error))))
+
+(ert-deftest chiasmus/impact-return-level-belongs-to-the-restored-page ()
+  (workbench-test-with-graph
+    (workbench/toggle-chiasmus)
+    (dolist (level '(repo folder file function))
+      (execute-kbd-macro (kbd "i e r"))
+      (should (eq (plist-get workbench-chiasmus--page :level) 'impact))
+      (should (eq (plist-get workbench-chiasmus--page :previous) level))
+      (execute-kbd-macro (kbd "DEL"))
+      (should (eq (plist-get workbench-chiasmus--page :level) level))
+      (unless (eq level 'function) (execute-kbd-macro (kbd "RET"))))))
 
 (ert-deftest chiasmus/language-switch-is-explicit-private-and-keeps-the-editor-anchor ()
   (workbench-test-with-graph

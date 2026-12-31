@@ -225,12 +225,19 @@ Reuse MEMBERS when the page has already indexed its items."
 
 (defun workbench-graph-page (page focus level previous step &optional section column)
   "Project PAGE's graph onto LEVEL with a new FOCUS trail.
-PREVIOUS identifies the scope of an impact query. STEP picks a neighbour
+PREVIOUS overrides the saved scope of an impact query. STEP picks a neighbour
 or a result in SECTION. COLUMN disambiguates a two-way connection.
 A fresh snapshot starts with just a :graph."
   (let* ((graph (plist-get page :graph))
-         (base (if (eq level 'impact) previous level))
-         (target (pcase base ('repo (car focus)) ('folder (cadr focus)) (_ (nth 2 focus))))
+         (base (if (eq level 'impact)
+                   (or previous (plist-get page :previous)
+                       (if (eq (plist-get page :level) 'flow) 'function (plist-get page :level)))
+                 level))
+         (target (pcase base
+                   ('repo (car focus)) ('folder (cadr focus))
+                   (_ (or (nth 2 focus)
+                          (when (memq level '(function impact))
+                            (user-error "No definitions mapped in this file"))))))
          (listing (and (eq level 'file)
                        (equal (plist-get page :listing) (plist-get (cadr focus) :file))
                        (plist-get page :listing)))
@@ -260,6 +267,7 @@ A fresh snapshot starts with just a :graph."
          (choice (or (and (memq level '(function impact)) (memq step items) step)
                      (and (memq target items) target) (car items))))
     (list :graph graph :focus focus :level level :target target :items items :choice choice
+          :previous (when (eq level 'impact) base)
           :column (when (and (eq level 'function) (not (eq choice target)))
                     (cond ((and (eq column :left) (assq choice left)) :left)
                           ((assq choice right) :right) (t :left)))
@@ -274,6 +282,36 @@ A fresh snapshot starts with just a :graph."
                                    (workbench-graph-file-map-p page))
                               (plist-get page :local-totals)
                             (workbench-graph-local-totals graph items))))))
+
+(defun workbench-graph-resolve (graph location)
+  "Resolve the saved LOCATION against GRAPH, never by an old node ID."
+  (when location
+    (workbench-graph-locate graph (plist-get location :file)
+                            (plist-get location :name) (plist-get location :line))))
+
+(defun workbench-graph-restore-page (graph old anchor)
+  "Rebind OLD's selection and inspected link together in a fresh GRAPH."
+  (let* ((trail (plist-get old :focus))
+         (prior (plist-get old :level))
+         (picked (or (workbench-graph-resolve graph (or (nth 2 trail) (cadr trail)))
+                     (and (eq prior 'repo) (workbench-graph-resolve graph (car trail)))
+                     (workbench-graph-resolve graph anchor)))
+         (level (cond ((not (and old picked)) 'repo)
+                      ((or (plist-get picked :line) (memq prior '(repo folder))) prior)
+                      (t 'file)))
+         (page (workbench-graph-page
+                (list :graph graph :listing (plist-get old :listing))
+                (workbench-graph-focus graph picked) level (plist-get old :previous)
+                (workbench-graph-resolve graph (plist-get old :choice))
+                (plist-get old :section) (plist-get old :column))))
+    (if-let* ((link (plist-get old :relation))
+              ((equal (plist-get (plist-get old :target) :file)
+                      (plist-get (plist-get page :target) :file)))
+              (peer (workbench-graph-resolve graph (cadr link)))
+              (row (assq peer (plist-get page (car link))))
+              ((alist-get (nth 3 link) (workbench-graph-peer-groups page (car link) peer))))
+        (workbench-graph-inspect page (list (car link) peer (cdr row) (nth 3 link)))
+      page)))
 
 (defun workbench-graph-function-step (page direction)
   "Return (ITEM COLUMN) in DIRECTION, without recentering the call graph."
@@ -339,6 +377,18 @@ A fresh snapshot starts with just a :graph."
     (if-let* ((line (plist-get item :line)))
         (format "%s:%d" (if full path (file-name-nondirectory path)) line)
       path)))
+
+(defun workbench-graph-locations (graph)
+  "List full paths and labelled definitions in GRAPH, including empty files."
+  (let (options)
+    (dolist (dir (workbench-graph-folders graph))
+      (push (cons (plist-get dir :file) dir) options)
+      (dolist (file (workbench-graph-members graph dir))
+        (push (cons (plist-get file :file) file) options)
+        (dolist (node (workbench-graph-members graph file))
+          (push (cons (concat (plist-get node :name) "  ·  " (workbench-graph-at node t)) node)
+                options))))
+    (nreverse options)))
 
 (defun workbench-graph-fit-label (name width measure)
   "Fit NAME in WIDTH using MEASURE, preserving its end and line number."
