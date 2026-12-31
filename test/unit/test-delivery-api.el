@@ -244,6 +244,23 @@
       (should (plist-get next :comment-error))
       (should (eq 'partial (plist-get next :comment-state))))))
 
+(ert-deftest delivery-api/overview-never-verifies-a-gapped-or-repeated-thread ()
+  (let ((fields (make-hash-table :test 'equal)))
+    ;; The duplicate predates all three compact excerpts.
+    (dolist (page (list (test-delivery-api--comments 0 5 '(1 1 2 3 4))
+                        (let ((page (test-delivery-api--comments 0 2 '(1 2))))
+                          (remhash "id" (aref (gethash "comments" page) 1))
+                          page)))
+      (puthash "comment" page fields)
+      (dolist (full '(nil t))
+        (let ((issue (workbench-delivery--comments fields full)))
+          (should (eq (plist-get issue :comment-state) 'partial))
+          (should-not (plist-get issue :latest)))))
+    (puthash "comment" (test-delivery-api--comments 0 2 '(1 2)) fields)
+    (let ((compact (workbench-delivery--comments fields)))
+      (should (eq 'verified (plist-get compact :comment-state)))
+      (should-not (plist-get (plist-get compact :latest) :id)))))
+
 (ert-deftest delivery-api/reopening-after-cancel-only-resumes-missing-comments ()
   (test-delivery-api--work
     (with-temp-buffer

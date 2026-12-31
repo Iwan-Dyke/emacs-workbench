@@ -155,8 +155,10 @@ empty array with a zero total establishes that there were no comments."
   (let* ((page (workbench-delivery--get fields "comment"))
          (entries (workbench-delivery--array page "comments"))
          (total (workbench-delivery--get page "total"))
+         ids
          (comments
           (cl-loop for entry across (or entries [])
+                   for id = (workbench-delivery--string (workbench-delivery--get entry "id"))
                    for created = (workbench-delivery--get entry "created")
                    for stamp = (workbench-delivery--time created)
                    for author = (workbench-delivery--get entry "author")
@@ -165,17 +167,18 @@ empty array with a zero total establishes that there were no comments."
                    ;; so the thread count still matches Jira's total.
                    for body = (or (workbench-delivery--string (workbench-delivery--plain raw))
                                   (and (hash-table-p raw) "[no text: image or attachment]"))
+                   when id do (push id ids)
                    when (and stamp body)
-                   collect (list :id (and full (workbench-delivery--string
-                                                (workbench-delivery--get entry "id")))
+                   collect (list :id (and full id)
                                  :author (workbench-delivery--string
                                           (workbench-delivery--get author "displayName"))
                                  :created created :stamp stamp
                                  :body (if full body (truncate-string-to-width body 520 nil nil "…")))))
          (ordered (sort comments (lambda (a b) (< (plist-get a :stamp) (plist-get b :stamp)))))
-         (ids (and full (delq nil (mapcar (lambda (c) (plist-get c :id)) ordered))))
+         ;; Some CLI versions omit IDs altogether. When present they must
+         ;; account for the entire thread, even for a three-excerpt card.
          (complete (and entries (natnump total) (= total (length entries) (length ordered))
-                        (= (length ids) (length (delete-dups ids)))
+                        (or (null ids) (= total (length (delete-dups ids))))
                         (equal (or (workbench-delivery--get page "startAt") 0) 0))))
     (list :comment-state (cond ((and complete (zerop total)) 'empty)
                                (complete 'verified) (ordered 'partial) (t 'unavailable))
@@ -228,13 +231,20 @@ latest comment until the complete sequence is known."
     (when (and histories (natnump total) (= total (length histories))
                (equal (or (workbench-delivery--get log "startAt") 0) 0))
       (seq-doseq (history histories)
-        (let ((date (workbench-delivery--get history "created")))
-          (seq-doseq (item (workbench-delivery--array history "items"))
-            (when (equal (workbench-delivery--get item "field") "status")
-              (if-let* ((stamp (workbench-delivery--time date)))
-                  (when (or (not last) (> stamp (car last)))
-                    (setq last (list stamp date (workbench-delivery--get item "toString"))))
-                (setq invalid t))))))
+        (let ((date (workbench-delivery--get history "created"))
+              (items (workbench-delivery--array history "items")))
+          (when (seq-empty-p items) (setq invalid t))
+          (seq-doseq (item items)
+            (pcase (workbench-delivery--string (workbench-delivery--get item "field"))
+              ('nil (setq invalid t))
+              ("status"
+               (let ((stamp (workbench-delivery--time date))
+                     (to (workbench-delivery--get item "toString")))
+                 (cond ((not stamp) (setq invalid t))
+                       ((or (not last) (> stamp (car last))) (setq last (list stamp date to)))
+                       ;; Simultaneous conflicting transitions have no known order.
+                       ((and (= stamp (car last)) (not (equal to (nth 2 last))))
+                        (setf (nth 2 last) nil)))))))))
       (and (not invalid) status (equal status (nth 2 last)) (cadr last)))))
 
 (defun workbench-delivery--related (fields)

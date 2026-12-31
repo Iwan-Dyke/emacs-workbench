@@ -155,6 +155,17 @@
     (should (equal "unknown" (workbench-delivery--age-label "unavailable")))
     (should (equal "unknown" (workbench-delivery--age-label "2027-01-01T00:00:00Z")))))
 
+(ert-deftest delivery/ambiguous-or-incomplete-changelog-does-not-start-a-pace-clock ()
+  (let ((change "{\"created\":\"2026-12-01T09:00:00Z\",
+                   \"items\":[{\"field\":\"status\",\"toString\":\"In Progress\"}]}"))
+    (dolist (other '("null" "{\"created\":\"2026-12-02T09:00:00Z\"}"
+                     "{\"items\":[{}]}"
+                     "{\"created\":\"2026-12-01T09:00:00Z\",
+                       \"items\":[{\"field\":\"status\",\"toString\":\"Done\"}]}"))
+      (let* ((log (format "{\"changelog\":{\"total\":2,\"histories\":[%s,%s]}}" change other))
+             (since (workbench-delivery--status-since (test-delivery--read log) "In Progress")))
+        (should-not since)))))
+
 (ert-deftest delivery/collector-uses-one-feature-scope-and-the-configured-rank ()
   (test-delivery--work
     (let ((workbench-delivery-queue-order "customfield_123") calls)
