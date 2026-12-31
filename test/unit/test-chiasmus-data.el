@@ -110,6 +110,9 @@
     (should (= 3 (length (plist-get (workbench-data-impact input) :items))))
     (should (equal (plist-get only :items) (list (plist-get column :target))))
     (should (equal (plist-get again :items) (plist-get column :items)))
+    (let ((impact (workbench-data-filter (workbench-data-impact only) nil)))
+      (should (equal (plist-get impact :items) (plist-get (workbench-data-impact column) :items)))
+      (should (eq only (workbench-data-navigate impact 'back))))
     (should (eq (workbench-data-root again) page))))
 
 (ert-deftest chiasmus-data/loaded-page-owns-the-mode-and-the-editor-return-path ()

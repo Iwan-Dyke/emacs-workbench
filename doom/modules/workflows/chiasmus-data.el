@@ -12,15 +12,33 @@
            (plist-get data key) data)
    source))
 
-(defun workbench-data--scope (graph items &optional parent anchor impact)
-  "Keep ANCHOR fixed when the selection moves inside this route."
-  (let ((visible (workbench-graph-item-set items)))
-    (list :level 'file :graph graph :items items :visible visible
-          :local-totals (workbench-graph-local-totals graph items visible)
-          :data (if anchor (format "%s  ·  %s" (if impact "Impact" "Column") (plist-get anchor :name))
-                  "Datasets")
-          :anchor anchor :impact-map impact :parent parent :partial (plist-get parent :partial)
-          :fields (plist-get parent :fields))))
+(defun workbench-data--column-members (graph field)
+  "Follow values through FIELD in either direction, never turning onto a sibling."
+  (let ((members (workbench-graph-reachable field (workbench-graph-outgoing graph))))
+    (maphash (lambda (node _) (puthash node t members))
+             (workbench-graph-reachable field (workbench-graph-incoming graph)))
+    members))
+
+(defun workbench-data--scope (graph &optional parent anchor impact old)
+  "Project GRAPH from a fixed ANCHOR, keeping PARENT for navigation only.
+Re-evaluate the enclosing column route with the current filter for nested Impact."
+  (let* ((field (plist-get parent :anchor))
+         (members (cond ((not anchor) nil)
+                        ((not impact) (workbench-data--column-members graph anchor))
+                        (t (workbench-graph-reachable
+                            anchor (workbench-graph-outgoing graph)
+                            (and field (workbench-data--column-members graph field))))))
+         (items (cl-loop for node across (workbench-graph-nodes graph)
+                         when (or (not members) (gethash node members)) collect node)))
+    ;; The viewport reuses the camera when the ordered card identities survive.
+    (if (equal items (plist-get old :items)) (plist-put (copy-sequence old) :graph graph)
+      (unless members (setq members (workbench-graph-item-set items)))
+      (list :level 'file :graph graph :items items :visible members
+            :local-totals (workbench-graph-local-totals graph items members)
+            :data (if anchor (format "%s  ·  %s" (if impact "Impact" "Column") (plist-get anchor :name))
+                    "Datasets")
+            :anchor anchor :impact-map impact :parent parent :partial (plist-get parent :partial)
+            :fields (plist-get parent :fields)))))
 
 (defun workbench-data-select (page item)
   "Select ITEM without changing the visible slice or its camera."
@@ -42,31 +60,20 @@
   (while (plist-get page :parent) (setq page (plist-get page :parent)))
   page)
 
-(defun workbench-data--route (parent graph anchor impact &optional old)
-  "Project GRAPH from ANCHOR. Impact stays inside the parent route.
-Keep OLD's camera and selection when the same cards are still present."
-  (let* ((before (unless impact (workbench-graph-reachable anchor (workbench-graph-incoming graph))))
-         (after (workbench-graph-reachable anchor (workbench-graph-outgoing graph)
-                                           (and impact (plist-get parent :visible))))
-         (items (cl-loop for node across (workbench-graph-nodes graph)
-                         when (or (gethash node after) (and before (gethash node before))) collect node))
-         (scope (if (equal items (plist-get old :items))
-                    (plist-put (copy-sequence old) :graph graph)
-                  (workbench-data--scope graph items parent anchor impact)))
-         (target (plist-get old :target)))
-    (workbench-data-select scope (if (gethash target (plist-get scope :visible)) target anchor))))
-
 (defun workbench-data-filter (page kind)
   "Recompute routes for KIND and leave the return page untouched."
-  (let ((graph (workbench-graph-project (plist-get page :graph) kind)))
-    (if-let* ((anchor (plist-get page :anchor)))
-        (workbench-data--route (plist-get page :parent) graph anchor (plist-get page :impact-map) page)
-      (workbench-data-select (plist-put (copy-sequence page) :graph graph) (plist-get page :target)))))
+  (let* ((graph (workbench-graph-project (plist-get page :graph) kind))
+         (anchor (plist-get page :anchor)) (target (plist-get page :target))
+         (scope (if anchor
+                    (workbench-data--scope graph (plist-get page :parent) anchor (plist-get page :impact-map) page)
+                  (plist-put (copy-sequence page) :graph graph))))
+    (workbench-data-select scope (if (gethash target (plist-get scope :visible)) target anchor))))
 
 (defun workbench-data-impact (page)
   "Show downstream reachability only. Never treat it as observed execution."
   (if (plist-get page :impact-map) (plist-get page :parent)
-    (workbench-data--route page (plist-get page :graph) (plist-get page :target) t)))
+    (let ((anchor (plist-get page :target)))
+      (workbench-data-select (workbench-data--scope (plist-get page :graph) page anchor t) anchor))))
 
 (defun workbench-data-navigate (page destination)
   "Resolve structural jumps against PAGE's own history."
@@ -84,7 +91,7 @@ Keep OLD's camera and selection when the same cards are still present."
 
 (defun workbench-data-column (page item)
   "Follow the value of ITEM upstream and downstream, excluding unrelated branches."
-  (workbench-data--route page (plist-get page :fields) item nil))
+  (workbench-data-select (workbench-data--scope (plist-get page :fields) page item) item))
 
 (defun workbench-data-locate (page anchor)
   "Prefer the definition over an external read at the same source position."
@@ -134,7 +141,7 @@ Keep OLD's camera and selection when the same cards are still present."
                 (cl-every (lambda (key) (equal (plist-get owner key) (plist-get column key)))
                           '(:file :line :end))))
           (nconc column (list :data-kind (plist-get owner :data-kind) :owner (aref owners i)))))
-      (let* ((page (workbench-data--scope graph (append nodes nil)))
+      (let* ((page (workbench-data--scope graph))
              (last (plist-get (workbench-data-root old) :target))
              (focus (or (workbench-data--match nodes last)
                         (workbench-data-locate page anchor) (aref nodes 0))))
