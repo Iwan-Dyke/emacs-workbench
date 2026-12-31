@@ -95,11 +95,17 @@ Returns FOUND with any new repos prepended. SEEN prevents cycles."
    (workbench-shell path "git" "--no-optional-locks" "status" "--porcelain=v2"
                     "--branch" "--ahead-behind" "--show-stash" "--untracked-files=normal")))
 
-(defun workbench-repos--git-environment ()
-  "Pin Git to the selected checkout even if its .git marker disappears.
-Git would otherwise walk up to a parent checkout. A relative .git also
-works for linked worktrees, which use a gitfile."
-  (append '("GIT_DIR=.git" "GIT_TERMINAL_PROMPT=0" "GIT_NO_LAZY_FETCH=1") process-environment))
+(defun workbench-repos--git-environment (&optional discover)
+  "Ignore the caller's checkout, worktree, index and object store.
+Pin queued operations to .git, including linked worktrees. Only a project
+dashboard may DISCOVER its checkout from a subdirectory."
+  ;; A bare name removes even frame-local values for these subprocesses.
+  (append (list (if discover "GIT_DIR" "GIT_DIR=.git"))
+          '("GIT_COMMON_DIR" "GIT_WORK_TREE" "GIT_IMPLICIT_WORK_TREE" "GIT_INDEX_FILE"
+            "GIT_OBJECT_DIRECTORY" "GIT_ALTERNATE_OBJECT_DIRECTORIES" "GIT_GRAFT_FILE"
+            "GIT_SHALLOW_FILE" "GIT_REPLACE_REF_BASE" "GIT_PREFIX"
+            "GIT_TERMINAL_PROMPT=0" "GIT_NO_LAZY_FETCH=1")
+          process-environment))
 
 (defun workbench-repos--repo-status (path)
   "Get Git status and the latest commit for PATH."

@@ -488,6 +488,17 @@
         (git root "clone" "-q" remote local)
         (git remote "commit" "-qm" "next" "--allow-empty")
         (should (workbench-test--fetch-checkout local))
+        ;; An Emacs launched from a Git hook may inherit another checkout.
+        ;; A clean tree there must not clear a dirty tree here for a pull.
+        (let ((expected (workbench-repos--repo-status local))
+              (process-environment (copy-sequence process-environment)))
+          (with-temp-file (expand-file-name "one" local) (insert "unsaved change\n"))
+          (setenv "GIT_WORK_TREE" remote)
+          (setenv "GIT_INDEX_FILE" (expand-file-name ".git/index" remote))
+          (should (eq 'dirty (plist-get (workbench-repos--repo-status local) :state)))
+          (should (string-match-p "dirty" (workbench-repos--pull-refusal local expected)))
+          (should (equal (getenv "GIT_WORK_TREE") remote)))
+        (with-temp-file (expand-file-name "one" local) (insert "file\n"))
         ;; Both branches track the same remote commit and have identical
         ;; clean, behind states.  A stale selection must not advance the other.
         (let ((workbench-repos--statuses (list (workbench-repos--repo-status local))))

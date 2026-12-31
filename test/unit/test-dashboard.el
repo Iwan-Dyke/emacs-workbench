@@ -265,6 +265,23 @@
           (dolist (cmd '("rev-parse" "ls-files" "log" "status" "grep" "shortlog" "diff"))
             (should (= (cl-count-if (lambda (args) (member cmd args)) calls) 1))))))))
 
+(ert-deftest dashboard/git-snapshot-ignores-inherited-checkout-and-index ()
+  (workbench-test-with-temp-dir root
+    (let* ((project (expand-file-name "project" root))
+           (other (expand-file-name "other" root))
+           (source (expand-file-name "src" project))
+           (process-environment (copy-sequence process-environment)))
+      (should (zerop (call-process "git" nil nil nil "init" "-q" "-b" "selected" project)))
+      (should (zerop (call-process "git" nil nil nil "init" "-q" "-b" "unrelated" other)))
+      (make-directory source)
+      (setenv "GIT_DIR" (expand-file-name ".git" other))
+      (setenv "GIT_COMMON_DIR" (getenv "GIT_DIR"))
+      (setenv "GIT_WORK_TREE" other)
+      (dolist (directory (list project source))
+        (let ((snapshot (workbench--dashboard-git-snapshot directory)))
+          (should (equal "selected" (plist-get (plist-get snapshot :git) :branch)))))
+      (should (equal (getenv "GIT_WORK_TREE") other)))))
+
 (ert-deftest dashboard/justfile-reports-missing-tool-and-empty-results ()
   (workbench-test-with-temp-dir dir
     (with-temp-file (expand-file-name "Justfile" dir) (insert "# no commands\n"))
