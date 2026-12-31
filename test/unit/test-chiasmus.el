@@ -344,6 +344,31 @@
     (should-not (plist-get workbench-chiasmus--page :choice))
     (should-error (workbench/chiasmus-open) :type 'user-error)))
 
+(ert-deftest chiasmus/explicit-project-scan-can-recover-without-the-editor-file ()
+  (workbench-test-with-graph
+    (setq workbench-graph-test-pending t)
+    (workbench/toggle-chiasmus)
+    (funcall (car calls) 71 "private diagnostics")
+    (should-not workbench-chiasmus--page)
+    (should (length= calls 1))
+    (execute-kbd-macro (kbd "M"))
+    (should (equal (cdr command) '("trace" "--explore")))
+    (let ((reply (workbench-test-graph-json nil ["pkg/other.el" "app/ui.el" "test/check.el" "empty.el"])))
+      (funcall (car calls) 0 reply)
+      (should (eq (plist-get workbench-chiasmus--page :level) 'repo))
+      (should-error (workbench/chiasmus-here) :type 'user-error)
+      (let ((page workbench-chiasmus--page))
+        (execute-kbd-macro (kbd "q"))
+        (workbench/toggle-chiasmus)
+        (should (eq page workbench-chiasmus--page))
+        (should (length= calls 2)))
+      (execute-kbd-macro (kbd "M"))
+      (should (member "--source=pkg/core.el" command))
+      ;; A source-specific request must still require the requested file.
+      (funcall (car calls) 0 reply)
+      (should-not workbench-chiasmus--page)
+      (should (string-search "Incomplete map" (buffer-string))))))
+
 (ert-deftest chiasmus/map-failures-offer-specific-recovery-without-exposing-diagnostics ()
   (workbench-test-with-graph
     (setq workbench-graph-test-pending t)
@@ -355,6 +380,8 @@
       (funcall (car calls) status "private/path/diagnostics")
       (should-not (string-search "private/path" (buffer-string)))
       (should (string-search hint (buffer-string)))
+      (when (memq status '(71 72))
+        (should (string-search "M   Map" (buffer-string))))
       (should-not workbench-chiasmus--page)
       (workbench/chiasmus-refresh))))
 

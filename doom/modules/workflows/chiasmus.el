@@ -219,12 +219,13 @@
   (if workbench-chiasmus--page (and (plist-get workbench-chiasmus--page :data) t)
     workbench-chiasmus--data))
 
-(defun workbench-chiasmus--result (status text old)
+(defun workbench-chiasmus--result (status text old &optional source)
+  "Require SOURCE in a code map only when the request named that file."
   (let ((graph (when (eq status 0)
                  (condition-case nil
                      (if workbench-chiasmus--data
                          (workbench-data-read text (workbench-chiasmus--scan-anchor t) old)
-                       (workbench-graph-read text (plist-get (workbench-chiasmus--scan-anchor nil) :file)))
+                       (workbench-graph-read text source))
                    (error nil)))))
     (if graph
         (if workbench-chiasmus--data
@@ -246,9 +247,10 @@
                    "Could not map datasets. Check tracked .py/.sql files, just setup-trace and just setup-data-flow"))
               (_ (concat (or (workbench-trace-source-problem status)
                              "Could not read saved code. Run just setup-trace in Workbench to check the reader.")
-                         (when (and (workbench-chiasmus--scan-anchor nil)
-                                    (not workbench-chiasmus--source-only))
-                           "\n  M   Retry with the original source language")))))
+                         (cond ((and source (memq status '(71 72)))
+                                "\n  M   Map the project's tracked code")
+                               ((and (not source) (workbench-chiasmus--scan-anchor nil))
+                                "\n  M   Retry with the original source language"))))))
       (workbench-chiasmus--redraw))))
 
 (defun workbench/chiasmus-refresh ()
@@ -266,12 +268,12 @@
                                        "Mapping saved files locally…"))
     (workbench-chiasmus--redraw)
     (condition-case nil
-        (workbench-trace-source-run
-         workbench-chiasmus--scope
-         (when (or workbench-chiasmus--data workbench-chiasmus--source-only)
-           (plist-get (workbench-chiasmus--scan-anchor workbench-chiasmus--data) :file))
-         (if workbench-chiasmus--data '("--lineage") '("--explore"))
-         (lambda (status text) (workbench-chiasmus--result status text old)))
+        (let ((source (when (or workbench-chiasmus--data workbench-chiasmus--source-only)
+                        (plist-get (workbench-chiasmus--scan-anchor workbench-chiasmus--data) :file))))
+          (workbench-trace-source-run
+           workbench-chiasmus--scope source
+           (if workbench-chiasmus--data '("--lineage") '("--explore"))
+           (lambda (status text) (workbench-chiasmus--result status text old source))))
       (error (workbench-chiasmus--result 'failed "" nil)))))
 
 (defun workbench/chiasmus-data ()
@@ -957,7 +959,10 @@ With SELECTION use the keyboard selection even during a pointer preview."
              (setq workbench-chiasmus--origin origin workbench-chiasmus--anchor anchor)
              (cond ((or (not graph) (and sql (not data))
                         (not (equal workbench-chiasmus--policy workbench-context-exclude-regexp))
-                        (and file (not (workbench-graph-find graph file)))
+                        ;; M can map the project from an untracked editor file.
+                        (and file (not (workbench-graph-find graph file))
+                             (or data workbench-chiasmus--source-only
+                                 (not (equal file (plist-get old :file)))))
                         (and old (not anchor) workbench-chiasmus--source-only))
                     (setq workbench-chiasmus--page nil workbench-chiasmus--source-only (and file t)
                           workbench-chiasmus--data

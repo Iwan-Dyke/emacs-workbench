@@ -63,6 +63,10 @@ family first. Press `M` to include all supported languages in the same
 project or package. Press `M` again to narrow the scope. `.` returns to
 your original saved definition or its file.
 
+If Chiasmus reports an untracked or unsupported file, press `M` to map the
+project’s supported, tracked code. The original file stays outside the map.
+Use `/` to find a definition there.
+
 ### Trace Python and SQL pipelines
 
 **Data Flow is a local trial.** In a tracked SQL file, `SPC c g` opens
