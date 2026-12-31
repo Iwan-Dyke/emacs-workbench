@@ -147,6 +147,18 @@ Keep paragraph, list and heading boundaries. Never execute embedded content."
             (+ (float-time (date-to-time seconds)) (if fraction (string-to-number fraction) 0))
           (error nil))))))
 
+(defun workbench-delivery--event-id (value)
+  "Compare an integer Jira ID and its text representation as one identity."
+  (if (natnump value) (number-to-string value) (workbench-delivery--string value)))
+
+(defun workbench-delivery--distinct-events-p (events)
+  "Accept a complete CLI result without IDs, or one distinct ID per event."
+  (let ((ids (cl-loop for event across events
+                      for raw = (workbench-delivery--get event "id")
+                      when raw collect (workbench-delivery--event-id raw))))
+    (or (null ids)
+        (and (not (memq nil ids)) (= (length events) (length (delete-dups ids)))))))
+
 (defun workbench-delivery--comments (fields &optional full)
   "Return verified recent comments or a precise missing/partial state.
 Keep every returned body intact for a FULL, user-selected ticket only.
@@ -155,10 +167,8 @@ empty array with a zero total establishes that there were no comments."
   (let* ((page (workbench-delivery--get fields "comment"))
          (entries (workbench-delivery--array page "comments"))
          (total (workbench-delivery--get page "total"))
-         ids
          (comments
           (cl-loop for entry across (or entries [])
-                   for id = (workbench-delivery--string (workbench-delivery--get entry "id"))
                    for created = (workbench-delivery--get entry "created")
                    for stamp = (workbench-delivery--time created)
                    for author = (workbench-delivery--get entry "author")
@@ -167,18 +177,16 @@ empty array with a zero total establishes that there were no comments."
                    ;; so the thread count still matches Jira's total.
                    for body = (or (workbench-delivery--string (workbench-delivery--plain raw))
                                   (and (hash-table-p raw) "[no text: image or attachment]"))
-                   when id do (push id ids)
                    when (and stamp body)
-                   collect (list :id (and full id)
+                   collect (list :id (and full (workbench-delivery--event-id
+                                                (workbench-delivery--get entry "id")))
                                  :author (workbench-delivery--string
                                           (workbench-delivery--get author "displayName"))
                                  :created created :stamp stamp
                                  :body (if full body (truncate-string-to-width body 520 nil nil "…")))))
          (ordered (sort comments (lambda (a b) (< (plist-get a :stamp) (plist-get b :stamp)))))
-         ;; Some CLI versions omit IDs altogether. When present they must
-         ;; account for the entire thread, even for a three-excerpt card.
          (complete (and entries (natnump total) (= total (length entries) (length ordered))
-                        (or (null ids) (= total (length (delete-dups ids))))
+                        (workbench-delivery--distinct-events-p entries)
                         (equal (or (workbench-delivery--get page "startAt") 0) 0))))
     (list :comment-state (cond ((and complete (zerop total)) 'empty)
                                (complete 'verified) (ordered 'partial) (t 'unavailable))
@@ -208,7 +216,8 @@ latest comment until the complete sequence is known."
              (or (not (eq 'partial (plist-get issue :comment-state)))
                  (not (plist-get issue :comment-total))
                  (equal total (plist-get issue :comment-total)))
-             (or (and (zerop offset) (= count total) (null ids))
+             ;; Only a complete, independently verified page can lack IDs.
+             (or (eq 'verified (plist-get parsed :comment-state))
                  (= count (length (delete-dups ids))))
              (or (not previous) (<= (plist-get (car (last (plist-get parsed :comments))) :stamp)
                                     (plist-get (car previous) :stamp))))
@@ -229,6 +238,7 @@ latest comment until the complete sequence is known."
          (total (workbench-delivery--get log "total"))
          last invalid)
     (when (and histories (natnump total) (= total (length histories))
+               (workbench-delivery--distinct-events-p histories)
                (equal (or (workbench-delivery--get log "startAt") 0) 0))
       (seq-doseq (history histories)
         (let ((date (workbench-delivery--get history "created"))

@@ -166,6 +166,21 @@
              (since (workbench-delivery--status-since (test-delivery--read log) "In Progress")))
         (should-not since)))))
 
+(ert-deftest delivery/only-distinct-history-events-can-establish-status-time ()
+  (let* ((date "2026-05-01T12:00:00Z")
+         (issue (test-delivery--read
+                 "{\"changelog\":{\"total\":2,\"histories\":[
+                   {\"id\":\"7\",\"created\":\"2026-05-01T12:00:00Z\",
+                    \"items\":[{\"field\":\"status\",\"toString\":\"In Progress\"}]},
+                   {\"id\":\"7\",\"created\":\"2026-05-02T12:00:00Z\",
+                    \"items\":[{\"field\":\"summary\"}]}]}}"))
+         (last (aref (gethash "histories" (gethash "changelog" issue)) 1)))
+    (dolist (id '("7" 7 nil " " ["bad"]))
+      (puthash "id" id last)
+      (should-not (workbench-delivery--status-since issue "In Progress")))
+    (puthash "id" 8 last)
+    (should (equal date (workbench-delivery--status-since issue "In Progress")))))
+
 (ert-deftest delivery/collector-uses-one-feature-scope-and-the-configured-rank ()
   (test-delivery--work
     (let ((workbench-delivery-queue-order "customfield_123") calls)

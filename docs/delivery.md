@@ -366,6 +366,11 @@ If the raw issue omits comments or returns a partial thread, a single
 [comment request](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/#api-rest-api-3-issue-issueidorkey-comment-get)
 asks for the newest 50 visible comments. Each `M` requests one older page.
 Gaps, changed totals or duplicate IDs leave the thread marked partial.
+When Jira supplies IDs for comments or status history, Workbench checks
+that each entry in that collection has a distinct ID. For example, `7`
+and `"7"` identify the same event. A complete CLI result can omit IDs.
+Combining comment pages always requires IDs. Inconsistent history leaves
+time in status unknown.
 Only an explicit empty array with a zero total means no comments.
 A partial page has no verified latest comment. A failed read says
 **Comments unavailable**. `Value not recorded` means the returned evidence
