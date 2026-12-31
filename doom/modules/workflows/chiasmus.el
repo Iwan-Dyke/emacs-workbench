@@ -36,7 +36,7 @@
 (defvar-local workbench-chiasmus--scope nil)
 (defvar-local workbench-chiasmus--anchor nil)
 (defvar-local workbench-chiasmus--source-only nil "Restrict this scan to the editor's language family.")
-(defvar-local workbench-chiasmus--data nil "Map saved SQL and Python datasets together.")
+(defvar-local workbench-chiasmus--data nil "Requested Data Flow scan while no page is loaded.")
 (defvar-local workbench-chiasmus--policy nil)
 (defvar-local workbench-chiasmus--started nil)
 (defvar-local workbench-chiasmus--page nil)
@@ -148,9 +148,7 @@
 
 (defun workbench-chiasmus--select (level focus &optional step section column)
   (let* ((page workbench-chiasmus--page)
-         (next (if (plist-get page :data)
-                   (workbench-data-select page (nth 2 focus))
-                 (workbench-graph-page page focus level nil step section column))))
+         (next (workbench-graph-page page focus level nil step section column)))
     (unless (and (eq level (plist-get page :level))
                  (or (not (eq level 'function)) (eq focus (plist-get page :focus))))
       (setq workbench-chiasmus--link-origin nil))
@@ -206,6 +204,11 @@
     (workbench-chiasmus--redraw)
     (workbench-trace-source-setup workbench-chiasmus--scope #'workbench-chiasmus--setup-result)))
 
+(defun workbench-chiasmus--data-p ()
+  "Use the loaded page's mode. Only pending or failed scans need the request flag."
+  (if workbench-chiasmus--page (and (plist-get workbench-chiasmus--page :data) t)
+    workbench-chiasmus--data))
+
 (defun workbench-chiasmus--data-anchor ()
   "Keep Python and SQL in one scope even when opened from source."
   (when (member (file-name-extension (or (plist-get workbench-chiasmus--anchor :file) ""))
@@ -250,6 +253,7 @@
   (workbench-trace-source-cancel)
   (let ((old workbench-chiasmus--page))
     (setq workbench-chiasmus--started (current-time)
+          workbench-chiasmus--data (workbench-chiasmus--data-p)
           workbench-chiasmus--policy workbench-context-exclude-regexp
           workbench-chiasmus--page nil workbench-chiasmus--link-origin nil
           workbench-chiasmus--notice (if workbench-chiasmus--data
@@ -269,7 +273,7 @@
   "Switch this popup between code calls and Python/SQL dataset lineage."
   (interactive)
   (workbench-chiasmus--require-owner)
-  (setq workbench-chiasmus--data (not workbench-chiasmus--data)
+  (setq workbench-chiasmus--data (not (workbench-chiasmus--data-p))
         workbench-chiasmus--page nil)
   (when (and (not workbench-chiasmus--data)
              (equal (file-name-extension (or (plist-get workbench-chiasmus--anchor :file) "")) "sql"))
@@ -280,7 +284,7 @@
   "Toggle all supported languages within the same project or package."
   (interactive)
   (workbench-chiasmus--require-owner)
-  (when workbench-chiasmus--data (user-error "Data Flow already covers Python and SQL together"))
+  (when (workbench-chiasmus--data-p) (user-error "Data Flow already covers Python and SQL together"))
   (unless workbench-chiasmus--anchor
     (user-error "This map already covers all supported languages in this directory"))
   (setq workbench-chiasmus--source-only (not workbench-chiasmus--source-only))
@@ -310,7 +314,7 @@
             (relation (workbench-chiasmus--inspect choice))
             ((memq level '(function impact))
              (workbench-chiasmus--select level (plist-get page :focus) choice))
-            (t (workbench-chiasmus--select level (workbench-graph-focus (plist-get page :graph) choice)))))))
+            (t (workbench-chiasmus--visit page level choice))))))
 
 (defun workbench/chiasmus-previous (count)
   "Move COUNT places back in list order at this level."
@@ -348,14 +352,11 @@
 (defun workbench/chiasmus-evidence (&optional type)
   "Cycle evidence without rescanning, or toggle a specific TYPE in the legend."
   (interactive)
-  (let* ((page (workbench-chiasmus--require-page)) (graph (plist-get page :graph))
-         (current (workbench-graph-filter graph))
-         (kind (if type (unless (eq current type) type)
-                 (cadr (memq current '(nil possible observed static))))))
+  (let* ((page (workbench-chiasmus--require-page))
+         (kind (workbench-graph-next-filter page type)))
     (if (plist-get page :data)
-        (workbench-chiasmus--show
-         (workbench-data-filter page (if (eq kind 'observed) 'static kind)))
-      (workbench-chiasmus--reproject page (workbench-graph-project graph kind)))))
+        (workbench-chiasmus--show (workbench-data-filter page kind))
+      (workbench-chiasmus--reproject page (workbench-graph-project (plist-get page :graph) kind)))))
 
 (defun workbench/chiasmus-flow ()
   "Pin a function and open a call tree, or restore the exact original cards."
@@ -451,7 +452,7 @@ With SELECTION use the keyboard selection even during a pointer preview."
       (when-let* ((layout (plist-get workbench-graph--display :layout))
                   (next (workbench-graph-neighbour layout (plist-get page :items)
                                                    (plist-get page :target) direction)))
-        (workbench-chiasmus--select level (workbench-graph-focus (plist-get page :graph) next))))
+        (workbench-chiasmus--visit page level next)))
      ((and (eq level 'function) (or (not vertical) (plist-get workbench-graph--display :image)))
       (when-let* ((next (workbench-graph-function-step page direction)))
         (workbench-chiasmus--select level (plist-get page :focus) (car next) nil (cadr next))))
@@ -460,30 +461,27 @@ With SELECTION use the keyboard selection even during a pointer preview."
 (defun workbench-chiasmus--level (to)
   (let* ((page (workbench-chiasmus--require-page))
          (from (plist-get page :level)))
-    (cond ((plist-get page :data)
-           (workbench-chiasmus--show
-            (if (eq to 'impact) (workbench-data-impact page) (workbench-data-root page))))
+    (cond ((plist-get page :data) (workbench-chiasmus--show (workbench-data-navigate page to)))
           ((not (eq to 'impact)) (workbench-chiasmus--select to (plist-get page :focus)))
           ((eq from 'impact) (workbench/chiasmus-up))
           (t (workbench-chiasmus--follow 'impact)))))
 
 (defun workbench/chiasmus-up ()
   (interactive)
-  (cond
-   (workbench-chiasmus--reader (workbench/chiasmus-preview))
-   ((plist-get (workbench-chiasmus--require-page) :relation) (workbench-chiasmus--inspect nil))
-   ((plist-get workbench-chiasmus--page :data)
-    (when-let* ((parent (plist-get workbench-chiasmus--page :parent)))
-      (workbench-chiasmus--show parent)))
-   ((eq (plist-get workbench-chiasmus--page :level) 'flow)
-    (let* ((page workbench-chiasmus--page) (parent (plist-get (plist-get page :column) :parent)))
-      (if parent (workbench-chiasmus--show (workbench-flow-select page parent))
-        (workbench/chiasmus-flow))))
-   (workbench-chiasmus--link-origin
-    (workbench-chiasmus--show (pop workbench-chiasmus--link-origin)))
-   (t (workbench-chiasmus--level
-       (pcase (plist-get workbench-chiasmus--page :level)
-         ('impact (plist-get workbench-chiasmus--page :previous)) ('function 'file) ('file 'folder) (_ 'repo))))))
+  (let ((page (workbench-chiasmus--require-page)))
+    (cond
+     (workbench-chiasmus--reader (workbench/chiasmus-preview))
+     ((plist-get page :relation) (workbench-chiasmus--inspect nil))
+     ((plist-get page :data) (workbench-chiasmus--show (workbench-data-navigate page 'back)))
+     ((eq (plist-get page :level) 'flow)
+      (if-let* ((parent (plist-get (plist-get page :column) :parent)))
+          (workbench-chiasmus--show (workbench-flow-select page parent))
+        (workbench/chiasmus-flow)))
+     (workbench-chiasmus--link-origin
+      (workbench-chiasmus--show (pop workbench-chiasmus--link-origin)))
+     (t (workbench-chiasmus--level
+         (pcase (plist-get page :level)
+           ('impact (plist-get page :previous)) ('function 'file) ('file 'folder) (_ 'repo)))))))
 
 (defun workbench/chiasmus-down ()
   (interactive)
@@ -551,25 +549,21 @@ With SELECTION use the keyboard selection even during a pointer preview."
       (workbench-chiasmus--follow 'file (or (plist-get page :choice) file)))
      (t (workbench-chiasmus--follow 'file)))))
 
-(defun workbench-chiasmus--visit (page level item)
-  "Visit ITEM, leaving a pinned flow available on Backspace."
-  (if (eq (plist-get page :level) 'flow)
-      (workbench-chiasmus--follow level item)
-    (workbench-chiasmus--select level (workbench-graph-focus (plist-get page :graph) item))))
+(defun workbench-chiasmus--visit (page level item &optional follow)
+  "Visit ITEM on the current route. Save the origin for FOLLOW or pinned code."
+  (cond ((plist-get page :data) (workbench-chiasmus--show (workbench-data-select page item)))
+        ((or follow (eq (plist-get page :level) 'flow)) (workbench-chiasmus--follow level item))
+        (t (workbench-chiasmus--select level (workbench-graph-focus (plist-get page :graph) item)))))
 
 (defun workbench/chiasmus-here ()
   "Go straight to the original editor location in this snapshot."
   (interactive)
-  (let* ((page (workbench-chiasmus--require-page))
-         (graph (plist-get page :graph))
-         (anchor workbench-chiasmus--anchor)
-         (item (if (plist-get page :data) (workbench-data-locate (workbench-data-root page) anchor)
-                 (and anchor (workbench-graph-locate graph (plist-get anchor :file)
-                                                     (plist-get anchor :name) (plist-get anchor :line))))))
-    (unless item (user-error "Open from source or use / to find a definition"))
+  (let ((page (workbench-chiasmus--require-page)))
     (if (plist-get page :data)
-        (workbench-chiasmus--show (workbench-data-select (workbench-data-root page) item))
-      (workbench-chiasmus--visit page (if (plist-get item :line) 'function 'file) item))))
+        (workbench-chiasmus--show (workbench-data-here page workbench-chiasmus--anchor))
+      (let ((item (workbench-graph-resolve (plist-get page :graph) workbench-chiasmus--anchor)))
+        (unless item (user-error "Open from source or use / to find a definition"))
+        (workbench-chiasmus--visit page (if (plist-get item :line) 'function 'file) item)))))
 
 (defun workbench/chiasmus-section ()
   "Inspect a dependency on the map, or cycle through change impact."
@@ -612,7 +606,7 @@ With SELECTION use the keyboard selection even during a pointer preview."
                                                      label) label) node)) t)))))
     (when (and item (eq page (workbench-chiasmus--require-page)))
       (workbench-graph-reveal 'file)
-      (workbench-chiasmus--select 'file (workbench-graph-focus (plist-get page :graph) item)))))
+      (workbench-chiasmus--visit page 'file item))))
 
 (defun workbench/chiasmus-find (&optional visible)
   "Find a location, VISIBLE map item or reachable flow endpoint."
@@ -704,7 +698,7 @@ With SELECTION use the keyboard selection even during a pointer preview."
 (defun workbench/chiasmus-observe ()
   "Observe a redraw or one Emacs command, import a local run, or clear evidence."
   (interactive)
-  (when workbench-chiasmus--data (user-error "Data Flow reads saved source only"))
+  (when (workbench-chiasmus--data-p) (user-error "Data Flow reads saved source only"))
   (let* ((page (workbench-chiasmus--require-page)) (graph (plist-get page :graph))
          (view (current-buffer)) (scope workbench-chiasmus--scope)
          (since workbench-chiasmus--started)
@@ -736,10 +730,8 @@ With SELECTION use the keyboard selection even during a pointer preview."
   (interactive)
   (let* ((page (workbench-chiasmus--require-page))
          (level (plist-get page :level)))
-    (cond ((and (plist-get page :data) (plist-get page :relation))
-           (workbench-chiasmus--show (workbench-data-select page (cadr (plist-get page :relation)))))
-          ((plist-get page :relation)
-           (workbench-chiasmus--follow level (cadr (plist-get page :relation))))
+    (cond ((plist-get page :relation)
+           (workbench-chiasmus--visit page level (cadr (plist-get page :relation)) t))
           ((memq level '(repo folder)) (workbench/chiasmus-down))
           (t (workbench/chiasmus-source t)))))
 
@@ -864,7 +856,7 @@ With SELECTION use the keyboard selection even during a pointer preview."
                    (workbench-chiasmus--show next))))
               ((eq (car-safe hit) :card)
                (if (eq level 'file)
-                   (workbench-chiasmus--select 'file (workbench-graph-focus (plist-get page :graph) (cadr hit)))
+                   (workbench-chiasmus--visit page 'file (cadr hit))
                  (workbench-chiasmus--select level (plist-get page :focus) (cadr hit) nil (nth 2 hit))))
               ((eq hit 'inspect) (workbench/chiasmus-section))
               ((eq hit 'example) (workbench/chiasmus-preview t))
@@ -881,10 +873,10 @@ With SELECTION use the keyboard selection even during a pointer preview."
                     (not (plist-get page :relation))) (workbench/chiasmus-down))
               ((and (memq level '(function impact)) (memq hit (plist-get page :items)))
                (workbench-chiasmus--select level (plist-get page :focus) hit))
-              (t (workbench-chiasmus--select
-                  (pcase (plist-get hit :kind)
-                    ('folder 'repo) ('file 'folder) (_ (if (eq level 'file) 'file 'function)))
-                  (workbench-graph-focus (plist-get page :graph) hit))))))))
+              (t (workbench-chiasmus--visit
+                  page (pcase (plist-get hit :kind)
+                         ('folder 'repo) ('file 'folder) (_ (if (eq level 'file) 'file 'function)))
+                  hit)))))))
 
 (define-derived-mode workbench-chiasmus-mode special-mode "Chiasmus"
   "Navigate saved code and possible impact without editing or sharing source."
@@ -955,22 +947,22 @@ With SELECTION use the keyboard selection even during a pointer preview."
          (lambda ()
            (switch-to-buffer buffer)
            (let* ((old workbench-chiasmus--anchor)
+                  (data (workbench-chiasmus--data-p))
                   (graph (plist-get workbench-chiasmus--page :graph))
                   (file (plist-get anchor :file))
                   (sql (and file (equal (file-name-extension file) "sql"))))
              (setq workbench-chiasmus--origin origin workbench-chiasmus--anchor anchor)
-             (cond ((or (not graph) (and sql (not workbench-chiasmus--data))
+             (cond ((or (not graph) (and sql (not data))
                         (not (equal workbench-chiasmus--policy workbench-context-exclude-regexp))
                         (and file (not (workbench-graph-find graph file)))
                         (and old (not anchor) workbench-chiasmus--source-only))
                     (setq workbench-chiasmus--page nil workbench-chiasmus--source-only (and file t)
                           workbench-chiasmus--data
-                          (or sql (and workbench-chiasmus--data
-                                       (or (not file) (and (workbench-chiasmus--data-anchor) t)))))
+                          (or sql (and data (or (not file) (and (workbench-chiasmus--data-anchor) t)))))
                     (workbench/chiasmus-refresh))
                    ;; Scrolling or editing a mapped file does not abandon
                    ;; a pinned route.  Dot visits the new editor location.
-                   ((or workbench-chiasmus--data (equal old anchor)
+                   ((or data (equal old anchor)
                         (eq (plist-get workbench-chiasmus--page :level) 'flow))
                     (workbench-chiasmus--redraw))
                    (t (workbench-chiasmus--restore graph nil))))))))))

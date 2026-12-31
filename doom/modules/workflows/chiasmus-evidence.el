@@ -130,6 +130,13 @@
           (workbench-graph-unfiltered view) (and filter graph))
     view))
 
+(defun workbench-graph-next-filter (page type)
+  "Toggle TYPE or cycle through the evidence supported by PAGE."
+  (let ((current (workbench-graph-filter (plist-get page :graph)))
+        (order (if (plist-get page :data) '(nil possible static) '(nil possible observed static))))
+    (if type (and (memq type order) (not (eq current type)) type)
+      (cadr (memq current order)))))
+
 (defun workbench-graph-project (graph filter)
   "Project FILTER from the complete GRAPH, retaining only one base snapshot."
   (let* ((snapshot (or (workbench-graph-unfiltered graph) graph))

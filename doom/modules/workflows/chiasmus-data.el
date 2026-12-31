@@ -68,6 +68,13 @@ Keep OLD's camera and selection when the same cards are still present."
   (if (plist-get page :impact-map) (plist-get page :parent)
     (workbench-data--route page (plist-get page :graph) (plist-get page :target) t)))
 
+(defun workbench-data-navigate (page destination)
+  "Resolve structural jumps against PAGE's own history."
+  (pcase destination
+    ('impact (workbench-data-impact page))
+    ('back (or (plist-get page :parent) page))
+    (_ (workbench-data-root page))))
+
 (defun workbench-data-fields (page)
   "Offer only columns recorded against the selected dataset's exact ID."
   (let ((id (plist-get (plist-get page :target) :id)))
@@ -88,6 +95,12 @@ Keep OLD's camera and selection when the same cards are still present."
                             (plist-get page :items))))
     (or (and line (seq-find (lambda (n) (<= (plist-get n :line) line (plist-get n :end))) items))
         (car items))))
+
+(defun workbench-data-here (page location)
+  "Return to the dataset defined at the editor LOCATION from any route."
+  (let ((root (workbench-data-root page)))
+    (workbench-data-select root (or (workbench-data-locate root location)
+                                    (user-error "Open from a dataset definition or use f to find one")))))
 
 (defun workbench-data--match (items old)
   "Do not confuse different writers with a common table name."
@@ -115,10 +128,12 @@ Keep OLD's camera and selection when the same cards are still present."
         (workbench-graph--check (member (aref kinds i) '("Python" "SQL" "DLT Python" "DLT SQL" "Input" "Unresolved")))
         (nconc (aref nodes i) (list :data-kind (aref kinds i))))
       (dotimes (i (length columns))
-        (let ((owner (workbench-graph--index nodes (aref owners i))))
-          (workbench-graph--check (equal (plist-get owner :file) (plist-get (aref columns i) :file)))
-          (nconc (aref columns i) (list :data-kind (plist-get owner :data-kind)
-                                      :owner (aref owners i)))))
+        (let ((owner (workbench-graph--index nodes (aref owners i))) (column (aref columns i)))
+          (workbench-graph--check
+           (and (string-prefix-p (concat (plist-get owner :name) ".") (plist-get column :name))
+                (cl-every (lambda (key) (equal (plist-get owner key) (plist-get column key)))
+                          '(:file :line :end))))
+          (nconc column (list :data-kind (plist-get owner :data-kind) :owner (aref owners i)))))
       (let* ((page (workbench-data--scope graph (append nodes nil)))
              (last (plist-get (workbench-data-root old) :target))
              (focus (or (workbench-data--match nodes last)
