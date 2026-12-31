@@ -264,8 +264,20 @@ indexes distinct definition pairs, grouping by file, folder and kind.
 Each snapshot owns its grouped evidence. Filters reuse those groups and
 rank both directions by the visible counts. Adding or clearing observed
 calls creates a new snapshot. Canvas and terminal views share flow labels.
-`chiasmus-model.el` builds the shared navigation and impact pages.
-The impact walk is reused while the target stays the same.
+`chiasmus-model.el` builds the shared navigation and impact pages. Each
+page carries its return level. Refresh resolves the saved selection and
+inspected link together before drawing. The impact walk is reused while
+the target stays the same.
+
+Data Flow uses the existing checked source reader and the same page layout.
+`tools/chiasmus/lineage/queries.py` resolves SQL scopes. `frames.py` tracks
+Python bindings per file and `read.py` joins saved outputs to inputs.
+`chiasmus-data.el` checks column ownership and projects routes from stable
+anchors. Evidence changes rebuild route membership, peers and downstream
+counts without modifying the parent page. Local counts use the same
+membership rule for code and data. The popup keeps the requested scan
+mode while waiting or retrying. Loaded pages determine navigation and
+available evidence in both renderers.
 
 `chiasmus-file.el` lays out one file from the existing definition IDs
 and directed pairs. Two iterative passes group strongly connected

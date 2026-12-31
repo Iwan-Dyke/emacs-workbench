@@ -93,7 +93,11 @@ printf 'Open %s/orders/02_price.sql in Emacs\n' "$demo"
    keys to move, `Tab` to inspect links and `Enter` on a link to follow it.
 2. On `priced_lines` press `i`. Its downstream datasets are `paid_orders`
    and `daily_sales`. The separate `order_counts` view reads `order_lines`
-   directly, so it is outside this path. Backspace restores your selection.
+   directly, so it is outside this path. Press `e` to cycle through Possible,
+   Static and All. Impact stays anchored to `priced_lines` as you move.
+   Changing the filter keeps the selected card if it still belongs to the
+   route. Otherwise the anchor is selected. Backspace restores the parent
+   view with its original filter and selection.
 3. Press `Enter`, type `net_amount` and press `Enter`. Follow the three
    input fields into the SQL expression, the DLT Python selection and
    finally `daily_sales.revenue`. Use `p` to expand saved code or `s` to
@@ -114,9 +118,21 @@ Names match case-insensitively by full identifier. The reader cannot resolve
 the runtime catalog, search path, run order, templates or arbitrary Python.
 Keep jobs from unrelated environments in separate scan directories. Static
 links are code references. Possible links mark unresolved inputs or multiple
-writers. `e` filters links. Impact counts distinct reachable outputs, excluding
-the selected node. Unresolved links can participate unless filtered out.
-Column paths cover explicitly mapped values. Row filters, join conditions,
+writers. The legend counts all distinct pairs between cards in the current
+view. Arrows, direct neighbours and the downstream count use the active
+filter. The count includes each reachable output in this view once and
+excludes the selection. Possible links can participate unless filtered out.
+
+Exported notebooks are read in saved cell order. Python bindings and pipeline
+aliases stay inside one file. A malformed Python cell or a `%run` directive
+clears those bindings and marks the scan partial. The referenced notebook
+is never opened by the directive.
+
+Column paths cover explicitly mapped values. A Spark alias qualifies only its
+own DataFrame. SQL views and `INSERT … BY NAME` can supply destination names.
+Positional SQL writes, explicit target lists and Spark `insertInto` keep the
+dataset connection and show partial coverage. The reader does not infer
+the destination schema from the input names. Row filters, join conditions,
 wildcards and complex DataFrame transformations may change results even
 when a column path is absent. Partial, skipped and ambiguous counts flag
 known gaps. Unsupported code can also be invisible. Check the saved source
