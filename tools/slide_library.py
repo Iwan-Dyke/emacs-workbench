@@ -8,6 +8,7 @@ import sys
 
 TYPES = {".pptx", ".ppsx", ".ppt", ".pps"}
 TEXT = {".org", ".md", ".markdown"}
+EXPORT_SOURCES = TEXT | {".pptx", ".ppsx"}
 IGNORE = {"node_modules", "__pycache__", "target", "build", "dist", "venv",
           "site-packages", "$RECYCLE.BIN"}
 MAX_FILES = 20000
@@ -103,11 +104,16 @@ def revision(path, attrs):
     return hashlib.blake2s(path.encode() + repr(stamp).encode(), digest_size=16).hexdigest()
 
 
-def companion_pdfs(rows, owners):
-    """Fold only a fresh PDF with exactly one owner in the visible library."""
-    modified = {r["path"]: r["modified"] for r in rows}
-    return {pdf for pdf, source in owners.items()
-            if source in modified and pdf in modified and modified[source] <= modified[pdf]}
+def paired_pdfs(pdfs, owners):
+    """Match PDF names only against candidate sources in the same directory."""
+    for name, pdf, stamp in pdfs:
+        source_time = owners.get(name)
+        if name.endswith("-export"):
+            short = name[:-len("-export")]
+            if short in owners:
+                source_time = None if name in owners else owners[short]
+        if source_time is not None and source_time <= stamp:
+            yield pdf
 
 
 def export_revision(folder):
@@ -126,7 +132,7 @@ def export_revision(folder):
 def scan(roots, *, probe=True, probes=(), known=None, unmarked=False, selected=None):
     # Keep the first matching root for nested and overlapping collections.
     seen, rows, unavailable = set(), [], 0
-    directories, decisions, owners = [], [], {}
+    directories, decisions, hidden = [], [], set()
     prior = {s[1:]: s[0] == "+" for s in probes}
     signature = hashlib.blake2s()
     signature.update(b"all" if unmarked else b"decks")
@@ -134,11 +140,6 @@ def scan(roots, *, probe=True, probes=(), known=None, unmarked=False, selected=N
     export = None
 
     def finish(limited):
-        # Keep PDFs visible if there were too many names to check ownership.
-        hidden = (companion_pdfs(rows, owners)
-                  if not unmarked and not limited and len(owners) < 2 * MAX_FILES else set())
-        for pdf in sorted(hidden):
-            signature.update(b"\0" + os.fsencode(pdf))
         result = dict(unavailable=unavailable, limited=limited, directories=directories,
                       signature=signature.hexdigest())
         if export:
@@ -168,6 +169,7 @@ def scan(roots, *, probe=True, probes=(), known=None, unmarked=False, selected=N
                     if len(directories) < MAX_DIRECTORIES:
                         folder.encode("utf-8")
                         directories.append(folder)
+                    owners, pdfs = {}, []
                     for entry in contents:
                         name = entry.name
                         if name.startswith((".", "~$")):
@@ -175,13 +177,12 @@ def scan(roots, *, probe=True, probes=(), known=None, unmarked=False, selected=N
                         try:
                             stem, ext = os.path.splitext(name)
                             ext = ext.lower()
-                            # The viewer checks names, even when a sibling is
-                            # an unmarked note. Never return that note's path.
-                            if (not unmarked and len(owners) < 2 * MAX_FILES
-                                    and (ext in TEXT or ext in (".pptx", ".ppsx"))):
-                                for suffix in (".pdf", "-export.pdf"):
-                                    pdf = os.path.join(folder, stem + suffix)
-                                    owners[pdf] = None if pdf in owners else entry.path
+                            # Reserve even an unlisted name. Only a visible,
+                            # unique source gets a time and can own an export.
+                            unique = False
+                            if not unmarked and ext in EXPORT_SOURCES and len(owners) < MAX_FILES:
+                                unique = stem not in owners
+                                owners[stem] = None
                             if entry.is_symlink():
                                 continue
                             if entry.is_dir(follow_symlinks=False):
@@ -210,11 +211,20 @@ def scan(roots, *, probe=True, probes=(), known=None, unmarked=False, selected=N
                                     continue
                             if len(rows) >= MAX_FILES:
                                 return finish(True)
+                            if unique:
+                                owners[stem] = attrs.st_mtime_ns
+                            elif ext == ".pdf" and not unmarked:
+                                pdfs.append((stem, entry.path, attrs.st_mtime_ns))
                             signature.update(key.encode())
                             rows.append(dict(path=entry.path, root=root, size=attrs.st_size,
                                              modified=attrs.st_mtime))
                         except (OSError, UnicodeError):
                             unavailable += 1
+                    # Never fold exports when this folder exceeded the name budget.
+                    if pdfs and len(owners) < MAX_FILES:
+                        for pdf in paired_pdfs(pdfs, owners):
+                            hidden.add(pdf)
+                            signature.update(b"\0" + os.fsencode(pdf))
             except (OSError, UnicodeError):
                 unavailable += 1
     return finish(False)

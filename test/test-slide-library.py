@@ -247,6 +247,30 @@ class Slides(unittest.TestCase):
             note.unlink()
             self.assertEqual(len(library.scan(roots, known=result["signature"])["rows"]), 1)
 
+    def test_unrelated_folders_do_not_exhaust_the_pdf_owner_index(self):
+        notes = self.root / "notes"
+        notes.mkdir()
+        for i in range(4):
+            (notes / f"{i}.md").write_text("Not a deck")
+        (self.root / "Plan.pptx").write_bytes(b"Source")
+        (self.root / "Plan-export.pdf").write_bytes(b"Newer")
+        with patch.object(library, "MAX_FILES", 3):
+            result = library.scan([str(self.root)])
+        self.assertFalse(result["limited"])
+        self.assertEqual([Path(row["path"]).name for row in result["rows"]], ["Plan.pptx"])
+
+    def test_pdf_freshness_matches_the_renderers_nanosecond_check(self):
+        source, pdf = self.root / "Plan.pptx", self.root / "Plan-export.pdf"
+        stamp = 1700000000000000000
+        for file, modified in ((source, stamp + 1), (pdf, stamp)):
+            file.write_bytes(b"Example")
+            os.utime(file, ns=(modified, modified))
+        if source.stat().st_mtime_ns == pdf.stat().st_mtime_ns:
+            self.skipTest("Filesystem cannot distinguish nanoseconds")
+        result = library.scan([str(self.root)])
+        self.assertCountEqual([Path(row["path"]).name for row in result["rows"]],
+                              [source.name, pdf.name])
+
     def test_probes_skip_offline_files_and_refuse_replacements_before_reading(self):
         source = self.root / "outline.org"
         source.write_text("* Original")
