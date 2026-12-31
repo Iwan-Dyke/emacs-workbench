@@ -20,6 +20,30 @@
 (declare-function workbench-delivery--pace "delivery-pace")
 (defvar workbench-delivery-time-zone)
 
+(defcustom workbench-delivery-workflow-routes nil
+  "Send tickets whose summary matches a pattern to one named workflow.
+Each entry is (REGEXP . WORKFLOW-NAME). The first matching entry wins.
+A routed ticket belongs to that live workflow and to no other, whoever
+is assigned. An explicit local start still takes precedence. A route to
+a missing or archived workflow is ignored. Matching is case-sensitive.
+Keep organisation-specific patterns in a private local.el."
+  :type '(alist :key-type regexp :value-type string) :group 'workbench)
+
+(defun workbench-delivery--route-name (issue names)
+  "Return the workflow name in NAMES that ISSUE's summary is routed to."
+  (let ((summary (plist-get issue :summary)) (case-fold-search nil))
+    (when (stringp summary)
+      (cl-loop for (pattern . name) in workbench-delivery-workflow-routes
+               when (string-match-p pattern summary)
+               return (seq-find (lambda (n) (string-equal-ignore-case n name)) names)))))
+
+(defun workbench-delivery--route-row (issue rows)
+  "Return the row in ROWS whose workflow ISSUE is routed to, if any."
+  (when workbench-delivery-workflow-routes
+    (let* ((names (mapcar (lambda (r) (plist-get (plist-get r :flow) :name)) rows))
+           (name (workbench-delivery--route-name issue names)))
+      (and name (seq-find (lambda (r) (equal name (plist-get (plist-get r :flow) :name))) rows)))))
+
 (defun workbench-delivery--project-key-p (key)
   "Accept only a Jira KEY from the configured project."
   (and (workbench-jira-valid-key-p key)

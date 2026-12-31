@@ -128,6 +128,22 @@ A Task under an unrelated parent stays outside the planned workflow.
 An overdue Task can be waiting in To Do. It only occupies active capacity
 when in progress or explicitly started locally.
 
+### Route tickets by summary
+
+`workbench-delivery-workflow-routes` sends tickets whose summary matches a
+pattern to one named workflow, whoever is assigned. Each entry is
+`(REGEXP . WORKFLOW-NAME)` and the first match wins. A routed ticket
+appears only in that workflow: its Task slot, ticket list, Next choices
+and recent resolutions. An explicit local start still takes precedence.
+A route to a missing or archived workflow is ignored, so work never
+disappears. Matching is case-sensitive. Keep organisation-specific
+patterns in `doom/profiles/local.el`.
+
+```elisp
+(when (equal workbench/profile "work")
+  (setq workbench-delivery-workflow-routes '(("\\`OPS - " . "Operations"))))
+```
+
 ## Choose a layout
 
 `rows` is the default dashboard and report on Emacs 32 with Canvas. `e`
@@ -223,8 +239,9 @@ Choose the local person and confirm. Their home, support and lead roles
 follow the account. Workbench never links people by name. Duplicate names
 show their IDs for disambiguation. You never have to type an ID.
 
-A person can have one home and support another workflow. Moving a lead
-out of their home removes that lead role. The list of people without a
+A person can have one home and support another workflow. Either
+workflow can name them as its lead. Moving out of a workflow, as home or
+support, removes that lead role. The list of people without a
 home makes it easy to allocate capacity. In a narrow Canvas card a plus
 before a name marks temporary support.
 

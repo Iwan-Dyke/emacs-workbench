@@ -149,8 +149,9 @@
             (workbench-delivery--muted
              (if compact "\nJira and WIP stay unchanged.\n"
                "     Jira assignees, statuses and WIP stay unchanged.\n")))
-    (when (and home (not support) (equal (plist-get home :lead) (plist-get person :id)))
-      (insert (workbench-delivery--ink "Moving out of this workflow also clears its lead.\n" 'warning)))
+    (let ((current (if support (workbench-delivery--home-name (plist-get person :support)) home)))
+      (when (and current (equal (plist-get current :lead) (plist-get person :id)))
+        (insert (workbench-delivery--ink "Moving out of this workflow also clears its lead.\n" 'warning))))
     (workbench-delivery--section (if support "Support a workflow" "Choose a home"))
     (dolist (row (plist-get workbench-delivery--model :rows))
       (let* ((flow (plist-get row :flow)) (id (plist-get row :id)))

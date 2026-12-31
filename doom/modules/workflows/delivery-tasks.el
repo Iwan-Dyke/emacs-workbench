@@ -28,7 +28,7 @@
       (_ (if (eq (plist-get issue :state) 'active) 2 3)))))
 
 (defun workbench-delivery--task-map (rows data index ownership)
-  "Allocate open Tasks to ROWS once by explicit planning, parent, then owner.
+  "Allocate open Tasks to ROWS by explicit planning, route, parent, then owner.
 Read DATA via INDEX. Never claim a Task under an unrelated project or
 take a member's assigned Task away from a different Feature. Return
 a team summary including unallocated Tasks. Only ROWS is modified."
@@ -56,7 +56,8 @@ a team summary including unallocated Tasks. Only ROWS is modified."
         (let* ((key (plist-get raw :key))
                (issue (workbench-delivery--issue data key index))
                (parent (plist-get issue :parent))
-               (row (or (gethash key planned) (gethash parent planned) (gethash parent parents)
+               (row (or (gethash key planned) (workbench-delivery--route-row issue rows)
+                        (gethash parent planned) (gethash parent parents)
                         (and (not parent) (workbench-delivery--assigned-home issue ownership)))))
           (cond
            ((or (not (workbench-delivery--task-p issue)) (eq (plist-get issue :state) 'unknown))

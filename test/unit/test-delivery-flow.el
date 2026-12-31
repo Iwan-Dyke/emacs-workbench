@@ -412,4 +412,92 @@
           (should (eq verified workbench-delivery--resolutions))
           (should (= 1 redraws)))))))
 
+(ert-deftest delivery-flow/a-routed-task-belongs-only-to-its-named-workflow ()
+  (test-flow--scenario
+    (let* ((routed (plist-put (test-flow--task "WB-301" nil) :summary "OPS - REQ1 rebuild"))
+           (own (test-flow--task "WB-302" nil))
+           (tasks-of (lambda ()
+                       (mapcar (lambda (r) (workbench-delivery--keys (plist-get r :tasks)))
+                               (plist-get workbench-delivery--model :rows))))
+           (tickets-of (lambda ()
+                         (mapcar (lambda (r) (workbench-delivery--keys (plist-get r :tickets)))
+                                 (plist-get workbench-delivery--model :rows)))))
+      (setq workbench-delivery--plan
+            (workbench-delivery--change workbench-delivery--plan 'create "B" "Operations"))
+      (setq workbench-delivery--plan
+            (workbench-delivery--change workbench-delivery--plan 'support "jira:two" "B"))
+      (setf (plist-get workbench-cc--data :tasks) (list routed own)
+            (plist-get workbench-cc--data :assigned)
+            (mapcar (lambda (i) (plist-put (copy-sequence i) :account-id "two")) (list routed own)))
+      ;; Without a route both Tasks follow the assignee's home.
+      (let ((workbench-delivery-workflow-routes nil))
+        (refresh-model)
+        (should (equal '(("WB-301" "WB-302") nil) (funcall tasks-of))))
+      (let ((workbench-delivery-workflow-routes '(("\\`OPS - " . "operations"))))
+        (refresh-model)
+        (should (equal '(("WB-302") ("WB-301")) (funcall tasks-of)))
+        (should-not (member "WB-301" (car (funcall tickets-of))))
+        (should (member "WB-301" (cadr (funcall tickets-of))))
+        (should (equal "B" (workbench-delivery--owner "WB-301")))
+        ;; Matching is case-sensitive.
+        (setf (plist-get routed :summary) "ops - REQ1 rebuild")
+        (refresh-model)
+        (should (equal '(("WB-301" "WB-302") nil) (funcall tasks-of)))
+        (setf (plist-get routed :summary) "OPS - REQ1 rebuild")
+        ;; A route to an archived workflow is ignored rather than hiding work.
+        (setq workbench-delivery--plan
+              (workbench-delivery--change workbench-delivery--plan 'archive "B"))
+        (refresh-model)
+        (should (equal '(("WB-301" "WB-302")) (funcall tasks-of)))))))
+
+(ert-deftest delivery-flow/a-routed-queue-ticket-is-only-offered-to-its-workflow ()
+  (test-flow--scenario
+    (setf (plist-get (nth 2 (plist-get (plist-get workbench-cc--data :families) :rows)) :summary)
+          "OPS - REQ2")
+    (setq workbench-delivery--plan
+          (workbench-delivery--change workbench-delivery--plan 'create "B" "Operations"))
+    (let ((workbench-delivery-workflow-routes nil))
+      (refresh-model)
+      (should (member "WB-110" (workbench-delivery--keys (plist-get (workbench-delivery--row) :candidates)))))
+    (let ((workbench-delivery-workflow-routes '(("\\`OPS - " . "Operations"))))
+      (refresh-model)
+      (should-not (member "WB-110" (workbench-delivery--keys (plist-get (workbench-delivery--row) :candidates))))
+      (should (member "WB-111" (workbench-delivery--keys (plist-get (workbench-delivery--row) :candidates)))))))
+
+(ert-deftest delivery-flow/a-supporting-member-can-lead-until-they-stop-supporting ()
+  (test-flow--scenario
+    (let ((plan (workbench-delivery--change workbench-delivery--plan 'create "B" "Operations")))
+      (should-error (workbench-delivery--change plan 'lead "B" "jira:two") :type 'user-error)
+      (setq plan (workbench-delivery--change plan 'support "jira:two" "B"))
+      (setq plan (workbench-delivery--change plan 'lead "B" "jira:two"))
+      (should (equal "jira:two" (plist-get (workbench-delivery--by-id (plist-get plan :flows) "B") :lead)))
+      ;; Their own home and its lead are unaffected.
+      (should (equal "A" (plist-get (workbench-delivery--person plan "jira:two") :home)))
+      (should (equal "jira:one" (plist-get (workbench-delivery--by-id (plist-get plan :flows) "A") :lead)))
+      ;; The lead is listed first among the supporting members.
+      (should (equal "jira:two" (plist-get (car (workbench-delivery--members plan "B" :support)) :id)))
+      ;; Changing home keeps the lead they hold as a supporter.
+      (setq plan (workbench-delivery--change plan 'create "C" "Reporting"))
+      (setq plan (workbench-delivery--change plan 'move "jira:two" "C"))
+      (should (equal "jira:two" (plist-get (workbench-delivery--by-id (plist-get plan :flows) "B") :lead)))
+      ;; Ending the support clears the lead.
+      (setq plan (workbench-delivery--change plan 'support "jira:two" nil))
+      (should-not (plist-get (workbench-delivery--by-id (plist-get plan :flows) "B") :lead)))))
+
+(ert-deftest delivery-flow/a-routed-resolution-counts-only-for-its-workflow ()
+  (let* ((now (float-time))
+         (rows (list (list :key "WB-401" :account-id "two" :time now :summary "OPS - REQ3")
+                     (list :key "WB-402" :account-id "two" :time now :summary "Load a file")
+                     (list :key "WB-403" :account-id "nine" :time now :summary "OPS - REQ4")))
+         (data (list :checked now :history (list :fetched t :rows rows)))
+         (members (list (list :id "jira:two")))
+         (names '("Reconciliation" "Operations"))
+         (keys (lambda (state) (sort (mapcar (lambda (r) (plist-get r :key)) (plist-get state :recent)) #'string<)))
+         (workbench-delivery-workflow-routes '(("\\`OPS - " . "Operations"))))
+    (should (equal '("WB-402") (funcall keys (workbench-delivery--delivery-state members data "Reconciliation" names))))
+    (should (equal '("WB-401" "WB-403") (funcall keys (workbench-delivery--delivery-state nil data "Operations" names))))
+    (let ((workbench-delivery-workflow-routes nil))
+      (should (equal '("WB-401" "WB-402") (funcall keys (workbench-delivery--delivery-state members data))))
+      (should (eq 'unlinked (plist-get (workbench-delivery--delivery-state nil data "Operations" names) :reason))))))
+
 ;;; test-delivery-flow.el ends here

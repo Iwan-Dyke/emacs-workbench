@@ -184,6 +184,9 @@ A team queue or a linked issue alone cannot put a ticket in a workflow."
       (dolist (row rows)
         (dolist (task (plist-get row :tasks)) (claim (plist-get task :key) row))
         (claim (plist-get (plist-get row :next) :key) row))
+      ;; A configured route outranks parents and home accounts.
+      (dolist (issue sources)
+        (claim (plist-get issue :key) (workbench-delivery--route-row issue rows)))
       (dolist (issue sources)
         (claim (plist-get issue :key) (gethash (plist-get issue :parent) owners)))
       (dolist (issue sources) (references issue))

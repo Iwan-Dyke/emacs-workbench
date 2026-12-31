@@ -39,8 +39,7 @@ Everyone else keeps their plan order."
                            when (equal id (plist-get person field))
                            collect (plist-put (copy-sequence person) :label
                                               (workbench-delivery--display-name plan person))))
-         (lead (and (eq field :home)
-                    (plist-get (workbench-delivery--by-id (plist-get plan :flows) id) :lead))))
+         (lead (plist-get (workbench-delivery--by-id (plist-get plan :flows) id) :lead)))
     (if-let* ((first (workbench-delivery--by-id members lead)))
         (cons first (delq first members))
       members)))
@@ -74,8 +73,9 @@ The CLI can omit parents, so also check the Feature's own Story list."
           (parent (concat "Feature " parent))
           (t "not under this Feature"))))
 
-(defun workbench-delivery--assigned-people (members feature assignments)
-  "Show MEMBERS' ASSIGNMENTS against FEATURE. Never match by name."
+(defun workbench-delivery--assigned-people (members feature assignments &optional keep)
+  "Show MEMBERS' ASSIGNMENTS against FEATURE. Never match by name.
+KEEP, when given, filters out tickets that belong to another workflow."
   (let ((family (and feature
                      (append (or (plist-get feature :keys) (list (plist-get feature :key)))
                              (cl-loop for group in '(:done :doing :todo :left)
@@ -91,7 +91,8 @@ The CLI can omit parents, so also check the Feature's own Story list."
                    :stories
                    (seq-sort-by
                     (lambda (s) (if (equal (plist-get s :status) workbench-jira-status-wip) 0 1))
-                    #'< (cl-loop for issue in stories collect
+                    #'< (cl-loop for issue in stories
+                                 when (or (not keep) (funcall keep issue)) collect
                                  (plist-put (copy-sequence issue) :note
                                             (workbench-delivery--assignment-note issue family))))))))
 
@@ -132,24 +133,30 @@ in the machine zone or comparing translated weekday names."
                 (if workbench-delivery-count-weekends n (workbench-delivery--weekdays n)))))
     (max 0 (- (count-to today) (count-to last)))))
 
-(defun workbench-delivery--delivery-state (members data)
+(defun workbench-delivery--delivery-state (members data &optional name names)
   "Summarise resolutions linked to MEMBERS in the history in DATA.
 Include known state, reason, yesterday, recent rows and the last date.
-Only members with a Jira account can be read. Nothing is matched by name."
+Only members with a Jira account can be read. Nothing is matched by name.
+With NAME and the live workflow NAMES, a resolution routed to another
+workflow is left out and one routed to NAME is kept whoever resolved it."
   (let* ((history (plist-get data :history))
          (ids (cl-loop for p in members
                        for id = (plist-get p :id)
                        when (string-prefix-p "jira:" id) collect (substring id 5)))
+         (routed (and name (seq-some (lambda (route) (string-equal-ignore-case (cdr route) name))
+                                     workbench-delivery-workflow-routes)))
          (checked (or (plist-get data :checked) (float-time)))
          (today (workbench-delivery--date-of checked))
          (yesterday (workbench-delivery--previous-date checked)))
     (cond
-     ((null ids) (list :known nil :reason 'unlinked))
+     ((and (null ids) (not routed)) (list :known nil :reason 'unlinked))
      ((plist-get history :error) (list :known nil :reason 'unavailable))
      ((not (plist-get history :fetched)) (list :known nil :reason 'pending))
      (t
       (let* ((rows (workbench-delivery--distinct
-                    (seq-filter (lambda (r) (member (plist-get r :account-id) ids))
+                    (seq-filter (lambda (r)
+                                  (let ((route (and names (workbench-delivery--route-name r names))))
+                                    (if route (equal route name) (member (plist-get r :account-id) ids))))
                                 (plist-get history :rows))))
              (last (car (seq-sort-by (lambda (r) (plist-get r :time)) #'> rows)))
              (last-date (and last (workbench-delivery--date-of (plist-get last :time)))))
@@ -290,7 +297,15 @@ link wins over a home assignment regardless of workflow display order."
         (push (list :flow flow :members members :features entries
                     :support (workbench-delivery--members plan id :support))
               allocations)))
-    (let ((queue (list :ready ready :reserved reserved :claims claims)))
+    ;; A routed ticket is only ever offered to its own workflow.
+    (when workbench-delivery-workflow-routes
+      (let ((names (mapcar (lambda (f) (plist-get f :name)) flows)))
+        (dolist (issue (append ready (plist-get (plist-get data :families) :rows)))
+          (when-let* ((name (workbench-delivery--route-name issue names))
+                      (flow (seq-find (lambda (f) (equal name (plist-get f :name))) flows)))
+            (puthash (plist-get issue :key) (plist-get flow :id) claims)))))
+    (let ((queue (list :ready ready :reserved reserved :claims claims
+                       :names (mapcar (lambda (f) (plist-get f :name)) flows))))
       (mapcar (lambda (allocation) (workbench-delivery--workflow allocation data index queue assignments))
               (nreverse allocations)))))
 
@@ -357,7 +372,9 @@ INDEX joins ticket details and ACTIVE keys include planned local starts."
          (choice (plist-get flow :next))
          (agreed (and choice (seq-find (lambda (i) (equal choice (plist-get i :key)))
                                        candidates)))
-         (delivered (workbench-delivery--delivery-state members data))
+         (name (plist-get flow :name))
+         (names (plist-get queue :names))
+         (delivered (workbench-delivery--delivery-state members data name names))
          (queue-known (and family-ok (workbench-delivery--known-p data :next)))
          (scope (append keys (workbench-delivery--keys (plist-get feature :done))
                         (workbench-delivery--keys (plist-get feature :left))))
@@ -382,7 +399,9 @@ INDEX joins ticket details and ACTIVE keys include planned local starts."
           :feature-objects feature-objects
           :feature-warning (and (cdr feature-keys) t)
           :members members
-          :assigned (workbench-delivery--assigned-people members feature assignments)
+          :assigned (workbench-delivery--assigned-people
+                     members feature assignments
+                     (lambda (issue) (member (workbench-delivery--route-name issue names) (list nil name))))
           :delivered delivered
           :support support
           :yesterday-known (or (plist-get delivered :known)

@@ -28,6 +28,9 @@
 ;;         workbench-jira-status-next "Next for development"))
 ;; Optionally set workbench-jira-team-id to your Jira team's UUID in this
 ;; guard to narrow the reference queues. See docs/delivery.md.
+;; Send tickets whose summary matches a pattern to one PACE workflow.
+;; (when (equal workbench/profile "work")
+;;   (setq workbench-delivery-workflow-routes '(("\\`OPS - " . "Operations"))))
 
 ;; Shared code root for Command Centre, Repos and ADR discovery.
 ;; (setq workbench-code-root "~/code/")

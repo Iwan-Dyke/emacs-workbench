@@ -101,7 +101,8 @@
     (workbench-cc-refresh)))
 
 (defun workbench-delivery-lead ()
-  "Name a local work lead from the home members. Jira ownership is untouched."
+  "Name a local work lead from home or supporting members.
+Jira ownership is untouched."
   (interactive)
   (let* ((person (and (eq workbench-delivery--page 'people)
                       (workbench-delivery--person workbench-delivery--plan
@@ -110,7 +111,8 @@
                (plist-get (workbench-delivery--current-flow) :id)))
          (row (workbench-delivery--by-id (plist-get workbench-delivery--model :rows) id))
          (lead (if person (plist-get person :id)
-                 (workbench-delivery--choose-person (plist-get row :members) "Work lead: " t))))
+                 (workbench-delivery--choose-person
+                  (append (plist-get row :members) (plist-get row :support)) "Work lead: " t))))
     (workbench-delivery--save 'lead id lead)
     (workbench-delivery-render)))
 
