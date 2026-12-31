@@ -57,6 +57,8 @@
     (should-not (workbench-agenda--decode (wb-agenda-response first first)))
     (pcase-dolist (`(,key ,value) '((:status "accepted") (:kind "guess") (:page -1)
                                     (:quote "") (:revision "bad") (:created "x") (:changed "bad")
+                                    (:created "2026-02-29T12:00:00Z") (:changed "2026-12-31T24:00:00Z")
+                                    (:changed "2026-12-31T05:61:01+00:00") (:due "2026-11-31")
                                     (:priority "urgent") (:status "done") (:id "unknown")))
       (should-not (workbench-agenda--decode
                    (wb-agenda-response first (plist-put (wb-agenda-row ?b) key value))))))
@@ -77,6 +79,20 @@
     (should (equal (mapcar #'caddr (workbench-agenda-tabs items)) '(3 0 2 0)))
     (should (eq (car items) older))
     (should (equal (workbench-agenda-date last) "Completed 2026-12-22"))))
+
+(ert-deftest agenda/utc-spellings-and-fractions-sort-by-instant-with-id-ties ()
+  (let* ((a (wb-agenda-row ?a nil "done" "2024-02-29T19:00:00Z"))
+         (b (wb-agenda-row ?b nil "done" "2024-02-29T19:00:00.2Z"))
+         (c (wb-agenda-row ?c nil "done" "2024-02-29T19:00:00.200000+00:00"))
+         (d (wb-agenda-row ?d nil "done" "2024-02-29T19:00:00.201Z"))
+         (items (list c a d b)))
+    (should (workbench-agenda--decode (apply #'wb-agenda-response items)))
+    (should (equal (workbench-agenda-rows items "done") (list d c b a)))
+    (dolist (row items)
+      (setf (plist-get row :status) "open"
+            (plist-get row :created) (plist-get row :changed)))
+    (should (equal (workbench-agenda-rows items "open") (list a b c d)))
+    (should (equal (plist-get b :created) "2024-02-29T19:00:00.2Z"))))
 
 (ert-deftest agenda/follow-a-moved-row-ignore-late-responses-and-clamp-after-completion ()
   (wb-with-agenda

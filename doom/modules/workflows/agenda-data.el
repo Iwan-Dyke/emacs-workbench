@@ -1,6 +1,7 @@
 ;;; agenda-data.el --- Private work-only KNOT requests and validation -*- lexical-binding: t; -*-
 
 (require 'cl-lib)
+(require 'calendar)
 (require 'seq)
 (require 'subr-x)
 (require 'json)
@@ -23,14 +24,25 @@
 (defun workbench-agenda--revision-p (value)
   (and (stringp value) (string-match-p "\\`urn:knot:note-revision:[0-9a-f]\\{64\\}\\'" value)))
 
+(defun workbench-agenda--date-p (value)
+  "Require a real Gregorian date in KNOT's YYYY-MM-DD form."
+  (and (stringp value)
+       (string-match-p (rx bos (= 4 digit) "-" (= 2 digit) "-" (= 2 digit) eos) value)
+       (calendar-date-is-valid-p
+        (list (string-to-number (substring value 5 7))
+              (string-to-number (substring value 8 10))
+              (string-to-number (substring value 0 4))))))
+
 (defun workbench-agenda--timestamp-p (value)
   "Only display and order timestamps supplied as UTC by the adapter."
   (and (stringp value)
+       (> (length value) 19)
+       (workbench-agenda--date-p (substring value 0 10))
        (string-match-p
-        (rx string-start (= 4 digit) "-" (= 2 digit) "-" (= 2 digit)
-            "T" (= 2 digit) ":" (= 2 digit) ":" (= 2 digit)
-            (? "." (+ digit)) (or "Z" "+00:00") string-end)
-        value)))
+        (rx bos "T" (or (seq (any "01") digit) (seq "2" (in "0-3")))
+            ":" (in "0-5") digit ":" (in "0-5") digit
+            (? "." (+ digit)) (or "Z" "+00:00") eos)
+        (substring value 10))))
 
 (defun workbench-agenda--item-p (row)
   "Reject a broken projection as a whole. Do not hide unreadable actions."
@@ -48,10 +60,7 @@
                   (and (null page)
                        (stringp (plist-get row :entity))
                        (string-prefix-p "urn:knot:entity:" (plist-get row :entity))))))
-       (or (null (plist-get row :due))
-           (and (stringp (plist-get row :due))
-                (string-match-p (rx string-start (= 4 digit) "-" (= 2 digit) "-" (= 2 digit)
-                                    string-end) (plist-get row :due))))
+       (or (null (plist-get row :due)) (workbench-agenda--date-p (plist-get row :due)))
        (member (plist-get row :priority) workbench-agenda-priorities)
        (assoc (plist-get row :kind) workbench-agenda-kinds)
        (assoc (plist-get row :status) workbench-agenda-sections)

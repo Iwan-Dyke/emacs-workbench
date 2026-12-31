@@ -11,6 +11,11 @@
   '(("commitment" . "Personal commitment") ("checkbox" . "Unchecked box")
     ("follow_up" . "Inferred follow-up") ("review" . "Needs your judgement")))
 
+(defun workbench-agenda--time-key (stamp)
+  "Compare a verified UTC STAMP without suffixes or insignificant zeros."
+  (let ((bare (substring stamp 0 (if (string-suffix-p "Z" stamp) -1 -6))))
+    (if (> (length bare) 19) (string-trim-right bare "\\.?0+") bare)))
+
 (defun workbench-agenda-rows (items section)
   "Sort open ITEMS by the owner's priority, oldest imports first within it.
 New decisions come first in history. The REVIEW section has no implied rank."
@@ -21,7 +26,8 @@ New decisions come first in history. The REVIEW section has no implied rank."
                            (cl-position (plist-get row :priority) workbench-agenda-priorities
                                         :test #'equal)
                          0)
-                       (or (and history (plist-get row :changed)) (plist-get row :created))
+                       (workbench-agenda--time-key
+                        (or (and history (plist-get row :changed)) (plist-get row :created)))
                        (plist-get row :id)))
           :reverse (and history t))))
 
