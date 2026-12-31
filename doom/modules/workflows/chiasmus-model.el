@@ -207,13 +207,21 @@ For a folder or file, start at every definition and exclude internal links."
   (let ((file (plist-get node :file)))
     (seq-filter (lambda (edge) (equal file (plist-get (car edge) :file))) links)))
 
-(defun workbench-graph--local-totals (graph items)
-  "Count all local definition pairs once, even when one type is selected."
+(defun workbench-graph-item-set (items)
+  "Index the exact snapshot identities of ITEMS, including duplicate names."
+  (let ((members (make-hash-table :test 'eq)))
+    (dolist (item items members) (puthash item t members))))
+
+(defun workbench-graph-local-totals (graph items &optional members)
+  "Count all pairs within ITEMS once, regardless of the current filter.
+Reuse MEMBERS when the page has already indexed its items."
   (let* ((graph (or (workbench-graph-unfiltered graph) graph))
+         (members (or members (workbench-graph-item-set items)))
          (out (workbench-graph-outgoing graph)) totals)
     (dolist (node items totals)
-      (dolist (link (workbench-graph-local-links node (gethash node out)))
-        (cl-incf (alist-get (caar (workbench-graph-between graph node (car link))) totals 0))))))
+      (dolist (link (gethash node out))
+        (when (gethash (car link) members)
+          (cl-incf (alist-get (caar (workbench-graph-between graph node (car link))) totals 0)))))))
 
 (defun workbench-graph-page (page focus level previous step &optional section column)
   "Project PAGE's graph onto LEVEL with a new FOCUS trail.
@@ -265,7 +273,7 @@ A fresh snapshot starts with just a :graph."
                           (if (and (eq items (plist-get page :items))
                                    (workbench-graph-file-map-p page))
                               (plist-get page :local-totals)
-                            (workbench-graph--local-totals graph items))))))
+                            (workbench-graph-local-totals graph items))))))
 
 (defun workbench-graph-function-step (page direction)
   "Return (ITEM COLUMN) in DIRECTION, without recentering the call graph."

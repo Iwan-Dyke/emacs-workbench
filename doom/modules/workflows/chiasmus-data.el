@@ -12,16 +12,14 @@
            (plist-get data key) data)
    source))
 
-(defun workbench-data--scope (graph items title parent)
-  "Keep links inside ITEMS while preserving the real paths in GRAPH."
-  (let ((visible (make-hash-table :test 'eq)) totals)
-    (dolist (item items) (puthash item t visible))
-    (dolist (node items)
-      (dolist (link (gethash node (workbench-graph-outgoing graph)))
-        (when (gethash (car link) visible)
-          (cl-incf (alist-get (caar (workbench-graph-between graph node (car link))) totals 0)))))
-    (list :level 'file :graph graph :items items :visible visible :local-totals totals
-          :data title :parent parent :partial (plist-get parent :partial)
+(defun workbench-data--scope (graph items &optional parent anchor impact)
+  "Keep ANCHOR fixed when the selection moves inside this route."
+  (let ((visible (workbench-graph-item-set items)))
+    (list :level 'file :graph graph :items items :visible visible
+          :local-totals (workbench-graph-local-totals graph items visible)
+          :data (if anchor (format "%s  ·  %s" (if impact "Impact" "Column") (plist-get anchor :name))
+                  "Datasets")
+          :anchor anchor :impact-map impact :parent parent :partial (plist-get parent :partial)
           :fields (plist-get parent :fields))))
 
 (defun workbench-data-select (page item)
@@ -37,29 +35,38 @@
             (plist-get result :left) (peers (workbench-graph-incoming graph))
             (plist-get result :right) (peers (workbench-graph-outgoing graph))
             (plist-get result :downstream)
-            (1- (hash-table-count (workbench-graph-reachable item (workbench-graph-outgoing graph))))))
+            (1- (hash-table-count (workbench-graph-reachable item (workbench-graph-outgoing graph) visible)))))
     result))
 
 (defun workbench-data-root (page)
   (while (plist-get page :parent) (setq page (plist-get page :parent)))
   page)
 
+(defun workbench-data--route (parent graph anchor impact &optional old)
+  "Project GRAPH from ANCHOR. Impact stays inside the parent route.
+Keep OLD's camera and selection when the same cards are still present."
+  (let* ((before (unless impact (workbench-graph-reachable anchor (workbench-graph-incoming graph))))
+         (after (workbench-graph-reachable anchor (workbench-graph-outgoing graph)
+                                           (and impact (plist-get parent :visible))))
+         (items (cl-loop for node across (workbench-graph-nodes graph)
+                         when (or (gethash node after) (and before (gethash node before))) collect node))
+         (scope (if (equal items (plist-get old :items))
+                    (plist-put (copy-sequence old) :graph graph)
+                  (workbench-data--scope graph items parent anchor impact)))
+         (target (plist-get old :target)))
+    (workbench-data-select scope (if (gethash target (plist-get scope :visible)) target anchor))))
+
 (defun workbench-data-filter (page kind)
-  "Filter the edges in this view without moving cards or changing its parent."
-  (let ((next (copy-sequence page)))
-    (setf (plist-get next :graph) (workbench-graph-project (plist-get page :graph) kind))
-    (workbench-data-select next (plist-get page :target))))
+  "Recompute routes for KIND and leave the return page untouched."
+  (let ((graph (workbench-graph-project (plist-get page :graph) kind)))
+    (if-let* ((anchor (plist-get page :anchor)))
+        (workbench-data--route (plist-get page :parent) graph anchor (plist-get page :impact-map) page)
+      (workbench-data-select (plist-put (copy-sequence page) :graph graph) (plist-get page :target)))))
 
 (defun workbench-data-impact (page)
   "Show downstream reachability only. Never treat it as observed execution."
   (if (plist-get page :impact-map) (plist-get page :parent)
-    (let* ((graph (plist-get page :graph)) (target (plist-get page :target))
-           (seen (workbench-graph-reachable target (workbench-graph-outgoing graph)))
-           (nodes (cl-loop for node across (workbench-graph-nodes graph)
-                           when (gethash node seen) collect node))
-           (label (format "Impact  ·  %s" (plist-get target :name))))
-      (plist-put (workbench-data-select (workbench-data--scope graph nodes label page) target)
-                 :impact-map t))))
+    (workbench-data--route page (plist-get page :graph) (plist-get page :target) t)))
 
 (defun workbench-data-fields (page)
   "Offer only columns recorded against the selected dataset's exact ID."
@@ -70,13 +77,7 @@
 
 (defun workbench-data-column (page item)
   "Follow the value of ITEM upstream and downstream, excluding unrelated branches."
-  (let* ((graph (plist-get page :fields))
-         (before (workbench-graph-reachable item (workbench-graph-incoming graph)))
-         (after (workbench-graph-reachable item (workbench-graph-outgoing graph)))
-         (nodes (cl-loop for n across (workbench-graph-nodes graph)
-                         when (or (gethash n before) (gethash n after)) collect n))
-         (label (format "Column  ·  %s" (plist-get item :name))))
-    (workbench-data-select (workbench-data--scope graph nodes label page) item)))
+  (workbench-data--route page (plist-get page :fields) item nil))
 
 (defun workbench-data-locate (page anchor)
   "Prefer the definition over an external read at the same source position."
@@ -118,7 +119,7 @@
           (workbench-graph--check (equal (plist-get owner :file) (plist-get (aref columns i) :file)))
           (nconc (aref columns i) (list :data-kind (plist-get owner :data-kind)
                                       :owner (aref owners i)))))
-      (let* ((page (workbench-data--scope graph (append nodes nil) "Datasets" nil))
+      (let* ((page (workbench-data--scope graph (append nodes nil)))
              (last (plist-get (workbench-data-root old) :target))
              (focus (or (workbench-data--match nodes last)
                         (workbench-data-locate page anchor) (aref nodes 0))))

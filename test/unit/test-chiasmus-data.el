@@ -3,7 +3,7 @@
 (require 'test-helper)
 (workbench-test-load-module "modules/workflows/chiasmus")
 
-(defun workbench-test-data-json (&optional owners)
+(defun workbench-test-data-json (&optional owners shared-input)
   "Two branches from the same staging job and one unresolved read."
   (let ((hash (make-string 64 ?a)))
     (json-serialize
@@ -14,10 +14,10 @@
                                 [1 9 "report" "definition" 13] [1 15 "counts" "definition" 16]
                                 [0 1 "Unknown input" "definition" 4]]
                        :edges [[0 1] [1 2] [0 3]] :possible [[4 0 1 "dynamic-input"]])
-           :columns '(:nodes [[0 1 "base.cost" "definition" 4] [1 3 "prices.net" "definition" 6]
+           :columns (list :nodes [[0 1 "base.cost" "definition" 4] [1 3 "prices.net" "definition" 6]
                                [1 9 "report.total" "definition" 13] [0 1 "base.id" "definition" 4]
                                [1 15 "counts.n" "definition" 16]]
-                      :edges [[0 1] [1 2] [3 4]])
+                          :edges (vector [0 1] [1 2] (if shared-input [0 4] [3 4])))
            :owners (or owners [0 1 2 0 3])))))
 
 (defun workbench-test-data-page ()
@@ -62,6 +62,54 @@
     (should (= 3 (plist-get (workbench-data-filter only nil) :downstream)))
     (should (= 3 (plist-get root :downstream)))
     (should-not (workbench-graph-filter (plist-get page :graph)))))
+
+(ert-deftest chiasmus-data/impact-filters-restore-the-route-from-its-original-anchor ()
+  (let* ((page (workbench-test-data-page))
+         (direct (workbench-data-impact page))
+         (only (workbench-data-filter page 'possible))
+         (limited (workbench-data-impact only))
+         (full (workbench-data-filter (workbench-data-filter limited 'static) nil))
+         (report (cadr (plist-get direct :items))))
+    (should (= 1 (length (plist-get limited :items))))
+    (should-not (plist-get limited :local-totals))
+    (dolist (key '(:items :left :right :local-totals :downstream :target :data))
+      (should (equal (plist-get direct key) (plist-get full key))))
+    (should (= 2 (hash-table-count (plist-get full :visible))))
+    (should (eq only (workbench-data-impact full)))
+    (let* ((moved (workbench-data-select full report))
+           (kept (workbench-data-filter moved 'static))
+           (reset (workbench-data-filter kept 'possible)))
+      (should (eq report (plist-get kept :target)))
+      (should (eq (plist-get page :target) (plist-get reset :target)))
+      (should (= 0 (plist-get reset :downstream)))
+      (should-not (gethash report (plist-get reset :visible)))
+      (should (eq only (workbench-data-impact reset))))))
+
+(ert-deftest chiasmus-data/legend-counts-all-in-scope-pairs-while-links-follow-the-filter ()
+  (let* ((page (workbench-test-data-page))
+         (base (workbench-data-select page (car (plist-get page :items))))
+         (only (workbench-data-filter base 'possible))
+         (totals (plist-get only :local-totals)))
+    (should (= 3 (alist-get 'static totals)))
+    (should (= 1 (alist-get 'possible totals)))
+    (should-not (plist-get only :right))
+    (should (= 1 (length (plist-get only :left))))
+    (should (eq (plist-get base :items) (plist-get only :items)))
+    (should (= 1 (alist-get 'static (plist-get (workbench-data-impact page) :local-totals))))))
+
+(ert-deftest chiasmus-data/column-routes-never-count-withheld-branches ()
+  ;; Two outputs use the same upstream field. Only one is in the selected path.
+  (let* ((text (workbench-test-data-json nil t))
+         (page (workbench-data-read text '(:file "sales.sql" :line 4) nil))
+         (column (workbench-data-column page (cdar (workbench-data-fields page))))
+         (input (workbench-data-select column (car (plist-get column :items))))
+         (only (workbench-data-filter input 'possible))
+         (again (workbench-data-filter only nil)))
+    (should (= 2 (plist-get input :downstream)))
+    (should (= 3 (length (plist-get (workbench-data-impact input) :items))))
+    (should (equal (plist-get only :items) (list (plist-get column :target))))
+    (should (equal (plist-get again :items) (plist-get column :items)))
+    (should (eq (workbench-data-root again) page))))
 
 (ert-deftest chiasmus-data/enter-back-follow-and-refresh-restore-the-exact-dataset ()
   (with-temp-buffer
