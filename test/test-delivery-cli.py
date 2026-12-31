@@ -24,7 +24,7 @@ class JiraFixture(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def search(self, jql):
+    def fixture_issues(self, jql):
         issues = self.server.issues
         if "resolved >=" in jql:
             return [i for i in issues if i["fields"].get("resolutiondate")]
@@ -50,7 +50,7 @@ class JiraFixture(BaseHTTPRequestHandler):
         if request.path == "/rest/api/3/search/jql":
             jql = parse_qs(request.query)["jql"][0]
             self.server.calls.append(jql)
-            rows = self.search(jql)
+            rows = self.fixture_issues(jql)
             result = {"issues": rows, "isLast": True, "total": len(rows)}
         elif request.path == "/rest/api/3/issue/WB-102":
             self.server.calls.append("detail")

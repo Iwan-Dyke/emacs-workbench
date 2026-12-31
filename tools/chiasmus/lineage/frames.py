@@ -51,7 +51,7 @@ def expression_sources(frame, expr):
         return field_sources(frame, selected_field(frame, expr))
 
 
-def select(frame, args):
+def select_frame_fields(frame, args):
     fields, partial = {}, frame.partial
     for column in args:
         name = selected_field(frame, column)
@@ -114,7 +114,7 @@ def expression(node, env, managed):
                   "orderBy", "sort", "cache", "repartition", "coalesce"):
         return frame
     if method == "select":
-        return select(frame, node.args)
+        return select_frame_fields(frame, node.args)
     if method in ("join", "union", "unionByName", "merge"):
         other = expression(argument(node, "other"), env, managed)
         return Flow(frame.inputs | (other.inputs if other else {None}), partial=True,

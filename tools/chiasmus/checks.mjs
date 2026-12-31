@@ -63,11 +63,19 @@ test("Data Flow helpers neither attract unrelated calls nor hide the Slides scan
   const links = await workbenchLinks([frames, queries, bridge, trial, reader]);
   assert.ok(links.has(frames + " → " + queries));
   assert.ok(links.has(trial + " → " + reader));
-  assert.ok(!links.has(queries + " → " + frames));  // dataclasses.field
+  assert.ok(!links.has(queries + " → " + frames));  // dataclasses.field, sqlglot.exp.select
   assert.ok(!links.has(bridge + " → " + frames));   // dict.values
   assert.ok(!links.has(bridge + " → " + trial));    // client.snapshot
   const slides = "../slide_library.py", tests = "../../test/test-slide-library.py";
   assert.ok((await workbenchLinks([trial, slides, tests], "scan")).has(tests + " → " + slides));
+});
+test("Slides file and pattern methods do not call KNOT or Jira fixtures", async () => {
+  const slides = ["../slide_library.py", "../slide_powerpoint.py", "../slide_pictures.py", "../slide_render.py"];
+  const fixtures = ["../../test/knot/test_questions.py", "../../test/test-delivery-cli.py"];
+  const links = await workbenchLinks([...slides, ...fixtures]);
+  for (const source of slides) {
+    for (const fixture of fixtures) assert.ok(!links.has(source + " → " + fixture), source + " → " + fixture);
+  }
 });
 test("collection methods do not link the Workbench graph and KNOT Questions adapters", async () => {
   assert.deepEqual(await workbenchLinks(["graph.mjs", "../knot_questions.cjs"]), new Set());

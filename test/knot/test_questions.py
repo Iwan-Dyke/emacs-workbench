@@ -25,11 +25,11 @@ class Questions(unittest.TestCase):
         create_note(
             cls.root, "This body must stay out of the query pipe.", title="Extra"
         )
-        cls.snapshot = cls.read()["data"]
+        cls.snapshot = cls.read_question_snapshot()["data"]
         cls.model = json.loads(cls.snapshot["question_input"])
 
     @classmethod
-    def read(cls, **extra):
+    def read_question_snapshot(cls, **extra):
         result = subprocess.run(
             [sys.executable, "-I", TOOLS / "knot_bridge.py"],
             input=json.dumps(
@@ -98,7 +98,7 @@ class Questions(unittest.TestCase):
                 for pin in c["evidence"]
             },
         )
-        unchanged = self.read(known={"question_stamp": self.snapshot["question_stamp"]})
+        unchanged = self.read_question_snapshot(known={"question_stamp": self.snapshot["question_stamp"]})
         self.assertIsNone(unchanged["data"]["question_input"])
         note = self.snapshot["nodes"][self.ids["garden"]]
         self.assertIn("projects", note["theme_ids"])
