@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tools/chiasmus/lineage"))
 import read
 
 
-def snapshot(**inputs):
+def lineage_snapshot(**inputs):
     return read.assemble([dict(path=path, content=text) for path, text in inputs.items()], 0)
 
 
@@ -26,7 +26,7 @@ def edges(model, key="datasets"):
 
 class PipelineReader(unittest.TestCase):
     def test_scoped_ctes_aliases_join_keys_and_quoted_semicolons(self):
-        data = snapshot(**{"a.sql": """
+        data = lineage_snapshot(**{"a.sql": """
         -- SELECT * FROM untrusted;
         CREATE VIEW fees AS
         WITH t AS (SELECT gross, tax, id FROM billing.sales WHERE currency = 'a;b'),
@@ -40,7 +40,7 @@ class PipelineReader(unittest.TestCase):
         self.assertEqual(data["partial"], 0)
 
     def test_legacy_live_modern_stream_and_lakeflow_alias(self):
-        data = snapshot(**{"a.sql": """CREATE OR REFRESH STREAMING LIVE TABLE bronze AS
+        data = lineage_snapshot(**{"a.sql": """CREATE OR REFRESH STREAMING LIVE TABLE bronze AS
            SELECT id FROM STREAM(raw.events);
            CREATE OR REFRESH MATERIALIZED VIEW silver AS SELECT id FROM LIVE.bronze;""",
                            "b.py": """from pyspark import pipelines as pipeline
@@ -54,7 +54,7 @@ def gold():
         self.assertEqual(data["kinds"][:4], ["DLT SQL", "DLT SQL", "DLT Python", "SQL"])
 
     def test_plain_python_function_and_literal_sql(self):
-        data = snapshot(**{"job.py": """def run():
+        data = lineage_snapshot(**{"job.py": """def run():
     unused = spark.table("unused")
     src = spark.sql("SELECT a, b FROM src")
     src.select((F.col("a") + F.col("b")).alias("amount")).write.saveAsTable("staged")
@@ -68,7 +68,7 @@ spark.sql("CREATE VIEW sales AS SELECT cost FROM mart.totals")
         self.assertEqual(data["datasets"]["nodes"][0][1:], [3, "staged", "definition", 4])
 
     def test_exported_notebook_preserves_line_numbers(self):
-        data = snapshot(**{"a.py": """# Databricks notebook source
+        data = lineage_snapshot(**{"a.py": """# Databricks notebook source
 # MAGIC %md
 # MAGIC SELECT * FROM nope
 # COMMAND ----------
@@ -83,7 +83,7 @@ def joined():
         self.assertEqual([row[1] for row in data["datasets"]["nodes"][:2]], [6, 8])
 
     def test_multiple_writers_and_dynamic_names_are_possible_only(self):
-        data = snapshot(**{"a.sql": """CREATE TABLE temp AS SELECT id FROM a;
+        data = lineage_snapshot(**{"a.sql": """CREATE TABLE temp AS SELECT id FROM a;
 CREATE TABLE temp AS SELECT id FROM b; CREATE VIEW sink AS SELECT id FROM temp;""",
                            "b.py": 'spark.table(f"secret_{suffix}").write.saveAsTable("target")'})
         self.assertEqual(edges(data), {("a", "temp"), ("b", "temp")})
@@ -99,13 +99,13 @@ CREATE TABLE temp AS SELECT id FROM b; CREATE VIEW sink AS SELECT id FROM temp;"
                     "SELECT id FROM a JOIN b ON a.k=b.k", "SELECT q*p FROM a",
                     "SELECT x FROM IDENTIFIER(:name)", "INSERT INTO result(x) SELECT y FROM a"):
             with self.subTest(sql=sql):
-                data = snapshot(**{"q.sql": sql})
+                data = lineage_snapshot(**{"q.sql": sql})
                 self.assertEqual(edges(data, "columns"), set())
                 self.assertGreater(data["partial"], 0)
                 self.assertNotIn("_col_", json.dumps(data))
 
     def test_invalid_source_does_not_erase_verified_work(self):
-        data = snapshot(**{"bad.py": "invalid(", "good.sql": """BAD ??; SELECT x FROM a;
+        data = lineage_snapshot(**{"bad.py": "invalid(", "good.sql": """BAD ??; SELECT x FROM a;
              CREATE VIEW report AS SELECT x FROM q;"""})
         self.assertEqual(edges(data), {("a", "Query"), ("q", "report")})
         self.assertGreaterEqual(data["partial"], 2)
@@ -118,7 +118,7 @@ class PipelineCli(unittest.TestCase):
         self.project = Path(repo.name)
         subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)
 
-    def scan(self, *args, exclude=""):
+    def scan_lineage(self, *args, exclude=""):
         subprocess.run(["git", "add", "."], cwd=self.project, check=True)
         return subprocess.run([str(ROOT / "bin/workbench"), "trace", "--lineage", *args],
                               input=exclude, cwd=self.project, capture_output=True, text=True, timeout=25)
@@ -128,7 +128,7 @@ class PipelineCli(unittest.TestCase):
             (self.project / item.name).write_bytes(item.read_bytes())
         results = []
         for entry in ("02_price.sql", "03_payments.py"):
-            run = self.scan("--source", entry)
+            run = self.scan_lineage("--source", entry)
             self.assertEqual(run.returncode, 0, run.stderr)
             results.append(json.loads(run.stdout))
         self.assertEqual(*results)
@@ -154,7 +154,7 @@ class PipelineCli(unittest.TestCase):
             (self.project / name).write_text("SELECT * FROM never_enter_graph")
         (self.project / "linked.sql").symlink_to(self.project / "private.sql")
         (self.project / "job.sql").write_text("SELECT id FROM products WHERE id = 'private-literal'")
-        run = self.scan("--exclude-stdin", exclude="excluded.sql\0")
+        run = self.scan_lineage("--exclude-stdin", exclude="excluded.sql\0")
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertFalse(marker.exists())
         self.assertEqual(set(json.loads(run.stdout)["scope"]), {"job.sql", "sqlglot.py"})
@@ -162,7 +162,7 @@ class PipelineCli(unittest.TestCase):
         self.assertNotIn("private-literal", run.stdout + run.stderr)
         self.assertNotIn("never_enter_graph", run.stdout + run.stderr)
         (self.project / "job.sql").write_text("select 'broken-private-literal")
-        run = self.scan("--exclude-stdin", exclude="excluded.sql\0")
+        run = self.scan_lineage("--exclude-stdin", exclude="excluded.sql\0")
         self.assertEqual(run.returncode, 4)
         self.assertNotIn("broken-private-literal", run.stdout + run.stderr)
 

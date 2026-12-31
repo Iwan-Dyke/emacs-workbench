@@ -43,7 +43,7 @@ test("cross-file paths use the real Chiasmus graph engine", async () => {
 });
 // Exercise the actual files with Chiasmus. A unique local helper name can
 // attract unrelated method calls in another file.
-async function workbenchLinks(paths) {
+async function workbenchLinks(paths, callee) {
   const inputs = paths.map(path => ({
     path, content: readFileSync(join(import.meta.dirname, path), "utf8")
   }));
@@ -53,9 +53,22 @@ async function workbenchLinks(paths) {
     assert.ok(nodes.some(node => node[0] === file), paths[file]);
     assert.ok(edges.some(([a]) => nodes[a][0] === file), paths[file]);
   }
-  return new Set(edges.map(([a, b]) => [nodes[a][0], nodes[b][0]])
+  return new Set(edges.filter(([, b]) => !callee || nodes[b][2] === callee)
+    .map(([a, b]) => [nodes[a][0], nodes[b][0]])
     .filter(([a, b]) => a !== b).map(([a, b]) => paths[a] + " → " + paths[b]));
 }
+test("Data Flow helpers neither attract unrelated calls nor hide the Slides scanner", async () => {
+  const frames = "lineage/frames.py", queries = "lineage/queries.py", bridge = "../knot_bridge.py";
+  const trial = "../../test/test-data-flow.py", reader = "lineage/read.py";
+  const links = await workbenchLinks([frames, queries, bridge, trial, reader]);
+  assert.ok(links.has(frames + " → " + queries));
+  assert.ok(links.has(trial + " → " + reader));
+  assert.ok(!links.has(queries + " → " + frames));  // dataclasses.field
+  assert.ok(!links.has(bridge + " → " + frames));   // dict.values
+  assert.ok(!links.has(bridge + " → " + trial));    // client.snapshot
+  const slides = "../slide_library.py", tests = "../../test/test-slide-library.py";
+  assert.ok((await workbenchLinks([trial, slides, tests], "scan")).has(tests + " → " + slides));
+});
 test("collection methods do not link the Workbench graph and KNOT Questions adapters", async () => {
   assert.deepEqual(await workbenchLinks(["graph.mjs", "../knot_questions.cjs"]), new Set());
 });

@@ -24,7 +24,7 @@ def string(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
-def field(frame, name):
+def field_sources(frame, name):
     if name in frame.fields:
         return frame.fields[name]
     if not frame.fields and len(frame.inputs) == 1 and not frame.partial:
@@ -33,15 +33,15 @@ def field(frame, name):
             return {(table, name)}
 
 
-def values(frame, expr):
+def expression_sources(frame, expr):
     if isinstance(expr, ast.BinOp):
-        a, b = values(frame, expr.left), values(frame, expr.right)
+        a, b = expression_sources(frame, expr.left), expression_sources(frame, expr.right)
         if a is not None and b is not None:
             return a | b
     if isinstance(expr, ast.Constant) and isinstance(expr.value, (int, float)):
         return set()
     if isinstance(expr, ast.Call) and path(expr.func) in ("col", "F.col", "functions.col"):
-        return field(frame, identifier(string(argument(expr, "col"))))
+        return field_sources(frame, identifier(string(argument(expr, "col"))))
 
 
 def select(frame, args):
@@ -49,10 +49,10 @@ def select(frame, args):
     for column in args:
         name = identifier(string(column))
         if name:
-            refs = field(frame, name)
+            refs = field_sources(frame, name)
         elif isinstance(column, ast.Call) and isinstance(column.func, ast.Attribute) and column.func.attr == "alias":
             name = identifier(string(argument(column, "alias")))
-            refs = values(frame, column.func.value)
+            refs = expression_sources(frame, column.func.value)
         else:
             refs = None
         if name in fields:
