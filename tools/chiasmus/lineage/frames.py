@@ -143,7 +143,27 @@ def writer(call):
         return obj, name
 
 
-def managed_output(fn, env, prefixes):
+def bind_frame(stmt, env, managed):
+    """Both kinds of job replace a binding, even when the new value is unknown."""
+    if stmt.value is None:  # A bare annotation leaves the existing value intact.
+        return
+    frame = expression(stmt.value, env, managed)
+    targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+    for target in targets:
+        if isinstance(target, ast.Name):
+            env[target.id] = frame
+        else:
+            # Destructuring cannot safely assign the same frame to each target.
+            invalidate_bindings(target, env)
+
+
+def invalidate_bindings(stmt, env):
+    for obj in ast.walk(stmt):
+        if isinstance(obj, ast.Name) and isinstance(obj.ctx, (ast.Store, ast.Del)):
+            env[obj.id] = None
+
+
+def managed_output(fn, env, prefixes, parameters):
     for decorator in fn.decorator_list:
         tag = decorator.func if isinstance(decorator, ast.Call) else decorator
         owner, _, kind = path(tag).rpartition(".")
@@ -155,13 +175,15 @@ def managed_output(fn, env, prefixes):
             yield None
             return
         local = env.copy()
+        for name_arg in parameters:
+            local.pop(name_arg, None)
         frame = None
         for stmt in fn.body:
             if isinstance(stmt, ast.Return):
                 frame = expression(stmt.value, local, True)
                 break
-            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
-                local[stmt.targets[0].id] = expression(stmt.value, local, True)
+            if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                bind_frame(stmt, local, True)
             elif not isinstance(stmt, ast.Expr):
                 break
         yield Output(name, "DLT Python", fn.decorator_list[0].lineno, fn.end_lineno,
@@ -169,52 +191,66 @@ def managed_output(fn, env, prefixes):
         return
 
 
-def statements(body, prefixes):
-    """Keep data-frame bindings local to a job. Never evaluate a function."""
-    env = {}
-    for stmt in body:
-        if isinstance(stmt, ast.Import):
-            prefixes.update(n.asname or n.name for n in stmt.names if n.name == "dlt")
-        if isinstance(stmt, ast.ImportFrom) and stmt.module == "pyspark":
-            prefixes.update(n.asname or n.name for n in stmt.names if n.name == "pipelines")
-        if isinstance(stmt, ast.FunctionDef):
-            managed = list(managed_output(stmt, env, prefixes))
-            if managed:
-                yield from managed
+def python_output(stmt, env):
+    call = stmt.value
+    if sink := writer(call):
+        frame = expression(sink[0], env, False)
+        if not sink[1] or not frame:
+            yield None
+            return
+        if call.func.attr == "insertInto":
+            # Spark matches by position. Other writes can still use the names.
+            frame = replace(frame, fields={}, partial=True)
+        yield Output(sink[1], "Python", frame.start or stmt.lineno, stmt.end_lineno, frame)
+    elif isinstance(call, ast.Call) and path(call.func) == "spark.sql":
+        query = sql(call, False)
+        if not query:
+            yield None
+        elif query.name:
+            yield replace(query, line=stmt.lineno, end=stmt.end_lineno)
+
+
+class PythonScope:
+    """Syntactic bindings for one file in saved cell order, never a live notebook."""
+
+    def __init__(self, prefixes=None):
+        self.env = {}
+        self.prefixes = {"dlt", "dp", "sdp"} if prefixes is None else prefixes
+
+    def read_cell(self, text, offset):
+        tree = ast.parse(text)
+        ast.increment_lineno(tree, offset)
+        yield from self.read_statements(tree.body)
+
+    def bind_imports(self, stmt):
+        module = getattr(stmt, "module", None)
+        for item in stmt.names:
+            name = item.asname or item.name.split(".")[0]
+            if (module, item.name) in ((None, "dlt"), ("pyspark", "pipelines")):
+                self.prefixes.add(name)
+                self.env.pop(name, None)
             else:
-                yield from statements(stmt.body, prefixes.copy())
-        elif isinstance(stmt, ast.Return):
-            break
-        elif isinstance(stmt, (ast.Assign, ast.Expr)):
-            call = stmt.value
-            if sink := writer(call):
-                frame = expression(sink[0], env, False)
-                if sink[1] and frame:
-                    if call.func.attr == "insertInto":
-                        # Spark matches by position. Other writes can still use the names.
-                        frame = replace(frame, fields={}, partial=True)
-                    yield Output(sink[1], "Python", frame.start or stmt.lineno, stmt.end_lineno, frame)
+                self.env[name] = None
+
+    def read_statements(self, body):
+        for stmt in body:
+            if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                self.bind_imports(stmt)
+            elif isinstance(stmt, ast.FunctionDef):
+                prefixes = self.prefixes.difference(self.env)
+                parameters = {a.arg for a in ast.iter_child_nodes(stmt.args) if isinstance(a, ast.arg)}
+                managed = list(managed_output(stmt, self.env, prefixes, parameters))
+                if managed:
+                    yield from managed
                 else:
-                    yield None
-            elif isinstance(call, ast.Call) and path(call.func) == "spark.sql":
-                query = sql(call, False)
-                if not query:
-                    yield None
-                elif query.name:
-                    yield replace(query, line=stmt.lineno, end=stmt.end_lineno)
-            if isinstance(stmt, ast.Assign):
-                frame = expression(call, env, False)
-                for target in stmt.targets:
-                    if isinstance(target, ast.Name):
-                        env[target.id] = frame
-        elif isinstance(stmt, (ast.If, ast.Try, ast.For, ast.While, ast.With)):
-            # Do not carry a pre-branch variable through a possible reassignment.
-            for obj in ast.walk(stmt):
-                if isinstance(obj, ast.Name) and isinstance(obj.ctx, ast.Store):
-                    env.pop(obj.id, None)
-
-
-def read_python(text, offset=0):
-    tree = ast.parse(text)
-    ast.increment_lineno(tree, offset)
-    yield from statements(tree.body, {"dlt", "dp", "sdp"})
+                    yield from PythonScope(prefixes - parameters).read_statements(stmt.body)
+                self.env[stmt.name] = None
+            elif isinstance(stmt, ast.Return):
+                break
+            elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Expr)):
+                yield from python_output(stmt, self.env)
+                if not isinstance(stmt, ast.Expr):
+                    bind_frame(stmt, self.env, False)
+            else:
+                # Don't carry a stale frame through a possible reassignment.
+                invalidate_bindings(stmt, self.env)

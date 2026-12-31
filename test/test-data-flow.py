@@ -92,6 +92,32 @@ spark.sql("CREATE VIEW sales AS SELECT cost FROM mart.totals")
                                                  ("mart.totals.cost", "sales.cost")})
         self.assertEqual(data["datasets"]["nodes"][0][1:], [3, "staged", "definition", 4])
 
+    def test_annotated_bindings_are_shared_by_jobs_and_managed_functions(self):
+        data = lineage_snapshot(**{"job.py": """x = spark.table("old")
+x: DataFrame = spark.table("new")
+x: DataFrame
+x.select("amount").write.saveAsTable("total")
+@dlt.table
+def managed():
+    x: DataFrame = spark.table("local")
+    x: DataFrame
+    return x.select("amount")
+x.write.saveAsTable("archive")"""})
+        self.assertEqual(edges(data), {("new", "total"), ("local", "managed"), ("new", "archive")})
+        self.assertEqual(edges(data, "columns"), {("new.amount", "total.amount"),
+                                                 ("local.amount", "managed.amount")})
+        self.assertEqual(data["partial"], 0)
+
+    def test_unknown_replacements_invalidate_the_old_binding(self):
+        for update in ("x: DataFrame = lookup()", "x = lookup()", "x, y = lookup()",
+                       "x += unknown", "del x", "if cond: x = lookup()"):
+            with self.subTest(update=update):
+                data = lineage_snapshot(**{"job.py": f"""x = spark.table("old")
+{update}
+x.write.saveAsTable("total")"""})
+                self.assertFalse(edges(data))
+                self.assertGreater(data["partial"], 0)
+
     def test_spark_alias_resolves_the_qualifier_only_on_its_own_frame(self):
         data = lineage_snapshot(**{
             "source.sql": "CREATE VIEW orders AS SELECT price AS amount FROM raw",
@@ -136,6 +162,78 @@ def joined():
 """})
         self.assertEqual(edges(data), {("customers", "prep"), ("prep", "joined")})
         self.assertEqual([row[1] for row in data["datasets"]["nodes"][:2]], [6, 8])
+
+    def test_notebook_cells_share_frames_and_pipeline_aliases_in_source_order(self):
+        data = lineage_snapshot(**{"job.py": """# Databricks notebook source
+from pyspark import pipelines as pipes
+raw = spark.table("orders")
+# COMMAND ----------
+# MAGIC %sql
+# MAGIC CREATE VIEW dashboard AS SELECT id FROM totals
+# COMMAND ----------
+# MAGIC %md
+# MAGIC raw = spark.table("ignored")
+# COMMAND ----------
+raw.select("id").write.saveAsTable("prep")
+# COMMAND ----------
+@pipes.materialized_view
+def totals():
+    return spark.table("prep").select("id")
+"""})
+        self.assertEqual(edges(data), {("orders", "prep"), ("prep", "totals"), ("totals", "dashboard")})
+        self.assertEqual(data["datasets"]["nodes"][1:3], [
+            [0, 3, "prep", "definition", 11], [0, 13, "totals", "definition", 15]])
+        self.assertEqual(data["partial"], 0)
+
+    def test_python_magic_and_file_and_function_scope(self):
+        data = lineage_snapshot(**{"a.sql": """-- Databricks notebook source
+-- MAGIC %python
+-- MAGIC import dlt as pipeline
+-- MAGIC raw = spark.table("orders")
+-- COMMAND ----------
+-- MAGIC %python
+-- MAGIC def nested():
+-- MAGIC     raw = spark.table("other")
+-- MAGIC     raw.write.saveAsTable("other_archive")
+-- MAGIC raw.write.saveAsTable("archive")
+""", "b.py": """raw.write.saveAsTable("leak")
+@pipeline.table
+def ignored():
+    return spark.table("elsewhere")
+"""})
+        self.assertEqual(edges(data), {("orders", "archive"), ("other", "other_archive")})
+        self.assertEqual(data["partial"], 1)
+
+    def test_notebook_names_can_be_shadowed_and_imported_again(self):
+        data = lineage_snapshot(**{"job.py": """# Databricks notebook source
+import dlt as pipeline
+raw = spark.table("global_orders")
+# COMMAND ----------
+@pipeline.table
+def local(raw):
+    return raw.select("price")
+pipeline = other
+@pipeline.table
+def ignored():
+    return raw
+import dlt as pipeline
+@pipeline.table
+def archived():
+    return raw
+"""})
+        self.assertEqual(edges(data), {("global_orders", "archived")})
+        self.assertEqual(data["partial"], 1)
+
+    def test_failed_python_cell_discards_stale_bindings_only_in_its_file(self):
+        data = lineage_snapshot(**{"a.py": """# Databricks notebook source
+raw = spark.table("old")
+# COMMAND ----------
+raw = bad(
+# COMMAND ----------
+raw.write.saveAsTable("stale")
+""", "b.py": "spark.table('clean').write.saveAsTable('fresh')"})
+        self.assertEqual(edges(data), {("clean", "fresh")})
+        self.assertEqual(data["partial"], 2)
 
     def test_multiple_writers_and_dynamic_names_are_possible_only(self):
         data = lineage_snapshot(**{"a.sql": """CREATE TABLE temp AS SELECT id FROM a;

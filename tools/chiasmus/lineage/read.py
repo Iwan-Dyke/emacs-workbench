@@ -17,7 +17,7 @@ try:
 except ImportError:
     sys.exit(3)
 
-from frames import read_python
+from frames import PythonScope
 from queries import read_sql
 
 
@@ -78,9 +78,10 @@ def assemble(inputs, skipped):
         return refs[pair]
 
     for file, item in enumerate(inputs):
+        python = PythonScope()
         for text, sql, offset in cells(item["content"], item["path"].endswith(".sql")):
             try:
-                for result in (read_sql if sql else read_python)(text, offset):
+                for result in (read_sql if sql else python.read_cell)(text, offset):
                     if not result:
                         partial += 1
                         continue
@@ -91,6 +92,8 @@ def assemble(inputs, skipped):
                     partial += int(result.flow.partial)
             except (SqlglotError, SyntaxError, ValueError, RecursionError):
                 partial += 1
+                if not sql:
+                    python = PythonScope()  # A malformed cell may have rebound any name.
 
     sources = {}
     for target, flow in outputs.items():
