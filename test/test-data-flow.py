@@ -32,11 +32,36 @@ class PipelineReader(unittest.TestCase):
         WITH t AS (SELECT gross, tax, id FROM billing.sales WHERE currency = 'a;b'),
              unused AS (SELECT id FROM old_sales)
         SELECT t.gross - t.tax AS net FROM t JOIN regions AS r ON t.id=r.id;
-        INSERT INTO report SELECT SUM(net) AS total FROM fees;"""})
+        INSERT INTO report BY NAME SELECT SUM(net) AS total FROM fees;"""})
         self.assertEqual(edges(data), {("billing.sales", "fees"), ("regions", "fees"), ("fees", "report")})
         self.assertEqual(edges(data, "columns"), {("billing.sales.gross", "fees.net"),
                                                  ("billing.sales.tax", "fees.net"),
                                                  ("fees.net", "report.total")})
+        self.assertEqual(data["partial"], 0)
+
+    def test_insert_keeps_the_nearest_cte_even_with_a_conflicting_view(self):
+        prefix = "WITH Prep AS (SELECT amount FROM raw_orders) "
+        for query in (prefix + "INSERT INTO sales SELECT amount FROM prep",
+                      "INSERT INTO sales " + prefix + "SELECT amount FROM prep",
+                      prefix + "INSERT INTO sales WITH prep AS (SELECT amount FROM refunds) "
+                               "SELECT amount FROM prep"):
+            with self.subTest(query=query):
+                data = lineage_snapshot(**{"other.sql": "CREATE VIEW prep AS SELECT amount FROM other_orders",
+                                           "job.sql": query})
+                source = "refunds" if "refunds" in query else "raw_orders"
+                self.assertEqual(edges(data), {("other_orders", "prep"), (source, "sales")})
+                self.assertFalse(edges(data, "columns") & {("prep.amount", "sales.amount")})
+
+    def test_insert_needs_name_evidence_for_destination_fields(self):
+        for prefix in ("INSERT INTO ledger", "INSERT OVERWRITE TABLE ledger", "INSERT INTO ledger(a)"):
+            with self.subTest(prefix=prefix):
+                data = lineage_snapshot(**{"a.sql": prefix + " SELECT amount AS gross FROM orders"})
+                self.assertEqual(edges(data), {("orders", "ledger")})
+                self.assertFalse(data["columns"]["nodes"])
+                self.assertEqual(data["partial"], 1)
+        data = lineage_snapshot(**{"a.sql": """WITH prep AS (SELECT price AS amount FROM raw)
+            INSERT INTO ledger BY NAME SELECT amount AS gross FROM prep"""})
+        self.assertEqual(edges(data, "columns"), {("raw.price", "ledger.gross")})
         self.assertEqual(data["partial"], 0)
 
     def test_legacy_live_modern_stream_and_lakeflow_alias(self):

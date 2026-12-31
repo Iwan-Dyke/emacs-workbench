@@ -6,6 +6,7 @@ from sqlglot import exp, parse_one, tokenize
 from sqlglot.errors import SqlglotError
 from sqlglot.lineage import lineage
 from sqlglot.optimizer.eliminate_ctes import eliminate_ctes
+from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from sqlglot.optimizer.scope import traverse_scope
 from sqlglot.tokens import TokenType
 
@@ -44,7 +45,7 @@ def table_name(table, live):
     return ".".join(parts)
 
 
-def projection(query, live):
+def projection(query, live, named):
     """Keep value lineage separate from table reads for filters and joins."""
     for stream in list(query.find_all(exp.Stream)):
         # STREAM(LIVE.x) wraps a table in both Stream and Subquery.
@@ -58,6 +59,7 @@ def projection(query, live):
         stream.replace(relation)
     flow = Flow()
     if query.find(exp.CTE):
+        normalize_identifiers(query, dialect="databricks")
         eliminate_ctes(query)
     for scope in traverse_scope(query):
         for _, source in scope.selected_sources.values():
@@ -65,7 +67,7 @@ def projection(query, live):
                 flow.inputs.add(table_name(source, live))
     if None in flow.inputs:
         flow.partial = True
-    if query.is_star or len(query.selects) > 256:
+    if not named or query.is_star or len(query.selects) > 256:
         flow.partial = True
         return flow
     names = [identifier(expr.output_name) for expr in query.selects]
@@ -128,25 +130,31 @@ def read_sql(text, offset=0, managed=False):
         try:
             stmt = parse_one(source, read="databricks")
             name = None
+            named = True
             if isinstance(stmt, (exp.Create, exp.Insert)) and isinstance(stmt.expression, exp.Query):
                 if isinstance(stmt, exp.Create) and stmt.kind not in ("VIEW", "TABLE"):
                     raise ValueError
                 target = stmt.this
                 if isinstance(target, exp.Schema):
+                    named = False  # An explicit target list may rename fields by position.
                     target = target.this
+                elif isinstance(stmt, exp.Insert):
+                    named = stmt.args.get("by_name")
                 name = table_name(target, live or managed)
                 if not name:
                     raise ValueError
                 query = stmt.expression
+                # WITH before INSERT belongs to the statement. A second WITH
+                # belongs to the inner query and can shadow the outer names.
+                if outer := stmt.args.get("with_"):
+                    if query.args.get("with_"):
+                        query = exp.select("*").from_(query.subquery())
+                    query.set("with_", outer)
             elif isinstance(stmt, exp.Query):
                 query = stmt
             else:
                 raise ValueError
-            flow = projection(query, live or managed)
-            # INSERT INTO x(a,b) can rename the projected columns by position.
-            if isinstance(stmt.this, exp.Schema):
-                flow.fields.clear()
-                flow.partial = True
+            flow = projection(query, live or managed, named)
             yield Output(name, "DLT SQL" if live or managed else "SQL", begin + offset, end + offset, flow)
         except (SqlglotError, ValueError, KeyError, RecursionError):
             yield None
