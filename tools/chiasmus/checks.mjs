@@ -162,6 +162,16 @@ test("folder scans distinguish Git, empty, unsupported and untracked inputs", t 
   fails(72, "--source=notes.txt");
 });
 
+test("tracked scans use the parser's case-insensitive extensions and retain exact paths", t => {
+  const cwd = scratch(t);
+  writeFileSync(join(cwd, "Read.Py"), "def build(): return 1\n");
+  writeFileSync(join(cwd, "private.PY"), "def hidden(): pass\n");
+  track(cwd);
+  const result = trace(cwd, "--explore", "--source=Read.Py");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).scope, ["Read.Py"]);
+});
+
 test("CLI includes source evidence, candidate tests and scope", t => {
   const result = trace(scratch(t),"--from","preview","excerpt","command.el","view.el");
   assert.equal(result.status,0,result.stderr);

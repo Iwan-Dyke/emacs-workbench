@@ -82,7 +82,7 @@ def assemble(inputs, skipped):
 
     for file, item in enumerate(inputs):
         python = PythonScope()
-        for text, sql, offset in cells(item["content"], item["path"].endswith(".sql")):
+        for text, sql, offset in cells(item["content"], item["path"].lower().endswith(".sql")):
             if text is None:
                 python = PythonScope()
                 partial += 1

@@ -35,7 +35,7 @@ function tracked(source, data) {
   try {
     const paths = execFileSync("git", [
       "-c", "core.fsmonitor=false", "ls-files", "--cached", "-z", "--",
-      ...extensions.map(ext => "*." + ext),
+      ...extensions.map(ext => ":(icase)*." + ext),
       ...(extensions.includes("go") ? ["go.mod", "*/go.mod"] : [])
     ], { encoding: "utf8", maxBuffer: 4_000_000, timeout: 5000, stdio: ["ignore","pipe","pipe"] });
     return paths.split("\0").filter(Boolean);

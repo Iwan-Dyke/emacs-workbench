@@ -303,6 +303,19 @@ class PipelineCli(unittest.TestCase):
         self.assertNotIn(("priced_lines.net_amount", "order_counts.orders"), columns)
         self.assertEqual(model["datasets"]["nodes"][0][1], 2)
 
+    def test_mixed_case_extensions_keep_saved_paths_and_query_lines(self):
+        (self.project / "Stage.Py").write_text('spark.table("raw").createOrReplaceTempView("stage")')
+        (self.project / "Final.SQL").write_bytes(
+            b"\xef\xbb\xbf-- export\r\nCREATE VIEW final_sales AS SELECT id FROM stage;\r\n")
+        (self.project / "private.SQL").write_text("SELECT id FROM secret")
+        run = self.scan_lineage("--source", "Final.SQL")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        model = json.loads(run.stdout)
+        self.assertEqual(set(model["scope"]), {"Stage.Py", "Final.SQL"})
+        self.assertEqual(edges(model), {("raw", "stage"), ("stage", "final_sales")})
+        self.assertIn([model["scope"].index("Final.SQL"), 2, "final_sales", "definition", 2],
+                      model["datasets"]["nodes"])
+
     def test_exclusions_and_no_project_execution_or_private_diagnostics(self):
         marker = self.project / "marker"
         (self.project / "sqlglot.py").write_text(f"open({str(marker)!r}, 'w').close()")

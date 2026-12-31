@@ -143,6 +143,26 @@
         (workbench/chiasmus-data)
         (should (equal scan '("--explore")))))))
 
+(ert-deftest chiasmus-data/sql-code-round-trip-keeps-editor-location ()
+  (with-temp-buffer
+    (let ((workbench-chiasmus--anchor '(:file "sales.SQL" :line 10))
+          (workbench-chiasmus--data t)
+          (workbench-chiasmus--source-only t)
+          (workbench-chiasmus--policy workbench-context-exclude-regexp)
+          calls)
+      (cl-letf (((symbol-function 'workbench-chiasmus--require-owner) #'ignore)
+                ((symbol-function 'workbench-trace-source-run)
+                 (lambda (_scope file command _callback) (push (cons file command) calls))))
+        (workbench/chiasmus-data)
+        (should (equal (car calls) '(nil "--explore")))
+        (should-error (workbench/chiasmus-languages) :type 'user-error)
+        (workbench/chiasmus-data)
+        (should (equal (car calls) '("sales.SQL" "--lineage")))
+        (workbench-chiasmus--result
+         0 (string-replace "sales.sql" "sales.SQL" (workbench-test-data-json)) nil)
+        (workbench/chiasmus-here)
+        (should (equal "report" (plist-get (plist-get workbench-chiasmus--page :target) :name)))))))
+
 (ert-deftest chiasmus-data/enter-back-follow-and-refresh-restore-the-exact-dataset ()
   (with-temp-buffer
     (let* ((page (workbench-test-data-page))
