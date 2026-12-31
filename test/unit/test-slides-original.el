@@ -53,6 +53,26 @@
         (should (= workbench-slides--index 1))
         (should-not (plist-get workbench-slides--deck :original))))))
 
+(ert-deftest slides-original/overlapping-export-names-do-not-borrow-another-deck ()
+  (workbench-test-with-slide-source
+    (let ((other (expand-file-name "Brief-export.pptx" root)))
+      (with-temp-file other (insert "Other"))
+      (with-temp-file pdf (insert "Shared"))
+      ;; Brief-export.pdf could belong to either source.
+      (should-not (workbench-slides--companion file))
+      (should-not (workbench-slides--companion other))
+      ;; A source-specific name always belongs to the named source.
+      (let ((exact (concat file ".pdf"))
+            (overlap (concat file ".org")))
+        (with-temp-file overlap (insert "Other source"))
+        (with-temp-file exact (insert "Named"))
+        (should (equal exact (plist-get (workbench-slides--companion file) :path)))
+        (should-not (workbench-slides--companion overlap))
+        (delete-file exact))
+      (make-directory png)
+      (should (equal png (plist-get (workbench-slides--companion file) :path)))
+      (should-not (workbench-slides--companion other)))))
+
 (ert-deftest slides-original/ambiguity-links-and-terminal-use-the-public-source ()
   (workbench-test-with-slide-source
     (with-temp-file pdf (insert "saved"))

@@ -103,16 +103,11 @@ def revision(path, attrs):
     return hashlib.blake2s(path.encode() + repr(stamp).encode(), digest_size=16).hexdigest()
 
 
-def without_companions(rows):
-    """Show a source and its fresh, uniquely named PDF as one library entry."""
-    sources = {}
-    for row in rows:
-        stem, ext = os.path.splitext(row["path"])
-        if ext.lower() in TEXT or ext.lower() in (".pptx", ".ppsx"):
-            for pdf in (stem + ".pdf", stem + "-export.pdf", row["path"] + ".pdf"):
-                sources[pdf] = None if pdf in sources else row["modified"]
-    return [row for row in rows if sources.get(row["path"]) is None
-            or sources[row["path"]] > row["modified"]]
+def companion_pdfs(rows, owners):
+    """Fold only a fresh PDF with exactly one owner in the visible library."""
+    modified = {r["path"]: r["modified"] for r in rows}
+    return {pdf for pdf, source in owners.items()
+            if source in modified and pdf in modified and modified[source] <= modified[pdf]}
 
 
 def export_revision(folder):
@@ -131,7 +126,7 @@ def export_revision(folder):
 def scan(roots, *, probe=True, probes=(), known=None, unmarked=False, selected=None):
     # Keep the first matching root for nested and overlapping collections.
     seen, rows, unavailable = set(), [], 0
-    directories, decisions = [], []
+    directories, decisions, owners = [], [], {}
     prior = {s[1:]: s[0] == "+" for s in probes}
     signature = hashlib.blake2s()
     signature.update(b"all" if unmarked else b"decks")
@@ -139,6 +134,11 @@ def scan(roots, *, probe=True, probes=(), known=None, unmarked=False, selected=N
     export = None
 
     def finish(limited):
+        # Keep PDFs visible if there were too many names to check ownership.
+        hidden = (companion_pdfs(rows, owners)
+                  if not unmarked and not limited and len(owners) < 2 * MAX_FILES else set())
+        for pdf in sorted(hidden):
+            signature.update(b"\0" + os.fsencode(pdf))
         result = dict(unavailable=unavailable, limited=limited, directories=directories,
                       signature=signature.hexdigest())
         if export:
@@ -148,7 +148,7 @@ def scan(roots, *, probe=True, probes=(), known=None, unmarked=False, selected=N
         if result["signature"] == known:
             result["unchanged"] = True
         else:
-            result["rows"] = rows if unmarked else without_companions(rows)
+            result["rows"] = [row for row in rows if row["path"] not in hidden]
         return result
 
     for root in roots:
@@ -173,14 +173,21 @@ def scan(roots, *, probe=True, probes=(), known=None, unmarked=False, selected=N
                         if name.startswith((".", "~$")):
                             continue
                         try:
+                            stem, ext = os.path.splitext(name)
+                            ext = ext.lower()
+                            # The viewer checks names, even when a sibling is
+                            # an unmarked note. Never return that note's path.
+                            if (not unmarked and len(owners) < 2 * MAX_FILES
+                                    and (ext in TEXT or ext in (".pptx", ".ppsx"))):
+                                for suffix in (".pdf", "-export.pdf"):
+                                    pdf = os.path.join(folder, stem + suffix)
+                                    owners[pdf] = None if pdf in owners else entry.path
                             if entry.is_symlink():
                                 continue
                             if entry.is_dir(follow_symlinks=False):
                                 if name not in IGNORE:
                                     todo.append(entry.path)
                                 continue
-                            stem, ext = os.path.splitext(name)
-                            ext = ext.lower()
                             named = DECK_NAME.search(stem)
                             if ext == ".pdf":
                                 if not (named or unmarked or stem.lower().endswith("-export")):

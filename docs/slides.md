@@ -77,7 +77,11 @@ its visible page count. For a PNG folder, every page must be current.
 Keep notes, hidden pages and incremental click steps out of exports. Names,
 timestamps and counts cannot verify what an image depicts or whether a
 dependency changed. Check the exported content before presenting.
-When several sources share a stem, use the full filename plus `.pdf`.
+When several sources could own the same PDF, use the full filename plus
+`.pdf`. For example, `Talk-export.pdf` could belong to either `Talk.md` or
+`Talk-export.pptx`. Slides keeps that PDF separate. Use `Talk.md.pdf` to
+pair it with the Markdown deck. Ordinary notes with matching names also
+count when checking for ambiguity.
 An older, incomplete or unreadable export falls back to the local preview.
 Press `?` to see why. `o` works for other filenames, imports with extra pages
 and standalone PDF or PNG presentations.

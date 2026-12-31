@@ -229,6 +229,24 @@ class Slides(unittest.TestCase):
         (self.root / "Talk.slides.pdf").write_text("newer")
         self.assertFalse(library.scan([str(self.root)], known=normal["signature"]).get("unchanged"))
 
+    def test_hidden_source_clashes_reveal_a_pdf_even_on_a_quiet_scan(self):
+        roots = [str(self.root)]
+        (self.root / "Talk.pptx").write_bytes(b"PowerPoint")
+        pdf = self.root / "Talk-export.pdf"
+        pdf.write_bytes(b"Shared")
+        old = library.scan(roots)
+        self.assertEqual(len(old["rows"]), 1)
+        for name in ("Talk.md", "Talk-export.ORG"):
+            note = self.root / name
+            note.write_text("Ordinary project note")
+            for probe in (True, False):
+                result = library.scan(roots, known=old["signature"], probe=probe)
+                self.assertCountEqual([Path(r["path"]).name for r in result["rows"]],
+                                      ["Talk.pptx", pdf.name])
+                self.assertNotIn(name, json.dumps(result))
+            note.unlink()
+            self.assertEqual(len(library.scan(roots, known=result["signature"])["rows"]), 1)
+
     def test_probes_skip_offline_files_and_refuse_replacements_before_reading(self):
         source = self.root / "outline.org"
         source.write_text("* Original")

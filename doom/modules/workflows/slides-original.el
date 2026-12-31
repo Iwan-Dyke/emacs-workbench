@@ -10,15 +10,22 @@
 (defun workbench-slides--pdf-p (file)
   (equal "pdf" (downcase (or (file-name-extension file) ""))))
 
-(defun workbench-slides--unique-stem-p (stem)
-  "Only one source may claim a shared export, including mixed-case extensions."
-  (let ((directory (file-name-directory stem))
-        (pattern (concat "\\`" (regexp-quote (file-name-nondirectory stem)) "\\.[^.]+\\'")))
-    (length= (seq-filter (lambda (name)
-                           (member (downcase (file-name-extension name))
-                                   '("md" "markdown" "org" "pptx" "ppsx")))
-                         (directory-files directory nil pattern t))
-             1)))
+(defun workbench-slides--unambiguous-export-p (path)
+  "Check the possible owners of a shared local export at PATH.
+Brief-export.pdf may be the export of Brief or of Brief-export.
+A full source name plus .pdf always belongs to that specific source."
+  (let* ((pdf (workbench-slides--pdf-p path))
+         (base (if pdf (file-name-sans-extension path) path))
+         (name (file-name-nondirectory base))
+         (short (string-remove-suffix "-export" name))
+         (sources '("md" "markdown" "org" "pptx" "ppsx"))
+         (names (if pdf (list name short) (list short)))
+         (pattern (concat "\\`" (regexp-opt names) "[.][^.]+\\'")))
+    (and (not (and pdf (member (downcase (or (file-name-extension base) "")) sources)
+                   (file-exists-p base)))
+         (length= (seq-filter (lambda (file) (member (downcase (file-name-extension file)) sources))
+                              (directory-files (file-name-directory path) nil pattern t))
+                  1))))
 
 (defun workbench-slides--companion (file)
   "Find a local export next to FILE, without opening documents or running code.
@@ -33,14 +40,11 @@ The worker verifies freshness, page count and file type before adoption."
            (pdf (concat stem ".pdf"))
            (named (concat file ".pdf"))
            (paths (list named (concat base ".pdf") base pdf))
-           (unique 'unknown) found)
+           found)
       (dolist (path paths)
         (when-let* ((attrs (file-attributes path))
                     ((eq (file-attribute-type attrs) (equal path base)))
-                    ((or (equal path named)
-                         (if (eq unique 'unknown)
-                             (setq unique (workbench-slides--unique-stem-p stem))
-                           unique)))
+                    ((or (equal path named) (workbench-slides--unambiguous-export-p path)))
                     (revision (workbench-slides--revision attrs))
                     ((or (not found) (> (aref revision 3) (aref (plist-get found :revision) 3)))))
           (setq found (list :path path :revision revision))))
