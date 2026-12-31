@@ -266,7 +266,7 @@
         (initial '(:key "WB-2" :full t :comment-state unavailable))
         (page (test-delivery-api--comments 0 2 '(2 1))))
     (puthash "comment" page fields)
-    (dolist (ids '((7 7) (7 "7") (1 nil) (["invalid"] ["invalid"])))
+    (dolist (ids '((7 7) (7 "7") (1 nil) (1 "") (["invalid"] ["invalid"])))
       (cl-mapc (lambda (entry id) (puthash "id" id entry)) (gethash "comments" page) ids)
       (dolist (full '(nil t))
         (let ((issue (workbench-delivery--comments fields full)))
@@ -286,8 +286,11 @@
            (first (workbench-delivery--comment-page initial recent 0)))
       (puthash "id" 2 (aref (gethash "comments" earlier) 0))
       (should (plist-get (workbench-delivery--comment-page first earlier 1) :comment-error)))
-    (seq-doseq (entry (gethash "comments" page)) (remhash "id" entry))
-    (should (eq 'verified (plist-get (workbench-delivery--comments fields) :comment-state)))))
+    ;; jira-cli returns an empty string on search and omits the same ID on view.
+    (dolist (empty '(nil ""))
+      (seq-doseq (entry (gethash "comments" page))
+        (if empty (puthash "id" empty entry) (remhash "id" entry)))
+      (should (eq 'verified (plist-get (workbench-delivery--comments fields) :comment-state))))))
 
 (ert-deftest delivery-api/reopening-after-cancel-only-resumes-missing-comments ()
   (test-delivery-api--work

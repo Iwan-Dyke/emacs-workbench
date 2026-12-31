@@ -155,7 +155,9 @@ Keep paragraph, list and heading boundaries. Never execute embedded content."
   "Accept a complete CLI result without IDs, or one distinct ID per event."
   (let ((ids (cl-loop for event across events
                       for raw = (workbench-delivery--get event "id")
-                      when raw collect (workbench-delivery--event-id raw))))
+                      ;; jira-cli search encodes an omitted ID as "".
+                      unless (or (null raw) (equal raw ""))
+                      collect (workbench-delivery--event-id raw))))
     (or (null ids)
         (and (not (memq nil ids)) (= (length events) (length (delete-dups ids)))))))
 

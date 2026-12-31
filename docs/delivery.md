@@ -368,7 +368,8 @@ asks for the newest 50 visible comments. Each `M` requests one older page.
 Gaps, changed totals or duplicate IDs leave the thread marked partial.
 When Jira supplies IDs for comments or status history, Workbench checks
 that each entry in that collection has a distinct ID. For example, `7`
-and `"7"` identify the same event. A complete CLI result can omit IDs.
+and `"7"` identify the same event. A complete CLI result can omit IDs
+or return empty strings for all of them.
 Combining comment pages always requires IDs. Inconsistent history leaves
 time in status unknown.
 Only an explicit empty array with a zero total means no comments.
