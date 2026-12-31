@@ -18,6 +18,7 @@
 (declare-function eww-back-url "eww")
 (declare-function eww-forward-url "eww")
 (declare-function eww-reload "eww")
+(declare-function eww-render "eww")
 (declare-function eww-readable "eww")
 (declare-function eww-toggle-images "eww")
 (declare-function eww-browse-with-external-browser "eww")
@@ -66,7 +67,7 @@
           (with-current-buffer response
             (when (and (not buffer-file-name)
                        (local-variable-p 'url-callback-function)
-                       (eq url-callback-function 'eww-render)
+                       (memq url-callback-function '(eww-render workbench-web--receive))
                        (local-variable-p 'url-callback-arguments)
                        (memq page url-callback-arguments))
               (set-process-sentinel job #'ignore)
@@ -354,7 +355,7 @@
       (setq-local header-line-format '(:eval (workbench-web--toolbar)))
       (force-mode-line-update t))))
 
-(defun workbench-web--record-response (status _url &optional _point page _encoding)
+(defun workbench-web--record-response (status page)
   "Retain only the response code with the EWW history entry for PAGE.
 EWW calls this in the transport buffer, before discarding its headers."
   (when (workbench-web--owned-p page)
@@ -374,8 +375,37 @@ EWW calls this in the transport buffer, before discarding its headers."
                        (cond ((>= code 400) 'error) ((>= code 300) 'warning) (t 'success))))
           (t ""))))
 
+(defun workbench-web--receive (status url point page encode ticket)
+  "Render only the latest request for PAGE's current history entry."
+  (let ((owned (workbench-web--owned-p page)))
+    (if (and owned (eq ticket (plist-get (buffer-local-value 'eww-data page) :workbench-request)))
+        (progn
+          (workbench-web--record-response status page)
+          (eww-render status url point page encode))
+      ;; EWW normally consumes the response buffer. We own it on discard.
+      (kill-buffer (current-buffer))
+      (when (and owned (not point))
+        ;; Back may have saved a Loading placeholder in forward history.
+        ;; Don't issue another request or replace a completed page on reload.
+        (with-current-buffer page
+          (dolist (entry eww-history)
+            (when (eq ticket (plist-get entry :workbench-request))
+              (setf (plist-get entry :text) "Page left before loading finished. Press r to reload."
+                    (plist-get entry :point) 1))))))))
+
+(defun workbench-web--retrieve (retrieve url callback args)
+  "Tag requests for managed EWW history entries, including same-URL reloads."
+  (let ((page (and (eq callback 'eww-render) (nth 2 args))))
+    (if (not (workbench-web--owned-p page))
+        (funcall retrieve url callback args)
+      (let ((ticket (make-symbol "web")))
+        (with-current-buffer page
+          (setq eww-data (plist-put eww-data :workbench-request ticket)))
+        (funcall retrieve url #'workbench-web--receive
+                 (list (car args) (cadr args) page (nth 3 args) ticket))))))
+
 (with-eval-after-load 'eww
-  (advice-add 'eww-render :before #'workbench-web--record-response)
+  (advice-add 'eww-retrieve :around #'workbench-web--retrieve)
   ;; EWW replaces header-line-format even when restoring cached history,
   ;; which does not run eww-after-render-hook.
   (advice-add 'eww-update-header-line-format :after #'workbench-web--page-changed))

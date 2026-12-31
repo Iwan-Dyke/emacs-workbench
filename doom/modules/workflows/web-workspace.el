@@ -261,10 +261,24 @@
 
 (defun workbench-web--open-page (address)
   "Create a Workbench tab without changing ordinary EWW settings."
-  (let ((eww-mode-hook (cons #'workbench-web--style eww-mode-hook)))
-    (workbench-web-browse address))
-  (when (derived-mode-p 'eww-mode)
-    (workbench-web-attach #'workbench/open-web #'workbench-web-close #'workbench-web-leave)))
+  ;; EWW creates the page before starting the connection. Record that
+  ;; precise buffer so an error or C-g never strands a hidden Loading tab.
+  (let* (page attached
+         (eww-mode-hook
+          (cons (lambda ()
+                  (unless page
+                    (setq page (current-buffer))
+                    (workbench-web--style)))
+                eww-mode-hook)))
+    (unwind-protect
+        (progn
+          (workbench-web-browse address)
+          (unless (and (eq page (current-buffer)) (derived-mode-p 'eww-mode))
+            (user-error "Web could not open a new tab"))
+          (workbench-web-attach #'workbench/open-web #'workbench-web-close #'workbench-web-leave)
+          (setq attached t))
+      (when (and (not attached) (buffer-live-p page))
+        (workbench-view-release page 'eww-mode)))))
 
 (defun workbench-web-display-in-workspace (&optional address)
   "Visit approved ADDRESS, resume a page or show the local start screen.
