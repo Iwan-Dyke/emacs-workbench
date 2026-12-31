@@ -224,16 +224,19 @@ def archived():
         self.assertEqual(edges(data), {("global_orders", "archived")})
         self.assertEqual(data["partial"], 1)
 
-    def test_failed_python_cell_discards_stale_bindings_only_in_its_file(self):
-        data = lineage_snapshot(**{"a.py": """# Databricks notebook source
+    def test_opaque_cells_discard_stale_bindings_only_in_their_file(self):
+        for cell in ("raw = bad(", "# MAGIC %run ./other_notebook"):
+            with self.subTest(cell=cell):
+                data = lineage_snapshot(**{"a.py": f"""# Databricks notebook source
 raw = spark.table("old")
 # COMMAND ----------
-raw = bad(
+{cell}
 # COMMAND ----------
 raw.write.saveAsTable("stale")
 """, "b.py": "spark.table('clean').write.saveAsTable('fresh')"})
-        self.assertEqual(edges(data), {("clean", "fresh")})
-        self.assertEqual(data["partial"], 2)
+                self.assertEqual(edges(data), {("clean", "fresh")})
+                self.assertEqual(data["partial"], 2)
+                self.assertNotIn("other_notebook", json.dumps(data))
 
     def test_multiple_writers_and_dynamic_names_are_possible_only(self):
         data = lineage_snapshot(**{"a.sql": """CREATE TABLE temp AS SELECT id FROM a;

@@ -22,7 +22,7 @@ from queries import read_sql
 
 
 def cells(text, sql):
-    """Preserve editor lines across Databricks source-export magic cells."""
+    """Preserve editor lines. None signals a change to the Python namespace."""
     prefix = "--" if sql else "#"
     if not text.startswith(prefix + " Databricks notebook source"):
         yield text, sql, 0
@@ -39,6 +39,9 @@ def cells(text, sql):
             body = [s[len(magic) + 1:] if s.startswith(magic) else "" for s in chunk]
             directive = next((s.strip() for s in body if s.strip()), "")
             if directive not in ("%sql", "%python"):
+                if directive.split(maxsplit=1)[:1] == ["%run"]:
+                    # Another notebook can replace any binding. Never open it.
+                    yield None, False, start
                 start = i + 1
                 continue
             language = directive == "%sql"
@@ -80,6 +83,10 @@ def assemble(inputs, skipped):
     for file, item in enumerate(inputs):
         python = PythonScope()
         for text, sql, offset in cells(item["content"], item["path"].endswith(".sql")):
+            if text is None:
+                python = PythonScope()
+                partial += 1
+                continue
             try:
                 for result in (read_sql if sql else python.read_cell)(text, offset):
                     if not result:
