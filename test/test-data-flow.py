@@ -92,6 +92,36 @@ spark.sql("CREATE VIEW sales AS SELECT cost FROM mart.totals")
                                                  ("mart.totals.cost", "sales.cost")})
         self.assertEqual(data["datasets"]["nodes"][0][1:], [3, "staged", "definition", 4])
 
+    def test_spark_alias_resolves_the_qualifier_only_on_its_own_frame(self):
+        data = lineage_snapshot(**{
+            "source.sql": "CREATE VIEW orders AS SELECT price AS amount FROM raw",
+            "job.py": """orders = spark.table("orders")
+o = orders.alias("O")
+o.select("o.amount", F.col("o.amount").alias("gross")).write.saveAsTable("sales")
+o.select(F.col("o.shipping.city").alias("town")).createTempView("addresses")
+orders.select(F.col("o.amount").alias("nested")).write.saveAsTable("other")"""})
+        self.assertEqual(edges(data, "columns"), {
+            ("raw.price", "orders.amount"), ("orders.amount", "sales.amount"),
+            ("orders.amount", "sales.gross"), ("orders.shipping.city", "addresses.town"),
+            ("orders.o.amount", "other.nested")})
+        self.assertEqual(data["partial"], 0)
+
+    def test_spark_qualifiers_require_a_literal_alias(self):
+        data = lineage_snapshot(**{"job.py": """src = spark.table("orders")
+src.alias("o").select(F.col("o.price")).write.saveAsTable("known")
+src.alias(var).select(F.col("o.price")).write.saveAsTable("uncertain")"""})
+        self.assertEqual(edges(data), {("orders", "known"), ("orders", "uncertain")})
+        self.assertEqual(edges(data, "columns"), {("orders.price", "known.price")})
+        self.assertEqual(data["partial"], 1)
+
+    def test_position_based_spark_write_does_not_change_other_uses(self):
+        data = lineage_snapshot(**{"job.py": """orders = spark.table("orders").select("price")
+orders.write.mode("append").insertInto("ledger")
+orders.write.saveAsTable("archive")"""})
+        self.assertEqual(edges(data), {("orders", "ledger"), ("orders", "archive")})
+        self.assertEqual(edges(data, "columns"), {("orders.price", "archive.price")})
+        self.assertEqual(data["partial"], 1)
+
     def test_exported_notebook_preserves_line_numbers(self):
         data = lineage_snapshot(**{"a.py": """# Databricks notebook source
 # MAGIC %md

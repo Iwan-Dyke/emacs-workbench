@@ -33,6 +33,13 @@ def field_sources(frame, name):
             return {(table, name)}
 
 
+def selected_field(frame, node):
+    if isinstance(node, ast.Call) and path(node.func) in ("col", "F.col", "functions.col"):
+        node = argument(node, "col")
+    name = identifier(string(node))
+    return name.removeprefix(frame.qualifier) if name else None
+
+
 def expression_sources(frame, expr):
     if isinstance(expr, ast.BinOp):
         a, b = expression_sources(frame, expr.left), expression_sources(frame, expr.right)
@@ -40,14 +47,14 @@ def expression_sources(frame, expr):
             return a | b
     if isinstance(expr, ast.Constant) and isinstance(expr.value, (int, float)):
         return set()
-    if isinstance(expr, ast.Call) and path(expr.func) in ("col", "F.col", "functions.col"):
-        return field_sources(frame, identifier(string(argument(expr, "col"))))
+    if isinstance(expr, ast.Call):
+        return field_sources(frame, selected_field(frame, expr))
 
 
 def select(frame, args):
     fields, partial = {}, frame.partial
     for column in args:
-        name = identifier(string(column))
+        name = selected_field(frame, column)
         if name:
             refs = field_sources(frame, name)
         elif isinstance(column, ast.Call) and isinstance(column.func, ast.Attribute) and column.func.attr == "alias":
@@ -98,7 +105,12 @@ def expression(node, env, managed):
     frame = expression(node.func.value, env, managed)
     if not frame:
         return None
-    if method in ("where", "filter", "alias", "distinct", "dropDuplicates", "limit",
+    if method == "alias":
+        alias = identifier(string(argument(node, "alias")))
+        if alias and "." not in alias:
+            return replace(frame, qualifier=alias + ".")
+        return Flow(frame.inputs, partial=True, start=frame.start)
+    if method in ("where", "filter", "distinct", "dropDuplicates", "limit",
                   "orderBy", "sort", "cache", "repartition", "coalesce"):
         return frame
     if method == "select":
@@ -178,6 +190,9 @@ def statements(body, prefixes):
             if sink := writer(call):
                 frame = expression(sink[0], env, False)
                 if sink[1] and frame:
+                    if call.func.attr == "insertInto":
+                        # Spark matches by position. Other writes can still use the names.
+                        frame = replace(frame, fields={}, partial=True)
                     yield Output(sink[1], "Python", frame.start or stmt.lineno, stmt.end_lineno, frame)
                 else:
                     yield None

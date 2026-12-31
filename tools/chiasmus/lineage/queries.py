@@ -17,6 +17,7 @@ class Flow:
     fields: dict = field(default_factory=dict)
     partial: bool = False
     start: int = 0  # Earlier data-frame binding included in a Python writer's preview.
+    qualifier: str = ""  # Only an explicit DataFrame alias can qualify field references.
 
 
 @dataclass
